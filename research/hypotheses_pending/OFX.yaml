@@ -1,0 +1,108 @@
+# OFX ORDER FLOW BY TRADER TYPE (agent OFX, 2026-11-29). Registered before any fit; diary "OFX design frozen before results".
+# Code: src/ai_trader/research/ofx_data.py (prints, features), ofx_types.py (GMM types), ofx_windows.py (compositions,
+#   targets, flow states), ofx_models.py (5+-class models, scores, tests). Outputs: data/research/ofx/.
+# Universe L (23 USDT perps, config/settings.yaml risk_sigma.symbols). Core 8 = BTC ETH SOL XRP DOGE (PART streams + 1 s
+#   books reused) + HYPE ENA LINK (largest non-PART trade archives, measured before any fit). Rest = the other 15.
+# Days. FIT (llm_in_sample): core = the 12 PART pre-cutoff dates 2025-08-31, 09-02, 09-05, 09-10, 11-19, 11-21, 12-18,
+#   2026-01-25, 05-11, 05-20, 06-14, 06-21; rest = 8 of them (without 09-02, 09-10, 11-21, 06-14).
+#   HOLD (clean_holdout): core = every 3rd day 2026-10-09 .. 11-23 (16 days); rest = every 6th day 10-09 .. 11-20 (8 days).
+#   Budget: 8 x 28 + 15 x 16 = 464 symbol-days. HOLD is read once per hypothesis.
+# Print = the fills sharing a ms timestamp and taker side. Print features (point in time, prior prints only): rel_not
+#   (log10 notional minus the median of the previous 2000 prints of the symbol), ticks (log1p ticks crossed), nfills
+#   (log1p fills - 1), dt_same (log1p ms since the previous same-side print), react (log1p ms since the last earlier print
+#   that changed the last-trade price), burst (log1p same-side prints in the prior 1 s), clip (log1p exact-size repeats in
+#   the previous 20 same-side prints), dt_clip (log1p ms since the previous same-side identical-size print, cap 600 s),
+#   clip_cv (CV of the last 3 such gaps; 2 = no pattern), sigdig (significant digits of the size; 1 = round lot).
+#   Integer-valued features are dequantised with U(0,1) jitter (seed 20261129). Robust per-symbol standardisation (median,
+#   IQR / 1.349 floored at 0.05) from FIT prints, clip +-6. Liquidation match (lake, from 2026-11-08, +-5 ms same side) and
+#   the 1 s book refill flag (PART5 only) are descriptors, never GMM inputs.
+# Types: GMM full covariance, k in 4..12, fitted on 1500 random prints per FIT symbol-day; k rule (as PART): mean ARI of 4
+#   half-sample refits vs the full-sample fit (labels on the full sample) >= 0.80, then minimum BIC; if no k reaches 0.80,
+#   the k with the highest ARI. Types ordered by median rel_not; named after description. Soft labels = GMM posteriors.
+# Windows: UTC 5 min and 1 h per symbol-day. Composition: buy-side vector b_j = sum over buy prints of p_ij notional_i /
+#   buy notional (same for sell). sigma_h: house 1 h sigma (frame.market_frame sigma_rbc_next of the last 1 h bar closed
+#   at or before the window start), sigma_5m = sigma_1h / sqrt(12). r = log last-trade price change over the window.
+#   RV = sum of squared 10 s last-trade log returns. Jump = max 1-min |r| in the window > 4 sigma_1m (sigma_1h / sqrt(60)).
+# Feature blocks at window t (known at its end): VOL = ln(RV_t / sigma_h^2), ln(trailing 1 h (5 min windows) or 4 h (1 h
+#   windows) RV / its sigma^2 scale), |z_t|, sin / cos hour of day. FLOW = VOL + z_t + act_t (ln notional_t minus the mean
+#   ln notional of the symbol's previous 12 windows of the day). COMP = FLOW + s_j (total notional share of type j, the
+#   largest FIT type dropped) + a_j = (buy_j - sell_j) / window notional for every j (their sum is the taker imbalance).
+#   Features clipped at the FIT 0.5 / 99.5 percentiles and standardised on the training data of each fold.
+# Validation. FIT segment: expanding walk-forward by date: the first 4 FIT dates train, each later FIT date (8) is a test
+#   fold (dates are >= 2 days apart, horizons <= 1 h, so no purge is needed beyond the date split). HOLD: fit on all FIT,
+#   score HOLD once. Scores per window: RPS (ordinal), multiclass log score (-ln p_y), Brier; per-class ECE / reliability;
+#   confusion matrices. DM: loss differential per window averaged across symbols per window start (clustering by time),
+#   Newey-West HAC (lag 12 at 5 min, 6 at 1 h), Harvey-Leybourne-Newbold correction, Student-t(T-1), one-sided.
+#   MDE (80% power, one-sided 5%) = 2.486 x HAC SE. Holm within each hypothesis as stated.
+H-OFX-1:
+  title: "Print-level trader-type labels are stable across time and symbols"
+  statement: "The GMM trader types fitted on FIT prints recur in HOLD and across symbol groups: an independent refit with the same k on HOLD prints agrees with the FIT model (ARI >= 0.6 on the HOLD sample after Hungarian matching of components), refits on core-only and rest-only FIT prints agree with the pooled fit (ARI >= 0.6 each), and the per-type feature medians move by < 0.5 robust SD between FIT and HOLD for >= 80% of type x feature cells."
+  rationale: "PART's 7 taker types were stable in shares (<= 3.9 pp) but not across methods (k-means ARI 0.14). If types are behavioural footprints rather than artefacts, a refit on new days and on different symbols should find the same components."
+  test: "Chosen k (rule above). (i) HOLD refit on 1500 prints per HOLD symbol-day; Hungarian match on the confusion of FIT-model vs HOLD-model labels; ARI on the HOLD sample. (ii) Core-only and rest-only FIT refits; ARI vs the pooled labels on each group's sample. (iii) Per type x feature: |median_HOLD - median_FIT| in standardised units. (iv) Notional shares per type FIT vs HOLD (reported). The FIT segment value is the k-rule stability ARI (half-sample refits)."
+  success: "Supports iff (i) ARI >= 0.6 AND (ii) both ARIs >= 0.6 AND (iii) >= 80% of cells < 0.5; contradicts iff the HOLD ARI (i) < 0.3; else inconclusive."
+  prior: 0.45
+  family: ofx_types
+  status: proposed
+H-OFX-2:
+  title: "Buy-side and sell-side type mixtures differ beyond a label-permutation null, and the asymmetry predicts something"
+  statement: "(b1) Per window, the total-variation distance D between the buy-side and sell-side type compositions exceeds its value under random permutation of the taker sides among the window's prints (each print keeps its notional and soft label), on average over windows. (b2) The asymmetry block a_j (whose sum is the aggregate taker imbalance imb_t) adds out-of-sample predictive power over FLOW + imb_t for the next window's vol-standardised return z (MSE) or ln(RV / sigma^2) (MSE)."
+  rationale: "If informed sweepers and liquidation clips concentrate on one side while noise round-lots sit on both, side mixtures are asymmetric; the user asks whether each side is dominated by a particular mixture. WS08 / PART expect no direction edge; volatility is the more likely use."
+  test: "(b1) 10 permutations per 5 min window, 20 per 1 h window; E = D - mean D_perm; per-timestamp mean of E across symbols; NW-HAC t, one-sided > 0, per segment and horizon; also the share of symbols with E > 0. (b2) OLS FLOW + imb_t vs FLOW + a_j for z_{t+1} and ln RV_{t+1}, 5 min and 1 h (4 tests), walk-forward on FIT and FIT -> HOLD; DM-HAC on squared errors."
+  success: "Supports iff (b1) one-sided p < 0.05 at both horizons in both segments AND at least one of the 4 (b2) tests has HOLD DM one-sided p < 0.05 after Holm over 4 with a positive FIT walk-forward mean gain; contradicts iff (b1) E <= 0 on HOLD at both horizons; else inconclusive (b1 alone = inconclusive)."
+  prior: 0.4
+  family: ofx_sides
+  status: proposed
+H-OFX-3:
+  title: "Type composition improves a 5-class ordinal forecast of the next-window return over climatology and a volatility-only model"
+  statement: "For y5 = the class of z_{t+1} = r_{t+1} / sigma_h with cuts (-1.5, -0.5, 0.5, 1.5) at h = 5 min and 1 h, the proportional-odds ordered logit on COMP has lower mean RPS and lower mean log score than climatology (training class frequencies) and than the ordered logit on VOL."
+  rationale: "The 5-class ordinal target mixes direction (classes 1-2 vs 4-5) and size (tails 1, 5); composition might sharpen the tails even if direction is near climatology (WS08, PART H-PART3)."
+  test: "Walk-forward on FIT and FIT -> HOLD; DM-HAC on RPS and on log score per window; 2 horizons x 2 baselines x 2 scores = 8 one-sided tests, Holm over the 8 on HOLD. Reported: Brier, per-class ECE, reliability, confusion matrices, MDE, per-symbol-group scores."
+  success: "Supports iff on HOLD all 8 tests reject at Holm 5% AND every FIT walk-forward mean differential is positive; contradicts iff on HOLD the VOL ordered logit has a lower RPS than COMP with one-sided p < 0.05 at both horizons; else inconclusive."
+  prior: 0.12
+  family: ofx_ordinal
+  status: proposed
+H-OFX-4:
+  title: "Who trades adds to how much and which side: COMP beats FLOW on the 5-class ordinal target"
+  statement: "The COMP ordered logit has a lower mean RPS than the FLOW ordered logit (VOL + lagged z + activity + implied taker imbalance excluded; FLOW has no type information) at 5 min or 1 h."
+  rationale: "Isolates the information in the type mixture from aggregate imbalance and activity, the PART H-PART3 question with an ordinal target."
+  test: "DM-HAC on RPS, FIT walk-forward and HOLD, one-sided, Holm over the 2 horizons on HOLD. FLOW + imb_t (aggregate taker imbalance) is also reported as a second control."
+  success: "Supports iff on HOLD at least one horizon rejects at Holm 5% with a positive FIT walk-forward mean differential at that horizon; contradicts iff FLOW is better than COMP (one-sided p < 0.05) at both horizons on HOLD; else inconclusive."
+  prior: 0.1
+  family: ofx_ordinal
+  status: proposed
+H-OFX-5:
+  title: "The next-window nominal flow state (k >= 5) is predictable beyond persistence and a Markov transition matrix"
+  statement: "Flow states = GMM clusters (k_s in 5..10, chosen on FIT by the same ARI >= 0.80 then BIC rule; else max ARI) of the PCA (95% variance, FIT) of the clr-transformed two-sided composition (2k type x side notional fractions, pseudo-count 0.005) per window. The MNL of s_{t+1} on one-hot s_t, one-hot s_{t-1}, VOL, z_t, act_t and the composition PCA scores has a lower mean log score than the Markov transition matrix (FIT counts + 1) and than smoothed persistence (alpha 1{s_t} + (1 - alpha) climatology, alpha by FIT log score)."
+  rationale: "Flow regimes that persist or cycle in a predictable way are inputs for quoting gates and toxicity filters (WMN / WMQ: same-side 5 min flow costs a maker ~1.6 bp at 60 s). The Markov matrix is the honest baseline: an MNL on s_t alone equals it."
+  test: "5 min (primary) and 1 h (states clustered separately on 1 h vectors with the same rule). FIT walk-forward and HOLD; DM-HAC on log score vs Markov and vs persistence; Holm over 2 horizons x 2 baselines on HOLD. Nested logit with direction nests (buy-heavy: FIT centroid buy fraction > 0.6; sell-heavy < 0.4; else balanced) if >= 2 nests hold >= 2 states; LightGBM and MLP reported (H-OFX-7)."
+  success: "Supports iff on HOLD the MNL beats Markov at Holm 5% at 5 min (and beats persistence) with positive FIT walk-forward mean differentials; contradicts iff Markov is better than the MNL on HOLD (one-sided p < 0.05) at 5 min; else inconclusive."
+  prior: 0.35
+  family: ofx_states
+  status: proposed
+H-OFX-6:
+  title: "Flow states carry different next-window volatility or jump risk beyond a volatility-only model"
+  statement: "Adding the current flow-state posteriors (k_s - 1 columns) to the VOL regression lowers the out-of-sample MSE of ln(RV_{t+1} / sigma_h^2), or adding them to a VOL logistic regression lowers the log score of the jump indicator J_{t+1}."
+  rationale: "Same-side bursts and liquidation clips precede volatility; a state-conditional vol / jump multiplier would feed stop widths and quote pulls. PART H-PART4: the type mix alone gave +0.0013 R2 at 5 min, positive in every segment."
+  test: "OLS (ln RV) and logistic (jump) with and without the state block, 5 min and 1 h (states per horizon as in H-OFX-5); FIT walk-forward and HOLD; DM-HAC one-sided; Holm over 2 targets x 2 horizons on HOLD. Also reported: COMP's continuous composition block in place of the states, and per-state mean next ln RV and jump rate with day-clustered CIs."
+  success: "Supports iff on HOLD at least one of the 4 tests rejects at Holm 5% with a positive FIT walk-forward mean gain for that test; contradicts iff the state block is worse (one-sided p < 0.05) on HOLD in all 4; else inconclusive."
+  prior: 0.4
+  family: ofx_states
+  status: proposed
+H-OFX-7:
+  title: "Nonlinear challengers (LightGBM multiclass, softmax MLP) beat the best linear 5+-class model"
+  statement: "For the ordinal target (5 min, 1 h; COMP features) and the nominal state target (5 min; H-OFX-5 features), LightGBM (depth 3, 200 trees, learning rate 0.05, min 200 rows per leaf) or a softmax MLP (one hidden layer of 32 units, L2 1e-3, early stopping) has a lower primary score (RPS ordinal, log score nominal) than the best linear model chosen on the FIT walk-forward (ordered logit / generalised ordered logit / MNL)."
+  rationale: "Complexity budget (ARCHITECTURE 1.6): a complex model must beat the best simple one out of sample with a proper test and a pre-registered margin."
+  test: "DM-HAC one-sided on HOLD, Holm over 2 challengers x 3 targets = 6; margin: relative score improvement >= 1% over the best linear model."
+  success: "Supports iff at least one challenger rejects at Holm 5% with an improvement >= 1% on HOLD and a positive FIT walk-forward mean; contradicts iff both challengers are worse than the best linear model on HOLD for all 3 targets; else inconclusive."
+  prior: 0.15
+  family: ofx_complexity
+  status: proposed
+H-OFX-8:
+  title: "The proportional-odds restriction fails for the 5-class ordinal return target"
+  statement: "The Brant-type Wald test rejects parallel slopes for the COMP ordered logit on FIT (p < 0.05), and the generalised ordered logit (threshold-specific slopes for the variables the Brant test flags at 5%, the rest parallel = partial proportional odds) has a lower RPS than the PO model on HOLD."
+  rationale: "Tails may respond to flow differently from the centre (e.g. sweeps shift the up-tail more than the down-centre); PO would then be mis-specified and MNL or gologit would be the right linear model."
+  test: "Brant omnibus and per-variable Wald (Brant 1990 covariance of the K-1 binary logits) on all FIT windows per horizon; partial PO model fitted by ML; DM-HAC on RPS (HOLD, one-sided, Holm over 2 horizons)."
+  success: "Supports iff Brant rejects on FIT AND the partial PO model beats PO on HOLD at Holm 5% at one or more horizons; contradicts iff PO beats partial PO on HOLD (one-sided p < 0.05) at both horizons; else inconclusive."
+  prior: 0.35
+  family: ofx_ordinal
+  status: proposed
