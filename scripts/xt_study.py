@@ -527,6 +527,145 @@ def cmd_pilot(a: argparse.Namespace) -> None:
     print(json.dumps(out, indent=1, default=str))
 
 
+# ---------------------------------------------------------------------------------------------------------------- stage 2
+
+SAMPLE = ("2026-11-29T23:00:00Z", "2026-12-11T22:00:00Z")          # H-XT-9..15 registered TradFi sessions
+SAMPLE_FIX_END = "2026-12-18T22:00:00Z"                             # H-XT-16 / 17
+
+
+def _ms(x: str) -> int:
+    return int(datetime.fromisoformat(x.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def funding_last(sym: str, before_ms: int) -> tuple[float, float]:
+    """Last settled funding rate known before `before_ms` and the funding interval in hours (public REST)."""
+    url = f"https://api.bybit.com/v5/market/funding/history?category=linear&symbol={sym}&endTime={before_ms}&limit=5"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30) as r:
+            lst = json.loads(r.read())["result"]["list"]
+    except Exception:  # noqa: BLE001 - reported as unknown funding (0) in the output
+        return 0.0, 8.0
+    if not lst:
+        return 0.0, 8.0
+    ts = sorted(int(x["fundingRateTimestamp"]) for x in lst)
+    ih = (ts[-1] - ts[-2]) / 3.6e6 if len(ts) > 1 else 8.0
+    last = max(lst, key=lambda x: int(x["fundingRateTimestamp"]))
+    return float(last["fundingRate"]), ih if ih > 0 else 8.0
+
+
+def cmd_session(a: argparse.Namespace) -> None:
+    """One CFD session of the stage-2 study (no verdicts). Default: the first registered TradFi session."""
+    import polars as pl
+
+    from ai_trader.research import xt_session as S
+
+    t0, t1 = _ms(a.start), _ms(a.end)
+    live = Path(a.live)
+    m = json.loads(X.MAP_PATH.read_text(encoding="utf-8"))
+    sessions = {s["name"]: s["sessions"] for s in m["symbols"]}
+    lot = {s["name"]: float(s["lotSize"]) for s in m["symbols"]}
+    src = "ctrader_fix/ticks" if a.cfd_source == "fix" else "ctrader_quotes_SAMPLED"
+    cq = S.read_stream(live / src, t0, t1)
+    lots_usd = {}
+    if cq is not None:
+        for (sym,), g in cq.group_by(["symbol"]):
+            lots_usd[sym] = lot.get(sym, float("nan")) * float(((g["bid"] + g["ask"]) / 2).median())
+    usdc = usdcusdt_1m(t0 - 2 * 3_600_000, t1)
+    funding = {b: funding_last(b, t0) for b in X.TRADFI_PERPS}
+    res = S.run_session(live, t0, t1, sessions, lots_usd, usdc, funding, cfd_source=a.cfd_source)
+    res["lots_usd"] = lots_usd
+    res["funding_known_at_start"] = funding
+    res["note"] = "per pair-session statistics only; NO verdicts (aggregate --final after the registered sample)"
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    tag = f"{a.start[:13].replace(':', '')}_{a.cfd_source}"
+    ev, tr = res.pop("_events"), res.pop("_trades")
+    if ev:
+        pl.DataFrame(ev).write_parquet(out / f"{tag}_events.parquet")
+    if tr:
+        pl.DataFrame(tr).write_parquet(out / f"{tag}_trades.parquet")
+    X.write_json(out / f"{tag}.json", res)
+    print(f"session {a.start} .. {a.end}  CFD source {a.cfd_source}  ({res['caveat']})")
+    print(f"{'pair':18s} {'live_h':>6s} {'qual':>4s} {'L1 y f%':>8s} {'5k y f%':>8s} {'20k y f%':>8s} {'conv n/mean':>12s} "
+          f"{'burst n r5-plac':>16s} {'cfd->by n r5':>13s} {'HY lag':>7s}")
+    for k, r in res["pairs"].items():
+        if "live_s" not in r:
+            print(f"{k:18s} {r.get('status', '')}")
+            continue
+        cr = r.get("crossings", {})
+        f = lambda tag: (f"{100 * cr[tag]['cells']['y_base']['f_L']:.3f}" if tag in cr and cr[tag]['cells']['y_base'].get('f_L') is not None else "-")  # noqa: E731
+        cv = r.get("convergence", {}).get("5k", {})
+        ll = r.get("lead_lag", {})
+        b = ll.get("bybit_burst_to_cfd", {})
+        bd = (f"{b['events']['n']} {((b['events'].get('r5_mean') or 0) - (b['placebo'].get('r5_mean') or 0)):+.2f}" if b else "-")
+        c = ll.get("cfd_to_bybit", {})
+        cd = f"{c['events']['n']} {(c['events'].get('r5_mean') or 0):+.2f}" if c else "-"
+        hy = ll.get("hy", {}).get("peak_lag_ms")
+        nm = cv.get("net_mean")
+        conv = f"{cv.get('n', '-')}/" + (f"{nm:.1f}" if nm is not None else "-")
+        print(f"{k:18s} {r['live_s'] / 3600:6.1f} {'yes' if r['qualifies'] else 'no':>4s} {f('L1'):>8s} {f('5k'):>8s} {f('20k'):>8s} "
+              f"{conv:>12s} {bd:>16s} {cd:>13s} {str(hy):>7s}")
+    print("->", out / f"{tag}.json")
+
+
+def cmd_aggregate(a: argparse.Namespace) -> None:
+    """Pool the session files of the registered sample. Interim (default): counts and pooled estimates with cluster
+    bootstrap CIs, labelled INTERIM and with no verdict. --final: allowed only after the sample end; then the registered
+    success rules are applied (recorded with hypotheses.record by the caller under the results lock)."""
+    import polars as pl
+    from scipy.stats import wilcoxon
+
+    from ai_trader.research import xt_session as S
+
+    end = SAMPLE_FIX_END if a.cfd_source == "fix" else SAMPLE[1]
+    if a.final and datetime.now(UTC).timestamp() * 1000 < _ms(end):
+        sys.exit(f"--final refused: the registered sample ends {end}")
+    files = sorted((X.XT_DIR / "session").glob(f"*_{a.cfd_source}.json"))
+    rows = [json.loads(f.read_text(encoding="utf-8")) for f in files]
+    rows = [r for r in rows if r["window_ms"][0] >= _ms(SAMPLE[0]) and r["window_ms"][1] <= _ms(end)]
+    out: dict[str, Any] = {"label": "FINAL" if a.final else "INTERIM - no verdict", "sessions": len(rows), "cfd_source": a.cfd_source}
+    # H-XT-9: per primary cell, f_d - 0.001 over qualifying pair-sessions (one-sided Wilcoxon)
+    cells: dict[str, list[float]] = {}
+    for r in rows:
+        for k, p in r["pairs"].items():
+            if not p.get("qualifies") or "crossings" not in p:
+                continue
+            for tag in X.SIZE_TAGS:
+                c = p["crossings"].get(tag)
+                if c and c["primary"] and c["cells"]["y_base"].get("f_L") is not None:
+                    cells.setdefault(f"{k}@{tag}", []).append(c["cells"]["y_base"]["f_L"] - 0.001)
+    h9 = {}
+    for k, v in cells.items():
+        pv = float(wilcoxon(v, alternative="greater").pvalue) if len(v) >= 5 and any(x != 0 for x in v) else None
+        h9[k] = {"n_sessions": len(v), "mean_f_minus_0.1pct": float(np.mean(v)), "p_one_sided": pv}
+    out["H-XT-9"] = h9
+    # H-XT-11 / 12 / 13: pooled (response - placebo) with pair-session clusters
+    for hid, key in (("H-XT-11", "bybit_burst_to_cfd"), ("H-XT-12", "bybit_imbalance_to_cfd"), ("H-XT-13", "cfd_to_bybit")):
+        en, ed, pn, pd, an, ad = [], [], [], [], [], []
+        for r in rows:
+            for p in r["pairs"].values():
+                x = p.get("lead_lag", {}).get(key)
+                if not x:
+                    continue
+                en.append(x["events"]["r5_sum"]); ed.append(x["events"]["r5_n"])  # noqa: E702
+                pn.append(x["placebo"]["r5_sum"]); pd.append(x["placebo"]["r5_n"])  # noqa: E702
+                an.append(x["events"]["agree_sum"]); ad.append(x["events"]["agree_n"])  # noqa: E702
+        if not ed:
+            out[hid] = {"events": 0}
+            continue
+        e = S.cluster_boot(np.array(en), np.array(ed))
+        pl_ = S.cluster_boot(np.array(pn), np.array(pd))
+        ag = S.cluster_boot(np.array(an), np.array(ad))
+        out[hid] = {"events": int(sum(ed)), "clusters": len(ed), "r5_mean_ci": e, "placebo_r5_mean_ci": pl_, "agree_share_ci": ag}
+    # H-XT-10: convergence trades
+    tf = sorted((X.XT_DIR / "session").glob(f"*_{a.cfd_source}_trades.parquet"))
+    if tf:
+        t = pl.concat([pl.read_parquet(f) for f in tf])
+        out["H-XT-10"] = {s: {"n": int(g.height), "net_mean_bp": float(g["net_bp"].mean())} for (s,), g in t.group_by(["size"])}
+    X.write_json(X.XT_DIR / f"aggregate_{a.cfd_source}.json", out)
+    print(json.dumps(out, indent=1, default=str))
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="XT study steps")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -542,8 +681,18 @@ def main(argv: list[str] | None = None) -> None:
     pi = sub.add_parser("pilot")
     pi.add_argument("--since", required=True)
     pi.add_argument("--until", required=True)
+    se = sub.add_parser("session", help="stage 2: one CFD session (no verdicts)")
+    se.add_argument("--start", default=SAMPLE[0])
+    se.add_argument("--end", default="2026-11-30T22:00:00Z")
+    se.add_argument("--cfd-source", choices=("mcp", "fix"), default="mcp")
+    se.add_argument("--live", default=str(X.XT_DIR / "live"))
+    se.add_argument("--out", default=str(X.XT_DIR / "session"), help="output folder (aggregate reads data/research/xt/session)")
+    ag = sub.add_parser("aggregate", help="stage 2: pool sessions (interim unless --final after the sample end)")
+    ag.add_argument("--cfd-source", choices=("mcp", "fix"), default="mcp")
+    ag.add_argument("--final", action="store_true")
     a = ap.parse_args(argv)
-    {"map": cmd_map, "probe": cmd_probe, "hist": cmd_hist, "bars": cmd_bars, "pilot": cmd_pilot}[a.cmd](a)
+    {"map": cmd_map, "probe": cmd_probe, "hist": cmd_hist, "bars": cmd_bars, "pilot": cmd_pilot, "session": cmd_session,
+     "aggregate": cmd_aggregate}[a.cmd](a)
 
 
 if __name__ == "__main__":

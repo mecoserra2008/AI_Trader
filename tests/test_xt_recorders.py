@@ -157,8 +157,9 @@ def test_l1_state_emits_rows_only_on_changes():
     assert st.apply(15, ob1("snapshot", [["99.0", "1"]], [["100.4", "3"]], u=3))[-1] == "r"   # keep-alive re-send
 
 
-def test_trades_parse_and_recorder_routes_messages(tmp_path):
+def test_trades_parse_and_recorder_routes_messages(tmp_path, monkeypatch):
     B = _load("xt_bybit_l1")
+    monkeypatch.setattr(B, "LOG", tmp_path / "rec.log")
     rec = B.Recorder(["BTCUSDT", "ETHUSDT"], tmp_path, None, frozenset({"ETHUSDT"}))
     rec.handle(json.dumps(ob1("snapshot", [["100.0", "1"]], [["100.5", "2"]])))
     rec.handle(json.dumps({"topic": "publicTrade.BTCUSDT", "type": "snapshot", "ts": 5,
@@ -195,6 +196,7 @@ class FakeClient:
 
 def test_ctrader_poller_records_changes_only_and_parks_unsubscribed_symbols(tmp_path, monkeypatch):
     Q = _load("xt_ctrader_quotes")
+    monkeypatch.setattr(Q, "LOG", tmp_path / "poller.log")
     monkeypatch.setattr(Q.time, "sleep", lambda s: None)
     monkeypatch.setattr(Q, "load_sessions", lambda: {})
     quotes = {"BTCUSD": [{"bid": 1.0, "ask": 2.0}, {"bid": 1.0, "ask": 2.0}, {"bid": 1.5, "ask": 2.0}], "ETHUSD": None}
@@ -212,6 +214,7 @@ def test_ctrader_poller_records_changes_only_and_parks_unsubscribed_symbols(tmp_
 
 def test_ctrader_poller_survives_the_app_closing(tmp_path, monkeypatch):
     Q = _load("xt_ctrader_quotes")
+    monkeypatch.setattr(Q, "LOG", tmp_path / "poller.log")
     clock = [1_000_000.0]
     monkeypatch.setattr(Q.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
     monkeypatch.setattr(Q, "load_sessions", lambda: {})
@@ -274,3 +277,46 @@ def test_gap_and_episodes():
     m = np.array([False, True, True, False, True])
     t = np.array([0, 1000, 2000, 3000, 4000])
     assert X.episodes(m, t) == [(1000, 3000), (4000, 4000)]
+
+
+def _ob50(kind, b, a, u, sym="XAUUSDT"):
+    return {"topic": f"orderbook.50.{sym}", "type": kind, "ts": u, "cts": u, "data": {"s": sym, "b": b, "a": a, "u": u, "seq": u}}
+
+
+def test_depth_stream_leaves_the_l1_and_trade_outputs_unchanged(tmp_path, monkeypatch):
+    B = _load("xt_bybit_l1")
+    monkeypatch.setattr(B, "LOG", tmp_path / "rec.log")
+    monkeypatch.setattr(B.time, "time", lambda: 1_795_900_000.0)
+    l1 = [json.dumps({**ob1("snapshot", [["100.0", "1"]], [["100.5", "2"]], u=k), "topic": "orderbook.1.XAUUSDT",
+                      "data": {"s": "XAUUSDT", "b": [[str(100 + k / 10), "1"]], "a": [["100.9", "2"]], "u": k, "seq": k}}) for k in range(5)]
+    tr = [json.dumps({"topic": "publicTrade.XAUUSDT", "type": "snapshot", "ts": 5,
+                      "data": [{"T": 4, "s": "XAUUSDT", "S": "Buy", "v": "0.01", "p": "100.5", "i": "abc", "BT": False}]})]
+    d50 = [json.dumps(_ob50("snapshot", [["100.0", "1"], ["99.9", "3"]], [["100.5", "2"]], 1)),
+           json.dumps(_ob50("delta", [["99.8", "4"]], [], 2))]
+    a = B.Recorder(["XAUUSDT"], tmp_path / "a", None, frozenset(), [])
+    b = B.Recorder(["XAUUSDT"], tmp_path / "b", None, frozenset(), ["XAUUSDT"])
+    for m in l1 + tr:
+        a.handle(m)
+    for m in [l1[0], d50[0], l1[1], d50[1]] + l1[2:] + tr:
+        b.handle(m)
+    assert a.book.rows == b.book.rows and a.trades.rows == b.trades.rows
+    assert b.depth is not None and a.depth is None
+    for r in (a, b):
+        r.book.close()
+        r.trades.close()
+    for stream in ("bybit_book", "bybit_trades"):
+        fa = next((tmp_path / "a" / stream).glob("date=*/*.parquet"))
+        fb = next((tmp_path / "b" / stream).glob("date=*/*.parquet"))
+        assert fa.read_bytes() == fb.read_bytes()                                # byte-for-byte
+    b.depth.close()
+    assert (tmp_path / "b" / "bybit_depth").exists()
+
+
+def test_restart_flag_stops_the_recorder_cleanly(tmp_path, monkeypatch):
+    B = _load("xt_bybit_l1")
+    monkeypatch.setattr(B, "LOG", tmp_path / "rec.log")
+    monkeypatch.setattr(B, "STOP", {"flag": False})
+    rec = B.Recorder(["XAUUSDT"], tmp_path, None, frozenset(), ["XAUUSDT"])
+    (tmp_path / B.RESTART_FLAG).write_text("")
+    rec.heartbeat(force=True)
+    assert B.STOP["flag"] and not (tmp_path / B.RESTART_FLAG).exists()

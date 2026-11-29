@@ -1,0 +1,31 @@
+# XT stage 2 addition (agent XT, 2026-11-29 ~06:25 UTC): the user supplied cTrader FIX API access (price / QUOTE session,
+# read only; scripts/xt_ctrader_fix.py). Registered BEFORE any FIX data exists (the client has not logged on; the
+# credentials are not set yet). These are re-runs of registered tests on a better data source, counted as additional
+# trials in their parent families; the parents stay as registered (MCP sampled quotes / cBot ticks).
+#
+# FIX sample: the CFD sessions from the first session that starts after `xt_ctrader_fix.py --check` passes, through
+#   Fri 2026-12-18 22:00 UTC (one week past the parent sample, so that >= 5 sessions are possible even if FIX starts late);
+#   clean_holdout only. Data: FIX W / X messages (TRUE TICKS) with local recv_ts (the same clock as the Bybit recorder) and
+#   the server SendingTime; the CFD depth from MarketDepth 0 where BlackBull serves it, else the touch with the 1-lot
+#   assumption of H-XT-9. Bybit as in H-XT-9..14 (orderbook.1 + orderbook.50 top 10 + full-book VWAP at 1k / 5k / 20k).
+# Everything else (grid, costs, persistence, basis level m, events, placebo, bootstrap, success rules) as in the parents.
+# No sampling caveat applies to FIX ticks; lags are read on a 100 ms grid (-10 .. +10 s) and event responses at
+# h in {0.25, 1, 5} s (primary 1 s).
+H-XT-16:
+  title: "FIX true ticks with depth on both sides: crossings and the convergence trade (re-run of H-XT-3, 8, 9, 10)"
+  statement: "On the FIX sample, the crossing tests H-XT-3 (raw, L1), H-XT-8 (basis-adjusted, L1), H-XT-9 (basis-adjusted at 1k / 5k / 20k) and the convergence P&L test H-XT-10 hold with the CFD price at size S taken as the VWAP through the FIX CFD book (both sides depth-adjusted; where the CFD book has fewer levels than S needs the cell is not executable), each judged by its parent's success rule."
+  rationale: "The MCP leg is sampled and has no depth; FIX gives every CFD tick and, if served, the CFD book, which removes the sampling caveat and the 1-lot assumption, the two weakest points of the arbitrage answer."
+  test: "Parents' tests on the FIX sample; reported side by side with the MCP-sample results for the same sessions (agreement of episode counts and net bp). Holm within each parent's cells; the four re-runs are one additional family of trials."
+  success: "Each re-run gets its own verdict by its parent's rule on the FIX sample (supports / contradicts / inconclusive / insufficient sample); the hypothesis is supported iff the H-XT-10 re-run supports (the arbitrage proper), contradicted iff the H-XT-10 re-run contradicts, else as the H-XT-10 re-run."
+  prior: 0.05
+  family: xt_fix
+  status: proposed
+H-XT-17:
+  title: "FIX true ticks: lead-lag and volume / liquidity-conditioned lead-lag (re-run of H-XT-2, 11, 12, 13) at 100 ms resolution"
+  statement: "On the FIX sample, H-XT-2 (Hayashi-Yoshida peak lag and Hasbrouck / Gonzalo-Granger shares), H-XT-11 (Bybit taker bursts lead the CFD), H-XT-12 (Bybit imbalance jumps lead the CFD) and H-XT-13 (CFD moves lead Bybit mid and taker flow) hold on FIX ticks with event responses at 0.25 / 1 / 5 s (primary 1 s) and, where the CFD book is served, CFD-side imbalance jumps added as a further trigger for H-XT-13; each judged by its parent's success rule."
+  rationale: "Sampled quotes cannot resolve leads shorter than the poll interval (0.1-0.8 s); FIX ticks can, which is the resolution at which a cross-venue lead would be tradeable."
+  test: "Parents' tests on the FIX sample with the stated horizons; side-by-side with the MCP-sample results for the same sessions."
+  success: "Each re-run gets its own verdict by its parent's rule; reported as four verdicts, no pooled verdict."
+  prior: 0.5
+  family: xt_fix
+  status: proposed

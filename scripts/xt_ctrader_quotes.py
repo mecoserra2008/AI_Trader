@@ -242,12 +242,15 @@ class Poller:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global LOG
     ap = argparse.ArgumentParser(description="XT cTrader sampled-quote recorder (read-only MCP; SAMPLED QUOTES, NOT TICKS)")
     ap.add_argument("--symbols", nargs="+", default=X.ctrader_symbols())
     ap.add_argument("--rate", type=float, default=10.0, help="requests per second, all symbols together (measured: see report)")
     ap.add_argument("--until", default=None, help="UTC end time, e.g. 2026-12-12T00:00:00Z")
     ap.add_argument("--out", default=str(X.XT_DIR / "live"))
+    ap.add_argument("--log", default=str(LOG), help="log file (smoke tests: a scratch path, not the desk log)")
     a = ap.parse_args(argv)
+    LOG = Path(a.log)
     syms = X.refuse_spy(a.symbols)
     for sig in ("SIGINT", "SIGTERM", "SIGBREAK"):
         if hasattr(signal, sig):

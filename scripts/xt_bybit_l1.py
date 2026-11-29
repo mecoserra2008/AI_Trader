@@ -14,6 +14,15 @@ every 60 s in logs/xt_bybit_l1.log (rates, reconnects, lag recv_ts - cts). One h
 clock (public REST /v5/market/time) at start and hourly -> data/research/xt/live/bybit_clock/ (offset = server - local). App-level ping every 20 s; a socket silent for
 30 s is reconnected with exponential backoff (1 s .. 60 s). Ctrl-C / SIGTERM / SIGBREAK / --until: clean shutdown.
 SPY symbols are refused.
+
+Stage 2 (2026-11-29): a SEPARATE depth stream for the TradFi perps only (default XAUUSDT XAUTUSDT XAGUSDT BZUSDT CLUSDT
+QQQUSDT SPXLUSDT; --depth-symbols none disables it): orderbook.50, one row whenever the top --depth-levels (10) levels of
+either side changed (or a size slippage did), conflated to at most one row per symbol per 250 ms (the registered tests use
+a 1 s grid; storage quota), wide columns bp1..bp10 / bs1..bs10 / ap1..ap10 / as1..as10 plus the VWAP slippage at 1k / 5k /
+20k USD on the full 50-level book (sb1k.. / sa1k..) and the number of levels held:
+    data/research/xt/live/bybit_depth/date=YYYY-MM-DD/HH.parquet  (recv_ts, cts, symbol, levels, slippages, n_bid, n_ask)
+The L1 (orderbook.1) and trade outputs are unchanged. Clean restart: create the file data/research/xt/live/RESTART_bybit;
+the recorder flushes and exits at its next heartbeat (<= 60 s) and the desk loop starts the new code 10 s later.
 """
 
 from __future__ import annotations
@@ -31,6 +40,7 @@ import threading  # noqa: E402
 import time  # noqa: E402
 import urllib.request  # noqa: E402
 from collections import defaultdict  # noqa: E402
+from collections.abc import Sequence  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -41,6 +51,7 @@ from ai_trader.research import xt as X  # noqa: E402
 
 LOG = ROOT / "logs" / "xt_bybit_l1.log"
 STOP = {"flag": False}
+RESTART_FLAG = "RESTART_bybit"       # touch <out>/RESTART_bybit: flush, close and exit at the next heartbeat (clean restart)
 TIME_URL = "https://api.bybit.com/v5/market/time"
 CLOCK_SCHEMA = {"recv_ts": "Int64", "send_ts": "Int64", "server_ms": "Int64", "offset_ms": "Float64", "rtt_ms": "Float32"}
 
@@ -104,8 +115,16 @@ def _stop(*_: object) -> None:
 
 
 class Recorder:
-    def __init__(self, symbols: list[str], out: Path, until: float | None, trades_skip: frozenset[str] = frozenset()) -> None:
+    def __init__(self, symbols: list[str], out: Path, until: float | None, trades_skip: frozenset[str] = frozenset(),
+                 depth_symbols: Sequence[str] = (), depth_levels: int = X.DEPTH_LEVELS) -> None:
         self.symbols, self.until, self.trades_skip = symbols, until, trades_skip
+        self.out = Path(out)
+        self.depth_symbols = [s for s in depth_symbols if s in symbols]
+        self.depth_levels = depth_levels
+        self.depth = X.ChunkSink(out, "bybit_depth", X.pl_schema(X.depth_schema(depth_levels))) if self.depth_symbols else None
+        self.dstate = X.DepthState(depth_levels)
+        self.conflate = X.Conflator(X.CONFLATE_MS)
+        self.n_depth: dict[str, int] = defaultdict(int)
         self.book = X.ChunkSink(out, "bybit_book", X.pl_schema(X.BOOK_SCHEMA))
         self.trades = X.ChunkSink(out, "bybit_trades", X.pl_schema(X.TRADE_SCHEMA))
         self.clock_sink = X.ChunkSink(out, "bybit_clock", X.pl_schema(CLOCK_SCHEMA), flush_rows=100)
@@ -118,7 +137,8 @@ class Recorder:
         self.last_hb = time.time()
 
     def subscribe(self, ws: X.WebSocket) -> None:
-        args = [f"orderbook.1.{s}" for s in self.symbols] + [f"publicTrade.{s}" for s in self.symbols]
+        args = ([f"orderbook.1.{s}" for s in self.symbols] + [f"publicTrade.{s}" for s in self.symbols]
+                + [f"orderbook.50.{s}" for s in self.depth_symbols])
         for i in range(0, len(args), 10):
             ws.send_text(json.dumps({"op": "subscribe", "req_id": f"xt{i}", "args": args[i:i + 10]}))
 
@@ -129,7 +149,14 @@ class Recorder:
         except json.JSONDecodeError:
             return
         topic = msg.get("topic", "")
-        if topic.startswith("orderbook."):
+        if topic.startswith("orderbook.50."):
+            if self.depth is not None:
+                row = self.dstate.apply(recv, msg)
+                if row is not None:
+                    for r in self.conflate.offer(row):
+                        self.depth.add(r)
+                        self.n_depth[r[2]] += 1
+        elif topic.startswith("orderbook.1."):
             row = self.l1.apply(recv, msg)
             if row is not None:
                 self.book.add(row)
@@ -152,9 +179,19 @@ class Recorder:
         rates = " ".join(f"{s}:{self.n_book[s] / dt:.1f}/{self.n_trade[s] / dt:.1f}" for s in self.symbols)
         lag = f"lag recv-cts p50 {statistics.median(self.lag):.0f} ms" if self.lag else "lag n/a"
         log(f"hb book/trade per s {rates} | {lag} | reconnects {self.reconnects} | rows {self.book.written}+{self.trades.written}")
+        if self.depth is not None:
+            d = " ".join(f"{s}:{self.n_depth[s] / dt:.1f}" for s in self.depth_symbols)
+            log(f"hb depth top{self.depth_levels} rows per s {d} | rows {self.depth.written} | u_gaps {self.dstate.u_gaps}")
+            self.n_depth.clear()
+            self.depth.tick()
         self.n_book.clear()
         self.n_trade.clear()
         self.lag = []
+        flag = self.out / RESTART_FLAG
+        if flag.exists():                                        # clean restart request (the desk loop starts a new process)
+            flag.unlink(missing_ok=True)
+            log(f"restart requested ({flag.name}); stopping cleanly")
+            STOP["flag"] = True
         self.last_hb = now
         clk = self.clock.drain()
         for row in clk:
@@ -176,6 +213,7 @@ class Recorder:
                 self.subscribe(ws)
                 log(f"connected; {len(self.symbols)} symbols: {' '.join(self.symbols)}")
                 self.l1 = X.L1State()          # a new subscription starts with snapshots
+                self.dstate = X.DepthState(self.depth_levels)
                 last_msg, last_ping = time.time(), time.time()
                 while not STOP["flag"] and (self.until is None or time.time() < self.until):
                     raw = ws.recv()
@@ -184,6 +222,10 @@ class Recorder:
                         last_msg = now
                         backoff = 1.0
                         self.handle(raw)
+                    if self.depth is not None:
+                        for r in self.conflate.due(int(now * 1000)):
+                            self.depth.add(r)
+                            self.n_depth[r[2]] += 1
                     if now - last_ping >= 20:
                         ws.send_text('{"op":"ping"}')
                         last_ping = now
@@ -204,22 +246,34 @@ class Recorder:
         self.book.close()
         self.trades.close()
         self.clock_sink.close()
-        log(f"stopped cleanly; rows written book {self.book.written} trades {self.trades.written}")
+        if self.depth is not None:
+            for r in self.conflate.due(10**15):
+                self.depth.add(r)
+            self.depth.close()
+        log(f"stopped cleanly; rows written book {self.book.written} trades {self.trades.written}"
+            + (f" depth {self.depth.written}" if self.depth is not None else ""))
 
 
 def main(argv: list[str] | None = None) -> int:
+    global LOG
     ap = argparse.ArgumentParser(description="XT Bybit top-of-book + trades recorder (public websocket)")
     ap.add_argument("--symbols", nargs="+", default=X.bybit_symbols())
     ap.add_argument("--until", default=None, help="UTC end time, e.g. 2026-12-12T00:00:00Z")
     ap.add_argument("--out", default=str(X.XT_DIR / "live"))
+    ap.add_argument("--log", default=str(LOG), help="log file (smoke tests: a scratch path, not the desk log)")
     ap.add_argument("--trades-skip", nargs="*", default=[], help="symbols whose trades are counted but not stored")
+    ap.add_argument("--depth-symbols", nargs="*", default=list(X.TRADFI_PERPS),
+                    help="orderbook.50 depth stream for these (default: the TradFi perps); 'none' disables it")
+    ap.add_argument("--depth-levels", type=int, default=X.DEPTH_LEVELS, help="levels per side stored per depth row")
     a = ap.parse_args(argv)
+    LOG = Path(a.log)
     syms = X.refuse_spy([s.upper() for s in a.symbols])
     for sig in ("SIGINT", "SIGTERM", "SIGBREAK"):
         if hasattr(signal, sig):
             signal.signal(getattr(signal, sig), _stop)
     log(f"start pid {os.getpid()} until {a.until or 'forever'}")
-    Recorder(syms, Path(a.out), parse_until(a.until), frozenset(s.upper() for s in a.trades_skip)).run()
+    depth = [] if [s.lower() for s in a.depth_symbols] == ["none"] else X.refuse_spy([s.upper() for s in a.depth_symbols])
+    Recorder(syms, Path(a.out), parse_until(a.until), frozenset(s.upper() for s in a.trades_skip), depth, a.depth_levels).run()
     return 0
 
 

@@ -392,6 +392,122 @@ class L1State:
         return (recv_ts, int(msg.get("ts", 0)), int(msg.get("cts", msg.get("ts", 0))), sym, new[0], new[1], new[2], new[3], u, k)
 
 
+# ---- stage 2: Bybit depth (orderbook.50) for the TradFi perps only (BTC / ETH books are too heavy to store)
+
+TRADFI_PERPS = ("XAUUSDT", "XAUTUSDT", "XAGUSDT", "BZUSDT", "CLUSDT", "QQQUSDT", "SPXLUSDT")
+DEPTH_LEVELS = 10
+SIZES_USD = (1000, 5000, 20000)
+SIZE_TAGS = ("1k", "5k", "20k")
+CONFLATE_MS = 250
+
+
+def depth_schema(n: int = DEPTH_LEVELS) -> dict[str, str]:
+    """recv_ts, cts, symbol; the top n levels per side, wide: bp1..bpn / bs1..bsn (bids, best first), ap1..apn / as1..asn
+    (asks); slippage of the VWAP beyond the touch at 1k / 5k / 20k USD computed on the FULL 50-level book (sb* = selling
+    into the bids, sa* = buying from the asks, bp >= 0, NaN when the 50 levels hold less than the size); n_bid / n_ask =
+    levels held. Sizes and slippages are Float32 (storage); prices Float64."""
+    s = {"recv_ts": "Int64", "cts": "Int64", "symbol": "String"}
+    for side in ("b", "a"):
+        s |= {f"{side}p{i}": "Float64" for i in range(1, n + 1)}
+        s |= {f"{side}s{i}": "Float32" for i in range(1, n + 1)}
+    s |= {f"s{side}{t}": "Float32" for side in ("b", "a") for t in SIZE_TAGS}
+    s |= {"n_bid": "Int16", "n_ask": "Int16"}
+    return s
+
+
+def vwap_slippage_bp(levels: list[tuple[float, float]], size_usd: float) -> float:
+    """1e4 |ln(VWAP / touch)| of filling size_usd notional by walking `levels` (best first); NaN if they hold less."""
+    if not levels:
+        return math.nan
+    need, qty = float(size_usd), 0.0
+    for px, sz in levels:
+        take = min(sz, need / px)
+        qty += take
+        need -= take * px
+        if need <= 1e-9 * size_usd:
+            return abs(1e4 * math.log((size_usd / qty) / levels[0][0]))
+    return math.nan
+
+
+class DepthState:
+    """Full orderbook.50 book per symbol (snapshot resets, delta replaces a level, size 0 removes it). Returns a row (see
+    depth_schema) only when the top n levels or a size slippage (rounded to 0.01 bp) changed. Deltas before the first
+    snapshot of a symbol are ignored; update-id gaps are counted (a TCP stream should have none)."""
+
+    def __init__(self, n: int = DEPTH_LEVELS) -> None:
+        self.n = n
+        self.books: dict[str, tuple[dict[float, float], dict[float, float]]] = {}
+        self.last: dict[str, tuple] = {}
+        self.last_u: dict[str, int] = {}
+        self.u_gaps = 0
+        self.ignored = 0
+
+    def apply(self, recv_ts: int, msg: dict) -> tuple | None:
+        d = msg.get("data") or {}
+        sym = d.get("s") or msg.get("topic", "").split(".")[-1]
+        kind = msg.get("type", "")
+        u = int(d.get("u", -1))
+        if kind == "snapshot":
+            self.books[sym] = ({}, {})
+        elif sym not in self.books:
+            self.ignored += 1
+            return None
+        elif sym in self.last_u and u != self.last_u[sym] + 1:
+            self.u_gaps += 1
+        self.last_u[sym] = u
+        bids, asks = self.books[sym]
+        for side, levels in ((bids, d.get("b", ())), (asks, d.get("a", ()))):
+            for p, q in levels:
+                px, sz = float(p), float(q)
+                if sz == 0.0:
+                    side.pop(px, None)
+                else:
+                    side[px] = sz
+        n = self.n
+        fb = sorted(bids.items(), reverse=True)
+        fa = sorted(asks.items())
+        slip = tuple(round(vwap_slippage_bp(lv, S), 2) for lv in (fb, fa) for S in SIZES_USD)
+        key = (tuple(fb[:n]), tuple(fa[:n]), tuple(-1.0 if x != x else x for x in slip))
+        if kind != "snapshot" and self.last.get(sym) == key:
+            return None
+        self.last[sym] = key
+        pad = [None] * n
+
+        def cols(lv: list[tuple[float, float]]) -> list:
+            return ([x for x, _ in lv[:n]] + pad)[:n] + ([y for _, y in lv[:n]] + pad)[:n]
+
+        return (recv_ts, int(msg.get("cts", msg.get("ts", 0))), sym, *cols(fb), *cols(fa), *slip, len(fb), len(fa))
+
+
+class Conflator:
+    """At most one row per symbol per `ms`: a row arriving sooner than `ms` after the last written row of its symbol is held
+    and replaced by later ones; a held row is released by `due(now)` once the window has passed. A released row keeps its
+    own recv_ts, so it is the book state known at that time (point in time)."""
+
+    def __init__(self, ms: int = CONFLATE_MS) -> None:
+        self.ms = ms
+        self.last_w: dict[str, int] = {}
+        self.held: dict[str, tuple] = {}
+
+    def offer(self, row: tuple, sym_i: int = 2) -> list[tuple]:
+        sym, t = row[sym_i], int(row[0])
+        if t - self.last_w.get(sym, -10**18) >= self.ms:
+            self.held.pop(sym, None)
+            self.last_w[sym] = t
+            return [row]
+        self.held[sym] = row
+        return []
+
+    def due(self, now_ms: int) -> list[tuple]:
+        out = []
+        for sym, row in list(self.held.items()):
+            if now_ms - self.last_w.get(sym, 0) >= self.ms:
+                out.append(row)
+                self.last_w[sym] = int(row[0])
+                del self.held[sym]
+        return out
+
+
 def parse_trades(recv_ts: int, msg: dict) -> list[tuple]:
     ts = int(msg.get("ts", 0))
     out = []

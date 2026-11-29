@@ -5855,3 +5855,142 @@ hypotheses:
     prior: 0.1
     family: xt_cross
     status: proposed
+
+  # XT stage 2 (agent XT, 2026-11-29 ~06:20 UTC): depth- and volume-informed TradFi arbitrage between Bybit TradFi perps and
+  # BlackBull CFDs on cTrader. Registered BEFORE any look at forward TradFi data (the first CFD session of the registered sample
+  # opens Sun 2026-11-29 23:00 UTC; no TradFi cross-venue data of the sample exists yet). Diary "XT stage 2 design frozen".
+  # Everything not restated here is as in H-XT-1..8 (research/hypotheses_pending/XT.yaml): data, alignment, clocks, costs.
+  #
+  # Sample: the TradFi CFD sessions inside the registered H-XT sample, Sun 2026-11-29 23:00 .. Fri 2026-12-11 22:00 UTC (10
+  #   sessions; clean_holdout only). A pair-session qualifies with >= 4 h of common live seconds. Depth-based cells (H-XT-9, 10,
+  #   12, 14) use only sessions after the Bybit depth stream started (xt_bybit_l1.py orderbook.50, top 10 levels per side).
+  # Legs: arb (H-XT-9, 10, 14): XAUUSDT/XAUUSD, XAUTUSDT/XAUUSD, XAGUSDT/XAGUSD, QQQUSDT/QQQ-24, QQQUSDT/QQQ (regular hours),
+  #   BZUSDT/UKBRENT.F, BZUSDT/BRENT, CLUSDT/USOIL.F, CLUSDT/WTI. Lead-lag (H-XT-11, 12, 13) adds the proxies QQQUSDT vs NAS100 /
+  #   USTEC.F and SPXLUSDT vs US500 / SPX500 / US500.F. A leg with no live cTrader quote (unsubscribed / MCP down) is simply absent.
+  # Sizes S in {1k, 5k, 20k} USD notional.
+  # Bybit price at size S: VWAP of walking the recorded levels from the touch (asks to buy, bids to sell) until S is filled; if the
+  #   recorded levels hold less than S the cell is NOT executable at that instant (counted as no crossing, reported as a share).
+  # CFD price: the quoted bid / ask; the MCP shows no depth. ASSUMPTION (flagged in every table): the touch fills up to 1 lot
+  #   (lotSize x mid: XAUUSD 100 oz ~ USD 365k, XAGUSD 5000 oz, UKBRENT.F / USOIL.F 1000 bbl, BRENT / WTI 100 bbl ~ USD 9k,
+  #   QQQ / QQQ-24 1 share ~ USD 0.6k). Primary cells = (pair, S) with S <= 1 lot. Cells with S > 1 lot (BRENT / WTI at 20k, every
+  #   QQQ cell) are a sensitivity labelled "CFD fills S at the touch". Second sensitivity: every CFD fill 1 bp worse (last look /
+  #   slippage are unknown).
+  # Costs per fill: Bybit taker 2.75 bp (config/fees.yaml tradfi), CFD commission 0.3 bp (sensitivity 1.0); round trip = 2 + 2
+  #   fills. The crossing hurdle adds the trailing 60 min median of the size-S round-trip spread (Bybit VWAP_ask(S) / VWAP_bid(S)
+  #   spread + CFD spread, bp) as the expected exit cost, and funding for a 60 min hold pro rata. Persistence > L = 1.32 s
+  #   (2 x Bybit order/create p50); sensitivity 21.2 s.
+  # Basis level m(t): the trailing 60 min median of the pair's 1 s mid gap, point in time (as H-XT-8); the first 60 min of common
+  #   live time of each session are warm-up.
+  # Grid and states (all point in time, trailing windows only): 1 s grid; CFD quote age <= 5 s; Bybit book age <= 5 s (a
+  #   keep-alive 'r' row refreshes the age).
+  #   - Taker burst at second t: Bybit taker notional in (t-1 s, t] >= the 99th percentile of the 1 s taker notional of the
+  #     trailing 60 min (zero seconds included) and >= 2 trades; direction = sign(buy - sell notional). Events >= 5 s apart (the
+  #     first of a cluster).
+  #   - Imbalance jump: I5 = (bid - ask) / (bid + ask) notional on the top 5 levels; |I5(t) - I5(t-1 s)| >= max(0.2, trailing
+  #     60 min p99); direction = sign of the change; >= 5 s apart.
+  #   - Thin book: Bybit depth within 10 bp of the mid (both sides, USD) below the trailing 60 min 10th percentile.
+  #   - CFD response to an event at t: 1e4 ln(mid_cfd(t+h) / mid_cfd(t)) signed by the event direction, h in {1, 5, 30} s,
+  #     primary h = 5 s; plus the sign agreement of the first CFD quote change in (t, t+5 s].
+  #   - Placebo: the same statistic at random seconds of the same pair-session (uniform, excluding +-10 s around events, 5 x the
+  #     event count, seed 20261129).
+  # Inference: bootstrap over pair-sessions (clusters), B = 4000, seed 20261129, one-sided 5%. Holm across the cells named.
+  # Sampling caveat (every crossing and lead-lag statistic): polled cTrader quotes (20 req/s round robin) miss quote changes
+  #   that revert within the per-symbol poll interval, time-stamp CFD changes late by up to one interval, and understate
+  #   crossings shorter than the interval; sampled-quote crossing counts are lower bounds, a "none seen" is not a contradiction,
+  #   and CFD responses inside one poll interval are not read (sensitivity: drop CFD changes seen within one interval after the
+  #   event). cBot ticks, where the user runs research/xt/TickRecorder.cs, are primary when present.
+  H-XT-9:
+    title: "Depth-adjusted, basis-adjusted crossings at 1k / 5k / 20k survive all costs and outlast our round trip"
+    statement: "For at least one primary (arb pair, size S) cell, the basis-adjusted executable crossing at size S, y_S = max(1e4 ln(VWAP_bid_bybit(S) / ask_cfd) - m, 1e4 ln(bid_cfd / VWAP_ask_bybit(S)) + m), minus the size-S cost hurdle, is > 0 and persists > 1.32 s in at least 0.1% of common live seconds (mean over qualifying pair-sessions), with a median net crossing >= 1 bp."
+    rationale: "The user asks whether the Bybit TradFi perps and the BlackBull CFDs can be arbitraged at tick level with liquidity-aware sizing. Top-of-book crossings (H-XT-8) ignore that the Bybit TradFi books are thin; the crossing that matters is the one left after walking the book to a real size. The raw crossing x_S (without m) is reported next to it: for the premium pairs (17-22 bp, stage-1 minute bars) it is expected to be positive most of the time, which is a carried level, not an arbitrage."
+    test: "Per pair-session and cell: episodes of y_S net > 0 on the 1 s grid (start = first second crossed, end = first not crossed), durations, net bp, and the share of seconds where S was not executable within the recorded depth. f_d = seconds inside episodes longer than 1.32 s / common live seconds. Sensitivities: 21.2 s, 1.0 bp commission, CFD 1 bp worse, cells beyond 1 lot, raw x_S."
+    success: "Per primary cell: supports iff the mean of (f_d - 0.001) over qualifying pair-sessions is > 0 by a one-sided Wilcoxon signed-rank test at 5% (Holm across primary cells) AND the median net crossing >= 1 bp; contradicts iff f_d < 0.0001 in every qualifying pair-session of the cell; else inconclusive (cells with < 5 pair-sessions: insufficient sample). Hypothesis supported iff >= 1 primary cell supports; contradicted iff every primary cell with >= 5 pair-sessions contradicts. Sampled-quote counts are lower bounds."
+    prior: 0.08
+    family: xt_depth
+    status: proposed
+  H-XT-10:
+    title: "A depth-adjusted, latency-delayed convergence trade at 1k / 5k / 20k earns more than its costs"
+    statement: "Entering each H-XT-9 episode of a primary cell 1.32 s after it is first seen, at the then-current Bybit VWAP at size S and the CFD touch (long the cheap venue, short the rich one), and exiting when the gross basis-adjusted crossing has halved, after 60 min, or 5 min before the CFD session ends, at the then-current VWAP(S) and touch, earns a positive mean net P&L per episode (bp of notional, after 4 fills, commission, funding pro rata and the swap charge of H-XT-4 if the hold crosses 17:00 ET)."
+    rationale: "The arbitrage question proper: a crossing that disappears within our latency, or that does not converge after it is entered, or whose exit walks a thin book, is not an arbitrage. This is H-XT-4 with liquidity-aware entry and exit prices."
+    test: "Episode simulation per size on the H-XT-9 primary cells, one position per pair at a time; mean net bp per episode with the pair-session bootstrap 95% CI; sensitivities: 21.2 s delay, 1.0 bp commission, CFD 1 bp worse, full-close exit, cells beyond 1 lot."
+    success: "Supports iff for at least one size (Holm over the 3 sizes) there are >= 30 episodes pooled over primary cells AND the lower 95% bound of the mean net P&L is > 0; contradicts iff for every size with >= 30 episodes the upper 95% bound is < 0; else inconclusive (including < 30 episodes at every size)."
+    prior: 0.05
+    family: xt_depth
+    status: proposed
+  H-XT-11:
+    title: "Bybit taker-volume bursts lead the next CFD quote move"
+    statement: "Pooled over the TradFi legs (arb and proxy), the CFD's signed 5 s response to Bybit taker bursts exceeds the placebo response, and the first CFD quote change within 5 s has the burst's sign more than half the time."
+    rationale: "H-XT-2 expects the CFD (fed from the primary market) to lead on average; a concentrated burst of aggressive Bybit flow may still carry information the CFD has not priced yet, or it may be noise in a thin book that the CFD ignores. If bursts lead, the CFD quote is the stale leg at those moments, which is where a cross-venue trade would come from."
+    test: "Events and responses as defined in the header; observation = (burst, CFD leg); means and shares with the pair-session bootstrap; h = 1 s and 30 s, burst-size terciles, and thin vs normal book at the burst are reported descriptively (the 1 s horizon is not read where the poll interval exceeds 0.5 s)."
+    success: "Supports iff, with >= 100 events over >= 3 sessions, the lower 95% bound of (mean signed 5 s response - placebo mean) > 0 AND the lower 95% bound of the sign-agreement share > 0.5; contradicts iff the upper 95% bound of (response - placebo) < 0.25 bp (a tenth of the Bybit taker fee: no economically usable lead); else inconclusive."
+    prior: 0.4
+    family: xt_volume
+    status: proposed
+  H-XT-12:
+    title: "Bybit top-5 book-imbalance jumps lead the next CFD quote move"
+    statement: "Pooled over the TradFi legs, the CFD's signed 5 s response to Bybit top-5 imbalance jumps exceeds the placebo response, and the first CFD quote change within 5 s has the jump's sign more than half the time."
+    rationale: "Resting-liquidity changes (quotes pulled or added on one side) often precede trades and price moves in the same book; if they also precede the CFD, the Bybit book carries cross-venue information before any trade prints."
+    test: "As H-XT-11 with imbalance-jump events (header); reported also excluding jumps in seconds with a Bybit mid change (pure liquidity events)."
+    success: "As H-XT-11: supports iff >= 100 events over >= 3 sessions, lower bound of (response - placebo) > 0 AND lower bound of the agreement share > 0.5; contradicts iff the upper bound of (response - placebo) < 0.25 bp; else inconclusive."
+    prior: 0.3
+    family: xt_volume
+    status: proposed
+  H-XT-13:
+    title: "CFD quote moves lead the Bybit mid and Bybit taker flow"
+    statement: "After a CFD quote move (a recorded mid change with |change| >= max(0.5 bp, half the trailing 60 min median CFD spread)), the Bybit mid moves the same way over the next 5 s and Bybit signed taker notional over the next 5 s (scaled by the trailing 60 min mean 5 s taker notional) has the same sign, both beyond the placebo."
+    rationale: "The reverse channel: if Bybit traders or arbitrageurs react to the CFD (consistent with H-XT-2's registered CFD lead), the perp is the follower and a cross-venue trade would execute on Bybit after a CFD move, taking liquidity at the moment others do."
+    test: "Events = CFD mid changes as defined; responses signed by the CFD move; pair-session bootstrap; h = 1 s and 30 s descriptive; caveat: with sampled quotes the CFD move is seen up to one poll interval late, which biases toward finding that Bybit already moved (against this hypothesis)."
+    success: "Supports iff, with >= 100 events over >= 3 sessions, the lower 95% bounds of both (Bybit mid response - placebo) and (scaled signed taker flow - placebo) are > 0; contradicts iff both upper 95% bounds are < 0.25 bp and < 0.05 respectively; else inconclusive."
+    prior: 0.55
+    family: xt_volume
+    status: proposed
+  H-XT-14:
+    title: "Apparent crossings cluster in taker bursts and thin-book moments, where they are least executable"
+    statement: "Among seconds with an apparent top-of-book basis-adjusted crossing (gross y_L1 > 0: the gap deviates from m by more than both spreads), the share within +-5 s of a Bybit taker burst or in a thin-book state is larger than among all common live seconds (ratio R > 1), and the Bybit VWAP slippage at 5k (bp beyond the touch) is larger in those seconds than in all common live seconds."
+    rationale: "If crossings appear when aggressive flow hits a thin book, the price that looks crossed is the one least likely to be fillable, and top-of-book crossing counts overstate the opportunity; the depth-adjusted H-XT-9 / H-XT-10 then carry the answer."
+    test: "Per pair-session: R = share(state | crossing second) / share(state | all common seconds), and the difference in median 5k slippage; pooled over arb legs with the pair-session bootstrap; secondary: net crossings (H-XT-8 definition at L1) in place of gross."
+    success: "Supports iff, with >= 50 crossing episodes over >= 3 pair-sessions, the lower 95% bound of the pooled R > 1 AND the lower 95% bound of the slippage difference > 0; contradicts iff the upper 95% bound of R < 1; else inconclusive."
+    prior: 0.6
+    family: xt_depth
+    status: proposed
+  H-XT-15:
+    title: "The steady Bybit TradFi premium is a positive carry: funding received on the short perp exceeds the CFD swap paid on the long"
+    statement: "PENDING SWAP DATA (Open API keys in .env or user-supplied swap rates). For the premium pairs (XAUUSDT/XAUUSD, XAGUSDT/XAGUSD, QQQUSDT/QQQ-24), a position short the Bybit perp and long the CFD, held through the registered sample, has a positive mean daily net carry: Bybit funding received by the short (public funding history x notional) minus the CFD long swap (swapLong from the account's symbol terms, triple on the swapRollover3Days day), with the mark-to-market change of the gap reported separately."
+    rationale: "Stage 1 found the perps 17-22 bp over the CFDs every day with an IQR of 2-8 bp: a level, not a crossing. Such a level is a carry trade if funding pays the short more than the CFD charges the long; it is a cost if not. The MCP does not expose swap rates, so the test waits for them."
+    test: "Daily: funding received per USD (sum of the settled funding rates of the day; positive rate = shorts receive) minus the CFD long swap per USD per day; mean and pair-day bootstrap CI over the registered sample; the gap change (1e4 ln at the 21:00 UTC mids) per day reported next to it. Until swap data exist, only the funding half is reported, labelled descriptive."
+    success: "Only once swap rates are available: supports iff the mean daily net carry > 0 with the lower 95% bound > 0 pooled over the 3 pairs; contradicts iff the upper 95% bound < 0; else inconclusive. Without swap data by 2026-12-13 the verdict is 'not testable (no swap data)'."
+    prior: 0.35
+    family: xt_carry
+    status: proposed
+
+  # XT stage 2 addition (agent XT, 2026-11-29 ~06:25 UTC): the user supplied cTrader FIX API access (price / QUOTE session,
+  # read only; scripts/xt_ctrader_fix.py). Registered BEFORE any FIX data exists (the client has not logged on; the
+  # credentials are not set yet). These are re-runs of registered tests on a better data source, counted as additional
+  # trials in their parent families; the parents stay as registered (MCP sampled quotes / cBot ticks).
+  #
+  # FIX sample: the CFD sessions from the first session that starts after `xt_ctrader_fix.py --check` passes, through
+  #   Fri 2026-12-18 22:00 UTC (one week past the parent sample, so that >= 5 sessions are possible even if FIX starts late);
+  #   clean_holdout only. Data: FIX W / X messages (TRUE TICKS) with local recv_ts (the same clock as the Bybit recorder) and
+  #   the server SendingTime; the CFD depth from MarketDepth 0 where BlackBull serves it, else the touch with the 1-lot
+  #   assumption of H-XT-9. Bybit as in H-XT-9..14 (orderbook.1 + orderbook.50 top 10 + full-book VWAP at 1k / 5k / 20k).
+  # Everything else (grid, costs, persistence, basis level m, events, placebo, bootstrap, success rules) as in the parents.
+  # No sampling caveat applies to FIX ticks; lags are read on a 100 ms grid (-10 .. +10 s) and event responses at
+  # h in {0.25, 1, 5} s (primary 1 s).
+  H-XT-16:
+    title: "FIX true ticks with depth on both sides: crossings and the convergence trade (re-run of H-XT-3, 8, 9, 10)"
+    statement: "On the FIX sample, the crossing tests H-XT-3 (raw, L1), H-XT-8 (basis-adjusted, L1), H-XT-9 (basis-adjusted at 1k / 5k / 20k) and the convergence P&L test H-XT-10 hold with the CFD price at size S taken as the VWAP through the FIX CFD book (both sides depth-adjusted; where the CFD book has fewer levels than S needs the cell is not executable), each judged by its parent's success rule."
+    rationale: "The MCP leg is sampled and has no depth; FIX gives every CFD tick and, if served, the CFD book, which removes the sampling caveat and the 1-lot assumption, the two weakest points of the arbitrage answer."
+    test: "Parents' tests on the FIX sample; reported side by side with the MCP-sample results for the same sessions (agreement of episode counts and net bp). Holm within each parent's cells; the four re-runs are one additional family of trials."
+    success: "Each re-run gets its own verdict by its parent's rule on the FIX sample (supports / contradicts / inconclusive / insufficient sample); the hypothesis is supported iff the H-XT-10 re-run supports (the arbitrage proper), contradicted iff the H-XT-10 re-run contradicts, else as the H-XT-10 re-run."
+    prior: 0.05
+    family: xt_fix
+    status: proposed
+  H-XT-17:
+    title: "FIX true ticks: lead-lag and volume / liquidity-conditioned lead-lag (re-run of H-XT-2, 11, 12, 13) at 100 ms resolution"
+    statement: "On the FIX sample, H-XT-2 (Hayashi-Yoshida peak lag and Hasbrouck / Gonzalo-Granger shares), H-XT-11 (Bybit taker bursts lead the CFD), H-XT-12 (Bybit imbalance jumps lead the CFD) and H-XT-13 (CFD moves lead Bybit mid and taker flow) hold on FIX ticks with event responses at 0.25 / 1 / 5 s (primary 1 s) and, where the CFD book is served, CFD-side imbalance jumps added as a further trigger for H-XT-13; each judged by its parent's success rule."
+    rationale: "Sampled quotes cannot resolve leads shorter than the poll interval (0.1-0.8 s); FIX ticks can, which is the resolution at which a cross-venue lead would be tradeable."
+    test: "Parents' tests on the FIX sample with the stated horizons; side-by-side with the MCP-sample results for the same sessions."
+    success: "Each re-run gets its own verdict by its parent's rule; reported as four verdicts, no pooled verdict."
+    prior: 0.5
+    family: xt_fix
+    status: proposed
