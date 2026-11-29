@@ -1,0 +1,73 @@
+# LQ2 (agent LQ2, 2026-11-29): estimated liquidation heatmap for every liquid Bybit USDT crypto perp, version 2. Registered
+# before any calibration or validation (diary "LQ2 design frozen before results"). Research only: public endpoints, no orders.
+# Universe (as of the run): Bybit linear USDT perps with status Trading, symbolType not innovation and not TradFi (commodity,
+#   stock, etf and any other non-empty non-crypto type), 24h turnover >= USD 20M, SPYUSDT excluded. Per symbol: maintenance
+#   margin rate (mmr) of the lowest risk tier and maxLeverage from the public risk-limit endpoint.
+# Map model (src/ai_trader/research/lq2.py): every hourly rise of singleOpenInterest (one side) opens a long AND a short of that
+#   size at the hour's typical price (H+L+C)/3, spread over a leverage mix on the fixed grid G = {2, 5, 10, 20, 25, 50, 75, 100}x
+#   (weight above the symbol's maxLeverage is moved to maxLeverage); long liq = E (1 - 1/L + mmr), short liq = E (1 + 1/L - mmr);
+#   a lot is removed (liquidated) in the first later hour whose low (long) / high (short) trades through its liq price; an
+#   hourly fall of OI shrinks every open lot pro rata. Assumed mix (v1 baseline): 5x 10%, 10x 30%, 20x 25%, 25x 15%, 50x 15%,
+#   100x 5%. Modeled liquidation notional m(s, h, side) = sum over lots removed in hour h of coins x liq price; it is linear in
+#   the weights: m = sum_L w_L X_L(s, h, side). History: hourly klines, OI and account long/short ratio from the public REST
+#   API, 2026-05-01 .. now; the first 15 days are warm-up.
+# Recorded sample: data/lake/liquidations (Bybit allLiquidation via the desk collector, 104 subscribed symbols), 2026-11-08 ..
+#   2026-11-29, all clean_holdout (after research.knowledge_cutoff 2026-07-01; no llm_in_sample exists for recorded data, so
+#   H-LQ2-1..4 rest on the declared one-sided tests in clean_holdout alone). Coverage c(s, h) = 3 s candles of symbol s in
+#   flow_3s (linear) in hour h / 1200, capped at 1. A symbol-hour counts iff c >= 0.9 (primary; sensitivity c >= 0.5); the
+#   model mean is multiplied by c. Recorded notional y(s, h, side) = sum price x size, side 'long' = longs liquidated.
+# Time split (calibration vs validation, by time): FIT = 2026-11-08 00:00 .. 2026-11-20 00:00 UTC; TEST = 2026-11-20 00:00 ..
+#   the build time (2026-11-29). Nothing is fitted on TEST; TEST is read once per hypothesis.
+# Count model (all variants share it): mu(s, h, side) = c(s, h) * (k_s * m_w(s, h, side) + b_s), with per-symbol scale k_s >= 0
+#   and baseline b_s > 0 fitted on FIT for every variant separately; y and mu are divided by the symbol's mean FIT hourly
+#   recorded notional so symbols weigh alike. Loss = Tweedie deviance, power 1.5. Fit symbols ("calibrated"): in the universe
+#   and the collector set with >= 150 recorded liquidation events and >= 25 covered hours with any recorded liquidation in
+#   FIT; others are shown as "uncalibrated: assumed mix". The pooled mix w is fitted jointly over the calibrated symbols
+#   (softmax parameters, L-BFGS-B, start = assumed mix).
+# Decision rule for the page (registered now): the page uses the fitted mix (and k_s) for calibrated symbols only if H-LQ2-1 is
+#   "supports"; otherwise every symbol uses the assumed mix and the page says the calibration did not beat it.
+H-LQ2-1:
+  title: "A leverage mix calibrated on early recorded liquidations predicts later ones better than the assumed mix"
+  statement: "On TEST, pooled over calibrated symbols, sides and covered symbol-hours, the count model with the leverage mix w* fitted on FIT has a lower mean Tweedie (p = 1.5) deviance than the same count model with the assumed v1 mix (k_s, b_s refitted on FIT for each), AND the pooled Spearman rank correlation between modeled mean and recorded notional is higher for w* than for the assumed mix."
+  rationale: "The v1 mix is a guess. Liquidations recorded from Bybit's public stream are the only observable that the map's leverage assumption predicts; if a fitted mix does not beat the guess out of sample, the guess (or the whole OI-rise model) is no worse than the fit and the page should say so."
+  test: "Per TEST hour, the deviance difference summed over calibrated symbols and both sides (assumed minus fitted) -> Diebold-Mariano with Newey-West HAC (lag 24) and the Harvey-Leybourne-Newbold small-sample correction, one-sided (fitted better). Spearman pooled over all TEST symbol-hour-sides for both mixes and the per-symbol median; difference with a day-block bootstrap 95% CI (B = 2000, seed 20261129). Reported per symbol: TEST deviance ratio and Spearman for both mixes. Sensitivity: coverage >= 0.5."
+  success: "Supports iff the DM one-sided p < 0.05 AND the pooled Spearman difference (fitted minus assumed) > 0; contradicts iff the DM statistic is significant at 5% in the opposite direction (assumed better); else inconclusive."
+  prior: 0.5
+  family: lq2_calibration
+  status: proposed
+H-LQ2-2:
+  title: "The calibrated map predicts recorded liquidations better than the size of the move alone"
+  statement: "On TEST, the H-LQ2-1 count model with the fitted mix w* has a lower mean Tweedie deviance than a move-only model mu = c (a_s e(s, h, side) + b_s), where e = ln(open / low) for the long side and ln(high / open) for the short side (a_s, b_s fitted on FIT per symbol, same normalisation)."
+  rationale: "Any hour with a large move liquidates someone; a map that only restates the size of the move adds nothing. This is the honest benchmark for a liquidation map."
+  test: "As H-LQ2-1: per-hour pooled deviance differences, DM with NW HAC (lag 24) + HLN correction, one-sided (map better); Spearman of both reported."
+  success: "Supports iff the DM one-sided p < 0.05 (map better); contradicts iff the DM statistic is significant at 5% in the opposite direction (move-only better); else inconclusive."
+  prior: 0.35
+  family: lq2_calibration
+  status: proposed
+H-LQ2-3:
+  title: "A long/short asymmetry from the account long/short ratio improves the calibrated map"
+  statement: "Scaling each new lot by (2 buyRatio)^g on the long side and (2 sellRatio)^g on the short side (Bybit account-ratio, 1h, value at the lot's opening hour end), with g chosen on FIT from the grid {0, 0.5, 1, 2} (mix refitted for each g), lowers the TEST Tweedie deviance relative to g = 0 (symmetric, fitted mix)."
+  rationale: "When most accounts are long, the long side is held by more (smaller, retail, more levered) accounts, so a given price fall should liquidate more than the symmetric OI split implies."
+  test: "As H-LQ2-1: DM with NW HAC (lag 24) + HLN, one-sided (asymmetric better). If FIT selects g = 0 the hypothesis is recorded inconclusive (no variant to test). 4 grid values = 4 trials, reported."
+  success: "Supports iff the selected g > 0 AND DM one-sided p < 0.05; contradicts iff the selected g > 0 and the DM statistic is significant at 5% in the opposite direction; else inconclusive."
+  prior: 0.25
+  family: lq2_calibration
+  status: proposed
+H-LQ2-4:
+  title: "Hours in which price trades into a modeled cluster liquidate more than matched hours with the same move and no cluster"
+  statement: "For symbol-hours (covered, c >= 0.9, all universe symbols in the collector set) whose directional excursion from the open (down for the long side, up for the short side) trades through at least one 0.25% log-price bin of the map at the hour's start with notional >= T_s (T_s = 95th percentile of the symbol's positive bins within +-20% of price over all sample hours, map only, no recorded data), the recorded liquidation outcome ln(1 + y / c) (y in USD k, same side) exceeds that of a matched placebo: same symbol, same side, an hour whose excursion trades through no bin >= T_s, nearest in ln(excursion) within a caliper of 0.25 (with replacement)."
+  rationale: "If the map locates real resting liquidations, moving through a modeled cluster should force-close more than the same move elsewhere. Primary on the assumed (a priori) mix so the whole recorded sample can be used without leakage."
+  test: "Paired differences event - placebo; mean difference with a day-clustered bootstrap (B = 4000, seed 20261129), one-sided. Sample 2026-11-08 .. build time, clean_holdout. Excursions < 0.1% are dropped. Secondary (not the verdict): the same on TEST with the fitted mix; mean recorded USD ratio event / placebo."
+  success: "Supports iff the one-sided bootstrap p < 0.05 for mean difference > 0; contradicts iff the bootstrap 95% upper bound < 0; else inconclusive. Needs >= 30 matched events."
+  prior: 0.6
+  family: lq2_validation
+  status: proposed
+H-LQ2-5:
+  title: "Modeled liquidation clusters attract price (descriptive, expected null)"
+  statement: "At origins every 8 h (00, 08, 16 UTC) per universe symbol, levels (0.25% log bins at distance 0.25% .. 10% on either side of the origin close) that are clusters of the assumed-mix map (value in the top 5% of positive bins within +-20% at that origin) are touched within 24 h more often than non-cluster levels at the same vol-standardised distance z = |ln(level / close)| / (sigma_7d sqrt(24)) (sigma_7d = trailing 7-day sd of hourly log returns, point in time), i.e. the matched-null difference D = touch rate(cluster) - z-matched touch rate(non-cluster) is > 0."
+  rationale: "Traders say price 'hunts' liquidation clusters. Clusters in this model are, by construction, regions price has avoided since the positions opened, so momentum could push the other way. Reflection-principle touch probability 2 (1 - Phi(z)) is reported as a second, parametric null."
+  test: "z bins of width 0.25 on (0, 3]; D = sum over z bins of cluster-share-weighted (cluster rate - non-cluster rate); day-block bootstrap (B = 2000, seed 20261129), one-sided. Segments llm_in_sample (origins 2026-05-16 .. 2026-06-30) and clean_holdout (2026-07-01 .. build time - 24 h). Pooled over symbols per origin day (clustering by time)."
+  success: "Supports iff D > 0 with one-sided bootstrap p < 0.05 in clean_holdout AND D > 0 in llm_in_sample; contradicts iff the clean_holdout bootstrap 95% upper bound of D < 0 (clusters repel); else inconclusive. Registered expectation: inconclusive or contradicts."
+  prior: 0.15
+  family: lq2_validation
+  status: proposed
