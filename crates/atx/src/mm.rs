@@ -923,6 +923,39 @@ impl LiqProxy {
 
 // ---------------------------------------------------------------- run
 
+/// News / risk control files in `data/mm/control/`, written by `scripts/mm_news_guard.py` or by hand, read every tick:
+/// `STOP` winds the run down exactly as at the deadline (cancel every quote, close every position); `PAUSE` stops adding
+/// inventory on every symbol; `PAUSE_<SYMBOL>` on that symbol only. Exits and reduce-only orders keep working while paused.
+#[derive(Default, Debug, Clone, PartialEq)]
+pub struct Control {
+    pub stop: bool,
+    pub all: bool,
+    pub syms: HashSet<String>,
+}
+
+impl Control {
+    pub fn paused(&self, s: &str) -> bool {
+        self.all || self.syms.contains(s)
+    }
+}
+
+pub fn read_control(dir: &std::path::Path) -> Control {
+    let mut c = Control::default();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if n == "STOP" {
+                c.stop = true;
+            } else if n == "PAUSE" {
+                c.all = true;
+            } else if let Some(s) = n.strip_prefix("PAUSE_") {
+                c.syms.insert(s.to_uppercase());
+            }
+        }
+    }
+    c
+}
+
 pub async fn run(ctx: &Ctx, until: &str, config: Option<&str>, skip_busy: bool, adopt: bool, dry_run: bool, yes: bool) -> anyhow::Result<()> {
     let cfg_path = ctx.s.root.join(config.unwrap_or("config/mm.yaml"));
     let cfg: MmCfg = serde_yaml::from_str(&std::fs::read_to_string(&cfg_path).with_context(|| cfg_path.display().to_string())?).with_context(|| cfg_path.display().to_string())?;
@@ -1035,10 +1068,28 @@ pub async fn run(ctx: &Ctx, until: &str, config: Option<&str>, skip_busy: bool, 
     let mut guard_n = 0u64;
     let ctrl_c = tokio::signal::ctrl_c();
     tokio::pin!(ctrl_c);
+    let ctl_dir = ctx.s.abs(std::path::Path::new("data/mm/control"));
+    let _ = std::fs::create_dir_all(&ctl_dir);
+    if ctl_dir.join("STOP").exists() {
+        println!("control: removing a STOP file left from an earlier run");
+        let _ = std::fs::remove_file(ctl_dir.join("STOP"));
+    }
+    let mut ctl_prev = Control::default();
     let reason: &str = loop {
         let now = now_ms();
         if now >= deadline {
             break "deadline";
+        }
+        let ctl = read_control(&ctl_dir);
+        if ctl.stop {
+            break "stop_file";
+        }
+        if ctl != ctl_prev {
+            let mut ps: Vec<&String> = ctl.syms.iter().collect();
+            ps.sort();
+            println!("control: pause all {} | paused symbols {:?}", ctl.all, ps);
+            let _ = journal.write("snapshot", json!({"source": "atx mm", "event": "control", "pause_all": ctl.all, "paused": ps}));
+            ctl_prev = ctl.clone();
         }
         let exit_only = now >= deadline - cfg.exit_window_min * 60_000;
         let step: anyhow::Result<Option<&'static str>> = async {
@@ -1215,7 +1266,7 @@ pub async fn run(ctx: &Ctx, until: &str, config: Option<&str>, skip_busy: bool, 
                     pend_sell_usd: pend_sell_all - pend.get(s).map(|v| v.0).unwrap_or(0.0),
                     pend_buy_usd: pend_buy_all - pend.get(s).map(|v| v.1).unwrap_or(0.0),
                 };
-                let x = symbol_inputs(&cfg, s, &e, bid1, ask1, inv[s], others, exit_only, now_ms() < e.paused_until_ms || stale, guard);
+                let x = symbol_inputs(&cfg, s, &e, bid1, ask1, inv[s], others, exit_only, now_ms() < e.paused_until_ms || stale || ctl.paused(s), guard);
                 let (bid, ask) = target_quotes(&cfg, rule, &x, &e.levels);
                 // running totals: later symbols in this tick see the adding quotes just decided here
                 {
@@ -1460,6 +1511,23 @@ mod tests {
         c.max_long_usd = 2.0;
         let (b, _) = target_quotes(&c, &rule(), &inp(0.0, 0.0), &Levels::default());
         assert!(b.is_some());
+    }
+
+    #[test]
+    fn control_files_pause_and_stop() {
+        let d = std::env::temp_dir().join(format!("mm_ctl_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(read_control(&d), Control::default());
+        std::fs::write(d.join("PAUSE_wifusdt"), "").unwrap();
+        let c = read_control(&d);
+        assert!(c.paused("WIFUSDT") && !c.paused("BTCUSDT") && !c.stop && !c.all);
+        std::fs::write(d.join("PAUSE"), "").unwrap();
+        assert!(read_control(&d).paused("BTCUSDT"));
+        std::fs::write(d.join("STOP"), "").unwrap();
+        assert!(read_control(&d).stop);
+        assert!(!read_control(&d.join("missing")).stop, "a missing directory means no control");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
