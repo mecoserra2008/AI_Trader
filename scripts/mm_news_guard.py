@@ -96,10 +96,34 @@ def gates_triggers(st: dict, symbols: list[str]) -> None:
     jump = g.get("jump") or {}
     btc = jump.get("BTCUSDT") or {}
     if btc.get("elevated") and float(btc.get("ratio") or 0) >= BTC_ALL_RATIO:
-        add_pause(st, "ALL", f"BTC jump intensity x{float(btc['ratio']):.1f}", 20 * 60)
+        if "BTC jump intensity high" not in st["pauses"].get("ALL", {}):
+            log(f"BTC jump intensity x{float(btc['ratio']):.1f} (>= {BTC_ALL_RATIO}x)")
+        add_pause(st, "ALL", "BTC jump intensity high", 20 * 60)
     for s in symbols:
         if (jump.get(s) or {}).get("elevated"):
             add_pause(st, s, "jump gate elevated", 30 * 60)
+
+
+def on_battery() -> bool | None:
+    """True when Windows reports the AC line offline (GetSystemPowerStatus), None if unknown."""
+    try:
+        import ctypes
+
+        class SPS(ctypes.Structure):
+            _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte), ("BatteryLifePercent", ctypes.c_ubyte),
+                        ("SystemStatusFlag", ctypes.c_ubyte), ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+        s = SPS()
+        if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s)):
+            return None
+        return {0: True, 1: False}.get(s.ACLineStatus)
+    except Exception:
+        return None
+
+
+def power_triggers(st: dict) -> None:
+    # a PC on battery can hibernate at the critical level (2026-11-29 09:22-15:20 UTC): never add inventory on battery
+    if on_battery():
+        add_pause(st, "ALL", "PC on battery", 90)
 
 
 def tape_triggers(st: dict, symbols: list[str]) -> None:
@@ -182,6 +206,7 @@ def main() -> None:
     last_ann = 0.0
     while end is None or now_s() < end:
         try:
+            power_triggers(st)
             gates_triggers(st, symbols)
             tape_triggers(st, symbols)
             if now_s() - last_ann >= a.ann_every:

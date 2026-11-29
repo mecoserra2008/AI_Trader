@@ -1,63 +1,63 @@
-# BTC live network: bar 2026-11-29 07:00 UTC (line nn-20261129T07)
-as_of 2026-11-29T07:03:11Z, newest bar closed 07:00, close 59,437.1. Flags: rolling_day. Research only, no direction call.
+# BTC live network: bar 2026-11-29 22:00 UTC (line nn-20261129T22)
+as_of 2026-11-29T22:03:38Z, newest bar closed 22:00, close 59,481.1. Flags: rolling_day. Research only, no direction call.
 
-## Next hour [11-29T07:00 -> 11-29T08:00], % log return
-- PNN median -0.00, 80% [-0.36, +0.36], 90% [-0.52, +0.50], sigma 0.28%
-- ACI 80% [-0.36, +0.35] alpha_t 0.2150; 90% [-0.54, +0.53] alpha_t 0.0975; 95% [-0.66, +0.65] alpha_t 0.0538
-- H-NN10 vol (bar 07:00): ML 0.304% vs baseline 0.234% (ratio 1.30)
+## Next hour [11-29T22:00 -> 11-29T23:00], % log return
+- PNN median +0.04, 80% [-1.13, +1.12], 90% [-1.64, +1.59], sigma 0.88%
+- ACI 80% [-1.13, +1.13] alpha_t 0.2050; 90% [-1.76, +1.71] alpha_t 0.0850; 95% [-2.12, +2.07] alpha_t 0.0425
+- H-NN10 vol (bar 22:00): ML 0.798% vs baseline 0.948% (ratio 0.84)
 
-## Next 24h [11-29T07:00 -> 11-30T07:00], % log return
-- PNN median -0.17, 80% [-2.43, +2.79], 90% [-3.68, +3.86], sigma 2.04%
-- ACI 80% [-2.28, +2.64] alpha_t 0.2075; 90% [-4.04, +4.22] alpha_t 0.0929; 95% [-6.46, +6.64] alpha_t 0.0411
-- 24h net: rolling day, shift 7 h
+## Next 24h [11-29T22:00 -> 11-30T22:00], % log return
+- PNN median +0.08, 80% [-3.26, +3.82], 90% [-4.96, +5.10], sigma 2.76%
+- ACI 80% [-3.07, +3.63] alpha_t 0.2081; 90% [-5.28, +5.42] alpha_t 0.0932; 95% [-7.65, +7.79] alpha_t 0.0413
+- 24h net: rolling day, shift 22 h
 
-## v2.1 shadow (ACI gamma 0.02, issue alpha >= nominal/4, jump-cluster floor; cfg 2d4ba801a6363fe9; v21-20261129T07)
-- 1h: 80% [-0.33, +0.32]; 90% [-0.46, +0.44]; 95% [-0.58, +0.56]; alpha_t (unclipped) 80/90/95 0.2660/0.1455/0.0878; floor inactive
-- 24h: 80% [-2.28, +2.64]; 90% [-4.15, +4.33]; 95% [-6.56, +6.73]; alpha_t 0.2075/0.0904/0.0394
-- running coverage (issued, 72 / 168): 1h 80% 0.819/0.833, 90% 0.931/0.923, 95% 0.972/0.970 | 24h 80% 0.917/0.839, 90% 0.931/0.923, 95% 0.986/0.976
-- v1 vs v2 since 11-13T20:00 (same bars; v2 mostly replay): 1h n 200: cov80 0.785 vs 0.785, cov95 0.955 vs 0.960, band pinball 0.0775 vs 0.0769; 24h n 177: cov80 0.785 vs 0.797, cov95 0.927 vs 0.932, band pinball 0.4489 vs 0.4539
+## v2.1 shadow (ACI gamma 0.02, issue alpha >= nominal/4, jump-cluster floor; cfg 2d4ba801a6363fe9; v21-20261129T22)
+- 1h: 80% [-1.10, +1.10]; 90% [-1.80, +1.74]; 95% [-2.12, +2.07]; alpha_t (unclipped) 80/90/95 0.2260/0.0755/0.0428; floor inactive
+- 24h: 80% [-3.03, +3.59]; 90% [-5.31, +5.44]; 95% [-7.76, +7.90]; alpha_t 0.2100/0.0917/0.0400
+- running coverage (issued, 72 / 168): 1h 80% 0.778/0.816, 90% 0.875/0.911, 95% 0.931/0.958 | 24h 80% 1.000/0.917, 90% 1.000/0.970, 95% 1.000/0.994
+- v1 vs v2 since 11-13T20:00 (same bars; v2 mostly replay): 1h n 210: cov80 0.781 vs 0.781, cov95 0.952 vs 0.957, band pinball 0.0780 vs 0.0776; 24h n 192: cov80 0.802 vs 0.812, cov95 0.932 vs 0.938, band pinball 0.4302 vs 0.4351
 
-## Regime and players (information only, changes no forecast; as_of 2026-11-29T07:03Z)
+## Regime and players (information only, changes no forecast; as_of 2026-11-29T22:03Z)
 | | v0 cell | 24h px | funding (90d pct) | OI 24h / 72h | liq 4h long/short | liq 24h long/short | DVOL (90d pct) |
 |---|---|---|---|---|---|---|---|
-| BTC | R8 trend down | -0.5% | +0.0022% (p27) | +3.4% / +1.0% | 2k / 0.4M | 2.7M / 1.3M | 54.7 (p97) |
-| ETH | R8 trend down | -0.5% | -0.0005% (p19) | +2.5% / +5.6% | 7k / 0.2M | 1.7M / 0.6M | 66.4 (p96) |
-| SOL | R8 trend down | -0.9% | -0.0024% (p29) | +2.8% / +0.7% | 0k / 7k | 0.4M / 56k | no index |
-- Pattern: BTC long flush, funding normal, OI rebuilding after a drop while price fell (new shorts), short-liquidation burst (4h), implied vol high; ETH long flush, funding negative, OI rising into the drop (new shorts), short-liquidation burst (4h), implied vol high; SOL long flush, funding negative, OI rebuilding after a drop while price fell (new shorts), short-liquidation burst (4h)
-- Long/short accounts: BTC 0.73 long (1h), ETH 0.77 long (4h), SOL 0.79 long (4h)
+| BTC | R6 whipsaw | +0.4% | +0.0042% (p48) | +1.7% / +0.1% | 1.6M / 3.6M | 6.2M / 4.4M | 54.6 (p97) |
+| ETH | R6 whipsaw | -0.1% | +0.0025% (p41) | +2.2% / +6.3% | 0.4M / 0.7M | 5.1M / 1.2M | 67.1 (p97) |
+| SOL | R5 balanced range | +0.6% | +0.0076% (p75) | -1.8% / -0.2% | 0.2M / 0.2M | 1.0M / 0.3M | no index |
+- Pattern: BTC two-sided liquidations, funding normal, OI rebuilding after a drop, short-liquidation burst (4h), implied vol high; ETH long flush, funding normal, OI rising into the drop (new shorts), implied vol high; SOL long flush, funding normal, OI falling into the rise (short covering)
+- Long/short accounts: BTC 0.72 long (1h), ETH 0.78 long (4h), SOL 0.79 long (4h)
 
-## Cross-section v3 (context only, not a signal: R-XS-2/R-XS-3; xs3-20261129T07, 23/23 tokens)
-- 4h relative median vs EW basket, bp [80% ACI]: top AVAX -0 [-47, +47], XRP -0 [-57, +58], TRX -0 [-151, +149], AAVE -0 [-57, +56], ATOM -1 [-84, +83]
-- bottom FIL -3 [-87, +86], UNI -4 [-71, +71], BCH -7 [-97, +99], HYPE -9 [-101, +97], LINK -10 [-86, +90]
-- mostly low vol: rank corr with -lsig2 4h +0.66 / 24h +0.83; top 5 shared with the low-vol top 5: 2/5 (TRX, BNB, BTC, ETH, XRP)
-- BTC 1h |r|: v3 q50 0.16%, q90 0.42% (log-HAR-t q90 0.40%) vs v1 90% half-width 0.51% (ACI90 0.53%)
-- running (scored lines): 4h IC v3 +0.066 vs low-vol +0.036 (n 158); 24h IC v3 +0.126 vs low-vol +0.103 (n 138); 1h vol pinball v3/HAR 0.965 (n 161)
+## Cross-section v3 (context only, not a signal: R-XS-2/R-XS-3; xs3-20261129T22, 23/23 tokens)
+- 4h relative median vs EW basket, bp [80% ACI]: top XLM +0 [-69, +66], AVAX -1 [-67, +65], ADA -1 [-52, +51], DOT -1 [-73, +70], ETC -2 [-64, +61]
+- bottom NEAR -8 [-127, +123], ATOM -9 [-131, +124], FIL -9 [-127, +120], BCH -11 [-135, +140], HYPE -13 [-156, +154]
+- mostly low vol: rank corr with -lsig2 4h +0.40 / 24h +0.62; top 5 shared with the low-vol top 5: 1/5 (TRX, ETC, BNB, BTC, XRP)
+- BTC 1h |r|: v3 q50 0.38%, q90 1.01% (log-HAR-t q90 1.62%) vs v1 90% half-width 1.62% (ACI90 1.73%)
+- running (scored lines): 4h IC v3 +0.068 vs low-vol +0.041 (n 168); 24h IC v3 +0.109 vs low-vol +0.095 (n 153); 1h vol pinball v3/HAR 0.977 (n 171)
 - 24h ACI band under-covers (holdout 0.749 at 80%); the decision sessions do not read this block
 
-## Field card (btc_field_2026-11-13.json, regime R8)
-- 1h: 90% [-0.38, +0.39] med +0.00; touch +1/-1 0/1%, +2/-2 0/0%, +3/-3 0/0%; P(jump) 2%
-- 4h: 90% [-0.93, +0.99] med +0.03; touch +1/-1 8/8%, +2/-2 1/1%, +3/-3 0/0%; P(jump) 6%
-- 24h: 90% [-4.13, +4.04] med +0.27; touch +1/-1 67/60%, +2/-2 38/34%, +3/-3 19/19%; P(jump) 31%
-- variance drivers: s -0.59, x1 +0.29, x2 -0.10; jump drivers: m24*dir +0.03
+## Field card (btc_field_2026-11-13.json, regime R6)
+- 1h: 90% [-1.48, +1.53] med +0.01; touch +1/-1 28/26%, +2/-2 4/3%, +3/-3 1/1%; P(jump) 2%
+- 4h: 90% [-3.19, +3.41] med +0.09; touch +1/-1 60/57%, +2/-2 28/25%, +3/-3 12/11%; P(jump) 6%
+- 24h: 90% [-6.25, +6.50] med +0.36; touch +1/-1 78/75%, +2/-2 58/51%, +3/-3 40/34%; P(jump) 31%
+- variance drivers: s +1.28, L*s +0.11, x2 -0.10; jump drivers: m24*dir -0.00
 
 ## Latent (1h net, 4 dims)
-- z [-0.04, 0.58, 0.33, 0.07], predicted next [-0.01, 0.88, 0.34, 0.12]
-- last hour: model error 0.65 vs persistence 0.83 (latent sd); 168h R^2 gain +0.183
+- z [-1.08, 1.55, 0.94, 0.06], predicted next [-0.87, 1.22, 0.58, 0.12]
+- last hour: model error 1.53 vs persistence 1.59 (latent sd); 168h R^2 gain +0.200
 
 ## News
 - alt: wp_btc -8.06, wp_ind -6.14, wp_max -4.80, wp_edits +0.00, hn_story -0.14, hn_comment -0.65, fng -0.78, fng_chg +0.02
-- RSS items last 1h 0, 24h 11 (polling stale)
+- RSS items last 1h 1, 24h 9
 
 ## Running coverage (ACI, last 72 / 168 resolved)
-- 1h: 80% 0.833 / 0.851; 90% 0.958 / 0.929; 95% 0.986 / 0.970 (n 168)
-- 24h: 80% 0.917 / 0.827; 90% 0.931 / 0.917; 95% 0.972 / 0.970 (n 168)
+- 1h: 80% 0.792 / 0.833; 90% 0.903 / 0.917; 95% 0.944 / 0.958 (n 168)
+- 24h: 80% 1.000 / 0.905; 90% 1.000 / 0.964; 95% 1.000 / 0.988 (n 168)
 
 ## Scored this run
-- nn-20261128T07 24h: r -0.472% (z -0.21), in ACI80 True, pinball 0.2919
-- nn-20261129T06 1h: r -0.187% (z -0.67), in ACI80 True, pinball 0.0452
+- nn-20261128T22 24h: r +0.356% (z +0.18), in ACI80 True, pinball 0.2538
+- nn-20261129T21 1h: r -1.220% (z -2.12), in ACI80 False, pinball 0.3468
 
-## Alarms
-- none
+## Alarms (4)
+- coverage (band level/window cov): 24h 80%/72 1.000; 24h 80%/168 0.905; 24h 90%/72 1.000; 24h 90%/168 0.964
 
-## Changed vs previous line (nn-20261129T06)
-- 1h sigma 0.28 -> 0.28%; 24h sigma 1.94 -> 2.04%; 1h alpha80 0.2140 -> 0.2150; field 1h P(jump) 1.6 -> 1.6%
+## Changed vs previous line (nn-20261129T21)
+- 1h sigma 0.58 -> 0.88%; 24h sigma 2.90 -> 2.76%; 1h alpha80 0.2090 -> 0.2050; field 1h P(jump) 1.5 -> 1.5%
