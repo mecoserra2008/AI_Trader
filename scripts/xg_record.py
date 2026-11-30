@@ -164,6 +164,8 @@ def _strip(d: dict) -> dict:
 
 def ins_verdict(k: str, c: dict) -> tuple[str, str]:
     """llm_in_sample row: that segment's own registered one-sided test at 5% (no Holm; consistency rules do not apply)."""
+    if "ins" in c:  # stage-2 cells carry their own in-sample verdict
+        return c["ins"]
     det = c.get("metrics", {})
     hid = k.split(":")[0]
     try:
@@ -316,8 +318,9 @@ def main() -> int:
             record(hid, "clean_holdout", c["verdict"], json.loads(json.dumps(metrics, default=str)), note=c.get("note", ""), data=data)
             n += 1
             iv, iwhy = ins_verdict(k, c)
-            if (hid, cell or None, "llm_in_sample") not in done and not k.startswith(("H-XG-27", "H-XG-12", "H-XG-13", "H-XG-14", "H-XG-15", "H-XG-16")) or (
-                    k.startswith(("H-XG-12", "H-XG-13", "H-XG-14", "H-XG-15", "H-XG-16")) and c.get("has_ins")):
+            tick = k.startswith(("H-XG-12", "H-XG-13", "H-XG-14", "H-XG-15", "H-XG-16"))
+            want_ins = (c.get("has_ins") if tick else not k.startswith("H-XG-27"))
+            if (hid, cell or None, "llm_in_sample") not in done and want_ins:
                 record(hid, "llm_in_sample", iv, json.loads(json.dumps({"cell": cell or None, "family": c["family"], "summary": iwhy,
                                                                         "rule": "the segment's own one-sided test at 5%, no Holm"}, default=str)),
                        note="llm_in_sample row: consistency check only; the verdict is the clean_holdout row", data=data)

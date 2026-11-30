@@ -135,3 +135,32 @@ def test_cluster_bootstrap_and_holm():
 def test_segments():
     seg = xg.segment_of(np.array([ms("2026-06-30T23:59:00"), ms("2026-07-01T00:00:00"), ms("2026-11-29T23:00:00")]))
     assert seg.tolist() == ["llm_in_sample", "clean_holdout", "forward"]
+
+
+def _stage2():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import xg_stage2  # noqa: PLC0415
+    return xg_stage2
+
+
+def test_hy_peak_finds_a_planted_lead():
+    S = _stage2()
+    rng = np.random.default_rng(7)
+    ta = np.cumsum(rng.integers(50, 400, size=4000)).astype(np.int64)
+    pa = 3000 * np.exp(np.cumsum(rng.normal(0, 1e-4, size=len(ta))))
+    tb = ta + 500                                   # B copies A's price 500 ms later
+    num, sxx, syy = S.hy_parts(ta, pa, tb, pa.copy(), S.LAGS)
+    assert int(S.LAGS[int(np.argmax(num))]) == 500  # positive lag = A (XAUUSDT) first
+
+
+def test_vecm_information_share_favours_the_efficient_leg():
+    S = _stage2()
+    rng = np.random.default_rng(11)
+    n = 6000
+    m = np.cumsum(rng.normal(0, 1e-4, n))           # efficient price
+    p1 = m + rng.normal(0, 1e-6, n)                 # leg 1 = efficient price
+    p2 = np.concatenate([[0.0, 0.0], m[:-2]]) + rng.normal(0, 2e-5, n)  # leg 2 follows 2 steps late, noisier
+    r = S.vecm_is(p1, p2, maxlag=4)
+    assert r["is_mid"] > 0.8 and r["is_lo"] <= r["is_hi"]
