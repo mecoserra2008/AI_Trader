@@ -34,3 +34,6 @@ start daily_ops 'while true; do now=$(date -u +%s); next=$(( now/86400*86400 + 3
 # 20 req/s round robin). Registered forward sample 2026-11-29..12-12 (H-XT-1..8); the loops end 2026-12-14 01:00 UTC.
 start xt_bybit   'while [ $(date -u +%s) -lt 1797638400 ]; do .venv/Scripts/python.exe scripts/xt_bybit_l1.py --until 2026-12-19T00:00:00Z --trades-skip BTCUSDT ETHUSDT >/dev/null 2>>logs/xt_bybit_l1.err; sleep 10; done'
 start xt_ctrader 'while [ $(date -u +%s) -lt 1797210000 ]; do .venv/Scripts/python.exe scripts/xt_ctrader_quotes.py --rate 5 --until 2026-12-14T01:00:00Z >/dev/null 2>>logs/xt_ctrader_quotes.err; sleep 10; done'
+# XG gold-complex recorder (agent XG, 2026-11-30; data only, public Bybit linear websocket): PAXGUSDT + the four live XAUT dated
+# futures (orderbook.1, trades; orderbook.50 for the futures only). Forward quotes for H-XG-17..19 / s2. Ends 2026-12-19 00:00 UTC.
+start xg_rec     'while [ $(date -u +%s) -lt 1797638400 ]; do .venv/Scripts/python.exe scripts/xt_bybit_l1.py --symbols PAXGUSDT XAUTUSDT-04DEC26 XAUTUSDT-11DEC26 XAUTUSDT-18DEC26 XAUTUSDT-25DEC26 --depth-symbols XAUTUSDT-04DEC26 XAUTUSDT-11DEC26 XAUTUSDT-18DEC26 XAUTUSDT-25DEC26 --out data/research/xg/live --log logs/xg_rec.log --until 2026-12-19T00:00:00Z >/dev/null 2>>logs/xg_rec.err; sleep 10; done'

@@ -6191,3 +6191,312 @@ hypotheses:
     prior: 0.35
     family: ofx_forward
     status: proposed
+
+  # XG (agent XG, 2026-11-29 ~23:10 UTC): every trading opportunity in the Bybit gold complex. Research only: no orders, no
+  # private endpoints, public Bybit REST / websocket / public.bybit.com archives only. Registered BEFORE any look at the spread
+  # dynamics, at funding history beyond the 200-print summary in the brief, or at tonight's Sunday reopen (2026-11-29 23:00 UTC,
+  # recorded by the live recorder; it is the first forward observation of H-XG-8, 10, 11). Diary "XG design frozen".
+  # Known before registration (brief, one public snapshot 11-29 22:55 UTC, plus research/reports/xt_2026-11-28.md 4.3):
+  #   XAUTUSDT perp ~ -44 bp vs XAUUSDT perp, index-to-index ~ -34 bp; XAUT vs the XAUUSD CFD -33 bp USDT-corrected, drifting
+  #   -46 .. -22 bp by day (11-16..27); XAUUSDT +18.5 bp over the CFD, tight IQR; last-200-print funding means XAUUSDT +0.280,
+  #   XAUTUSDT +0.206 bp/print. Nothing else about the spread was looked at.
+  #
+  # Instruments (public instruments-info): XAUUSDT (TradFi commodity perp, index = spot gold, launched 2026-03-09), XAUTUSDT
+  #   (crypto perp on the Tether Gold token, 2025-04-03), PAXGUSDT (crypto perp, 2022-03-14), XAUTPERP / PAXGPERP (USDC perps,
+  #   2026-01-20/21), spot XAUTUSDT, the XAUTUSDT-DDMMMYY dated weekly futures (every one found, incl. delivered), XAGUSDT
+  #   (context only). Dropped, with reasons: GDXUSDT (gold-miners ETF: equity beta, not a gold price; 16 bp touch spread);
+  #   XAUT / PAXG redemption with the issuers (minimum sizes and KYC far outside the desk; no data); other venues' gold tokens
+  #   (outside the Bybit complex and the desk's venue).
+  # Spreads (all log ratios in bp, never differences): s1 = 1e4 ln(XAUTUSDT perp / XAUUSDT perp); s2 = 1e4 ln(PAXGUSDT /
+  #   XAUTUSDT); s3 = 1e4 ln(PAXGUSDT / XAUUSDT). Long the spread = long the numerator leg, short the denominator, equal USD
+  #   notionals at entry; P&L in bp of one leg's notional = 1e4 [ln(A_exit / A_entry) - ln(B_exit / B_entry)] x side.
+  #   Decomposition: s1 = I + pT - pX, I = 1e4 ln(XAUT index / XAU index), pT = 1e4 ln(XAUT perp / XAUT index), pX = 1e4
+  #   ln(XAU perp / XAU index); I is split further into the token discount in USD, 1e4 ln(XAUT index / USDCUSDT / XAU index),
+  #   and the USDT basis 1e4 ln(USDCUSDT) (Bybit spot USDCUSDT 1 m, USDC as the USD proxy).
+  # Data, history (REST, public): 1 m klines of last price, mark price, index price and premium index for the perps; 1 m spot
+  #   klines (XAUTUSDT, USDCUSDT); funding history since launch; open-interest history; dated futures 1 m klines, delivery
+  #   prices and instrument metadata. Minute price = the 1 m close. A minute is "fresh" for a leg if its turnover > 0; signals
+  #   need both legs fresh in the signal minute; positions are marked at the last close.
+  # Data, ticks (stage 2): public.bybit.com trades + ob200 quote archives for XAUUSDT and XAUTUSDT, reconstructed and compacted
+  #   with the scripts/xt_study.py hist code: clean_holdout window 2026-11-02 .. 11-27 (all days; 11-16..27 already on disk),
+  #   llm_in_sample window the 20 weekdays 2026-05-04 .. 05-29 (cut to the 10 weekdays 05-11 .. 05-22 if storage or time binds;
+  #   the realised day list is reported), plus the live recorder (data/research/xt/live, orderbook.1 / trades / orderbook.50)
+  #   from 2026-11-29 23:00 UTC as a further clean holdout. Tick verdicts use clean_holdout days; forward days are reported
+  #   separately and pooled only as a labelled sensitivity.
+  # Gold hours: the gold CFD / spot schedule in New York time: open Sun 18:00 ET .. Fri 17:00 ET with a daily break 17:00 ..
+  #   18:00 ET (UTC 22:00-23:00 in EST, 21:00-22:00 in EDT; US DST 2026-03-08 .. 11-01). A calendar-open minute in which the
+  #   XAUUSDT index-price kline has been unchanged for >= 30 consecutive minutes is treated as closed (holidays). "Session
+  #   minutes" = calendar-open and not flagged. Closures = the weekend (Fri 17:00 .. Sun 18:00 ET) and the daily break.
+  # Segments: llm_in_sample before 2026-07-01 00:00 UTC (research.knowledge_cutoff), clean_holdout on/after it up to 2026-11-29
+  #   23:00 UTC; verdicts on clean_holdout; "holds in-sample" = the llm_in_sample point estimate is on the registered side (not
+  #   necessarily significant), required for "supports". Forward (from 2026-11-29 23:00 UTC) is a further clean holdout,
+  #   recorded separately later. Signals are computed on the full history and P&L is split by the entry time's segment.
+  # Costs (bp of notional per fill): maker 2.0 on every Bybit perp and dated future (verified feeRate 0.0002 on our own fills;
+  #   sensitivity XAUUSDT maker 0.0 as in config/fees.yaml tradfi). Taker: XAUUSDT 2.75 (TradFi, the XT cost model); XAUTUSDT,
+  #   PAXGUSDT and the dated futures 5.5 (crypto class, VIP0; sensitivity 2.75); spot 10 per fill (VIP0; sensitivity 0 maker).
+  #   Plus the spread paid on taker fills (half the touch spread, from the 1 m data: 0.5 tick minimum) and funding at every
+  #   print a position is open over (actual settled rates; long pays a positive rate). Delivery fee on dated futures from
+  #   instruments-info (deliveryFeeRate; 0 if absent, and said so).
+  #   Round-trip hurdles of the spreads (maker entry both legs + taker exit both legs): s1 12.25, s2 15.0, s3 12.25 bp.
+  # Execution on 1 m data (maker-first, the user's preference): a signal at the close of minute t places limit orders on the
+  #   legs at the minute-t close prices; a buy fills if a later minute in t+1 .. t+5 trades strictly below the limit (low <
+  #   L), a sell if strictly above (high > L); a leg unfilled by t+5 is completed as taker at the t+5 close; if no leg fills
+  #   the signal is skipped and re-armed. Exits use the same 5-minute maker-first window with the taker fallback. Sensitivity:
+  #   all-taker at the t+1 close. On 1 m data this already waits longer than the 1.32 s round trip (XT registration;
+  #   sensitivity 2 x p90 = 21.2 s, used in the tick tests).
+  # Inference: Student-t / bootstrap. Trade P&L: day-clustered bootstrap (cluster = entry UTC date), B = 4000, seed 20261129,
+  #   one-sided p = (1 + #{boot mean <= 0}) / (B + 1). Time-series means: Newey-West (lags as stated). Stationarity: ADF + KPSS
+  #   together. Nothing is fitted on the data it is evaluated on: the rules' windows and thresholds are fixed here; H-XG-4 is the
+  #   only fitted rule (purged monthly walk-forward).
+  # Multiple testing: 34 tests in 10 families, Holm within each family at 5%:
+  #   xg_level 3 (H-XG-1; H-XG-21 x2), xg_mr 4 (H-XG-2, 4; H-XG-22 x2), xg_drivers 1 (H-XG-3), xg_carry 4 (H-XG-5, 6, 20, 23),
+  #   xg_print 3 (H-XG-7 x3 perps), xg_closed 4 (H-XG-8, 9, 10, 11), xg_tick 7 (H-XG-12, 13, 14, 15, 16 x3 sizes),
+  #   xg_dated 3 (H-XG-17, 18, 19), xg_usdc 2 (H-XG-24 x2), xg_event 3 (H-XG-25, 26, 27).
+  #   Benjamini-Hochberg over all 34 is reported as a sensitivity. A verdict cell is "supports" only if it survives Holm.
+  # Regime context (descriptive, no verdict): gold vol state = trailing 20-day realised vol of daily XAU index log returns
+  #   (XAUT index before 2026-03-09), terciles of the llm_in_sample distribution; results are also shown by vol tercile.
+  # Desk fit (reported, not tested): USDT perps only, $2 max loss per trade, $400 gross, 10x max, maker entries, 3 open
+  #   positions; a two-leg spread = two positions.
+  H-XG-1:
+    title: "s1 (XAUT perp / XAU perp) is stationary around a level within the week and reverts within hours"
+    statement: "On gold session minutes, s1 sampled every 5 minutes (last fresh 1 m close of each 5-minute bucket with both legs fresh) is stationary within each ISO week (ADF with constant, lags by AIC <= 24, rejects a unit root at 5% AND KPSS level, Newey-West bandwidth, does not reject at 5%) in more than half of the weeks, and its within-day AR(1) half-life (AR(1) on the 5-minute samples with day fixed effects, half-life = 5 ln 0.5 / ln phi minutes) is below 240 minutes."
+    rationale: "A mean-reversion trade on the token-vs-spot spread needs a level it returns to on a tradable horizon; a wandering spread is a basis you carry. Separating session and closed-gold hours keeps the stale-index weekends from faking reversion."
+    test: "Per ISO week with >= 2 session days: ADF + KPSS on the 5-minute session samples; share of passing weeks with an exact binomial test vs 0.5; pooled AR(1) phi with day fixed effects and a day-block bootstrap 95% CI for the half-life. Also reported (no verdict): the trend versions (ADF with trend, KPSS trend), the same on closed-gold minutes, weekly median / IQR of s1 and the week-to-week drift."
+    success: "Supports iff, in clean_holdout, the share of passing weeks is > 0.5 by a one-sided exact binomial test at 5% (Holm in xg_level) AND the half-life's upper 95% bound is < 240 min, with the llm_in_sample share > 0.5 and half-life < 240 min (points); contradicts iff the clean_holdout share is < 0.5 by the mirror test OR the half-life's lower 95% bound is > 1440 min; else inconclusive. Needs >= 8 weeks per segment."
+    prior: 0.4
+    family: xg_level
+    status: proposed
+  H-XG-2:
+    title: "A fixed z-score mean-reversion rule on s1 earns more than fees and funding (maker-first)"
+    statement: "On gold session minutes with both legs fresh, z(t) = (s1(t) - m(t)) / sd(t), with m and sd the mean and sd of s1 over the last 1440 valid session minutes up to t (>= 720 required). Enter when |z| >= 2 AND |s1 - m| >= 12.25 bp (the s1 round-trip hurdle): short the spread (sell XAUT, buy XAU) when z > 0, long when z < 0. Exit when s1 - m changes sign (the current trailing m) or after 1440 session minutes. One position at a time. Maker-first entries and exits with the taker fallback; funding paid / received at every print held over. The mean net P&L per trade is > 0."
+    rationale: "The user's question on XAUT vs XAU. If the spread has a level (H-XG-1), deviations beyond the hurdle should be paid for by reversion. Windows and thresholds are fixed here, not fitted."
+    test: "Event simulation on 1 m data as in the header; per trade: gross bp, fees, funding, net; day-clustered bootstrap of the mean net; split by entry segment. Sensitivities (no verdict): all-taker, z 1.5 / 2.5, window 240 / 4320, a z-stop at 4, 24/7 minutes, mark-price s1, XAUUSDT maker 0, XAUT taker 2.75."
+    success: "Supports iff, in clean_holdout, >= 20 trades AND the mean net per trade is > 0 by the one-sided bootstrap test at 5% after Holm in xg_mr, with the llm_in_sample mean net > 0; contradicts iff the clean_holdout one-sided bootstrap rejects mean net >= 0 at 5% (upper 95% bound < 0); else inconclusive (including < 20 trades)."
+    prior: 0.15
+    family: xg_mr
+    status: proposed
+  H-XG-3:
+    title: "The XAUT token's discount to spot gold, not the perps' premia, drives the day-to-day moves of s1"
+    statement: "With s1 = I + pT - pX (daily means of session minutes), the share of the variance of daily changes of s1 accounted for by daily changes of I, cov(dI, ds1) / var(ds1), is > 0.5."
+    rationale: "Tells which leg's economics the s1 level is about: a token discount (XAUT supply / redemption frictions, USDT basis) is slow and carry-like; perp premia are funding-driven and faster. The split decides whether s1 mean-reverts like a basis or wanders with the token's own market."
+    test: "Daily means over session minutes of s1, I, pT, pX (and the USD token discount and USDT basis parts of I where USDCUSDT exists); covariance shares of daily changes (they add up to 1); day-block bootstrap CI (block 5 days). Also reported: the same at 1 h and 1 week, and the level shares."
+    success: "Supports iff, in clean_holdout, the I share is > 0.5 by a one-sided block-bootstrap test at 5%, with the llm_in_sample share > 0.5; contradicts iff the clean_holdout share's upper 95% bound is < 0.5; else inconclusive. Needs >= 40 days per segment."
+    prior: 0.6
+    family: xg_drivers
+    status: proposed
+  H-XG-4:
+    title: "A walk-forward hour-of-day profile of s1 gives a profitable intraday spread trade"
+    statement: "Monthly purged walk-forward: for each test month, on all valid session data before it (expanding, the last day before the month purged), the mean of s1 minus its session-day mean is computed per New York hour of the gold session; the pair (h_a, h_b), h_a before h_b in the same session day, with the largest |profile(h_b) - profile(h_a)| is chosen; if that difference is >= 12.25 bp, in every session day of the test month the spread is entered at the start of h_a in the direction that profits from the profile and exited at the start of h_b (maker-first, taker fallback, funding as held). The mean net P&L per trade is > 0."
+    rationale: "Token and TradFi books are made by different players in different hours (Asia token flow vs London / New York gold); a stable intraday pattern would be a simple, low-turnover trade."
+    test: "Test months 2026-05 .. 2026-11 (first training window 2026-03-09 .. 04-30); trades simulated as in the header; day-clustered bootstrap; P&L split by the test month's segment (May-June llm_in_sample, July-November clean_holdout)."
+    success: "Supports iff, in clean_holdout, >= 20 trades AND the mean net per trade is > 0 by the one-sided bootstrap test at 5% after Holm in xg_mr, with the llm_in_sample mean net > 0 (if traded); contradicts iff the clean_holdout upper 95% bound is < 0; else inconclusive (including no month passing the 12.25 bp filter)."
+    prior: 0.1
+    family: xg_mr
+    status: proposed
+  H-XG-5:
+    title: "The sign of the XAU - XAUT funding differential persists, so receiving it is a positive carry"
+    statement: "At each common 4h print tau, df(tau) = fX(tau) - fT(tau) in bp (settled rates of XAUUSDT and XAUTUSDT). The point-in-time direction d(tau) = sign(mean df over the 42 prints before tau) (d = +1: short XAU, long XAUT). The carry c(tau) = d(tau) df(tau) has a positive mean."
+    rationale: "The funding difference is the carry of the delta-neutral gold spread. It is only harvestable if its sign is predictable from the past; the persistence of the sign is the question."
+    test: "Print series since 2026-03-09 (both perps); mean c with a Newey-West t (lag 42), one-sided; also reported: mean df and its annualisation (x 6 x 365), P(sign df(tau) = sign df(tau-1)), AR(1) of df, the share of prints at each cap, and the per-perp mean funding; same for PAXGUSDT vs XAUTUSDT in H-XG-23."
+    success: "Supports iff, in clean_holdout, mean c > 0 by the one-sided Newey-West t test at 5% after Holm in xg_carry, with the llm_in_sample mean c > 0; contradicts iff the clean_holdout mean c < 0 by the mirror test; else inconclusive."
+    prior: 0.5
+    family: xg_carry
+    status: proposed
+  H-XG-6:
+    title: "Holding the s1 spread in the funding-receiving direction earns carry net of spread drift and costs"
+    statement: "Position d set at each Monday 00:00 UTC print from the trailing 42-print mean of df (as H-XG-5) and held through the week; entries, flips and exits at that time maker-first on 1 m data with the taker fallback; daily P&L = funding received - paid + the mark-to-market of both legs - fees on trade days. The mean daily net P&L is > 0."
+    rationale: "Carry alone (H-XG-5) is not a trade: the spread drifts by tens of bp. This is the honest carry trade."
+    test: "Daily P&L series (bp of one leg's notional) from the first Monday with 42 prints of history; Newey-West t (lag 5 days), one-sided; annualised mean and Sharpe reported; carry and drift components split; by vol tercile."
+    success: "Supports iff, in clean_holdout, the mean daily net P&L > 0 by the one-sided Newey-West t test at 5% after Holm in xg_carry, with the llm_in_sample mean > 0; contradicts iff the clean_holdout mean < 0 by the mirror test; else inconclusive."
+    prior: 0.15
+    family: xg_carry
+    status: proposed
+  H-XG-7:
+    title: "Each gold perp's premium to its index moves against the paying side into a funding print"
+    statement: "For k in {XAUUSDT, XAUTUSDT, PAXGUSDT} and each print tau: sigma(tau) = sign of the mean premium-index kline close over (tau - 4 h, tau - 30 min] (point-in-time sign of the funding the longs will pay); pk = 1e4 ln(perp close / index close); y(tau) = sigma(tau) [pk(tau - 1 min) - pk(tau - 31 min)]. The mean of y is < 0 (the paying side unwinds before the print)."
+    rationale: "Pre-print positioning: if payers leave before the print the premium compresses, which would set the timing of spread entries and exits around prints; it is a trade only if the move is larger than a round trip, which is reported."
+    test: "One-sided Newey-West t (lag 6) per perp over prints since launch; Holm over the 3 perps; the post-print window sigma [pk(tau + 30) - pk(tau)] and the magnitude vs the 8 bp maker round trip are reported (no verdict)."
+    success: "Per perp: supports iff, in clean_holdout, mean y < 0 by the one-sided Newey-West t test at 5% after Holm in xg_print, with the llm_in_sample mean < 0; contradicts iff the clean_holdout mean > 0 by the mirror test; else inconclusive."
+    prior: 0.35
+    family: xg_print
+    status: proposed
+  H-XG-8:
+    title: "XAUT's weekend move predicts the XAUUSDT index's gap at the gold reopen"
+    statement: "For each weekend, r_T = 1e4 ln(XAUT perp close in the minute before the Sunday 18:00 ET reopen / XAUT perp close in the last session minute before Friday 17:00 ET) and g = 1e4 ln(XAU index close at reopen + 5 min / XAU index close in the last Friday session minute). In g = a + b r_T, the slope b > 0.5 and R^2 >= 0.5."
+    rationale: "The XAUT token trades 24/7 while spot gold, and so the XAUUSDT index, is shut; if weekend token flow prices weekend gold news, the index gap is predictable on Sunday."
+    test: "OLS with HC3 SEs over weekends since 2026-03-09 (index klines exist from then), per segment; also reported: the XAUT index as the predictor, the XAUUSDT perp's own weekend return as the predictor, and the first forward weekend (2026-11-29) as an out-of-sample point."
+    success: "Supports iff, in clean_holdout, b > 0.5 by the one-sided t test at 5% after Holm in xg_closed AND R^2 >= 0.5, with the llm_in_sample b > 0.5; contradicts iff the clean_holdout upper one-sided 95% bound of b is < 0.5; else inconclusive. Needs >= 8 weekends per segment."
+    prior: 0.55
+    family: xg_closed
+    status: proposed
+  H-XG-9:
+    title: "XAUT's move in the daily gold break predicts the index's move at the 18:00 ET reopen"
+    statement: "As H-XG-8 for each Monday-Thursday daily break (17:00 .. 18:00 ET): r_T over the break and g = 1e4 ln(XAU index at 18:05 ET / XAU index at the last minute before 17:00 ET); slope b > 0.5 and R^2 >= 0.5."
+    rationale: "The same mechanism on the daily one-hour closure, with many more observations but smaller moves."
+    test: "OLS with HC3 SEs over daily breaks since 2026-03-09, per segment."
+    success: "Supports iff, in clean_holdout, b > 0.5 by the one-sided t test at 5% after Holm in xg_closed AND R^2 >= 0.5, with the llm_in_sample b > 0.5; contradicts iff the clean_holdout upper one-sided 95% bound of b is < 0.5; else inconclusive. Needs >= 30 breaks per segment."
+    prior: 0.35
+    family: xg_closed
+    status: proposed
+  H-XG-10:
+    title: "At the gold reopen the stale XAUUSDT index jumps to the perp, not the perp to the index"
+    statement: "For each weekend: pX(t) = 1e4 ln(XAU perp / XAU index); d(t) = pX(t) - pbar, with pbar the median pX over the last 60 session minutes before the Friday close; t0 = the minute before the reopen. Over [t0, t0 + 30 min], on weekends with |d(t0)| >= 5 bp, the share of the closing that comes from the index, the ratio of sums sum sign(d0) dln(index) / sum sign(d0) (dln(index) - dln(perp)), is > 0.5, and |d(t0 + 30)| <= |d(t0)| / 2 in more than half of those weekends."
+    rationale: "If the XAUUSDT perp keeps trading through the weekend on token / crypto flow while its index is stale, it is the perp that carries the weekend price; then the reopen is the index catching up, not a convergence trade on the perp."
+    test: "Weekend-cluster bootstrap of the ratio of sums (B = 4000, seed 20261129); exact binomial for the halving share; daily breaks reported as a secondary cell (no verdict); the 2026-11-29 reopen as the first forward point."
+    success: "Supports iff, in clean_holdout, the ratio is > 0.5 by the one-sided bootstrap test at 5% after Holm in xg_closed AND the halving share > 0.5 by the one-sided binomial test at 5%, with both > 0.5 in llm_in_sample (points); contradicts iff the clean_holdout ratio's upper 95% bound is < 0.5; else inconclusive. Needs >= 8 qualifying weekends per segment."
+    prior: 0.6
+    family: xg_closed
+    status: proposed
+  H-XG-11:
+    title: "A Sunday pre-reopen s1 trade against the weekend dislocation pays after costs"
+    statement: "At 17:50 ET on Sunday, D = s1(t) - s1_ref with s1_ref = the median s1 over the last 60 session minutes before the Friday close. If |D| >= 12.25 bp, enter the spread against D (maker-first until 17:55 ET, taker fallback at 17:55 ET), exit at 19:00 ET (maker-first, taker fallback), funding as held. The mean net P&L per trade is > 0."
+    rationale: "If one leg (the XAU perp anchored to a stale index) lags the weekend move of the other, s1 dislocates over the weekend and closes when gold reopens."
+    test: "Trades over weekends per segment; weekend-cluster bootstrap; the daily-break analogue (16:50 -> 18:50 ET logic shifted to the break) reported as a sensitivity; the 2026-11-29 reopen as the first forward point."
+    success: "Supports iff, in clean_holdout, >= 8 trades AND the mean net > 0 by the one-sided bootstrap test at 5% after Holm in xg_closed, with the llm_in_sample mean net > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive (including too few weekends with |D| >= 12.25 bp)."
+    prior: 0.2
+    family: xg_closed
+    status: proposed
+  H-XG-12:
+    title: "In gold session hours the XAUUSDT perp leads the XAUTUSDT perp at the tick level"
+    statement: "On the tick windows, in session hours: the Hayashi-Yoshida cross-correlation of log-mid changes (top-of-book change times; lag grid -10 .. +10 s in 100 ms steps, positive = XAU first) peaks at a positive lag, and the Hasbrouck information share of XAUUSDT (midpoint of the bounds; VECM on 1 s mids, cointegrating vector [1, -1], lags by BIC <= 10) is > 0.5."
+    rationale: "XAUUSDT has the larger turnover and an index from spot gold; XAUT is a token perp whose makers may hedge on XAUUSDT or spot gold. Which leg leads decides where to quote and what to watch."
+    test: "Per session-day; peak lag and IS with day-block bootstrap 95% CIs; closed-gold hours reported separately; exchange timestamps for the archives, local recv_ts for the forward recorder (one clock)."
+    success: "Supports iff, in clean_holdout, the pooled peak-lag CI excludes 0 on the positive side AND the IS-midpoint CI excludes 0.5 on the upper side (one-sided 5%, Holm in xg_tick), with both point estimates on the same side in llm_in_sample; contradicts iff either CI is on the opposite side; else inconclusive."
+    prior: 0.6
+    family: xg_tick
+    status: proposed
+  H-XG-13:
+    title: "The lead is exploitable after our latency: a taker trade on the lagging leg pays"
+    statement: "Leader = the leg with the larger llm_in_sample IS midpoint (XAUUSDT if unresolved). On the 1 s session grid, when |r_leader(t - 5 s, t]| >= 3 bp, take the lagging leg in the direction of the leader's move at the touch at t + 1.32 s and exit at the touch 30 s later (non-overlapping events). The mean net P&L per event (minus the lagger's taker round trip and half-spreads) is > 0."
+    rationale: "A lead shorter than our 1.32 s round trip is not ours to trade; this is the latency-honest version."
+    test: "Event simulation per session-day; day-clustered bootstrap. Sensitivities (no verdict): 21.2 s delay, 2 / 5 bp triggers, 5 / 60 s holds, maker exit."
+    success: "Supports iff, in clean_holdout, >= 30 events AND the mean net > 0 by the one-sided bootstrap test at 5% after Holm in xg_tick, with the llm_in_sample mean net > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.08
+    family: xg_tick
+    status: proposed
+  H-XG-14:
+    title: "Passive quotes on the lagging leg, skewed toward the leader's move, have positive markouts after fees"
+    statement: "When |r_leader(t - 1 s, t]| >= 1 bp, a passive order of $1k is placed on the lagging leg at t + 1.32 s at the touch on the side of the leader's move (leader up -> bid), cancelled after 10 s. Fill model (conservative, primary): filled when a trade prints strictly through the price, or when traded volume at the price after posting exceeds the displayed queue at posting plus our size. Markout at h = side x 1e4 ln(lagger mid(t_fill + h) / fill price); net_5 = markout at 5 s - 4.0 bp (maker in and out). The mean net_5 is > 0."
+    rationale: "Quoting where the price is about to go collects the spread without paying the taker fee; the ob200 replay (H-MMR1) found 1 s adverse selection larger than the spread near the touch for crypto, so it has to be measured, not assumed."
+    test: "Trade + book replay on the tick windows; markouts at 1 / 5 / 30 / 60 s; day-clustered bootstrap; the optimistic fill model (any trade at the price) as a sensitivity."
+    success: "Supports iff, in clean_holdout, >= 100 conservative fills AND the mean net_5 > 0 by the one-sided bootstrap test at 5% after Holm in xg_tick, with the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.05
+    family: xg_tick
+    status: proposed
+  H-XG-15:
+    title: "Executable s1 crossings beyond all-taker costs occur and outlast our round trip"
+    statement: "On the 1 s session grid: s_sell = 1e4 ln(XAUT bid / XAU ask), s_buy = 1e4 ln(XAUT ask / XAU bid); m(t) = the trailing median of mid s1 over (t - 60 min, t - 1 s]; x = max(s_sell - m, m - s_buy) - 16.5 bp (all-taker round trip of both legs, exit at the touch). Episodes with x > 0 lasting longer than 1.32 s cover at least 0.1% of session seconds on the mean over days, with a median net crossing of at least 1 bp."
+    rationale: "The pure arbitrage view: an executable dislocation larger than every cost that lasts longer than our latency."
+    test: "Per session-day f_d = seconds inside episodes longer than 1.32 s / session seconds; Wilcoxon signed-rank on f_d - 0.001; sensitivities: 21.2 s persistence, the maker-exit hurdle 12.25 bp, closed hours."
+    success: "Supports iff, in clean_holdout, mean (f_d - 0.001) > 0 by the one-sided Wilcoxon test at 5% after Holm in xg_tick AND the median net crossing >= 1 bp, with the llm_in_sample mean f_d > 0.001; contradicts iff f_d < 0.0001 on every clean_holdout day; else inconclusive."
+    prior: 0.1
+    family: xg_tick
+    status: proposed
+  H-XG-16:
+    title: "Entering s1 crossings after our latency at $1k / $5k / $20k and riding the convergence pays"
+    statement: "For each H-XG-15 episode (crossing computed at size S from the book), enter 1.32 s after it is first seen at the size-S VWAP of both legs (taker), exit when mid s1 crosses the entry-time m or after 60 min (maker-first at the touch with a 60 s window, else taker at the size-S VWAP), funding as held. For at least one S in {1k, 5k, 20k}, the mean net P&L per episode is > 0."
+    rationale: "The tradable test of the arbitrage at the desk's sizes; sizes walk the book (ob200 reconstruction for the archives, orderbook.50 for the forward recorder)."
+    test: "Episode simulation per size; day-clustered bootstrap; sensitivities: 21.2 s delay, maker-exit hurdle, exit at a full close."
+    success: "Per size: supports iff, in clean_holdout, >= 30 episodes AND the mean net > 0 by the one-sided bootstrap test at 5% after Holm in xg_tick (3 sizes counted), with the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.05
+    family: xg_tick
+    status: proposed
+  H-XG-17:
+    title: "XAUT dated futures held to delivery against the perp earn their basis net of funding and costs"
+    statement: "For every XAUTUSDT dated future: at each daily 08:00 UTC observation from 24 h after listing to 24 h before delivery, b = 1e4 ln(F / XAUT perp) and E = (prints remaining to delivery) x (mean XAUT funding over the 42 prints before); x = b - E. If x > h17 short F / long perp, if x < -h17 long F / short perp (first trigger per contract), with h17 = 2 x 2.0 (maker entry) + 5.5 (perp taker exit) + the delivery fee in bp; hold to delivery: F settles at the delivery price, the perp is closed at the delivery minute (taker). Funding on the perp leg as held. The mean net P&L per trade is > 0."
+    rationale: "Convergence at delivery is contractual, so a basis larger than costs plus the expected funding is close to a true arbitrage; the residual risks are the realised funding and the perp's own premium at delivery."
+    test: "Trades per contract; bootstrap clustered by delivery date; also reported for every contract: the annualised basis vs the annualised expected and realised funding over its life, and the realised convergence."
+    success: "Supports iff, in clean_holdout, >= 10 trades AND the mean net > 0 by the one-sided bootstrap test at 5% after Holm in xg_dated, with the llm_in_sample mean > 0 if any llm_in_sample contract traded; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.3
+    family: xg_dated
+    status: proposed
+  H-XG-18:
+    title: "Calendar spreads between adjacent XAUT weekly futures, held to the near delivery, pay"
+    statement: "For adjacent expiries F1 < F2, at each daily 08:00 UTC observation (both listed, >= 24 h to F1's delivery), c = 1e4 ln(F2 / F1) and E = (prints between the two deliveries) x (mean XAUT funding over the 42 prints before). If c - E > h18 short F2 / long F1, if < -h18 long F2 / short F1 (first trigger per pair), h18 = 2 x 2.0 + 5.5 + the delivery fee; hold until F1 delivers, closing F2 at that minute (taker). The mean net P&L per trade is > 0."
+    rationale: "The forward carry between two weeks should equal the expected funding of that week; deviations larger than costs are a relative-value trade that does not need the perp."
+    test: "As H-XG-17."
+    success: "Supports iff, in clean_holdout, >= 10 trades AND the mean net > 0 by the one-sided bootstrap test at 5% after Holm in xg_dated, with the llm_in_sample mean > 0 if traded; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.15
+    family: xg_dated
+    status: proposed
+  H-XG-19:
+    title: "Spot XAUT against a dated future, held to delivery, earns the basis after spot fees (context: spot is outside the desk)"
+    statement: "At each daily 08:00 UTC observation, bs = 1e4 ln(F / spot XAUT). If bs > h19 = 10 (spot buy) + 2.0 (F maker) + the delivery fee + 10 (spot sale at delivery), buy spot / short F (first trigger per contract), hold to delivery and sell spot at the delivery minute. If spot margin trading exists, the reverse (short spot / long F) when bs < -h19. The mean net P&L per trade is > 0."
+    rationale: "The textbook cash-and-carry with no funding risk; spot fees are the obstacle."
+    test: "As H-XG-17; the spot instrument's marginTrading flag decides whether the reverse leg is tested."
+    success: "Supports iff, in clean_holdout, >= 10 trades AND the mean net > 0 by the one-sided bootstrap test at 5% after Holm in xg_dated; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.15
+    family: xg_dated
+    status: proposed
+  H-XG-20:
+    title: "Long spot XAUT / short XAUT perp collects funding net of basis moves and costs"
+    statement: "Hold long spot XAUTUSDT / short the XAUTUSDT perp, equal notionals, rolled at each calendar month start (exit and re-entry at 00:00 UTC on the 1st: spot taker 10 bp, perp maker 2.0 bp per fill, i.e. 24 bp per month). Daily P&L = funding received on the short perp + the mark-to-market of both legs - the amortised costs. The mean daily net P&L is > 0."
+    rationale: "The classic perp cash-and-carry. Short spot needs margin, so only the long-spot direction is generally available."
+    test: "Daily P&L since the later of the spot listing and 2025-04-03; Newey-West t (lag 5), one-sided; annualised; carry vs basis split."
+    success: "Supports iff, in clean_holdout, the mean daily net > 0 by the one-sided Newey-West t test at 5% after Holm in xg_carry, with the llm_in_sample mean > 0; contradicts iff the clean_holdout mean < 0 by the mirror test; else inconclusive."
+    prior: 0.4
+    family: xg_carry
+    status: proposed
+  H-XG-21:
+    title: "s2 (PAXG / XAUT perps) and s3 (PAXG / XAU perps) are stationary around a level and revert within hours"
+    statement: "As H-XG-1 for s2 (all minutes, both are 24/7 crypto perps; ISO weeks) and s3 (gold session minutes), one verdict cell each."
+    rationale: "Two tokens on the same metal should trade at a stable relative price unless their redemption / issuer risks diverge."
+    test: "As H-XG-1. s2 from 2025-04-03 (llm_in_sample 2025-04-03 .. 2026-06-30), s3 from 2026-03-09."
+    success: "Per cell, as H-XG-1 (Holm in xg_level over s1, s2, s3)."
+    prior: 0.45
+    family: xg_level
+    status: proposed
+  H-XG-22:
+    title: "The H-XG-2 z-score rule pays on s2 and on s3"
+    statement: "The H-XG-2 rule with each spread's own hurdle (s2 15.0 bp, s3 12.25 bp), on all fresh minutes for s2 and on session minutes for s3; one verdict cell each."
+    rationale: "PAXG is thinner than XAUT; thin legs dislocate more but cost more to trade."
+    test: "As H-XG-2."
+    success: "Per cell, as H-XG-2 (Holm in xg_mr)."
+    prior: 0.12
+    family: xg_mr
+    status: proposed
+  H-XG-23:
+    title: "Receiving the PAXG - XAUT funding differential is a persistent carry"
+    statement: "As H-XG-5 with df = fP - fT (PAXGUSDT minus XAUTUSDT) at common prints; d = sign of the trailing 42-print mean; the mean carry d df is > 0."
+    rationale: "As H-XG-5, on the token pair, with a longer history."
+    test: "As H-XG-5, from the first common print with 42 prints of history."
+    success: "As H-XG-5 (Holm in xg_carry)."
+    prior: 0.45
+    family: xg_carry
+    status: proposed
+  H-XG-24:
+    title: "The USDC gold perps differ from their USDT perps only by the USDC/USDT basis (a check)"
+    statement: "For k in {XAUT, PAXG}: e = 1e4 ln(kPERP / kUSDT perp) + 1e4 ln(USDCUSDT spot) on 1 m closes with all three fresh. The mean of e lies within +-3 bp."
+    rationale: "Pricing the same token in two stablecoins should differ by the stablecoin rate; if not, the residual is a separate (USDC-margined, so outside the desk) opportunity."
+    test: "TOST with day-clustered SEs (two one-sided t tests vs -3 and +3 bp); also reported: median, p5 / p95, AR(1) half-life of e, and the share of minutes with |e - median| beyond a 3-leg round trip."
+    success: "Per symbol: supports iff, in clean_holdout, both one-sided tests reject at 5% after Holm in xg_usdc (|mean e| < 3 bp), with the llm_in_sample |mean e| < 3 bp; contradicts iff |mean e| > 3 bp by a one-sided test at 5%; else inconclusive."
+    prior: 0.7
+    family: xg_usdc
+    status: proposed
+  H-XG-25:
+    title: "s1 moves more around US macro releases than at the same clock time on other days"
+    statement: "For the scheduled CPI, NFP and FOMC decisions in src/ai_trader/news/events.py inside the sample, v_e = |s1(t_e + 15 min) - s1(t_e - 5 min)|; controls = the same clock time on the 5 previous weekdays without an event. The ratio of mean v_e to the mean control is > 1."
+    rationale: "Macro shocks hit spot gold first; if the token leg lags, the spread dislocates around releases, which sets risk rules and maybe trades (H-XG-26)."
+    test: "Event-cluster bootstrap of the ratio; forward events (NFP 12-04 13:30, FOMC 12-09 19:00, CPI 12-10 13:30 UTC) reported as forward points."
+    success: "Supports iff, in clean_holdout, the ratio > 1 by the one-sided bootstrap test at 5% after Holm in xg_event, with the llm_in_sample ratio > 1; contradicts iff the clean_holdout ratio's upper 95% bound < 1; else inconclusive. Needs >= 8 events per segment."
+    prior: 0.6
+    family: xg_event
+    status: proposed
+  H-XG-26:
+    title: "Post-release s1 dislocations revert enough to pay"
+    statement: "At t_e + 5 min, if |s1 - m| >= 12.25 bp (m as H-XG-2), enter against the deviation (maker-first, taker fallback), exit when s1 - m changes sign or at t_e + 125 min. The mean net P&L per trade is > 0."
+    rationale: "If H-XG-25 holds because the token leg lags, the lag closes within minutes to hours."
+    test: "Trades per event; event-cluster bootstrap."
+    success: "Supports iff, in clean_holdout, >= 8 trades AND the mean net > 0 by the one-sided bootstrap test at 5% after Holm in xg_event, with the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive (including too few trades)."
+    prior: 0.1
+    family: xg_event
+    status: proposed
+  H-XG-27:
+    title: "XAUTUSDT liquidation cascades dislocate s1 and the dislocation reverts within 30 minutes"
+    statement: "With a public liquidation record covering XAUTUSDT (Bybit allLiquidation stream recorded by a project recorder), a cascade = a minute whose XAUTUSDT liquidation notional is >= the trailing 7-day p99 and >= $100k. At cascade minute + 1, |s1 - m| exceeds that at matched control minutes (same hour, previous 5 days), and the deviation halves within 30 minutes in more than half of the cascades."
+    rationale: "The high-leverage token perp is the leg most exposed to forced flow; forced flow is the classic source of reverting dislocations."
+    test: "Forward only unless a historical liquidation record exists; cluster bootstrap for the excess deviation; exact binomial for the halving share."
+    success: "Supports iff, in clean_holdout, >= 10 cascades AND the excess deviation's lower 95% bound > 0 AND the halving share > 0.5 by the one-sided binomial test at 5%, after Holm in xg_event; contradicts iff the excess deviation's upper 95% bound < 0; else inconclusive; 'not testable' (recorded as inconclusive with a note) if no record covers XAUTUSDT."
+    prior: 0.3
+    family: xg_event
+    status: proposed
