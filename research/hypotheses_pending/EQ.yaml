@@ -1,0 +1,42 @@
+# EQ (agent EQ, 2026-11-30 ~22:55 UTC): BiG360 universe x Bybit stock / ETF perps, stage 1 (research only: no orders, no
+# private endpoints, public Bybit REST / quote-saver ob200 + public.bybit.com archives, BiG360 through GET only).
+# Registered BEFORE any look at perp-vs-index premiums, at Bybit index vs the underlying, at weekend perp moves or at any
+# Monday gap. Known before registration: the 11-29 instruments snapshot (316 stock / ETF perps, 24h turnover on a Sunday),
+# instruments-info (all Trading, funding every 480 min), one archive day of AAPLUSDT's book (11-25: 0.28 bp touch spread,
+# ~$5k fills within 2 bp; book liquidity only), and research/reports/xt_2026-11-28.md (Bybit TradFi perps quote 16-20 bp
+# above the CFDs for gold, silver and QQQ). Diary "EQ design frozen".
+#
+# Definitions. US regular hours: 09:30-16:00 America/New_York (13:00 close on 2026-07-03 and 2026-11-27). Minute grid in UTC,
+# a minute labelled by its start. Perp price p_t = Bybit 1 m kline close (last trade; minutes with zero volume skipped);
+# index i_t = Bybit 1 m index-price kline close (public /v5/market/index-price-kline). Underlying daily bars = BiG360
+# GET /companies/{id}/prices or /instruments/{id}/prices (adjusted); the 11-30 Monday open, not yet in BiG360's snapshot, from
+# Yahoo Finance daily chart (public). Tradeable bucket = the EQ stage-1 liquidity bucket (thresholds in
+# research/reports/eq_2026-11-30.md section 3), fixed from the order-book data before these tests are run.
+# Segments: split at research.knowledge_cutoff 2026-07-01. Most stock perps launched 2026-05..11, so llm_in_sample is thin.
+H-EQ-1:
+  title: "During US regular hours Bybit US stock / ETF perps trade within 10 bp of their index"
+  statement: "For the US stock / ETF perps of the EQ tradeable bucket, the per-symbol-session median of |pi_t| over US regular-hours minutes, pi_t = 1e4 ln(p_t / i_t), is <= 10 bp for more than half of the symbol-sessions."
+  rationale: "A thesis on the underlying is only expressed by the perp if the perp tracks it while the underlying trades; funding is anchored to the premium over the index, so a persistent premium is also a carry cost. XT saw Bybit TradFi perps 16-20 bp over CFDs, so the prior is not high."
+  test: "Sessions: llm_in_sample = 2026-06-10, 06-17, 06-24 (symbols listed by then); clean_holdout = 2026-11-25, 2026-11-30 and the forward sessions 2026-12-01 .. 2026-12-11. Per symbol-session: median |pi_t| and median signed pi_t. Share of symbol-sessions with median |pi_t| <= 10 bp, exact binomial vs 0.5 (sessions of one day are not independent across symbols: also reported with a day-cluster bootstrap of the share). Also reported, no verdict: Bybit index vs Yahoo 1 m close on the clean sessions (index fidelity), and pi_t outside US hours."
+  success: "Supports iff, in clean_holdout, the share > 0.5 by the one-sided exact binomial test at 5% AND the day-cluster bootstrap lower 95% bound of the share > 0.5, with the llm_in_sample share > 0.5 (point); contradicts iff the clean_holdout share's upper 95% bound < 0.5; else inconclusive. Needs >= 10 symbol-sessions per segment."
+  prior: 0.55
+  family: eq_track
+  status: proposed
+H-EQ-2:
+  title: "The weekend move of a US stock / ETF perp predicts the Monday opening gap of the underlying"
+  statement: "Across US stock / ETF perps of the EQ tradeable and marginal buckets, regressing the underlying's Monday gap g = 1e4 ln(Monday regular open / Friday regular close) on the perp's weekend return w = 1e4 ln(p at Sunday 23:00 UTC / p at the Friday regular close minute) gives a pooled slope beta > 0.5 with R^2 >= 0.3."
+  rationale: "The perps trade through the weekend while the underlying is shut (US overnight venues reopen Sunday 20:00 ET); if perp traders aggregate weekend news, the perp prices the gap in advance, which matters for weekend holding and Monday entries. If beta ~ 0 the weekend perp price is noise around a stale index."
+  test: "Every weekend from each symbol's launch through 2026-11-30 whose Friday and Monday are full or half US sessions (Monday holidays skipped); pooled OLS with standard errors clustered by weekend; symbols with fewer than 4 weekends dropped. Segments by the Monday date. Also reported, no verdict: per-symbol slopes and the same regression on Sunday 23:00 -> Monday 13:29 UTC (overnight / pre-market leg)."
+  success: "Supports iff, in clean_holdout, beta > 0.5 by a one-sided t test at 5% (clustered SE) AND R^2 >= 0.3, with beta > 0.5 in llm_in_sample (point); contradicts iff the clean_holdout upper 95% bound of beta < 0.5; else inconclusive. Needs >= 8 weekends per segment."
+  prior: 0.6
+  family: eq_weekend
+  status: proposed
+H-EQ-3:
+  title: "The weekend perp move overshoots the Monday gap (slope below 1)"
+  statement: "In the H-EQ-2 regression, beta < 1: part of the perp's weekend move is not in the underlying's Monday open."
+  rationale: "Weekend perp books are thin and leveraged retail flow can push them past fair value; if beta < 1, fading the weekend move into the Monday open is a candidate rule (to be registered separately with costs)."
+  test: "As H-EQ-2, same sample and clustered SEs."
+  success: "Supports iff, in clean_holdout, beta < 1 by a one-sided t test at 5% (clustered SE), with beta < 1 in llm_in_sample (point); contradicts iff the clean_holdout lower 95% bound of beta > 1; else inconclusive. Needs >= 8 weekends per segment."
+  prior: 0.5
+  family: eq_weekend
+  status: proposed
