@@ -111,10 +111,18 @@ def main() -> int:
     trad["earn_date"] = trad["earn_next_e"].fillna(trad.get("earn_next"))
     trad["earn_in_horizon"] = trad["earn_date"].fillna("9999") <= HORIZON_END
     trad["exdiv_or_split_in_horizon"] = trad["corp_upcoming"].fillna("").apply(
-        lambda s: "; ".join(x.strip() for x in s.split("|") if x.strip() and x.strip()[:10] <= HORIZON_END))
+        lambda s: "; ".join(dict.fromkeys(x.strip() for x in s.split("|") if x.strip() and x.strip()[:10] <= HORIZON_END)))
     trad["conflict"] = trad["symbol"].map(CONFLICT).fillna("")
     trad["rank_key"] = trad["signal"].abs().where(trad["conflict"] == "", -1)
     trad = trad.sort_values(["rank_key", "turnover24h_usd"], ascending=[False, False])
+    # Shortlist: the 20 tradeable company names with the largest |signal| (conflicts excluded) + the two most traded
+    # 1x / 3x long ETF vehicles (cluster proxies); rank = order of |signal|, vehicles last.
+    comp = trad[(trad["signal_src"] == "BiG360 company") & (trad["conflict"] == "")].head(20)["symbol"].tolist()
+    etf = trad[(trad["symbolType"] == "ETF") & ~trad["symbol"].isin(["SOXSUSDT", "SQQQUSDT", "SNXXUSDT", "TQQQUSDT"])]
+    etf = etf.sort_values("turnover24h_usd", ascending=False).head(2)["symbol"].tolist()
+    order = comp + etf
+    trad["shortlisted"] = trad["symbol"].isin(order)
+    trad["rank"] = trad["symbol"].map({s: i + 1 for i, s in enumerate(order)})
     trad.to_csv(EQ / "shortlist_all_tradeable.csv", index=False, lineterminator="\n")
     keep = ["symbol", "symbolType", "region", "big_ticker", "big_name", "sector", "subsector", "cluster", "macro_cluster", "corr_btc", "bucket",
             "turnover24h_usd", "oi_usd", "us_spread_bp", "us_slip1k_bp", "us_slip5k_bp", "us_slip20k_bp", "off_spread_bp",
@@ -124,7 +132,7 @@ def main() -> int:
             "fv_upside", "pe_ntm", "chg_1m", "chg_ytd", "move_since_big360_pct", "trend_align", "adx", "rvol20", "setup_bias", "tech_score", "tech_agrees",
             "sent_ewm7", "attention_z", "earn_date", "earn_next_session", "earn_next_src", "earn_in_horizon",
             "exdiv_or_split_in_horizon", "earn_typ_move", "conflict", "headlines"]
-    out = trad[[c for c in keep if c in trad]]
+    out = trad.loc[trad["shortlisted"], [c for c in ["rank"] + keep if c in trad]].sort_values("rank")
     out.to_csv(EQ / "shortlist.csv", index=False, lineterminator="\n")
     out.drop(columns=["headlines"], errors="ignore").to_csv(REP / "eq_2026-11-30_shortlist.csv", index=False, lineterminator="\n")
     pd.set_option("display.width", 250)
