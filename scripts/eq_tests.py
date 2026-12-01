@@ -127,8 +127,15 @@ def h1(tradeable: list[str]) -> dict:
                 rows.append({"segment": seg, "day": d, "symbol": s, "n_min": len(k), "med_abs_bp": float(pi.abs().median()),
                              "med_bp": float(pi.median()), "p90_abs_bp": float(pi.abs().quantile(0.9)), "sd_bp": float(pi.std())})
     df = pd.DataFrame(rows)
+    # Data validity (not a test choice): Bybit's index-price-kline history is rescaled retroactively after a split while
+    # the last-price kline is not (SNDK 8-for-1 on 11-20 shows a constant -20,800 bp "premium" before it). A median
+    # |premium| above 2,000 bp (a 22% price ratio) is a contract-size mismatch, not a premium: such symbol-sessions are
+    # dropped and listed.
+    df["split_artifact"] = df["med_bp"].abs() > 2000 if len(df) else []
     df.to_csv(T / "h_eq_1_symbol_sessions.csv", index=False, lineterminator="\n")
-    res = {}
+    dropped = df.loc[df["split_artifact"], ["symbol", "day"]].astype(str).agg(" ".join, axis=1).tolist() if len(df) else []
+    df = df[~df["split_artifact"]] if len(df) else df
+    res = {"dropped_split_artifacts": dropped}
     rng = np.random.default_rng(7)
     for seg in ("llm_in_sample", "clean_holdout"):
         x = df[df["segment"] == seg] if len(df) else df
@@ -316,7 +323,8 @@ def run(record: bool) -> None:
         for seg in ("clean_holdout", "llm_in_sample"):
             v = r1["verdict"] if seg == "clean_holdout" else ("inconclusive" if r1[seg]["n_symbol_sessions"] < 10 else
                                                               ("supports" if r1[seg]["share"] > 0.5 else "contradicts"))
-            rec("H-EQ-1", seg, v, {"family": "eq_track", **r1[seg]}, note="segment verdict; overall = clean_holdout row", data=data)
+            rec("H-EQ-1", seg, v, {"family": "eq_track", **r1[seg], "dropped_split_artifacts": r1["dropped_split_artifacts"]},
+                note="segment verdict; overall = clean_holdout row", data=data)
         for hid, key in (("H-EQ-2", "verdict_H-EQ-2"), ("H-EQ-3", "verdict_H-EQ-3")):
             for seg in ("clean_holdout", "llm_in_sample"):
                 m = dict(r23.get(seg, {}))

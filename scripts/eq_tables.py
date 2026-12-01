@@ -78,10 +78,7 @@ def liquidity() -> pd.DataFrame:
     bs["slip20k"] = bs[["slip_buy_20k_bp", "slip_sell_20k_bp"]].max(axis=1)
     bs["prem_bp"] = 1e4 * np.log(bs["mid"] / bs["index"])
     bs["mark_prem_bp"] = 1e4 * np.log(bs["mark"] / bs["index"])
-    bs["sess"] = us_session(bs["ts"])
-    for reg in ("KR", "HK", "CN"):
-        m = bs["region"] == reg
-        bs.loc[m, "sess"] = np.where(asia_regular(bs.loc[m, "ts"], reg), "regular", "closed_or_off")
+    bs["sess"] = us_session(bs["ts"])  # the desk's trading window is US hours for every perp, Asia underlyings included
     # weekday turnover: the latest sample taken on a weekday after the US close (24h window inside the week)
     wd = bs[pd.to_datetime(bs["ts"], unit="ms", utc=True).dt.day_of_week.isin([1, 2, 3, 4])]
     last = (wd if len(wd) else bs).sort_values("ts").groupby("symbol").tail(1).set_index("symbol")
@@ -124,6 +121,17 @@ def liquidity() -> pd.DataFrame:
             out[f"{tag}_spread_p90"] = g["spread_bp"].quantile(0.9)
             out[f"{tag}_depth25_usd"] = g["depth25"].median()
         out["arch_days"] = A.groupby("symbol")["day"].nunique()
+        # Asia underlyings: the book in their home regular session (KRX / HKEX / SSE hours), from the archive grid
+        A = A.merge(info[["symbol", "region"]], on="symbol")
+        home = np.zeros(len(A), dtype=bool)
+        for reg in ("KR", "HK", "CN"):
+            m = (A["region"] == reg).to_numpy()
+            if m.any():
+                home[m] = asia_regular(A.loc[m, "t"], reg).to_numpy()
+        g = A[home].groupby("symbol")
+        out["arch_home_min"] = g.size()
+        out["arch_home_spread_bp"] = g["spread_bp"].median()
+        out["arch_home_slip5k"] = g["slip5k"].median()
     # combined US-hours estimate: archive minutes when present, else the REST samples
     def pick(a: str, r: str) -> pd.Series:
         return out[a].where(out.get(a).notna(), out[r]) if a in out else out[r]
@@ -200,7 +208,9 @@ def big360() -> pd.DataFrame:
         if p.exists():
             ov = json.loads(p.read_text(encoding="utf-8"))
             row.update(as_of=ov.get("as_of"), data_status=ov.get("data_status"), mcap_usd=_f(ov, "quote", "market_cap_usd"),
-                       close=_f(ov, "quote", "close"), chg_1m=_f(ov, "quote", "chg_1m"), chg_ytd=_f(ov, "quote", "chg_ytd"),
+                       close=_f(ov, "quote", "close"), fx_to_usd=ov.get("fx_to_usd") or 1.0,
+                       close_usd=(_f(ov, "quote", "close") or float("nan")) * (ov.get("fx_to_usd") or 1.0),
+                       chg_1m=_f(ov, "quote", "chg_1m"), chg_ytd=_f(ov, "quote", "chg_ytd"),
                        high_52w=_f(ov, "quote", "high_52w"), low_52w=_f(ov, "quote", "low_52w"),
                        adv20_usd=_f(ov, "quote", "avg_dollar_volume_20d_usd"),
                        pe_ntm=_f(ov, "valuation", "pe_ntm"), ev_ebitda=_f(ov, "valuation", "ev_ebitda"),
@@ -230,7 +240,7 @@ def big360() -> pd.DataFrame:
         p = raw / f"{r.symbol}__instrument.json"
         if p.exists():
             ins = json.loads(p.read_text(encoding="utf-8"))
-            row.update(as_of=ins.get("last_date"), close=ins.get("last"), chg_1m=ins.get("chg_1m"), chg_ytd=ins.get("chg_ytd"),
+            row.update(as_of=ins.get("last_date"), close=ins.get("last"), close_usd=ins.get("last"), chg_1m=ins.get("chg_1m"), chg_ytd=ins.get("chg_ytd"),
                        etf_group=ins.get("group"), etf_vol_1y=ins.get("vol_1y"))
         rows.append(row)
     return pd.DataFrame(rows)
@@ -244,6 +254,7 @@ def main() -> int:
         b = big360()
         b.to_csv(EQ / "big360.csv", index=False, lineterminator="\n")
         u = liq.merge(b, on="symbol", how="left")
+        u["move_since_big360_pct"] = 100 * (u["last_price"] / u["close_usd"] - 1)
         u.to_csv(EQ / "universe.csv", index=False, lineterminator="\n")
         print(f"big360 rows {len(b)}, covered {b['security_id'].notna().sum()}")
     print(f"built {datetime.now(UTC):%Y-%m-%d %H:%M} UTC")

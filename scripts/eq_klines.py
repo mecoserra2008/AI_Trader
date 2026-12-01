@@ -55,7 +55,7 @@ def ms(dt: datetime) -> int:
 def atomic(df: pd.DataFrame, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".parquet.part")
-    df.to_parquet(tmp, index=False)
+    df.to_parquet(tmp, index=False, compression="zstd")
     tmp.replace(dest)
 
 

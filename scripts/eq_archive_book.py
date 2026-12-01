@@ -146,7 +146,10 @@ def main() -> int:
                     if len(df):
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         tmp = dest.with_suffix(".parquet.part")
-                        df.to_parquet(tmp, index=False)
+                        for c in df.columns:
+                            if c not in ("t", "n_bid", "n_ask"):
+                                df[c] = df[c].astype("float32")
+                        df.to_parquet(tmp, index=False, compression="zstd")
                         tmp.replace(dest)  # atomic
                 except Exception as e:  # noqa: BLE001
                     rec["error"] = f"{type(e).__name__}: {e}"
