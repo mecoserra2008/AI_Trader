@@ -40,7 +40,7 @@ def us_session(ts_ms: pd.Series) -> pd.Series:
     """regular / extended (pre 04:00-09:30, post 16:00-20:00 ET) / overnight (20:00-04:00 ET weeknights) / closed."""
     t = pd.to_datetime(ts_ms, unit="ms", utc=True).dt.tz_convert(NY)
     mins = (t.dt.hour * 60 + t.dt.minute).to_numpy()
-    dow = t.dt.dayofweek.to_numpy()
+    dow = t.dt.day_of_week.to_numpy()
     day = t.dt.strftime("%Y-%m-%d")
     close = np.where(day.isin(HALF_DAYS).to_numpy(), 13 * 60, 16 * 60)
     wk = (dow < 5) & ~day.isin(HOLIDAYS).to_numpy()
@@ -60,12 +60,12 @@ def asia_regular(ts_ms: pd.Series, region: str) -> pd.Series:
     if region == "KR":
         lt = t.dt.tz_convert(SEOUL)
         m = lt.dt.hour * 60 + lt.dt.minute
-        return (lt.dt.dayofweek < 5) & (m >= 540) & (m < 930)
+        return (lt.dt.day_of_week < 5) & (m >= 540) & (m < 930)
     lt = t.dt.tz_convert(HK if region == "HK" else SH)
     m = lt.dt.hour * 60 + lt.dt.minute
     if region == "HK":
-        return (lt.dt.dayofweek < 5) & (((m >= 570) & (m < 720)) | ((m >= 780) & (m < 960)))
-    return (lt.dt.dayofweek < 5) & (((m >= 570) & (m < 690)) | ((m >= 780) & (m < 900)))
+        return (lt.dt.day_of_week < 5) & (((m >= 570) & (m < 720)) | ((m >= 780) & (m < 960)))
+    return (lt.dt.day_of_week < 5) & (((m >= 570) & (m < 690)) | ((m >= 780) & (m < 900)))
 
 
 def liquidity() -> pd.DataFrame:
@@ -83,7 +83,7 @@ def liquidity() -> pd.DataFrame:
         m = bs["region"] == reg
         bs.loc[m, "sess"] = np.where(asia_regular(bs.loc[m, "ts"], reg), "regular", "closed_or_off")
     # weekday turnover: the latest sample taken on a weekday after the US close (24h window inside the week)
-    wd = bs[pd.to_datetime(bs["ts"], unit="ms", utc=True).dt.dayofweek.isin([1, 2, 3, 4])]
+    wd = bs[pd.to_datetime(bs["ts"], unit="ms", utc=True).dt.day_of_week.isin([1, 2, 3, 4])]
     last = (wd if len(wd) else bs).sort_values("ts").groupby("symbol").tail(1).set_index("symbol")
     out = info.set_index("symbol")[["symbolType", "region", "underlying", "launch_ms", "tick", "qty_step", "min_qty",
                                     "min_notional", "max_lev", "funding_min", "upper_funding", "lower_funding"]].copy()
@@ -152,6 +152,43 @@ def _f(x, *ks):
     return x
 
 
+def detail(raw: Path, sym: str) -> dict:
+    """Fields from the per-name detail GETs (earnings, sentiment, technicals, 1M model), when pulled."""
+    out: dict = {}
+    p = raw / f"{sym}__model.json"
+    if p.exists():
+        m = json.loads(p.read_text(encoding="utf-8"))
+        out.update(ml1m_rank_pct=m.get("rank_pct"), ml1m_decile=m.get("decile"), ml1m_exp_excess=m.get("expected_excess_return"),
+                   ml1m_model=m.get("model_type"), ml1m_rank_ic=_f(m, "model_metrics", "rank_ic_mean"))
+    p = raw / f"{sym}__technicals.json"
+    if p.exists():
+        t = json.loads(p.read_text(encoding="utf-8"))
+        s = t.get("setup") or {}
+        out.update(setup_bias=s.get("bias"), tech_score=s.get("technical_score"), structure=s.get("structure_state"),
+                   setup_note=s.get("note"), rsi14=_f(t, "indicators", "rsi14"), sma50=_f(t, "indicators", "sma50"),
+                   sma200=_f(t, "indicators", "sma200"), last_close_tech=t.get("last_close"))
+    p = raw / f"{sym}__sentiment.json"
+    if p.exists():
+        s = json.loads(p.read_text(encoding="utf-8"))
+        daily = [d for d in (s.get("daily") or []) if d.get("news_count")]
+        last = daily[-1] if daily else {}
+        items = sorted(s.get("items") or [], key=lambda x: x.get("published_at") or "", reverse=True)
+        out.update(sent_score=s.get("sentiment_score"), sent_ewm7=last.get("sentiment_ewm_7d"), sent_ewm30=last.get("sentiment_ewm_30d"),
+                   attention_z=last.get("attention_z"), news_last_day=last.get("date"), news_count_last=last.get("news_count"),
+                   headlines=" || ".join(f"{(i.get('published_at') or '')[:10]} [{i.get('sentiment_label')}] {i.get('title')}"
+                                         for i in items if (i.get("relevance") or 0) >= 0.5)[:900])
+    p = raw / f"{sym}__earnings.json"
+    if p.exists():
+        e = json.loads(p.read_text(encoding="utf-8"))
+        nxt = (e.get("next") or [{}])[0]
+        ev = [c for c in (e.get("corporate_events") or []) if c.get("upcoming")]
+        out.update(earn_next_e=nxt.get("date"), earn_next_session=nxt.get("session"), earn_next_src=nxt.get("date_source"),
+                   earn_window=f"{nxt.get('window_lo')}..{nxt.get('window_hi')}" if nxt.get("window_lo") else "",
+                   corp_upcoming=" | ".join(f"{c.get('date')} {c.get('event_type')} {c.get('title')}" for c in ev[:4]),
+                   pead_decile=_f(e, "pead", "decile"), react_mean_abs=_f(e, "reaction_stats", "mean_abs_car_m1_p1"))
+    return out
+
+
 def big360() -> pd.DataFrame:
     m = pd.read_csv(EQ / "big360_map.csv", dtype=str)
     raw = EQ / "big360" / "raw"
@@ -189,6 +226,7 @@ def big360() -> pd.DataFrame:
                        earn_next=_f(cx, "earnings", "next_date"), earn_session=_f(cx, "earnings", "session"),
                        earn_src=_f(cx, "earnings", "date_source"), earn_sessions_ahead=_f(cx, "earnings", "sessions_ahead"),
                        earn_typ_move=_f(cx, "earnings", "typical_abs_move"), earn_last=_f(cx, "earnings", "last_release"))
+        row.update(detail(raw, r.symbol))
         p = raw / f"{r.symbol}__instrument.json"
         if p.exists():
             ins = json.loads(p.read_text(encoding="utf-8"))
