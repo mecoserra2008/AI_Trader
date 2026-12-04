@@ -1,0 +1,275 @@
+# NNX (agent NNX, 2026-12-04): distributional forecasts of 1h / 4h / 24h log returns with our networks, order flow and a
+# small pre-trained model, plus mechanistic interpretability. Stage 1 = inventory, candidate screening and registration only:
+# no NNX model was trained, no outcome statistic of these hypotheses was computed and no pre-trained weights were downloaded
+# when this block was written. Design note research/reports/nnx_design_2026-12-04.md; diary "NNX design frozen".
+#
+# Known before registration (recorded results, not re-registered): nonlinear models beat log-HAR / robust sigma for VOLATILITY
+# (H-NN1 supports both segments, pooled inconclusive; H-NN8 supports; H-NN11 supports; H-XS2 supports; H-PNN1 1h beats
+# log-HAR-t by 0.4-0.6% pinball, 1d does not) but have no DIRECTION skill (H-NN2 Brier skill <= 0 in-sample; H-NN6 AUC ~0.505
+# at 1 min; H-DS3; H-OFX-3/4 order-flow composition adds nothing to direction). Cross-sectional RELATIVE return rank IC of
+# xs.v3 is +0.05 at 4h in both segments (H-XS1) but no better than a low-vol baseline (H-XS4 inconclusive). Interpretability:
+# TreeSHAP interactions real (H-NN3); SAE finds no monosemantic state features (H-NN4, H-NN9 contradict); ablating the top-3
+# pruned units raises QLIKE 37-45% (H-SP3); probes: hidden layers keep vol level (R^2 0.73-0.89) and weekend, drop trend /
+# funding. These set the priors below.
+#
+# Data. Universe L (23 Bybit linear perps: BTC ETH SOL XRP DOGE ADA LINK LTC BCH AVAX DOT BNB TRX NEAR ATOM ETC FIL UNI AAVE
+#   XLM SUI ENA HYPE), last-price 1h bars via research.frame.market_frame, point in time. Survivorship: universe L is today's
+#   choice. Historical evaluation uses origins whose label closes by 2026-12-05 00:00 UTC; everything later is forward.
+#   Tier A (long history): bars, funding, OI, account long/short ratio (ls_ratio 4h), basis = log(last close / index close)
+#     (index 1h bars), all from the lake as of the origin.
+#   Tier B (flow_bars 1h, aggressor-side trades, 2026-05-11 onward, 51 symbols, complete days): taker imbalance
+#     (buy - sell) / (buy + sell) turnover over the last 1 / 4 / 24 h, its z vs the trailing 7 days, log trade count vs its
+#     trailing 7-day mean, largest-print share of turnover, cross-sectional mean imbalance. Known at bar close + 60 s.
+#   Tier C (flow_1m from flow_3s, 2026-11-07 onward, ~45% of hours covered because of standby gaps; liquidations from
+#     2026-11-08): over the last 60 and 15 minutes: obi_l1, obi_10, obi_50 means, OFI sum / mean depth_25, spread_bps and
+#     log(depth_bid_25 + depth_ask_25) as z vs the trailing 24 h, micro_bps, trade intensity, liquidation notional (log1p, z vs
+#     trailing 7 d). An origin is usable only if book_cov >= 0.8 over the trailing 60 minutes.
+# Origin t = open of 1h bar t; inputs use bars <= t-1, funding / OI / ls_ratio with known_ts <= close of t-1 (+2 s lake lag),
+#   flow rows with known_ts <= that close, and the calendar of the forecast window (known in advance).
+# Desk sigma. s_t = sqrt(s2_t), s2_t = sigma_risk_next (robust_bc, H-V1b) of bar t-1 squared (ml.hourly). Desk scale over h
+#   hours: S_h(t) = sqrt(h s2_t exp(lfac_h(t))), lfac_1 = log fac (ml.hourly H-NS4 hour-of-week factor), lfac_4 / lfac_24 =
+#   xs_net.seasonal_multi (log mean factor over the next 4 / 24 hours, profile as of t).
+# Targets. R(t,h) = log C_{t+h-1} - log C_{t-1}, h in {1, 4, 24}; z_h(t) = R(t,h) / (sqrt(h) s_t) (vol-standardised by the desk
+#   sigma). Quantiles TAUS = 0.05 0.10 0.25 0.50 0.75 0.90 0.95. P_up = P(z > 0); P_tail = P(|z| > 2).
+# Models.
+#   NNX-Q (primary): per-row MLP x -> hidden -> 21 outputs = 3 horizons x 7 non-crossing quantiles (pnn head construction,
+#     softplus increments, head bias at training quantiles); loss = mean pinball over 21 outputs; AdamW, batch 512, early
+#     stopping on the last 15% of training dates (purged), best iterate; 3 seeds, mean of quantiles; torch 2 threads.
+#     Config search once, in-sample, on data before the first test quarter: hidden {(64,32),(32,16)} x weight decay {1e-4, 1e-2},
+#     criterion validation QS; frozen thereafter. Inputs Tier A = xs_net.feature_names() per-token block + market block +
+#     sector one-hot + basis_1, basis_24m, ls_z (4h long/short ratio z vs trailing 90 d) + v0 dir / vol state of the 1h frame.
+#     Training rows: deterministic 1/3 subsample (hourly.train_subsample), symbols pooled.
+#   NNX-K: the same with the existing pnn KANLayer encoder (the BTC PNN architecture of H-PNN1); NNX-T: Student-t head
+#     (location, log scale, nu = 3 + softplus) for the log score. Both secondary (reported, no verdict).
+#   B0 desk: Student-t, location 0, scale c_h S_h(t) / (sqrt(h) s_t) in z units; nu_h >= 3 and c_h by MLE on the training
+#     window (pooled). B1 empirical: training-window unconditional quantiles of z_h. B2 LQR: linear quantile model (pinball
+#     loss, L2 1e-4, same rows and inputs as NNX-Q, quantiles sorted). B3 spec A: zoo_ew s on the 4h frame known at t; B0 with
+#     location beta_h s (OLS on the training window) and the sign-or-skip comparator of H-NNX-7.
+# Walk-forward. Quarterly expanding refits, first test quarter 2022-Q1; training origins with t + h > test start - 24 h are
+#   purged (embargo 24 h >= the longest horizon); each refit predicts its own quarter only. Identical complete-case rows for
+#   every model in a comparison.
+# Scores. QS = mean over the 7 taus of 2 x pinball (a CRPS approximation); CRPS exact for parametric models and the fair
+#   ensemble CRPS (Ferro 2014) for sampled ones where stated. P_up / P_tail from the quantile CDF (linear interpolation,
+#   tails extrapolated linearly, clipped to [0.01, 0.99]) and isotonic-calibrated on each refit's validation block. Brier skill
+#   vs the training base rate. Per-row losses -> per-UTC-day means over all symbol-hours (equal weight; clusters by time) ->
+#   paired daily differences; Newey-West t with lag 5 days; one-sided normal p; stationary bootstrap of days (mean block 10,
+#   B 2000, seed 20261204) reported as a check. IUT = the claim must hold at every listed horizon (p = max of the horizon p);
+#   "any horizon" claims use Bonferroni x3.
+# Segments. llm_in_sample: t + h <= 2026-07-01 00:00 UTC; clean_holdout: t >= 2026-07-01 and t + h <= 2026-12-05 00:00 UTC.
+#   Forward: t >= 2026-12-05 00:00 UTC. Selection inside a hypothesis uses llm_in_sample (or the stated search period) only;
+#   clean_holdout is read once per hypothesis.
+# Verdict (RESEARCH_PROTOCOL 1). clean_holdout: supports iff the one-sided p of the registered direction < 0.05 after Holm
+#   across the family's clean_holdout p-values AND the llm_in_sample estimate is on the registered side; contradicts iff the
+#   opposite one-sided test passes at 5%; else inconclusive. llm_in_sample record: the same rule on llm_in_sample p-values.
+#   Post-cutoff-only hypotheses (nnx_of) state their own two segments. Families: nnx_fc (H-NNX-1..7), nnx_of (8..11),
+#   nnx_pt (12..15), nnx_mi (16..20); 20 trials.
+# Pre-trained models (security policy in the design note): weights safetensors only, downloaded by plain HTTPS at a pinned
+#   commit to data/models/hf/<owner>__<repo>@<commit>/ with sha256 checked against the Hub LFS oid; no trust_remote_code;
+#   external model code read in full and pinned; run in an isolated venv outside the repo that reads exported parquet inputs
+#   and writes parquet predictions (never the lake, never .env). Kronos-mini weights leak-free window: the paper's corpus ends
+#   2024-06; the mini weights were last modified 2025-09-09, so evaluation windows for pre-trained models start 2025-09-10.
+
+H-NNX-1:
+  title: "NNX-Q has lower quantile score than the desk's sigma model (Student-t, zero mean) at 1h and 4h"
+  statement: "On universe L, the NNX-Q quantiles of z_1 and z_4 have lower mean QS than B0 (desk sigma x hour-of-week factor, Student-t, location 0, nu and scale fitted on the training window), out of sample."
+  rationale: "Volatility is forecastable and the networks already beat robust sigma for next-hour QLIKE (H-NN8, H-NN11) and log-HAR-t for 1h pinball (H-PNN1). A distribution head should inherit that scale skill, plus shape (skew, kurtosis by state) that a fixed-nu t cannot follow. B0 is the strong desk baseline, with its own fitted nu and scale."
+  test: "Walk-forward NNX-Q vs B0 on identical rows; daily mean QS difference (NNX-Q - B0) per horizon; NW lag 5 one-sided (< 0); IUT over h = 1, 4."
+  success: "Supports iff the clean_holdout IUT p < 0.05 after Holm in nnx_fc and both llm_in_sample differences < 0; contradicts iff NNX-Q is significantly worse (one-sided 5%) at either horizon in clean_holdout (Bonferroni x2); else inconclusive."
+  prior: 0.6
+  family: nnx_fc
+  status: proposed
+  notes: "Data: Tier A. Also reported: B1, B2, NNX-K, NNX-T (log score vs B0), per-symbol and per-v0-cell splits (descriptive)."
+H-NNX-2:
+  title: "NNX-Q has lower quantile score than the desk's sigma model at 24h"
+  statement: "On universe L, NNX-Q's quantiles of z_24 have lower mean QS than B0 at the 24h horizon, out of sample."
+  rationale: "At the day horizon the BTC PNN did not beat log-HAR-t (H-PNN1 1d) and the MLP / XGB gains over log-HAR for next-day RV are not robust (H-NN1 pooled inconclusive). B0 has no daily HAR memory, so a pooled panel network with 23 symbols may still beat it; the prior is low."
+  test: "As H-NNX-1 for h = 24 (origins at every hour; overlapping labels handled by daily aggregation and NW lag 5)."
+  success: "Supports iff clean_holdout one-sided p < 0.05 after Holm in nnx_fc and the llm_in_sample difference < 0; contradicts iff significantly worse at 5% in clean_holdout; else inconclusive."
+  prior: 0.3
+  family: nnx_fc
+  status: proposed
+  notes: "Data: Tier A. A 00:00-UTC-origin-only version is reported for comparison with the pre-trained models."
+H-NNX-3:
+  title: "NNX-Q's calibrated P(r > 0) has positive Brier skill at some horizon"
+  statement: "The isotonic-calibrated P_up derived from NNX-Q's quantiles has Brier skill > 0 against the training base rate of r > 0 for at least one of h = 1, 4, 24, out of sample."
+  rationale: "Stated in the positive direction with a low prior: every earlier direction test failed (H-NN2, H-NN6, H-DS3, H-OFX-3). A distribution model trained jointly on scale and location is a different estimator than a classifier, so it is tested once more, with the same calibration discipline."
+  test: "Per day, Brier(base rate) - Brier(NNX-Q P_up) over all symbol-hour origins; NW lag 5, one-sided (> 0) per horizon; Bonferroni x3 (min p x 3). Reported: AUC, reliability table (10 bins), the location-ablated QS decomposition (NNX-Q vs NNX-Q re-centred so its median is 0)."
+  success: "Supports iff the clean_holdout Bonferroni p < 0.05 after Holm in nnx_fc and the llm_in_sample skill at the same horizon > 0; contradicts iff the skill is significantly < 0 at 5% at every horizon in clean_holdout; else inconclusive."
+  prior: 0.1
+  family: nnx_fc
+  status: proposed
+  notes: "Data: Tier A."
+H-NNX-4:
+  title: "NNX-Q forecasts P(|r| > 2 sigma) better than the desk's Student-t at 1h and 4h"
+  statement: "The isotonic-calibrated P_tail = P(|z_h| > 2) from NNX-Q has lower Brier score than B0's Student-t tail probability for h = 1 and 4, out of sample."
+  rationale: "Tail events cluster with known state (jumps, funding hours, weekends, recent large moves); the networks already use these for variance. A fixed-nu t with a good scale should still misplace tail mass by state."
+  test: "Daily mean Brier difference (NNX-Q - B0) per horizon; NW lag 5 one-sided (< 0); IUT over h = 1, 4. Reported: tail event base rate, reliability, B1."
+  success: "Supports iff clean_holdout IUT p < 0.05 after Holm in nnx_fc and both llm_in_sample differences < 0; contradicts iff significantly worse at either horizon in clean_holdout (Bonferroni x2); else inconclusive."
+  prior: 0.5
+  family: nnx_fc
+  status: proposed
+  notes: "Data: Tier A."
+H-NNX-5:
+  title: "NNX-Q beats a linear quantile model on the same inputs at 1h and 4h (complexity budget)"
+  statement: "NNX-Q has lower mean QS than B2 (linear quantile model, same inputs, rows and training protocol) for h = 1 and 4, out of sample."
+  rationale: "ARCHITECTURE 1.6: a network is admitted only if it beats its linear version. For next-day RV the network's margin over ridge-linear was not significant (H-NN1); hour-level interactions (level x calendar, H-NN3) may give it room at 1h."
+  test: "Daily mean QS difference (NNX-Q - B2) per horizon; NW lag 5 one-sided (< 0); IUT over h = 1, 4."
+  success: "Supports iff clean_holdout IUT p < 0.05 after Holm in nnx_fc and both llm_in_sample differences < 0; contradicts iff B2 is significantly better at either horizon in clean_holdout (Bonferroni x2); else inconclusive."
+  prior: 0.35
+  family: nnx_fc
+  status: proposed
+  notes: "Data: Tier A. If this is not supported, the linear model is the one carried into any tool."
+H-NNX-6:
+  title: "NNX-Q's raw quantiles are calibrated within +/-3 pp at every horizon"
+  statement: "In clean_holdout, the empirical coverage of NNX-Q's central 50%, 80% and 90% intervals is within nominal +/- 3 percentage points at h = 1, 4 and 24 (9 equivalence tests)."
+  rationale: "The BTC PNN's 1h quantiles were within about 1 pp in the holdout without conformal correction; the panel model at longer horizons and across 23 symbols may drift. Calibration is a precondition for passing probabilities to the decision layer."
+  test: "Two one-sided tests (TOST) per horizon x interval, margin 3 pp, coverage indicator averaged per day, NW lag 5; IUT over the 9 (max p). Reported: PIT histograms (20 bins), per-quantile hit rates, B0's coverage."
+  success: "Supports iff the IUT TOST p < 0.05 in clean_holdout (Holm in nnx_fc) and the llm_in_sample point coverages are all within +/- 3 pp; contradicts iff any clean_holdout coverage is significantly outside +/- 3 pp (one-sided 5%, Bonferroni x9); else inconclusive."
+  prior: 0.35
+  family: nnx_fc
+  status: proposed
+  notes: "Data: Tier A. No conformal layer in this test (ACI was H-PNN2's object)."
+H-NNX-7:
+  title: "A sign-or-skip rule on NNX-Q's mean earns a positive net return after the desk's costs (4h and 24h)"
+  statement: "Trading sign(m) whenever |m| sqrt(h) s_t exceeds the round-trip cost c (m = mean of NNX-Q's 7 quantiles of z_h; c = 9.5 bp = maker entry 2 + taker exit 5.5 + slippage 2) earns a positive mean net return in risk units at h = 4 or h = 24."
+  rationale: "The user-facing question: is there any tradeable direction in the forecast once costs are paid. Prior very low given H-NNX-3's antecedents; recorded either way."
+  test: "Origins every 4 h (00, 04, .. UTC) for h = 4 and 00:00 UTC for h = 24, non-overlapping per symbol; net R = side z_h - c / (sqrt(h) s_t); per-day equal-weight mean over symbols with a trade (0 if none); NW lag 5 one-sided (> 0) per horizon; Bonferroni x2. Reported: hit rate, trades per day, Sharpe, stress cost 15 bp (taker both legs), spec A's same-rule P&L on the same origins and the paired difference."
+  success: "Supports iff the clean_holdout Bonferroni p < 0.05 after Holm in nnx_fc and the llm_in_sample mean at the same horizon > 0; contradicts iff the net mean is significantly < 0 at 5% at both horizons in clean_holdout; else inconclusive."
+  prior: 0.07
+  family: nnx_fc
+  status: proposed
+  notes: "Data: Tier A plus spec A signal. Funding not included (stated; H-TR-16 handles carry)."
+H-NNX-8:
+  title: "Taker-flow features (Tier B) lower the 1h and 4h quantile score of a residual head on NNX-Q"
+  statement: "A residual head fed NNX-Q's 21 quantiles plus the Tier B flow features has lower QS for h = 1 and 4 than the same head fed only NNX-Q's quantiles (control), trained on identical rows."
+  rationale: "Flow intensity and imbalance carry volatility information (H-OFX-9 registered forward: continuous composition lowers ln RV MSE; OFX: the aggressive side wins the window). The residual-head design separates the value of the features from the benefit of refitting on recent data, since both heads get the same recent fit."
+  test: "Residual heads: MLP(32) outputting additive increments to NNX-Q's raw head outputs (initialised at zero), early stopping on the last 15% of training dates; monthly expanding refits from 2026-05-18 (7-day flow warm-up); NNX-Q = the walk-forward quarter model (out of sample). Test window 2026-09-01 .. 2026-12-04 (clean_holdout record) and forward 2026-12-05 .. 2027-02-28 with heads frozen at the 2026-12 refit (forward record). Daily mean QS difference; NW lag 5 one-sided (< 0); IUT over h = 1, 4."
+  success: "Supports iff both the clean_holdout and the forward IUT p < 0.05 (Holm in nnx_of within each record); contradicts iff the treatment is significantly worse at either horizon in either record (Bonferroni x2); else inconclusive. Re-evaluate 2027-03-01."
+  prior: 0.3
+  family: nnx_of
+  status: proposed
+  test_from: "2026-12-05"
+  notes: "Data: Tier A + flow_bars 1h (all post-cutoff, so no llm_in_sample record; the forward record plays the second segment)."
+H-NNX-9:
+  title: "Taker-flow features (Tier B) add Brier skill for P(r > 0) at 1h"
+  statement: "The Tier B residual head's calibrated P_up for h = 1 has lower Brier score than the control head's."
+  rationale: "Short-horizon taker imbalance is the most-cited order-flow direction signal; at 1 minute the CNN found AUC 0.505 (H-NN6) and OFX found no direction in composition. Low prior; tested because the user asked about order flow and probabilities."
+  test: "As H-NNX-8, h = 1 only, Brier on isotonic-calibrated P_up; NW lag 5 one-sided (< 0)."
+  success: "Supports iff both the clean_holdout and the forward p < 0.05 (Holm in nnx_of within each record); contradicts iff significantly worse in either record; else inconclusive. Re-evaluate 2027-03-01."
+  prior: 0.1
+  family: nnx_of
+  status: proposed
+  test_from: "2026-12-05"
+  notes: "Data: Tier A + B."
+H-NNX-10:
+  title: "Book features (Tier C: OBI by depth band, OFI, spread, depth, liquidations) lower the 1h quantile score"
+  statement: "A residual head fed NNX-Q's quantiles plus Tier B and Tier C features has lower 1h QS than the same head fed NNX-Q's quantiles plus Tier B only."
+  rationale: "Depth and spread state are the classic short-horizon volatility predictors (thin books move more per unit of flow), and liquidation bursts precede variance. Only about 4 weeks with ~45% hour coverage exist, so the internal test is weak and the forward period is decisive."
+  test: "Train 2026-11-07 .. 2026-11-24 23:00 UTC origins (embargo 1 h), internal test 2026-11-25 .. 2026-12-04; heads frozen at the end of the internal test and retrained once on 2026-11-07 .. 2026-12-04 for the forward record 2026-12-05 .. 2027-01-31 (usable origins only, book_cov >= 0.8). Daily mean QS difference; NW lag 2 one-sided (< 0). 4h reported descriptively."
+  success: "Supports iff the forward p < 0.05 (Holm in nnx_of on forward p-values) and the internal-test difference < 0; contradicts iff significantly worse in the forward record; else inconclusive. Evaluate 2027-02-01."
+  prior: 0.3
+  family: nnx_of
+  status: proposed
+  test_from: "2026-12-05"
+  notes: "Data: flow_1m / flow_3s, liquidations. Power: ~280 complete BTC hours in the internal window; a 1% QS gain is not detectable there."
+H-NNX-11:
+  title: "Book features (Tier C) add Brier skill for P(r > 0) at 1h, forward"
+  statement: "The Tier C residual head's calibrated P_up for h = 1 has lower Brier score than the Tier B head's, forward."
+  rationale: "Order-book imbalance predicts the next few ticks; whether anything survives to one hour is the question. Prior low (H-NN6, H-OFX-3)."
+  test: "As H-NNX-10, h = 1 Brier on isotonic-calibrated P_up."
+  success: "Supports iff the forward p < 0.05 (Holm in nnx_of on forward p-values) and the internal-test difference < 0; contradicts iff significantly worse forward; else inconclusive. Evaluate 2027-02-01."
+  prior: 0.08
+  family: nnx_of
+  status: proposed
+  test_from: "2026-12-05"
+  notes: "Data: Tier A + B + C."
+H-NNX-12:
+  title: "Kronos-mini zero-shot beats the desk's Student-t in CRPS at 1h, 4h and 24h"
+  statement: "Kronos-mini (4.1M parameters, pinned weights), sampling 32 paths from the last 512 1h bars, has lower CRPS for z_1, z_4 and z_24 than B0 on the same origins, without any fitting on our data."
+  rationale: "Kronos was pre-trained on 12 billion K-lines from 45 exchanges and reports gains in crypto volatility forecasting; a generative path model should at least capture scale. Independent studies find zero-shot time-series foundation models weak on financial returns (arXiv 2511.18578, 2606.27100), and B0 carries a fitted nu and hour-of-week factor, so the prior is low."
+  test: "Origins 00:00 UTC daily, 8 symbols (BTC ETH SOL XRP DOGE BNB ADA LINK), 2025-09-10 .. 2026-12-04, thinned to every k-th day only if the timed cost exceeds 8 CPU-hours (k from timing alone); T = 1.0, top_p = 1.0, seeded per (symbol, origin), model.eval() forced. Kronos: fair ensemble CRPS of z from the 32 paths; B0: exact Student-t CRPS. Daily mean difference; NW lag 5 one-sided (< 0); IUT over h = 1, 4, 24. Reported: QS on 7 empirical quantiles, B1, NNX-Q on the same origins."
+  success: "Supports iff clean_holdout IUT p < 0.05 after Holm in nnx_pt and all llm_in_sample (2025-09-10 .. 2026-06-30, post-weights) differences < 0; contradicts iff Kronos is significantly worse at any horizon in clean_holdout (Bonferroni x3); else inconclusive."
+  prior: 0.15
+  family: nnx_pt
+  status: proposed
+  notes: "Weights NeoQuasar/Kronos-mini@f4e68697d9d5aed55cef5c96aabc3376bcad9f81 (model.safetensors sha256 a7d5f37e2e9fbd9891f7d7d4f72574512dd1f704fee14223e0a8cd0fbf54197c), tokenizer NeoQuasar/Kronos-Tokenizer-2k@26966d0035065a0cae0ebad7af8ece35bc1fb51c (sha256 b97ec46b3b72160509e289183eaf7bdf5f0dac5bb9b49522f6d46638a99a8717), code shiyu-coder/Kronos@67b630e67f6a18c9e9be918d9b4337c960db1e9a model/."
+H-NNX-13:
+  title: "Kronos-mini zero-shot P(r > 0) has positive Brier skill at some horizon"
+  statement: "The share of Kronos-mini's 32 sampled paths ending above the origin price, shrunk as (k + 0.5) / 33, has Brier skill > 0 against 0.5 for at least one of h = 1, 4, 24."
+  rationale: "The Kronos paper reports positive return-forecast IC on its benchmarks. Our prior evidence says direction is not forecastable at these horizons; recorded either way."
+  test: "Same origins as H-NNX-12; daily Brier(0.5) - Brier(Kronos); NW lag 5 one-sided (> 0) per horizon; Bonferroni x3. Reported: IC of the path-mean return with z, isotonic-calibrated variant (fitted on the llm_in_sample part; not zero-shot)."
+  success: "Supports iff the clean_holdout Bonferroni p < 0.05 after Holm in nnx_pt and the llm_in_sample skill at the same horizon > 0; contradicts iff significantly < 0 at 5% at every horizon in clean_holdout; else inconclusive."
+  prior: 0.05
+  family: nnx_pt
+  status: proposed
+  notes: "Same pinned artefacts as H-NNX-12."
+H-NNX-14:
+  title: "Kronos-mini embeddings add information to NNX-Q at 1h and 4h"
+  statement: "Adding a 16-dimensional PCA of Kronos-mini's last-layer hidden state (last context token) to NNX-Q's Tier A inputs lowers QS for h = 1 and 4 against the same NNX-Q without them, trained on identical rows."
+  rationale: "A pre-trained sequence model may encode candle-shape and volume patterns that our hand-made features miss; a frozen-embedding head is the cheap and honest form of fine-tuning (no full fine-tune on CPU)."
+  test: "Deterministic single forward pass per origin (no sampling), window = the 512 bars ending at t-1 normalised with that window's statistics only (one window per origin, never a strided window, which would leak later bars into the normalisation); origins every 4 h, 8 symbols, 2025-09-10 .. 2026-12-04. PCA fitted on training rows. Both models trained on 2025-09-10 .. 2026-06-30 minus 24 h embargo (llm_in_sample record = 3-fold blocked purged CV inside it), evaluated on clean_holdout. Daily QS difference, NW lag 5 one-sided (< 0), IUT over h = 1, 4."
+  success: "Supports iff clean_holdout IUT p < 0.05 after Holm in nnx_pt and both llm_in_sample CV differences < 0; contradicts iff significantly worse at either horizon in clean_holdout (Bonferroni x2); else inconclusive."
+  prior: 0.2
+  family: nnx_pt
+  status: proposed
+  notes: "Same pinned artefacts as H-NNX-12. Only post-weights windows are used for training the head."
+H-NNX-15:
+  title: "TTM-r2 zero-shot variance path beats the desk variance at 1h, 4h and 24h (conditional on the install gate)"
+  statement: "IBM granite TinyTimeMixer r2 (512-96, 805K parameters) forecasting the series u = log(r^2 / s2 + 1e-4) from its last 512 hours gives variance forecasts V_h = s2_t c_h sum_{k<h} exp(u_hat_k) with lower QLIKE than B0's variance h s2_t exp(lfac_h) c'_h (one scale constant per horizon for each, fitted on the llm_in_sample part)."
+  rationale: "TTM is tiny, Apache-2.0 and has been reported to help volatility tasks after pre-training (arXiv 2507.07296); its pre-training corpus ends years before our window (Monash datasets incl. a daily Bitcoin series to 2021). A zero-shot vol path is the fair test of a point forecaster; it has no native quantile head."
+  test: "Hourly origins, 8 symbols as H-NNX-12, 2024-07-01 .. 2026-12-04; QLIKE on R(t,h)^2; daily mean difference NW lag 5 one-sided (< 0); IUT over h = 1, 4, 24. Reported: H-NN8-style comparison with the frozen H-NN10 XGB where it overlaps."
+  success: "Supports iff clean_holdout IUT p < 0.05 after Holm in nnx_pt and all llm_in_sample differences < 0; contradicts iff significantly worse at any horizon in clean_holdout (Bonferroni x3); else inconclusive. If the stage-2 install gate fails (isolated venv cannot install the pinned granite-tsfm without conflicts, or the model needs any file other than config.json / model.safetensors), record inconclusive with reason 'not run: gate'."
+  prior: 0.2
+  family: nnx_pt
+  status: proposed
+  notes: "Weights ibm-granite/granite-timeseries-ttm-r2@d6a79570cac0f33d526601cd3a0fc7c80a8f9a2f (main = 512-96-r2), model.safetensors and config.json only; training_args.bin (pickle, Hub scan 'caution') is never downloaded."
+H-NNX-16:
+  title: "Mean-ablating a searched subset of NNX-Q's hidden units improves held-out quantile score beyond random ablations"
+  statement: "For the frozen interpretability model M25, the hidden-unit subset chosen by greedy backward mean-ablation on the search period lowers clean_holdout QS (all horizons averaged) versus the intact model, and by more than 95% of random subsets of the same size."
+  rationale: "The user's 'take neurons out and see whether it does the same or better'. Pruning kept 95% sparsity at equal loss (H-SP1) but ablating important units hurt a lot (H-SP3); a subset that helps would mean the model learned something harmful that cross-validation can find. The held-out period is never seen by the search, so an improvement cannot be a selection artefact."
+  test: "M25 = NNX-Q seed 0 refit with training end 2025-06-30 (out of sample afterwards). Search period S = 2025-07-01 .. 2026-06-30 split in 4 quarterly folds; objective = mean fold QS; greedy backward elimination over all hidden units with mean ablation (training-activation means), stop at < 0.1% relative improvement or 32 units. Null: 500 random subsets of the same size. Held-out H = clean_holdout: daily QS difference (ablated - intact), NW lag 5 one-sided (< 0), and the percentile of the ablated QS among the random-subset QS on H. Replication: the search repeated on seeds 1 and 2."
+  success: "Supports iff on H the difference has one-sided p < 0.05 after Holm in nnx_mi, the ablated QS is below the 5th percentile of the random null, and the same holds on at least one of seeds 1, 2 (its own search); contradicts iff the searched subset is significantly worse than intact on H at 5%; else inconclusive. The llm_in_sample record is the search-period fold CV (descriptive, not a verdict input beyond its sign)."
+  prior: 0.15
+  family: nnx_mi
+  status: proposed
+  notes: "Zero ablation reported next to mean ablation. Retraining without the units is exploratory."
+H-NNX-17:
+  title: "NNX-Q's hidden layers encode vol state and the weekend / hour-of-week selectively and use them causally"
+  statement: "Linear probes on M25's last hidden layer decode the vol state (tercile) and the TradFi-weekend flag on H above both a block-shuffled null and a randomly initialised network of the same architecture (selectivity >= 0.05 balanced accuracy), and removing the probed directions (amnesic projection) raises H quantile score more than removing random directions of equal rank."
+  rationale: "Earlier probes found vol level (R^2 0.73-0.89) and weekend (0.52-0.83) retained in the vol MLP's layers (H-NN4); the variance forecast depends on both (H-NN3 ablations). The random-network baseline guards against probes that only read the inputs through any random projection; amnesic removal makes the claim causal, not just decodable."
+  test: "Activations of M25 on S (probe fit, L2 logistic, C by 4-fold blocked CV on S) and H (evaluation). Null 1: 200 day-block label shuffles; null 2: 5 random-init networks (mean). Amnesic: INLP until the H probe is at the shuffle null's 95th percentile, forward pass from that layer, H QS increase vs 200 random-direction removals of equal rank. One-sided tests per state; IUT over the two states."
+  success: "Supports iff for both states: H balanced accuracy > null-1 95th percentile, selectivity vs null 2 >= 0.05, and the amnesic QS increase exceeds the random-removal 95th percentile, after Holm in nnx_mi on the combined p; contradicts iff either state is not decodable above null 1 on H; else inconclusive."
+  prior: 0.6
+  family: nnx_mi
+  status: proposed
+  notes: "Hour of week also probed (sin / cos ridge R^2), reported."
+H-NNX-18:
+  title: "NNX-Q's location uses the v0 direction state: removing it moves the median and worsens quantile score"
+  statement: "Amnesic removal of the probed v0 direction-state (up / range / down) directions from M25's last hidden layer shifts its q50 toward 0 on H and raises H quantile score by more than removing random directions of equal rank."
+  rationale: "The direction state is decodable from the inputs (returns are inputs), but if the network's location carries no skill (H-NN2 antecedents) removing it should not hurt. This is the mechanistic restatement of the direction question; low prior."
+  test: "As H-NNX-17 for the 3-class v0 direction state; outcome 1 = mean |q50| change on H (vs random-removal null), outcome 2 = H QS increase vs null; both must exceed the null's 95th percentile."
+  success: "Supports iff both outcomes exceed their null 95th percentile on H (Holm in nnx_mi on the max p) and the S estimates are on the same side; contradicts iff removing the direction lowers H QS significantly (one-sided 5%); else inconclusive."
+  prior: 0.15
+  family: nnx_mi
+  status: proposed
+  notes: "The 9-cell v0 regime probe and funding / OI state probes are reported descriptively."
+H-NNX-19:
+  title: "Some NNX-Q units are regime-specific: their ablation costs more inside one regime than outside"
+  statement: "Among the 5 (unit, regime) pairs preselected on S by the largest in-regime minus out-of-regime ablation cost, at least one shows a positive in-minus-out QS cost on H, regimes = v0 high vol, v0 cell R9 (liquidation), TradFi weekend."
+  rationale: "Regime-specific circuits would explain how one network handles calm, liquidation and weekend states and would point to conditional tools; the SAE found graded mixtures rather than named features (H-NN4), so the prior is moderate."
+  test: "Per unit j and regime g on S: I_jg = mean ablation Delta QS in g - out of g (per-day means, days with both); preselect top 5 by I / SE on S. On H: daily in-minus-out difference of Delta QS per preselected pair, NW lag 5 one-sided (> 0); Holm over the 5."
+  success: "Supports iff at least one pair passes on H after Holm over the 5 and within nnx_mi; contradicts iff all 5 H estimates are <= 0; else inconclusive."
+  prior: 0.3
+  family: nnx_mi
+  status: proposed
+  notes: "Activation patching between regimes (donor high-vol / recipient low-vol, same symbol and hour of week) is reported descriptively to name units."
+H-NNX-20:
+  title: "Kronos-mini's residual stream encodes our vol state and hour of week, and the vol direction drives its sampled spread"
+  statement: "Linear probes on Kronos-mini's residual stream (last context token, best of 4 layers chosen on S) decode the vol state and hour of week on H with selectivity >= 0.05 over a randomly initialised Kronos-mini, and amnesic removal of the vol-state directions changes the inter-quartile range of its 32 sampled 1h returns by more than removing random directions of equal rank."
+  rationale: "Kronos embeds timestamps (minute, hour, weekday, day, month) and was trained on K-lines, so it should represent calendar and volatility. The causal half asks whether its forecast spread is driven by that representation or by something else."
+  test: "Origins of H-NNX-14 (S = 2025-09-10 .. 2026-06-30, H = clean_holdout); probes as H-NNX-17; random-init baseline = same architecture with random transformer weights (3 seeds) and the pre-trained tokenizer; amnesic test on 300 H origins with fixed sampling seeds: mean |log IQR_removed - log IQR_intact| vs 100 random-direction removals."
+  success: "Supports iff both probes pass (balanced accuracy / R^2 above the day-block shuffle null and selectivity >= 0.05) and the amnesic effect exceeds the random null's 95th percentile on H, after Holm in nnx_mi; contradicts iff the vol state is not decodable above the shuffle null on H; else inconclusive."
+  prior: 0.45
+  family: nnx_mi
+  status: proposed
+  notes: "Per-head mean ablation of all 16 heads reported descriptively (QS change per head on H)."
