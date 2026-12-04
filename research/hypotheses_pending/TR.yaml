@@ -1,0 +1,309 @@
+# TR (agent TR, 2026-12-04): trend following in the light of the regimes. Stage 1 = design and registration only: no
+# conditional performance, no return split by regime / factor / bias and no outcome statistic of these hypotheses had been
+# computed when this block was written. Design note research/reports/tr_design_2026-12-04.md; diary "TR design frozen".
+# Descriptive inventory seen before registration (no outcomes): lake coverage, bars / episodes per v0 cell / vol / dir state,
+# spec A (WS16 zoo_ew) entries per year / side / cell / hour, |s| at entry (data/research/tr/inventory.json).
+# Ids H-TR-n are new; H-TR1..H-TR6 (2026-11-08, no hyphen) are older, different hypotheses.
+#
+# Known before registration (recorded results, so these are not new evidence and are not re-registered):
+#   H-R1 (trend strategies earn only in trend cells): contradicts in-sample. H-X3 (high trailing RV predicts weaker trend):
+#   IC about 0, contradicts. H-WS16-8 (zoo_ew entries only in R1/R2/R7/R8; also direction agreement and no-R6): no gain
+#   (-0.016 R in-sample). H-WS07-6 (regime gating of zoo_ensemble, 13 specs): inconclusive, no gate helps. H-VBOS1/5 (trend
+#   after a vol break of structure): nothing in-sample, contradicts in the holdout. H-RL3: v0 episodes show duration
+#   dependence (older episodes end sooner). WS16: zoo_ew +0.32 R / closed trade (fragile), hit 26%, a tail strategy whose
+#   payoff comes from the trade layer (4-sigma stop + hold while the signal agrees); IC of zoo_ew with the next 7 days +0.028
+#   (t 1.0); edge concentrated in 2023-24; long / short flips by period; 12:00 UTC and weekend entries and a 1h entry delay
+#   change nothing; trailing stops hurt in-sample. Not re-registered here for that reason: time of day, weekend, long vs
+#   short (H-WS16-16 tests the short side forward), 1h delay, stop distance 2-3 sigma, trailing exits.
+#
+# Data. Universe L (23 Bybit linear perps: BTC ETH SOL XRP DOGE ADA LINK LTC BCH AVAX DOT BNB TRX NEAR ATOM ETC FIL UNI AAVE
+#   XLM SUI ENA HYPE), last-price 1h bars via research.frame.market_frame (listing burn-in, price sanity), point in time
+#   as_of 2026-12-04 00:00 UTC (data end 2026-12-03 23:00 UTC bar). 4h bars = complete groups of four 1h bars closing at
+#   00/04/08/12/16/20 UTC (trend_spec.Bars rule). Funding settlements, open interest (interval 4h), Deribit DVOL (BTC, hourly)
+#   from the lake, as-of joined on known_ts. Survivorship: universe L is today's choice (said so in every report).
+# Signal. s_{i,t} = strategies.trend_zoo.ensemble(f4, 6) = spec A (zoo_ew, 21 variants, equal weight), computed on the full
+#   history of each symbol, then split by segment.
+# Objects.
+#   PANEL: one row per symbol i and 4h close t with s_{i,t} != 0 and every variant warm (trend_zoo.lookback_bars(6)).
+#     z_{i,t+1} = r_{i,t+1} / sigma_{i,t} (sigma = sigma_next of the 4h frame, the sigma the zoo uses);
+#     y_{i,t+1} = s_{i,t} z_{i,t+1} - 7.5e-4 |s_{i,t} - s_{i,t-1}| / sigma_{i,t}: risk units, net of taker 5.5 + slip 2 bp on
+#     position changes, ex-funding (funding is H-TR-16's object). Pooled OLS within a segment; SE Driscoll-Kraay (Bartlett,
+#     18 bars = 3 days); one-sided normal p from the DK t.
+#   K (the tautology control, wherever a PANEL test says "with K"): fixed effects for |s_{i,t}| tercile x sign(s_{i,t}) (6
+#     cells; tercile cut points from llm_in_sample bars, frozen) plus symbol fixed effects. Regime effects are then compared
+#     at equal signal strength and side.
+#   DAY: F_d = mean over the symbols live on UTC day d of the sum of y over the bars whose return ends in d (equal weight
+#     across symbols = clustering by time). Stationary bootstrap of days (mean block 10 days, B 4000, seed 20261204),
+#     one-sided; Newey-West t (lag 10) and Sharpe x sqrt(365) reported.
+#   TRADES: spec A closed trades rebuilt with research.trend_spec (zoo_ew base Spec: entry when flat and |s| >= 0.30 at a 4h
+#     close, side sign(s), pegged limit 15 min, stop 4 x sigma_risk_next from the fill on the 1h path, exit at the first 4h
+#     close with s x side <= 0, no re-entry after a stop until s is flat or flips, 1 R fixed), as_of 2026-12-04 00:00 UTC;
+#     net R = stress.r_net (Costs() defaults, tier stop slip) with funding (stress.with_funding). Closed trades only. OLS of
+#     net R on the stated regressors; one-sided p from a stationary bootstrap of entry days (mean block max(10, p90 holding
+#     days), B 4000, seed 20261204).
+# Regimes. v0 = research.regimes.label on the symbol's 1h frame; the state of 4h close t is the 1h row closing at t (as
+#   trend_spec.Bars.cell). vol_state low / normal / high = sigma_next vs its own trailing 180-day 33% / 67% quantiles (a vol
+#   tercile relative to the symbol's own history). Episode age = 1h bars since the v0 cell last changed. Fitted regime =
+#   WS07 ghmm3 out-of-sample filtered labels (data/research/ws07/fits/ghmm3.parquet, oos rows; states ordered by fitted
+#   variance, 0 low .. 2 high; the label of day d is the filtered state at d-1, known at 00:00 UTC of d; 2022-01-01 ..
+#   2026-11-24), not refit.
+# The tautology. v0 direction D_t = mean_k clip(z_k) at 24 / 72 / 240 h is itself a vol-scaled TSMOM average that shares
+#   horizons with half the zoo, so "trend does best in R2 / R8" is partly the definition of the cell. Controls: (a) the
+#   regime is the one known at the decision close t and the outcome is y_{t+1} (the returns that labelled the cell are never
+#   in the outcome); (b) the main regime axes are not built from the signal: the vol axis, episode age, the fitted ghmm3
+#   variance state; (c) K: every PANEL regime comparison is made within |s| tercile x side cells; (d) a direction-free
+#   fitted model (ghmm3) is tested next to v0. At trade level |s| at entry is almost constant (entries happen at the 0.30
+#   crossing; in-sample tercile cuts 0.314 / 0.336), so K is moot there and regime tests on trades use the entry state only.
+#   Diagnostic (no verdict, not a trial): the contemporaneous cell P&L (bars whose label was built from the same returns),
+#   reported next to the forward one to show how large the mechanical part is.
+# Segments: llm_in_sample before 2026-07-01 00:00 UTC; clean_holdout 2026-07-01 .. 2026-12-03, by decision close t (PANEL),
+#   by UTC day (DAY), by entry time (TRADES). Selection inside a hypothesis (H-TR-3, H-TR-6) uses llm_in_sample only;
+#   clean_holdout is read once per hypothesis.
+# Verdict (RESEARCH_PROTOCOL 1). Each hypothesis gets one llm_in_sample and one clean_holdout record. clean_holdout:
+#   supports iff the one-sided p of the registered direction < 0.05 after Holm across the family's holdout p-values AND the
+#   llm_in_sample point estimate is on the registered side; contradicts iff the one-sided test of the opposite direction
+#   passes at 5% in clean_holdout; else inconclusive. llm_in_sample record: the same rule on llm_in_sample p-values (Holm in
+#   the family). Families: tr_reg (H-TR-1..6), tr_fac (H-TR-7..17), tr_bias (H-TR-18..25); 25 trials.
+#   Power: the holdout has about 156 days and about 165 closed spec A trades; a book-level holdout test passes only at an
+#   annualised Sharpe of about 2.5 (4 after Holm), a trade-level one at about +0.6 R. Inconclusive is the expected honest
+#   holdout answer for most of these; the in-sample record (about 2,000 days, 2,000 trades) carries the description.
+
+H-TR-1:
+  title: "Vol axis: spec A's forward per-bar P&L is higher in the v0 high-vol state than in the low-vol state"
+  statement: "In PANEL with K, the coefficient on 1{vol_state = high} minus the coefficient on 1{vol_state = low} (normal omitted) in the regression of y_{t+1} is > 0."
+  rationale: "The vol axis is not built from the signal, so it is the cleanest regime test. In crypto, large directional moves come with forced flows (liquidations, deleveraging) that raise realised vol; low own-history vol is compression and chop. Against: H-X3 found no relation between trailing RV and trend P&L, and the signal is already vol-scaled."
+  test: "PANEL, K, dummies high and low; one-sided DK test of beta_high - beta_low > 0 per segment. Also reported: the three state means of y without K."
+  success: "Supports iff the clean_holdout one-sided p < 0.05 (Holm in tr_reg) and the llm_in_sample difference > 0; contradicts iff the clean_holdout difference is significantly < 0 at 5%; else inconclusive."
+  prior: 0.3
+  family: tr_reg
+  status: proposed
+  notes: "Data: lake 1h bars only (v0 labels). Point in time: yes."
+H-TR-2:
+  title: "Direction alignment at equal signal strength: forward P&L is higher when the position agrees with the v0 trend state than in the range state"
+  statement: "In PANEL with K, the coefficient on aligned (long with dir_state up, or short with dir_state down) minus the coefficient on range (dir_state range) in the regression of y_{t+1} is > 0."
+  rationale: "The tautology-controlled version of 'trend works in trend regimes': the cell is known at t, the outcome is t+1, and the comparison is within |s| tercile x side, so the remaining variation is whether the 1-10 day v0 horizons agree with the longer zoo horizons. Against: H-R1 and H-WS16-8 found no gain from trend cells."
+  test: "PANEL, K, dummies aligned and counter (range omitted); one-sided DK test of beta_aligned > 0. Also reported: share of aligned / range / counter bars in each K cell."
+  success: "As H-TR-1 (Holm in tr_reg)."
+  prior: 0.25
+  family: tr_reg
+  status: proposed
+  notes: "Data: lake 1h bars. Point in time: yes."
+H-TR-3:
+  title: "The best v0 cell chosen in-sample stays the best out of sample"
+  statement: "With PANEL, K and nine v0 cell dummies, the cell with the largest llm_in_sample effect (shrunk toward the pooled effect with w = episodes / (episodes + 10)) has a clean_holdout coefficient > 0 against all other cells pooled."
+  rationale: "Answers 'is there a regime where trend following performs best' in a falsifiable way: choose on the past, test on the future. Cell selection on 9 cells is a search, so only the holdout counts."
+  test: "llm_in_sample: K + 9 cell dummies (R5 omitted), shrinkage, argmax = c*; Wald test of equal cell effects reported (no verdict). clean_holdout: K + 1{cell = c*}, one-sided DK test. The llm_in_sample record uses the same c* (by construction > 0; its record states that it is a selection)."
+  success: "Supports iff the clean_holdout one-sided p < 0.05 (Holm in tr_reg); contradicts iff the clean_holdout coefficient is significantly < 0 at 5%; else inconclusive."
+  prior: 0.2
+  family: tr_reg
+  status: proposed
+  notes: "Holdout bars per cell 4,500 to 14,400 (R1 smallest); episodes 323 to 833 (inventory)."
+H-TR-4:
+  title: "Fitted regime: spec A earns more per unit risk in the ghmm3 high-variance state than in the low-variance state"
+  statement: "On symbol-days with a WS07 ghmm3 out-of-sample label, Y_{i,d} = sum of y over day d regressed on ghmm3 state dummies with K taken at the 00:00 UTC close of d has beta_high - beta_low > 0."
+  rationale: "A regime model whose labels come from a fitted likelihood on daily returns (walk-forward, filtered, states ordered by variance), not from a momentum average: an independent check on H-TR-1 with a model that the desk already validated for variance (H-WS07-1)."
+  test: "Daily symbol panel 2022-01-01 .. 2026-11-24 (WS07 oos coverage); DK SE (lag 5 days); one-sided test per segment."
+  success: "As H-TR-1 (Holm in tr_reg)."
+  prior: 0.3
+  family: tr_reg
+  status: proposed
+  notes: "Data: data/research/ws07/fits/ghmm3.parquet (oos, 23 symbols, 147 holdout days). Point in time: yes (filtered, walk-forward with a 1-day embargo)."
+H-TR-5:
+  title: "Regime persistence: in aligned trend states, forward P&L falls with the age of the v0 episode"
+  statement: "In PANEL with K, restricted to aligned bars (as H-TR-2), the slope of y_{t+1} on log(1 + episode age in 1h bars) is < 0."
+  rationale: "H-RL3 found duration dependence (older episodes are more likely to end). If older trend regimes are closer to their end, a trend position taken late in an episode should earn less. Age is a persistence measure, not a function of |s| (K holds |s| fixed)."
+  test: "PANEL, K, aligned bars; one-sided DK test of the slope < 0 per segment. Also reported: mean y by in-sample age quintile."
+  success: "Supports iff the clean_holdout one-sided p (slope < 0) < 0.05 (Holm in tr_reg) and the llm_in_sample slope < 0; contradicts iff the clean_holdout slope is significantly > 0 at 5%; else inconclusive."
+  prior: 0.35
+  family: tr_reg
+  status: proposed
+  notes: "Median v0 cell episode is short (8-13 1h bars, inventory); log age covers hours to weeks."
+H-TR-6:
+  title: "A regime gate chosen in-sample improves the spec A book out of sample"
+  statement: "Of four pre-declared gates, the one chosen on llm_in_sample raises spec A's clean_holdout total net R per day (gated minus ungated, paired by day) above 0."
+  rationale: "The practical question behind the regime map. The candidate list is fixed here; the choice uses llm_in_sample only, so the holdout is a clean one-look test. Priors are low: WS16 and WS07 gates found nothing."
+  test: "TRADES. Gates (entry masks in trend_spec.walk, so the re-entry rules apply): G1 v0 vol_state at entry, G2 v0 cell at entry, G3 ghmm3 state of the entry day (no label = pass), G4 episode age above / below its llm_in_sample median. For each, block the buckets whose llm_in_sample mean net R, shrunk toward the pooled in-sample mean with w = n / (n + 50), is <= 0. Choose the gate with the largest llm_in_sample gain in total net R per day (deflated Sharpe with N = 4 reported). If no gate blocks anything or none gains, the gate is none and the verdict is inconclusive. clean_holdout: daily difference (gated - ungated) of net R summed by entry day, one-sided stationary bootstrap of days."
+  success: "Supports iff the clean_holdout one-sided p < 0.05 (Holm in tr_reg) and the chosen gate's llm_in_sample gain > 0; contradicts iff the clean_holdout difference is significantly < 0 at 5%; else inconclusive."
+  prior: 0.15
+  family: tr_reg
+  status: proposed
+  notes: "Holdout cells R4 / R5 / R6 hold only 19 of 151 WS16 holdout entries; a cell gate has very little holdout to act on."
+H-TR-7:
+  title: "Horizon factor, fast leg (1-5 days): earns a positive net return"
+  statement: "The DAY factor of the fast leg (signal = mean of tanh(z_k), vol-scaled TSMOM k in {1, 2, 3, 5} days, trend_zoo._filter_z with tsmom_weights(6k); same PANEL costs) has a positive mean."
+  rationale: "Splits trend returns by horizon. Short horizons trade often and carry the highest costs; crypto shows short-term reversal as well as continuation. Expected to fail after costs."
+  test: "DAY factor, one-sided bootstrap per segment. Common sample for H-TR-7..9: each symbol from its first bar with every leg and spec A warm (120-day legs). Descriptive with no verdict: OLS of spec A's DAY factor on the three legs per segment (betas, R^2, Shapley R^2 shares = how much of spec A each horizon explains, intercept)."
+  success: "Supports iff the clean_holdout one-sided p < 0.05 (Holm in tr_fac) and the llm_in_sample mean > 0; contradicts iff the clean_holdout mean is significantly < 0 at 5%; else inconclusive."
+  prior: 0.15
+  family: tr_fac
+  status: proposed
+H-TR-8:
+  title: "Horizon factor, medium leg (10-30 days): earns a positive net return"
+  statement: "The DAY factor of the medium leg (k in {10, 14, 20, 30} days, construction as H-TR-7) has a positive mean."
+  rationale: "The 1-4 week horizon is where crypto time-series momentum is usually reported, and tsmom_30d was the strongest single WS16 signal (IC t 2.0)."
+  test: "As H-TR-7."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.45
+  family: tr_fac
+  status: proposed
+H-TR-9:
+  title: "Horizon factor, slow leg (60-120 days): earns a positive net return"
+  statement: "The DAY factor of the slow leg (k in {60, 90, 120} days, construction as H-TR-7) has a positive mean."
+  rationale: "The slow leg is outside the zoo (longest zoo horizon 60 days in mac_14_60 / donch_60). The classic futures TSMOM is 12-month; crypto's shorter cycles may move that to a quarter. Cheap to trade."
+  test: "As H-TR-7."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.35
+  family: tr_fac
+  status: proposed
+H-TR-10:
+  title: "MOP decomposition: own time-series predictability (autocovariance term) is positive"
+  statement: "In PANEL, the within-symbol slope of z_{i,t+1} on s_{i,t} (symbol fixed effects, so each symbol's mean return and mean signal are removed) is > 0."
+  rationale: "Moskowitz-Ooi-Pedersen (2012): the TSMOM return splits into the autocovariance of returns (true predictability), the product of mean signal and mean return (net-long / drift bias) and, across assets, cross-serial terms. This is the first: does the signal predict beyond the drift?"
+  test: "PANEL, symbol FE, DK SE, one-sided per segment. Descriptive with no verdict: mean y split into (1/N) sum_i cov_i(s, z) and (1/N) sum_i mean_i(s) mean_i(z) per segment, with shares."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.35
+  family: tr_fac
+  status: proposed
+H-TR-11:
+  title: "MOP decomposition: the net-long (drift) term of spec A is positive"
+  statement: "D = (1/N) sum_i mean_i(s) mean_i(z), the part of spec A's mean P&L that comes from holding on average the side of each symbol's drift, is > 0 within each segment."
+  rationale: "Trend following in a bull market is partly a long position. If this term carries a large share, the trend edge is beta-like and should be judged against the market's drift, not against zero."
+  test: "Per segment; one-sided stationary bootstrap of days (all symbols resampled jointly by day, D recomputed)."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.4
+  family: tr_fac
+  status: proposed
+  notes: "The inventory showed more v0 down-state than up-state bars in the holdout (25.4k vs 19.0k 1h bars); the prior was set before that count was seen and is not changed."
+H-TR-12:
+  title: "MOP cross-serial term: BTC's trend signal predicts alt returns beyond the alt's own signal"
+  statement: "In PANEL on the 22 non-BTC symbols, regressing z_{i,t+1} on s_{i,t} and s_{BTC,t} with symbol fixed effects gives a coefficient on s_{BTC,t} > 0."
+  rationale: "Cross-asset lead: price discovery happens in BTC, and alt flows follow with a lag. This is the cross-serial piece of the MOP decomposition and the desk's 'BTC trend leads alt trends' lore."
+  test: "PANEL (non-BTC), symbol FE, DK SE, one-sided per segment."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.3
+  family: tr_fac
+  status: proposed
+  notes: "At 1m the BTC-to-alt lead did not survive costs (H-TVTP6b); this is a 4h-bar question."
+H-TR-13:
+  title: "Convexity: spec A's weekly P&L has a long-straddle profile in the underlying's move"
+  statement: "On non-overlapping UTC weeks (Monday 00:00), regressing each symbol-week's sum of y on the symbol's weekly vol-scaled move x = sum of z and on x^2 gives a coefficient on x^2 > 0."
+  rationale: "Fung and Hsieh (2001): trend followers' returns look like lookback straddles. If spec A is long gamma, its regime dependence is mostly about how far the market moves, not about direction."
+  test: "Pooled OLS, symbol-weeks, DK SE (lag 4 weeks), one-sided on the x^2 coefficient per segment."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.55
+  family: tr_fac
+  status: proposed
+  notes: "About 22 holdout weeks x 23 symbols."
+H-TR-14:
+  title: "Convexity: spec A earns a positive intercept beyond the straddle profile"
+  statement: "In the regression of H-TR-13 without symbol fixed effects, the intercept (P&L of a week in which the underlying does not move) is > 0."
+  rationale: "A straddle pays theta when nothing happens; a positive intercept would mean trend P&L is more than bought convexity."
+  test: "As H-TR-13, one-sided on the intercept."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.15
+  family: tr_fac
+  status: proposed
+H-TR-15:
+  title: "Vol scaling: inverse-vol positions raise spec A's Sharpe over constant-notional positions"
+  statement: "The paired DAY difference F_scaled - F_unscaled, each divided by its llm_in_sample daily sd, has a positive mean; F_scaled uses y (position s / sigma_t), F_unscaled uses y_u = s_{i,t} r_{i,t+1} / sbar_{i,t} - costs, with sbar the trailing 365-day mean of sigma known at t."
+  rationale: "Vol scaling is the main documented source of TSMOM Sharpe (Kim, Tse and Wald 2016; Harvey et al. 2018). The signal itself is unchanged; only position size changes."
+  test: "Paired stationary bootstrap of days, one-sided per segment."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.55
+  family: tr_fac
+  status: proposed
+H-TR-16:
+  title: "Carry inside trend: spec A pays funding on balance"
+  statement: "The mean side-signed funding paid per closed spec A trade, in R (stress.funding_paid x entry notional / 1 R), is > 0."
+  rationale: "Trend longs coincide with crowded positive funding and trend shorts with negative funding, so the trend side tends to pay the crowd's carry. Measures the carry component of trend P&L."
+  test: "TRADES, one-sided bootstrap per segment. Descriptive: funding as a share of gross R, by side."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.6
+  family: tr_fac
+  status: proposed
+  notes: "Data: lake funding settlements for all 23 symbols from listing. Point in time: settled rates, known at settlement."
+H-TR-17:
+  title: "Alt trend is more than BTC trend: the alt trend factor has positive alpha over BTC's trend and return"
+  statement: "Regressing the DAY factor of spec A on the 22 non-BTC symbols on the DAY factor of spec A on BTC alone and on BTC's daily vol-scaled return gives an intercept > 0."
+  rationale: "If alt trend P&L is spanned by BTC trend, the 23-symbol book has one bet, not 23, and its breadth is illusory."
+  test: "OLS with Newey-West (lag 10), one-sided on the intercept per segment; R^2 reported."
+  success: "As H-TR-7 (Holm in tr_fac)."
+  prior: 0.3
+  family: tr_fac
+  status: proposed
+H-TR-18:
+  title: "Signal age: forward P&L falls with the age of the current trend direction"
+  statement: "In PANEL with K, the slope of y_{t+1} on log(1 + age), age = 4h bars since sign(s_{i,.}) last changed, is < 0."
+  rationale: "Information diffuses early in a trend; late in a run the position is crowded and the move is exhausted. Complements H-TR-5 (regime age) with the signal's own age."
+  test: "PANEL, K, one-sided DK test of slope < 0 per segment. Also reported: mean y by in-sample age quintile."
+  success: "Supports iff the clean_holdout one-sided p (slope < 0) < 0.05 (Holm in tr_bias) and the llm_in_sample slope < 0; contradicts iff the clean_holdout slope is significantly > 0 at 5%; else inconclusive."
+  prior: 0.35
+  family: tr_bias
+  status: proposed
+H-TR-19:
+  title: "Entry delay: spec A loses edge when entries are delayed by two 4h bars"
+  statement: "Total net R per entry day of base spec A minus the same with entries delayed to the close of t+2 (taken only if s still has the same sign and |s| >= 0.30 then; exits, stop and re-entry rules unchanged) has a positive mean."
+  rationale: "Tells whether the edge sits in the first hours of a signal (fast decay, execution matters) or is a slow drift (robust to delay). WS16 found a 1h delay costless."
+  test: "TRADES, paired stationary bootstrap of days, one-sided per segment. Descriptive (no verdict): the t+1 delay, and mean net R per trade for t / t+1 / t+2."
+  success: "Supports iff the clean_holdout one-sided p < 0.05 (Holm in tr_bias) and the llm_in_sample difference > 0; contradicts iff the clean_holdout difference is significantly < 0 at 5%; else inconclusive."
+  prior: 0.4
+  family: tr_bias
+  status: proposed
+H-TR-20:
+  title: "Funding crowding at entry: trades on the crowded side earn less, ex-funding"
+  statement: "Regressing spec A's net R excluding funding on x = side x (trailing 3-day mean funding rate - its trailing 90-day median), standardised by the llm_in_sample sd, gives a slope < 0."
+  rationale: "Entering with the crowd (long when longs pay a lot) means joining late, when positioning is stretched and a squeeze is near. Ex-funding, so the mechanical cost (H-TR-16) is not counted twice."
+  test: "TRADES, funding known at entry (settled rates as of the entry close), one-sided bootstrap per segment."
+  success: "As H-TR-18 (slope < 0; Holm in tr_bias)."
+  prior: 0.35
+  family: tr_bias
+  status: proposed
+  notes: "Data: lake funding, all 23 symbols from listing. Point in time: yes."
+H-TR-21:
+  title: "Open-interest build-up at entry: trends entered on rising OI earn more"
+  statement: "Regressing spec A's net R on x = change in log open interest over the 18 4h bars before entry (lake interval 4h, as of the entry close), standardised per symbol by its llm_in_sample sd, gives a slope > 0."
+  rationale: "A move on rising OI is new positioning that has to be carried; a move on falling OI is covering or liquidation that ends when it is done."
+  test: "TRADES, one-sided bootstrap per segment."
+  success: "As H-TR-19 (slope > 0; Holm in tr_bias)."
+  prior: 0.35
+  family: tr_bias
+  status: proposed
+  notes: "Data: lake open_interest interval 4h for all 23 symbols from 2020-08 / listing (BTC from 2020-08-04). Point in time: as-of joined on known_ts."
+H-TR-22:
+  title: "Implied vol: trend pays more when BTC DVOL is high in its own past year"
+  statement: "In PANEL with K (all 23 symbols), the coefficient on 1{BTC DVOL percentile in its trailing 365 days at t is in the upper tercile} minus the coefficient on the lower tercile is > 0."
+  rationale: "DVOL is the market's forward-looking expectation of movement; a trend strategy is long movement (H-TR-13). Market-wide and implied, unlike the own realised vol axis of H-TR-1."
+  test: "PANEL, K, from 2022-03-24 (365 days after the first DVOL print); one-sided DK test per segment."
+  success: "As H-TR-19 (difference > 0; Holm in tr_bias)."
+  prior: 0.3
+  family: tr_bias
+  status: proposed
+  notes: "Data: lake alt_series deribit dvol_close (BTC, ETH) hourly from 2021-03-24. Point in time: as-of joined on known_ts."
+H-TR-23:
+  title: "Momentum crash: spec A earns less in panic states (bear market and high vol)"
+  statement: "The mean DAY factor of spec A on days in a panic state minus on all other days is < 0; panic on day d = BTC's trailing 60-day log return < 0 and BTC's v0 vol_state high at the 00:00 UTC 1h close of d."
+  rationale: "Daniel and Moskowitz (2016): momentum crashes in panic states, when sharp rebounds hit a book that is short the losers. Crypto has the same rebound dynamics (short squeezes after liquidation cascades)."
+  test: "DAY factor, one-sided stationary bootstrap of days per segment. Descriptive: the slope of F_d on BTC's day-d vol-scaled return inside and outside panic days."
+  success: "As H-TR-18 (difference < 0; Holm in tr_bias)."
+  prior: 0.35
+  family: tr_bias
+  status: proposed
+  notes: "Panic days will be few in the holdout; likely underpowered."
+H-TR-24:
+  title: "Ensemble disagreement: forward P&L is higher when the 21 zoo models agree"
+  statement: "In PANEL with K, the coefficient on the lowest tercile of dispersion (cross-variant sd of the 21 zoo signals at t) minus the coefficient on the highest tercile is > 0."
+  rationale: "When horizons and rule types agree, the trend is clean; disagreement means a turning point or noise. Dispersion and |s| are mechanically linked (bounded signals), which is why K is essential here."
+  test: "PANEL, K, tercile cut points from llm_in_sample, one-sided DK test per segment."
+  success: "As H-TR-19 (difference > 0; Holm in tr_bias)."
+  prior: 0.35
+  family: tr_bias
+  status: proposed
+H-TR-25:
+  title: "Exit rule: the 4-sigma stop adds to spec A over a catastrophe-only stop"
+  statement: "With positions sized per unit of sigma_risk_next at entry (not per R, so the stop does not change size), spec A with the 4-sigma stop minus spec A with a 10-sigma catastrophe stop (else identical) has a positive mean paired daily difference, each book divided by its llm_in_sample daily sd."
+  rationale: "WS16 says the payoff comes from the trade layer's convexity. This isolates whether the stop is part of that (cutting losers) or a cost (stopping out of trends that recover)."
+  test: "TRADES, daily book = P&L in sigma units summed by exit day; paired stationary bootstrap of days, one-sided per segment."
+  success: "As H-TR-19 (difference > 0; Holm in tr_bias)."
+  prior: 0.4
+  family: tr_bias
+  status: proposed
