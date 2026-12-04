@@ -7039,3 +7039,28 @@ hypotheses:
     prior: 0.4
     family: tr_bias
     status: proposed
+
+  # TR forward tests (2026-12-04): both segments of H-TR-6 / H-TR-20 have been seen, so these run forward only,
+  # on spec A's unconstrained paper stream (23 perps) from test_from. Neither changes the live or paper sleeve.
+  H-TR-26:
+    title: "Forward: blocking spec A entries in v0 cell R9 (liquidation) raises net R per day"
+    statement: "On spec A's unconstrained stream, entries whose v0 4h cell at the entry close is R9 earn less net R per trade than all other entries, so the R9-blocked book has higher total net R per day than the full book."
+    rationale: "H-TR-6 chose the R9 block on llm_in_sample (+0.013 R/day) and it kept the sign in clean_holdout (+0.017 R/day, one-sided p 0.017, Holm 0.10). Both segments seen, so forward-only. Economic story: trend entries after a liquidation leg join a move whose forced flow is already spent and are exposed to the squeeze (as on 2026-12-04 20:33)."
+    test: "Spec A unconstrained paper entries with entry close >= test_from, net R with funding (stress.r_net as in TR stage 2); daily difference (R9-blocked minus full book) summed by entry day; one-sided stationary bootstrap of days; also mean net R of R9 entries vs the rest, Welch with trade clustering by entry day."
+    success: "Supports iff >= 40 R9 entries and the daily difference has one-sided p < 0.05; contradicts iff it is significantly < 0 at 5%; else inconclusive. Re-evaluate at 2027-03-31."
+    prior: 0.3
+    family: tr_fwd
+    status: testing
+    data_generated: true
+    test_from: "2026-12-05"
+  H-TR-27:
+    title: "Forward: spec A entries on the crowded funding side earn less, ex-funding"
+    statement: "On spec A's unconstrained stream, regressing net R excluding funding on x = side x (trailing 3-day mean funding - its trailing 90-day median), standardised by the H-TR-20 llm_in_sample sd, gives a slope < 0."
+    rationale: "H-TR-20 had the registered sign in both segments (in-sample -0.20 R per sd, raw p 0.034; holdout -0.76, p 0.08, Holm 0.66). Both segments seen, so forward-only. Crowded side = late entry into stretched positioning."
+    test: "Spec A unconstrained paper entries with entry close >= test_from; funding as settled at the entry close; OLS slope with clustering by entry day, one-sided."
+    success: "Supports iff >= 60 trades and slope one-sided p < 0.05; contradicts iff slope significantly > 0 at 5%; else inconclusive. Re-evaluate at 2027-03-31."
+    prior: 0.35
+    family: tr_fwd
+    status: testing
+    data_generated: true
+    test_from: "2026-12-05"
