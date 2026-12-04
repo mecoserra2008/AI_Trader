@@ -1,0 +1,157 @@
+# PX (agent PX, 2026-12-04 ~22:45 UTC): short-term pairs / baskets of altcoins as log ratios log(P_A / P_B) (beta = 1, desk rule),
+# maker on both legs, a stability gate that switches a pair off when the relationship breaks, weekend vs weekday, 1m lead-lag,
+# downside beta and a bearish tilt. Registered before any PX outcome statistic was computed (data download was running; no
+# spread, z, P&L, beta or lead-lag number had been looked at). Design note: research/reports/px_weekend_2026-12-04.md (design
+# section); diary "PX design frozen".
+#
+# Known before registration: H-KFD2 (fade the one-step innovation of a dynamic-beta Kalman pair filter, 8 pairs, 1h and 5m)
+# contradicts in both segments: 5m gross +0.025 R but about 0.25 R of costs per round trip (maker entry, taker stops /
+# fallbacks at 7.5 bp). H-RV1-3: spreads revert, less than taker round-trip costs. H-TVTP3 / H-TVTP6b: filtered-regime
+# BTC -> alt lead-lag at 1m inconclusive (no regime trades; fixed-theta variants deeply negative after costs, gross ~0).
+# H-KFD1: crypto log price ~ random walk at 1m-1h (K ~ 1). xs_network: volatility / beta organise alts more than sectors.
+# R-PX-9: no weekend direction. H-MMW4: queue-joining at the touch loses to 1 s adverse selection.
+# What is different here: (1) the signal is the deviation of the beta = 1 log ratio from its trailing 1-day mean, not a
+#   one-bar innovation of a filter whose level adapts almost fully each bar; (2) pairs are selected by a pre-declared
+#   stationarity screen on recent discovery data (cluster, ADF + KPSS agreement by day, OU half-life band, variance ratio);
+#   (3) both legs enter and exit as makers at the bar close price, filled only if the next bar trades through it, taker only
+#   for stops and for the second leg of a one-legged fill; (4) a stability gate switches pairs off; (5) a 33-perp universe.
+#
+# DATA. Bybit public v5 linear klines (last price) 5m 2026-01-01 .. 2026-12-04 22:00 UTC and 1m 2026-10-30 .. 2026-12-04 22:00
+#   for 33 crypto perps (BTC ETH + tier A/B crypto of config/settings.yaml flow.streams: SOL XRP HYPE NEAR 1000PEPE ENA DOGE SUI
+#   TRUMP WLD UNI LINK BNB AAVE ADA AVAX LTC BCH DOT TRX ATOM ETC FIL XLM ZEC XMR ONDO INJ ARB TAO ZRO; innovation-zone LIT /
+#   BEAM / PUMPFUN, XAUT, TradFi perps and SPYUSDT excluded); funding history (public). data/research/px/. Universe is today's
+#   survivors. A bar is known at its open time + bar length.
+# FOLDS (selection and test never overlap):
+#   IS fold (llm_in_sample): discovery 2026-01-05 .. 2026-05-31, test 2026-06-01 .. 2026-06-30.
+#   HO fold (clean_holdout): discovery 2026-07-01 .. 2026-11-12, validation 2026-11-13 00:00 .. 2026-12-04 22:00 (includes the
+#     2026-12 sell-off). Forward: from 2026-12-05 00:00 UTC (paper, data/research/px/paper/).
+#   Signals, z and gates are computed on the full history, then P&L is split by segment (warm-up never restarts).
+# SPREAD s_t = log(C_A,t / C_B,t) on 5m closes. z_t = (s_t - m_t) / sd_t, m / sd = mean / sd of s over the trailing 288 bars
+#   ending at t (24 h). Pair orientation: A = the symbol first in alphabetical order.
+# SCREEN (discovery data of the fold only):
+#   (i) cluster: 5m log-return correlation matrix of the 33 perps, average-linkage hierarchical clustering on 1 - rho, cut at
+#       distance 0.4; a pair is eligible iff both legs share a cluster.
+#   (ii) OU half-life: per UTC day, AR(1) of the day's 288 spread values, HL = -ln 2 / ln phi bars (phi <= 0 -> 0.5,
+#       phi >= 1 -> inf); median daily HL in [3, 72] bars.
+#   (iii) variance ratio of 5m spread changes VR(12) < 1 with Lo-MacKinlay heteroskedasticity-robust z < -2 over the discovery.
+#       VR-implied Hurst 0.5 + ln VR(12) / (2 ln 12) reported.
+#   (iv) stationarity share = fraction of discovery days on which ADF (constant, 1 lagged difference) t < -2.86 AND KPSS
+#       (level, Bartlett, lags int(12 (n/100)^0.25)) < 0.463, both on that day's 288 values.
+#   Selected = pairs passing (i)-(iii) with share >= 0.25, top 10 by share (fewer if fewer pass; nothing is relaxed).
+# PRIMARY RULE (5m): at close t, flat pair, gate on (where gated): z_t >= 2.0 -> short spread (sell A, buy B, equal notional);
+#   z_t <= -2.0 -> long spread. Entry limits at C_A,t and C_B,t. Fill model: a buy limit fills in bar t+1 iff low_t+1 < limit,
+#   a sell iff high_t+1 > limit (trade-through), at the limit price. Both fill -> in position. Neither -> cancelled, signal
+#   re-read at the next close. One fills -> the other leg is crossed as taker at C_t+1. Target exit when z crosses 0 (z <= 0
+#   short / z >= 0 long) or time stop after 48 bars: maker limits at the close, trade-through in the next bar, unfilled legs
+#   crossed as taker at that bar's close. Hard spread stop: |z_t| >= 4.0 at a close against the position -> both legs taker
+#   at C_t; no re-entry on that pair for 12 bars. Costs: maker 2.0 bp, taker 5.5 bp + 2.0 bp slippage, per leg per side.
+#   Funding: each settlement strictly inside (entry fill, exit] charged on each leg (long pays rate x notional).
+#   Trade P&L = sum over legs of side x (exit / entry - 1) - costs - funding, in bp of one leg's notional (simple returns:
+#   labelled dollar P&L). R = P&L / ((4.0 - 2.0) x sd_t at entry). Book daily P&L = mean over the fold's selected pairs of
+#   each pair's net P&L of trades exited that UTC day (zeros included).
+# STABILITY GATE (evaluated at each hour's last 5m close, held for the next hour; gate-off blocks new entries only):
+#   G1 ADF (constant, 1 lag) t < -2.86 on the trailing 864 bars (3 days);
+#   G2 AR(1) half-life on the trailing 864 bars <= 2 x the pair's discovery median daily HL;
+#   G3 no mean break: |mean(last 288) - mean(previous 576)| / (sd of 5m spread changes over 864 x sqrt(288)) <= 0.75;
+#   G4 5m log-return correlation of the two legs over the trailing 288 bars >= 0.5;
+#   G5 no |z| >= 4.0 in the trailing 288 bars.
+#   Gate on iff G1-G5 all hold. Diagnostics (not verdicts): each component alone, gate + KPSS (< 0.463 on 864), gate that also
+#   flattens (maker) on switch-off, per-pair on/off timeline.
+# STATISTICS. Daily book P&L: mean, NW HAC t (lags 2), one-sided p in the registered direction; daily Sharpe x sqrt(365);
+#   per-trade mean net bp and R with entry-day-clustered SE; turnover. Holm within family on the clean_holdout p-values.
+#   Verdicts per protocol: supports iff the registered sign holds in llm_in_sample AND clean_holdout passes the one-sided
+#   test at 5%; contradicts iff the clean_holdout sign is the opposite (<= 0); else inconclusive. Hypotheses with only a
+#   clean_holdout segment (1m data) cannot be pooled-supported.
+# SECONDARY (reported, never verdicts; counted as trials): z_in 1.5 / 2.5, time stop 24 / 96, all-taker costs, beta-hedged
+#   spread (OLS beta of 5m log returns on the discovery, notional 1 : beta; LABELLED secondary, desk rule is beta = 1),
+#   asymmetric bearish z_in (1.5 when shorting the higher downside-beta leg, 2.5 the other way).
+H-PX-1:
+  title: "Ungated 5m beta = 1 log-ratio reversion on screened alt pairs earns positive net P&L with maker legs"
+  statement: "On each fold's selected pairs, the primary rule without the gate has book daily net P&L > 0 (maker on both legs, trade-through fills, taker stops and leg completions, funding)."
+  rationale: "The ratio of two co-moving alts reverts to its 1-day mean at minutes-hours; H-KFD2 lost mainly to costs (gross +0.025 R), and maker legs with a stationarity screen may change that."
+  test: "IS test month and HO validation: daily book P&L mean, NW HAC t (lags 2), one-sided p; per-trade net bp / R (entry-day-clustered); Sharpe; secondary grid."
+  success: "Supports iff IS mean daily > 0 and HO mean daily > 0 with one-sided HAC p < 0.05 and HO mean net bp per round trip > 0; contradicts iff HO mean daily <= 0; else inconclusive."
+  prior: 0.12
+  family: px_pairs
+  status: testing
+H-PX-2:
+  title: "The stability gate (stop trading a pair when the relationship breaks) improves net P&L over the ungated rule"
+  statement: "Gated book daily net P&L minus ungated book daily net P&L (same pairs, same rule) > 0."
+  rationale: "User request: stop trading a pair when its relationship breaks; breaks (level shifts, decorrelation, slow reversion) are where pairs fades take their stops."
+  test: "Daily difference series, NW HAC t (lags 2), one-sided; gate on-share per pair; component diagnostics."
+  success: "Supports iff IS difference > 0 and HO difference > 0 with one-sided p < 0.05; contradicts iff HO difference <= 0; else inconclusive."
+  prior: 0.30
+  family: px_pairs
+  status: testing
+H-PX-3:
+  title: "The gated 5m log-ratio reversion book earns positive net P&L"
+  statement: "As H-PX-1 with the stability gate on."
+  rationale: "The deployable weekend candidate."
+  test: "As H-PX-1."
+  success: "As H-PX-1 on the gated book."
+  prior: 0.12
+  family: px_pairs
+  status: testing
+H-PX-4:
+  title: "Log-ratio mean reversion is faster on weekends (Sat / Sun UTC) than on weekdays"
+  statement: "Over all eligible same-cluster pairs (screen (i) only), the cross-pair mean of log daily AR(1) half-life of the 5m spread is lower on weekend days than on weekdays."
+  rationale: "Thinner weekend books with little news flow: relative moves are more often liquidity noise that reverts."
+  test: "Daily cross-pair mean of log HL regressed on a weekend dummy, NW HAC (lags 2); llm_in_sample = 2026-01-05 .. 06-30, clean_holdout = 2026-07-01 .. 12-04 (a property of all eligible pairs, no selection on it). Also reported: daily spread sd (amplitude) weekend vs weekday."
+  success: "Supports iff the weekend coefficient < 0 in llm_in_sample and < 0 with one-sided p < 0.05 in clean_holdout; contradicts iff it is >= 0 in clean_holdout; else inconclusive."
+  prior: 0.35
+  family: px_pairs
+  status: testing
+H-PX-4b:
+  title: "The ungated rule earns more net per round trip on weekend entries than on weekday entries"
+  statement: "Mean net bp per round trip of H-PX-1 trades entered Sat / Sun UTC exceeds that of weekday entries."
+  rationale: "Cheaper to trade if faster reversion meets similar costs."
+  test: "Welch-type difference of per-trade net bp with entry-day clustering, IS test month and HO validation."
+  success: "Supports iff IS difference > 0 and HO difference > 0 with one-sided p < 0.05 (>= 20 weekend trades in HO); contradicts iff HO difference <= 0; else inconclusive."
+  prior: 0.20
+  family: px_pairs
+  status: testing
+H-PX-5:
+  title: "Within selected pairs, the leader's last-3-minute return predicts the lagger's next 3 minutes beyond the spread z, stably, by more than maker costs"
+  statement: "Leader per HO-selected pair from 1m discovery (2026-10-30 .. 11-12): the leg whose lag-1 cross-correlation into the other is larger. On validation 1m bars, pooled OLS of the lagger's next-3-minute log return on the leader's last-3-minute return, the lagger's own last-3-minute return and z (1m spread, 1440-bar window) has a positive leader coefficient."
+  rationale: "Lead-lag among co-moving alts at minutes (stale quotes, attention); H-TVTP6b found BTC -> alt not tradeable at 1m after costs, so the bar is economic."
+  test: "clean_holdout only (1m data). Day-clustered SE; daily coefficient sign share; economic size = mean signed lagger move over the next 3 min in the top decile of |leader return|. k = 1 and 5 reported as secondary."
+  success: "Supports (clean_holdout) iff coefficient > 0 with one-sided day-clustered p < 0.05 AND daily coefficient > 0 on >= 60% of days AND top-decile signed lagger move > 4 bp; contradicts iff coefficient <= 0; else inconclusive. No llm_in_sample segment, so never pooled-supported."
+  prior: 0.20
+  family: px_leadlag
+  status: testing
+H-PX-6:
+  title: "Downside-beta asymmetry to BTC (beta on BTC-down 4h bars minus beta on BTC-up bars) persists across alts"
+  statement: "Across the 32 alts, the Spearman rank correlation between the asymmetry beta_down - beta_up estimated on a fold's discovery 4h log returns and on its test period is > 0."
+  rationale: "Similar price action in downturns: if some alts persistently fall harder than their up-beta implies, the book can lean short those."
+  test: "4h bars aligned to 00 UTC from 5m closes; beta_down / beta_up = OLS slopes on bars with r_BTC < 0 / > 0. Spearman, one-sided permutation p (5000). beta_down rank persistence reported as secondary."
+  success: "Supports iff Spearman > 0 in IS and > 0 with one-sided p < 0.05 in HO; contradicts iff HO Spearman <= 0; else inconclusive."
+  prior: 0.30
+  family: px_tilt
+  status: testing
+H-PX-7:
+  title: "A bearish tilt (in down markets, skip fades that are long the higher downside-beta leg) improves the pairs book"
+  statement: "When BTC's trailing 288-bar log return is < 0 at the entry close, entries of the ungated H-PX-1 book that would be long the leg with the higher discovery beta_down (and short the lower) are skipped. The skipped trades have mean net P&L < 0, so the tilted book beats the untilted one."
+  rationale: "User request: a bearish bias throughout the book; in a sell-off the high downside-beta leg keeps falling, so a fade that buys it catches the knife."
+  test: "Mean net bp of skipped trades, entry-day-clustered one-sided t; tilted - untilted daily P&L (all days and down-market days) reported."
+  success: "Supports iff skipped-trade mean < 0 in IS and < 0 with one-sided p < 0.05 in HO (>= 15 skipped trades in HO); contradicts iff HO skipped-trade mean >= 0; else inconclusive."
+  prior: 0.20
+  family: px_tilt
+  status: testing
+H-PX-8:
+  title: "Basket version: a member vs its cluster's leave-one-out equal-weight log index reverts net of maker costs"
+  statement: "Spread = log P_i - mean_{j != i in cluster} log P_j (beta = 1 against the geometric-mean index) for clusters of >= 3 members; screen (ii)-(iv), top 5 by share; primary rule, ungated, basket leg filled per constituent (weights 1/(n-1)) with the same fill model."
+  rationale: "An index leg diversifies idiosyncratic jumps of a single counter-leg."
+  test: "As H-PX-1."
+  success: "As H-PX-1 on the basket book."
+  prior: 0.12
+  family: px_pairs
+  status: testing
+H-PX-9:
+  title: "Exploratory: the primary rule at 1m (W = 1440, time stop 240) on the HO-selected pairs earns positive net P&L"
+  statement: "As H-PX-1 on 1m bars of the HO-selected pairs, ungated, validation 2026-11-13 .. 12-04 (warm-up from 2026-10-30)."
+  rationale: "Shorter horizon, more trades; the maker-only cost structure is what could make it pay."
+  test: "As H-PX-1, clean_holdout only."
+  success: "Supports (clean_holdout) iff mean daily > 0 with one-sided p < 0.05 and mean net bp > 0; contradicts iff mean daily <= 0; else inconclusive. Never pooled-supported."
+  prior: 0.05
+  family: px_pairs
+  status: testing
