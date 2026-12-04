@@ -6543,3 +6543,189 @@ hypotheses:
     prior: 0.5
     family: eq_weekend
     status: proposed
+
+  # TF (agent TF, 2026-12-04): retest of the trend-following project in C:\Users\Asus\Documents\BACKTEST_TREND_FOLLOWING
+  # (Sep-Oct 2026; paper/gtf_paper.tex, results/*.json). Research only: no orders, no keys, no private endpoints; the folder is
+  # read-only (code and data copied to data/research/tf/src_copy and run there). Registered BEFORE any rerun of the folder's code
+  # and before any clean-data or holdout number was computed. Known before registration: the folder's own claims (paper,
+  # results/*.json, research_journal.jsonl) and its 2026-10-10 report results/trend_drawdown_report.md (champion replayed on
+  # 2020-01 .. 2026-10: FULL Sharpe 0.17, maxDD -47%, never-seen 2020-01 .. 2022-04 Sharpe -0.12), and the audit of the code
+  # (report research/reports/tf_retest_2026-12-04.md sections 1-2). Diary "TF retest design frozen".
+  #
+  # Strategies under test (folder code, unchanged; parameters exactly as in the folder):
+  #   faithful engine (gtf/): STRUCT, PIVOT_BO, FLAG_BO = K-ensembles (K in {3,4,6,8,12}) of directional-change pivot rules on
+  #     closes, position u = s/sigma (EWMA hl 60 of price changes), rebalance band 0.25, filled at the signal bar's close;
+  #     benchmarks LONG, TSMOM (sign of the 30-day change), TRB (20-day Donchian close break). Books per timeframe = equal
+  #     weight of BTC/ETH/SOL (the folder's portfolio_net).
+  #   champion (gtf_fast/, results/champion_robust.json): the regime-switched event engine (trend continuation / BOS breakout /
+  #     range fade) with the funding-z and Fear & Greed entry gates and stand_aside_on_block, 0.5% risk per trade to the
+  #     initial stop, entry at the next bar's open, intrabar stop-first, 9 cells = BTC/ETH/SOL x 1h/4h/1d, book = equal-weight
+  #     mean of the cells' daily returns (the folder's build_portfolio / run_portfolio.sleeve_trend).
+  #   XS-MOM (xsmom.py, the deployable config): 4h, lookback 60, top/bottom 30%, rebalance every 6 bars, w_struct 0.5, w_erm 0.5.
+  # Desk comparators: WS16 spec A trend_zoo_ew and spec B trend_tsmom30 (agent.trend_sleeves: compute_signals, walk; theta 0.30,
+  #   stop 4 sigma_risk_next per 4h bar, signal-flat exit, gap-aware stop fills), run on BTC/ETH/SOL only for the paired tests.
+  #
+  # Data. Reproduction: the folder's own CSVs (data/*.csv copied), its code as is. Clean rebuild: the repo lake (Bybit linear
+  #   last-price 1h bars via research.frame.market_frame, point in time as_of 2026-12-04 00:00 UTC; BTC from 2020-04-08, ETH
+  #   2021-03-29, SOL 2021-10-29), 4h and 1d bars = complete groups of 1h bars aligned to UTC multiples (stress._agg_frame
+  #   rule); Bybit funding settlements from the lake; Fear & Greed from the lake (alternative.me, stamped 00:00 UTC, used with
+  #   the folder's 1-day publish lag); folder-format CSVs written to data/research/tf/clean/. Data end: 2026-12-03 23:59 UTC.
+  #   Gaps / duplicates / partial last bars are counted and reported for both data sets (no verdict).
+  # Segments: llm_in_sample before 2026-07-01 00:00 UTC; clean_holdout 2026-07-01 .. 2026-12-03 (by day of the P&L for books,
+  #   entry time for trades). Signals are computed on the full history and P&L split by date. Also reported, no verdict:
+  #   post_selection 2026-09-28 .. 2026-12-03, the only window the folder never saw (its data end 2026-09-27; its "OOS" = the
+  #   last 40% of each cell, i.e. Jul-Sep 2026 was used in the champion search).
+  # Clean costs (every strategy, including the desk comparators): market legs (entries, signal exits, rebalances) taker 5.5 bp
+  #   + 2 bp slippage; stop exits additionally 10 bp (config/risk.yaml liquid-tier stop_slip_bps); resting targets fill at the
+  #   limit only if the bar trades 1 bp through it, at maker 2 bp; funding at every settlement a position is held over (actual
+  #   settled rate x the notional at the settlement's 1h close; a long pays a positive rate). The faithful engine's FEE_FRAC
+  #   7.5 bp per unit of traded notional equals the clean taker leg, so only funding is added there. Sizing in the clean
+  #   event engines: fixed risk 0.5% of the cell's initial capital per trade (no compounding; risk engine rule); reproduction
+  #   keeps the folder's compounding. Desk comparators in the paired tests: all-taker entries (common schedule); sensitivity
+  #   (no verdict): their own pegged entries (maker 2 + 1.3 bp).
+  # Inference (house rules): daily book log returns; one-sided test of mean > 0 by a stationary bootstrap of days (mean block 10
+  #   days; trade-level tests: entry-day blocks of max(5, p90 holding) days), B = 4000, seed 20261204; Newey-West t (lag 10)
+  #   reported; Sharpe annualised x sqrt(365). Paired tests: d_t = a_t / sd_a - b_t / sd_b with sd from llm_in_sample.
+  #   Deflated Sharpe for selected variants (N declared per hypothesis); CSCV PBO (16 blocks) for the champion search.
+  #   Verdict (RESEARCH_PROTOCOL 1): supports iff the clean_holdout one-sided test passes at 5% after Holm within the family AND
+  #   the llm_in_sample point estimate is on the registered side; contradicts iff the clean_holdout one-sided test of the
+  #   opposite side passes at 5% (upper 95% bound < 0); else inconclusive. Holdout power is low (~155 days): inconclusive is the
+  #   expected honest answer for most book-level claims.
+  # Not tested here (reasons in the report): the options sleeves (no historical option quotes in the repo; the folder's own
+  #   harness work already supersedes the 2026-09-26 overlay), the CLOB execution Monte-Carlo (synthetic books), GDELT news
+  #   gates (never fetched in the folder, not in the champion), the live engine.
+  H-TF-1:
+    title: "Folder faithful engine: STRUCT 1h (the paper's best cell, Sharpe 1.55) earns a positive net return"
+    statement: "The STRUCT K-ensemble on 1h closes, equal weight BTC/ETH/SOL, net of 7.5 bp per unit traded notional and funding, has a positive mean daily P&L."
+    rationale: "Headline claim of the paper (Table multitf, H1). It is the best of 30 model x timeframe cells and its sample was 1 year (2025-09 .. 2026-09), not the 4.4 years the paper states."
+    test: "Clean rebuild, full 1h history; daily P&L in sigma units; bootstrap one-sided p; deflated Sharpe on llm_in_sample with N = 30 and V[SR] from the 18 clean cells (6 models x 1h/4h/1d). Reproduction of the folder's 1.55 reported alongside."
+    success: "Supports iff the clean_holdout one-sided p < 0.05 (Holm in tf_geo) and the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.2
+    family: tf_geo
+    status: proposed
+  H-TF-2:
+    title: "Folder faithful engine: the geometric book (STRUCT, PIVOT_BO, FLAG_BO x 1h/4h/1d) earns a positive net return"
+    statement: "The equal-weight book of the 9 geometric series (each a per-timeframe BTC/ETH/SOL book, scaled to unit llm_in_sample daily sd) has a positive mean daily P&L net of costs and funding."
+    rationale: "The paper's H1 claim is that the pivot geometry carries an edge at 1h-1d. Pooling the 9 cells avoids picking the best one."
+    test: "As H-TF-1 on the pooled book."
+    success: "As H-TF-1 (Holm in tf_geo)."
+    prior: 0.3
+    family: tf_geo
+    status: proposed
+  H-TF-3:
+    title: "Folder faithful engine: the geometric book has a positive alpha over LONG + TSMOM + TRB (the paper says no)"
+    statement: "Regressing the geometric book's daily P&L on the matching LONG, TSMOM and TRB books (same construction, same costs) gives an intercept > 0."
+    rationale: "The paper's H2 (spanning) is reported as not supported. Registered in the positive direction so that a confirmation of the paper's negative shows as inconclusive or contradicts."
+    test: "OLS with Newey-West t (lag 10) per segment; one-sided on the intercept."
+    success: "Supports iff the clean_holdout one-sided NW p < 0.05 (Holm in tf_geo) and the llm_in_sample intercept > 0; contradicts iff the clean_holdout intercept's upper 95% bound < 0; else inconclusive."
+    prior: 0.15
+    family: tf_geo
+    status: proposed
+  H-TF-4:
+    title: "Folder geometric book beats the desk's spec A (zoo_ew) on the same symbols, data and costs"
+    statement: "On BTC/ETH/SOL, the paired daily difference geometric book (H-TF-2) minus the spec A book (zoo_ew walk, all-taker entries, clean costs, 0.5% fixed risk per trade, daily marks on 1h closes), each scaled by its llm_in_sample sd, has a positive mean."
+    rationale: "Tells whether the folder's family should replace or join the desk's trend sleeve."
+    test: "Paired stationary bootstrap of days, one-sided."
+    success: "As H-TF-1 (Holm in tf_geo)."
+    prior: 0.2
+    family: tf_geo
+    status: proposed
+  H-TF-5:
+    title: "Folder champion (robust, alt-data gated, 9 cells) earns a positive net return"
+    statement: "The champion_robust 9-cell book under clean costs (taker entries, stop slip, maker-through targets, funding) and fixed 0.5% risk per trade has a positive mean daily log return."
+    rationale: "Claims: IS 0.82 / OOS 0.85 Sharpe (champion_robust.json), trend sleeve daily Sharpe 1.11 (deployable_mc.json). The folder's own long replay found 0.17. Selected by min(IS, OOS) with the OOS inside the objective over 13 rounds of agent search, so the folder's whole sample is in-sample."
+    test: "Clean rebuild, full history per cell; daily book; bootstrap one-sided; deflated Sharpe on llm_in_sample with N = 100 (lower bound for the search; N = 1000 sensitivity) and V[SR] from the H-TF-12 grid. Reproduction of the folder's aggregate (folder data, folder costs) reported alongside."
+    success: "Supports iff the clean_holdout one-sided p < 0.05 (Holm in tf_champ) and the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.15
+    family: tf_champ
+    status: proposed
+  H-TF-6:
+    title: "Folder champion: the range-regime trades (BOS breakout + range fade) have positive net R (the 'cured sideways bleed')"
+    statement: "Closed trades of the champion entered in regime 0 (entry_kind BOS or fade), all 9 cells, have mean net R > 0 (R = net P&L / the 0.5% risk budget)."
+    rationale: "Paper H3/H4: the regime switch cures sideways bleed (OOS sideways P&L +0.038 on 45 trades). The folder's long replay attributes -27% to 1h BOS."
+    test: "Trade-level, clean costs; stationary bootstrap of entry days (block max(5, p90 holding) days), one-sided."
+    success: "Supports iff clean_holdout one-sided p < 0.05 (Holm in tf_champ) with >= 20 closed trades and the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.15
+    family: tf_champ
+    status: proposed
+  H-TF-7:
+    title: "Folder champion: the alt-data gates (funding z, Fear & Greed, stand-aside) add to the book"
+    statement: "The paired daily difference champion minus the same config with use_funding, use_fng and stand_aside_on_block off has a positive mean."
+    rationale: "Claim (research_journal altdata rounds): robust score 0.607 -> 0.821 from the gates; thresholds tuned to single units (fng_greed 74 vs 73/75)."
+    test: "Paired stationary bootstrap of days, one-sided (raw daily returns: same sizing)."
+    success: "As H-TF-5 (Holm in tf_champ)."
+    prior: 0.15
+    family: tf_champ
+    status: proposed
+  H-TF-8:
+    title: "Folder champion beats the desk's spec A (zoo_ew) on the same symbols, data and costs"
+    statement: "On BTC/ETH/SOL, the paired daily difference champion book minus the spec A book (as H-TF-4), each scaled by its llm_in_sample sd, has a positive mean."
+    rationale: "Decides whether anything from the champion belongs in the desk's trend sleeve."
+    test: "Paired stationary bootstrap of days, one-sided; also reported: the same versus spec B (tsmom_30d), and mean net R per closed trade for both."
+    success: "As H-TF-5 (Holm in tf_champ)."
+    prior: 0.15
+    family: tf_champ
+    status: proposed
+  H-TF-9:
+    title: "Folder XS-MOM (deployable config) earns a positive net return on a point-in-time universe"
+    statement: "XS-MOM on lake 4h bars, eligible each rebalance = the 50 symbols with the largest trailing 30-day turnover among those with >= 120 bars, with 7.5 bp per unit turnover and funding on every leg, has a positive mean daily return."
+    rationale: "Claims: frictionless Sharpe 1.10, broad realistic -0.15 (analytic) / CLOB median -1.48, liquid 0.53 / +0.02. The folder's universe is the top 50 by 24h turnover on the fetch day (survivorship and look-ahead in selection); the lake has 92 symbols, still today's choice (residual survivorship, said so)."
+    test: "Daily returns from the 4h book; bootstrap one-sided."
+    success: "Supports iff clean_holdout one-sided p < 0.05 (Holm in tf_book) and the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.2
+    family: tf_book
+    status: proposed
+  H-TF-10:
+    title: "Folder deployable directional book (XS-MOM + TREND, ex-ante risk parity) earns a positive net return"
+    statement: "The 2-sleeve book of H-TF-9 and H-TF-5, each scaled to 15% vol with a trailing 90-day sd known at the day's start and combined by trailing 90-day risk-parity weights, has a positive mean daily return."
+    rationale: "Claims: deployable frictionless 3.15, analytic 1.76, MC median 0.78 (these include the options sleeve, not testable here); the folder scales and weights with full-sample vol (ex post)."
+    test: "As H-TF-9."
+    success: "As H-TF-9 (Holm in tf_book)."
+    prior: 0.15
+    family: tf_book
+    status: proposed
+  H-TF-11:
+    title: "Audit fix (costs): the folder's cost model flatters the champion"
+    statement: "The paired daily difference champion under the folder's cost model (7.5 bp per side incl. entry slip 2 bp, no stop slip, touch targets, no funding) minus under clean costs has a positive mean."
+    rationale: "Quantifies the cost fix as a separate trial."
+    test: "Paired stationary bootstrap of days, one-sided; mean difference in % per year reported."
+    success: "Supports iff clean_holdout one-sided p < 0.05 (Holm in tf_audit) and the llm_in_sample mean > 0; contradicts iff the clean_holdout upper bound < 0; else inconclusive."
+    prior: 0.8
+    family: tf_audit
+    status: proposed
+  H-TF-12:
+    title: "Audit (selection): the champion is not overfit to its search (PBO < 0.5)"
+    statement: "CSCV PBO (16 blocks, llm_in_sample daily book returns, clean costs) over the grid {champion, folder default, champion.json (OOS champion), and two one-step perturbations of each tuned knob: structure_K 1.5/3, atr_period 5/10, min_break_atr 0.3/0.6, chand_mult 3.0/5.0, range_vol_ratio 0.6/0.8, ac_window 30/60, range max_er 0.3/0.5, range stop_atr 0.9/1.25, bos target_rr 2.0/3.5, vol_fast/vol_slow 5/30 and 10/50, funding_z_max 1.5/2.5, fng_greed 70/80, fng_fear 10/20} is below 0.5."
+    rationale: "The champion was tuned to the second decimal (chand_mult 4.12 vs a 'cliff' at 4.11) with the OOS in the objective. R-SYN-2: PBO about 0.45 for the desk's own zoo. Also reported: the champion's rank in the grid in clean_holdout."
+    test: "CSCV PBO on llm_in_sample; descriptive holdout rank."
+    success: "Supports iff PBO <= 0.2; contradicts iff PBO >= 0.5; else inconclusive (single segment: llm_in_sample)."
+    prior: 0.2
+    family: tf_pbo
+    status: proposed
+  H-TF-13:
+    title: "Audit fix (timing): filling the faithful engine at the signal bar's close flatters it versus one bar later"
+    statement: "For the geometric book (H-TF-2), the paired daily difference same-close fills minus fills one bar later (position applied from the next bar) has a positive mean."
+    rationale: "The faithful engine trades at the close that generated the signal; on 24/7 perps the next open equals that close, so the effect should be small. Registered to bound it."
+    test: "Paired stationary bootstrap of days, one-sided."
+    success: "As H-TF-11 (Holm in tf_audit)."
+    prior: 0.5
+    family: tf_audit
+    status: proposed
+  H-TF-14:
+    title: "Folder trend_drawdown F1 (book vol targeting) improves the champion book"
+    statement: "Scaling the champion book daily by 15% / its EWMA vol (half-life 20 days, known at the day's start, capped at 3x) minus the unscaled book, both normalised to unit llm_in_sample sd, has a positive mean."
+    rationale: "The folder's 2026-10-10 report: F1 dSharpe +0.11 OOS (P 0.78), the only consistent overlay; not significant there."
+    test: "Paired stationary bootstrap of days, one-sided."
+    success: "As H-TF-11 (Holm in tf_audit)."
+    prior: 0.3
+    family: tf_audit
+    status: proposed
+  H-TF-15:
+    title: "Options sleeve premise: BTC and ETH 30-day implied vol (DVOL) exceeds the next 30 days' realised vol"
+    statement: "Daily, VRP_d = (DVOL_d / 100)^2 - RV30_{d+1..d+30}^2 (annualised variance from Bybit 1h log returns) has a positive mean, pooled BTC and ETH."
+    rationale: "The folder's condor / strangle results monetise this premium on modelled surfaces; the strategies themselves are not testable without option quotes, the premise is. The folder's harness measured ATM30 IV - forward RV +6.9 vol pts (+2.4 against 5-minute RV) and DVOL about 2 pts above ATM30."
+    test: "DVOL from the lake (deribit alt_series), daily at 00:00 UTC; overlapping 30-day windows; Newey-West t (lag 30), one-sided; per coin reported."
+    success: "Supports iff the clean_holdout one-sided NW p < 0.05 and the llm_in_sample mean > 0; contradicts iff the clean_holdout upper 95% bound < 0; else inconclusive."
+    prior: 0.6
+    family: tf_opt
+    status: proposed
