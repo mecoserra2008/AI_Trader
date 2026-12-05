@@ -11,7 +11,7 @@
 
 \title{Onde estamos com o modelo?\\[2pt]\large Uma semana de uma mesa \emph{forward-only} conduzida por um LLM: \\ trend, redes neuronais, market making ao vivo e o que os dados disseram}
 \author{AI\_Trader --- relatório interno\\ \small Claude (Opus 5.5), com Américo Serra}
-\date{5 de dezembro de 2026, 17:30 UTC}
+\date{5 de dezembro de 2026, 21:00 UTC (v2, com o resultado do IX)}
 
 \begin{document}
 \maketitle
@@ -25,7 +25,7 @@
   \item a rede de quantis NNX-Q prevê melhor do que o nosso modelo de $\sigma$ o \emph{tamanho} dos movimentos a 1h, 4h e 24h, mas não a direção;
   \item o market maker ganha nos ciclos que fecha. Perde quando acumula inventário em tokens finos que entram em tendência.
 \end{enumerate}
-Os testes formais refutam ou deixam inconclusivos os regimes como filtro, os pares de altcoins, as opções vendidas no BTC e o trend a 1 minuto (prior). Estão a correr três programas: microestrutura (MSR), evolução de redes (NNE) e trend intraday mais grelha de short em alts fracas (IX). Este relatório documenta-os sem antecipar resultados.
+Os testes formais refutam ou deixam inconclusivos os regimes como filtro, os pares de altcoins, as opções vendidas no BTC e o trend a 1 minuto (prior). O programa IX (trend intraday a 1m--4h, score de qualidade dos tokens, grelha de short em alts fracas e modelo de impacto) também \textbf{não encontrou nada para negociar}: as alts revertem a estes horizontes e os squeezes matam os shorts. Ficaram duas ferramentas de risco, um score de exclusão e dimensionamento e um modelo de slippage. Continuam a correr a microestrutura (MSR) e a evolução de redes (NNE).
 \end{abstract}
 
 \section{Contexto e regras do jogo}
@@ -235,7 +235,8 @@ mm12051623 & 16:23 & rotativo & 30 & 182 & $-0{,}87$ \\
   \item pares e cestos de altcoins;
   \item strangles vendidos no BTC;
   \item a pasta de trend following;
-  \item direção a 1 minuto por redes.
+  \item direção a 1 minuto por redes;
+  \item trend intraday a 1m--4h e grelha de short em alts fracas (IX).
 \end{itemize}
 
 \paragraph{Em curso.}
@@ -248,17 +249,43 @@ mm12051623 & 16:23 & rotativo & 30 & 182 & $-0{,}87$ \\
     \item JEPA, TabM, PatchTST e CfC.
   \end{itemize}
   Seleção só no in-sample; um vencedor ainda precisa de 60--90 dias forward.
-  \item[IX.] 22 hipóteses registadas:
-  \begin{itemize}
-    \item score de qualidade dos tokens, incluindo a persistência da sub-performance;
-    \item trend intraday multi-timeframe com filtros de order flow (240 variantes, Sharpe deflacionado);
-    \item grelha de short em alts fracas com AR(1) e espaçamento t-GARCH, dimensionada para squeezes;
-    \item modelo de impacto em função do volume esperado e da profundidade por distância ao mid.
-  \end{itemize}
-  O download de 1m para 198 perps desde junho está a correr.
 \end{description}
 
-\paragraph{A expectativa honesta para o IX.} Pela evidência anterior (AUC $\approx0{,}505$ a 1m, lead-lag abaixo dos custos, perna rápida $\approx0$), o trend a 1m puro provavelmente não passa os custos. A pergunta útil é \emph{em que horizonte, em que tokens e com que execução} algo sobrevive. O MM de hoje sugere que o score de qualidade e o gate de tendência valem mais pela \emph{proteção} contra os tokens que disparam do que como sinal de entrada.
+\section{Trend intraday e alts fracas (IX): resultado}
+O programa IX registou 22 hipóteses e correu cerca de 260 tentativas em 198 perps (1m desde junho). A divisão foi descoberta de jul a 13 nov e validação de 14 nov a 5 dez. \textbf{Nenhum dos quatro estudos produziu algo para negociar.} Saíram duas ferramentas de risco.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{p{4.2cm}p{7.6cm}l}
+\toprule
+Estudo & Resultado & Veredito \\
+\midrule
+Trend 1m--4h (240 variantes) & Todas perdem depois de custos, e nenhuma é positiva antes deles: as alts revertem a estes horizontes. A 1m pura perde $-20{,}8$ bp/trade ($t=-346$), e a melhor da descoberta perde $-26{,}6$ bp na validação. Os custos são 16--22 bp por round trip. & contradito \\
+Confirmação por order flow & Desequilíbrio agressor e OFI acrescentam $-0{,}1$ bp. & inconclusivo \\
+Modelo linear (ridge) & Rank IC $+0{,}03$ ($t$ 6,3), mas é um sinal de \emph{reversão}. Com hurdle de custos perde $-55$ bp/trade. & contradito \\
+Score de qualidade & Prevê sub-performance relativa a 1h--7d, antes e depois do cutoff (IC 1d $-0{,}034$/$-0{,}036$). O short do pior decil \emph{perde} ($-0{,}55\%$/dia em jul--nov) por causa da cauda de squeeze: assimetria 4--8 e 1,7--3,4$\times$ mais subidas de 15\% ou mais em 24h. & IC sim; trade não \\
+Grelha de short & As 8 variantes perdem: a mediana por sessão é $+0{,}14\%$, mas 24--28\% das sessões são paradas por squeeze. O filtro de qualidade piora o resultado. & contradito \\
+Impacto e liquidez & A profundidade a 1--5 min é previsível ($-10$ a $-19\%$ de erro). O impacto cresce como $Q^{0{,}33}$, muito abaixo da raiz quadrada. Escalar pelo volume é melhor do que pela profundidade. Uma ordem de \usd{400} custa 2,6 bp na mediana. & ferramenta \\
+\bottomrule
+\end{tabular}
+\caption{IX: os quatro estudos. O Sharpe deflacionado é 0,00 para as duas variantes selecionadas, a de trend e a de grelha.}\label{tab:ix}
+\end{table}
+
+\paragraph{O que isto significa.} A resposta à pergunta ``há uma estratégia ótima a 1 minuto para esta dinâmica?'' é \textbf{não, com estes custos e nesta janela}.
+
+O que os dados mostram é o oposto do trend: a 5m--4h as alts \emph{revertem}. O sinal de reversão também não passa os custos de taker.
+
+O score de qualidade é real como \emph{lista de exclusão e input de dimensionamento}:
+\begin{itemize}
+  \item Os tokens piores caem em média, mas têm caudas de subida violentas (LSK +183\% em 15 min; UAI +185\% e CKB +122\% em 24h, nesta semana).
+  \item Para caber nos \usd{2} por trade, um short no pior decil com stop duro tem de ter no máximo cerca de \usd{14} de nocional.
+  \item No MM, o inventário short máximo deve ser \usd{1{,}5} a dividir pelo p99 da subida de 15 min do decil. Dá cerca de \usd{25} no melhor decil e \usd{6--9} no pior, por isso os tetos de \usd{8--12} de hoje eram grandes demais para UAI, CKB e BTW.
+\end{itemize}
+
+\paragraph{Ressalvas.} A validação é só uma queda de 21,7 dias. O universo é o dos tokens que sobreviveram até hoje (viés de sobrevivência). Ficam dois testes só forward registados a partir de 6 dez:
+\begin{itemize}
+  \item H-IX-23: a taxa de squeeze por decil mantém-se;
+  \item H-IX-24: short dos decis 8--9 em vez do 10.
+\end{itemize}
 
 \section{Próximos passos e hipóteses a registar}
 \begin{enumerate}
