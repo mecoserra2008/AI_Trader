@@ -1,0 +1,133 @@
+# GX (agent GX, 2026-12-05 ~13:20 UTC): gold market making on Bybit with XAUT 0DTE options as hedge and volatility leg.
+# User request 2026-12-05 ~12:15 UTC: market-make gold, hedge exposure with 0DTE options when needed (sell calls when long,
+# puts when short), re-hedge dynamically with spot/perp, keep |delta| <= 0.2, harvest volatility.
+# Design and definitions: research/reports/gx_design_2026-12-05.md. Recorder: crates/at-gx (atx-gx record), data under
+# data/research/gx/raw/. Ids H-GX-n (prefix unused), families gx_settle, gx_vrp, gx_fill, gx_mm, gx_hedge; Holm within family.
+#
+# Registered BEFORE any outcome below was looked at. Seen before registration: one live chain snapshot (2026-12-05 12:20 and
+# 12:54 UTC: 432 instruments, per-expiry counts of two-sided quotes, OI and 24h volume, the strike ladders, 1000 public trades
+# 04:47-12:20 UTC with their expiry counts and size counts), quote-change rates at 1 s polling for 90 s, Bybit's fee / margin /
+# XAUT help pages, five delivery prices (27NOV26 3653.78, 28NOV26 3653.50, 4DEC26 3622.20, 5DEC26 3750.02, 30OCT26 3982.50), the
+# XG / XT / OPX reports. NOT seen: any settlement-vs-index comparison, any realised-vol number for XAUT, any IV-vs-RV figure,
+# any spread-by-moneyness table, any fill / markout, any weekday split. scripts/gx_facts.py was run and its output not read
+# before this file was written (H-GX-7 and H-GX-8 are decidable on public history; their tests are fixed here).
+#
+# SEGMENTS. H-GX-7/8 use public settlement history since the product launch (2026-06-12): llm_in_sample = expiries before
+#   2026-07-01 (about 2.5 weeks), clean_holdout = from 2026-07-01. Every other hypothesis is forward-only: data start when the
+#   recorder starts (2026-12-05 or later), all clean_holdout; there is no in-sample leg, so "supports" needs the holdout test
+#   alone (stated per entry; the protocol's in-sample leg is not available for a product with no quote history).
+# UNITS. One "unit" Q = 0.1 XAUT (the venue's minimum option size; 1 contract = 1 XAUT = 1 troy oz). Book delta Delta_B (oz) =
+#   sum(option qty * Bybit delta) + XAUTUSDT perp qty + XAUUSDT perp qty (beta 1; the XAUT/XAU basis is tracked separately).
+#   Normalised delta D = Delta_B / Q_max, Q_max = the largest allowed gross short option quantity (0.1 oz in every simulation
+#   here). Delta band: |D| <= 0.2, i.e. |Delta_B| <= 0.02 oz (about $75 at $3,750). Re-hedge: when |D| > 0.2, trade XAUTUSDT
+#   perp to D = 0 (taker 5.5 bp + 2 bp slippage on the hedge notional). Checked every 10 s on the recorder grid.
+# OPTION DAY. Entry 08:05 UTC in the daily expiry that settles the next day at 08:00 (tenor ~23.9 h). Settlement = Bybit's
+#   published delivery price (delivery table). Expiries settling on Monday 08:00 span the Sunday 23:00 UTC gold reopen and are
+#   reported separately (and excluded from the trading rules, see the design).
+# FILLS. Short options sell at the recorded best bid (taker), longs buy at the best ask, only if the touch size >= 0.1; a cell
+#   without a two-sided quote is skipped (counted). Fees: Bybit options taker min(0.03% * index, 7% * price) * qty; daily
+#   options pay no delivery fee (help centre), weeklies 0.02% capped 12.5% of value. Quotes from data/research/gx/raw/quotes,
+#   nearest row at or before the decision time (<= 30 s old, else skipped).
+# MINIMUM SAMPLES. Forward tests are read once at n >= 40 option days (about 6 weeks) or at 2027-02-15, whichever is later;
+#   an earlier look is descriptive only and does not decide.
+
+H-GX-1:
+  title: "XAUT daily-option ATM implied vol exceeds the realised vol of its life by more than the round-trip cost"
+  statement: "For each daily XAUT option day (entry 08:05 UTC, settlement next 08:00), ATM implied vol at entry (mark IV, mean of the call and put whose |delta| is closest to 0.5) exceeds the realised vol of the XAUT index over the option's life (sqrt of 365 * sum of squared 5-min log returns of the option chain's indexPrice, 08:05 -> 07:30, plus the settlement average treated as one step 07:30 -> delivery price) by more than the straddle's round-trip cost in vol points (half the entry bid-ask of the ATM straddle plus taker fees, converted with the straddle vega; no exit cost, held to settlement)."
+  rationale: "Option sellers usually earn a variance risk premium; gold's VRP is small (a few vol points). The listed market is thin with one liquidity provider (Orbit Markets), so spreads may eat it."
+  test: "Daily d = IV_atm - RV_life - c_volpts, one non-overlapping observation per option day; mean, one-sided t with Newey-West (lag 2). Monday-08:00 expiries excluded from the test (reported)."
+  success: "Supports iff n >= 40 and one-sided p < 0.05; contradicts iff the 95% upper bound of mean d < 0; else inconclusive."
+  prior: 0.3
+  family: gx_vrp
+  segment_note: "clean_holdout only (forward from the recorder start)"
+  status: proposed
+
+H-GX-2:
+  title: "A delta-hedged short 0.1 ATM daily straddle has positive executable P&L"
+  statement: "Selling 0.1 ATM call + 0.1 ATM put (strike nearest the expiry's underlyingPrice) at the recorded bids at 08:05, hedged to the |D| <= 0.2 band with XAUTUSDT perp at taker cost, held to settlement at the delivery price, has positive mean net P&L per option day (option fees, hedge fees and slippage, perp funding included)."
+  rationale: "The executable version of H-GX-1 with the user's delta band; gamma losses on gold's intraday jumps (US data, the 21:00 close) could exceed the premium."
+  test: "Per-day net USD P&L; one-sided t, Newey-West lag 2; Monday-08:00 expiries excluded (reported). Also reported: P&L in units of entry credit, worst day, hedge count, share of days skipped for missing quotes."
+  success: "Supports iff n >= 40 and one-sided p < 0.05; contradicts iff the 95% upper bound of the mean < 0; else inconclusive."
+  prior: 0.25
+  family: gx_vrp
+  status: proposed
+
+H-GX-3:
+  title: "A defined-risk 0.1 daily iron condor held to settlement has positive executable P&L"
+  statement: "At 08:05, sell 0.1 of the call and of the put whose |delta| is closest to 0.25, buy 0.1 of the next listed strike further out on each side (wing width <= 20 USD; if the next strike is wider the day is skipped), shorts at the bid and wings at the ask; no hedge; held to settlement. Mean net P&L per option day > 0."
+  rationale: "The only version whose worst case fits the desk's 2 USD per trade at 0.1 lots (max loss = 0.1 * width - credit <= 2 USD). The wings cost spread twice; thin wings may make it negative even if VRP > 0."
+  test: "Per-day net USD P&L; one-sided t, Newey-West lag 2; Monday-08:00 expiries excluded (reported). Worst day and max loss realised vs theoretical reported."
+  success: "Supports iff n >= 40 and one-sided p < 0.05; contradicts iff the 95% upper bound < 0; else inconclusive."
+  prior: 0.25
+  family: gx_vrp
+  status: proposed
+
+H-GX-4:
+  title: "Selling only when IV exceeds a GARCH-t forecast by 2 vol points beats selling every day"
+  statement: "Paired per option day, the H-GX-2 straddle P&L when traded only on days with IV_atm - sigma_fcst >= 2 vol points (sigma_fcst = GARCH(1,1)-t on 5-min XAUT index log returns, fitted on the trailing 30 days at 08:00 with an hour-of-day variance profile, integrated over 08:05 -> 08:00) exceeds the P&L of trading every day (non-trading days count as 0)."
+  rationale: "The user's 'sized by the vol forecast' rule: the premium should be harvested only when it is rich relative to expected realised variance."
+  test: "Per-day difference (filtered minus unfiltered, i.e. minus the P&L of the excluded days); one-sided t, NW lag 2. Hit rate of the filter and its mean IV - forecast reported."
+  success: "Supports iff n >= 40 days and one-sided p < 0.05; contradicts iff the 95% upper bound < 0; else inconclusive."
+  prior: 0.35
+  family: gx_vrp
+  status: proposed
+
+H-GX-5:
+  title: "0.1-lot short fills at the bid are available at the decision time"
+  statement: "At 08:05 on each option day, for the four short legs the design uses (ATM call, ATM put, 25-delta call, 25-delta put of the next-day expiry), a best bid exists with size >= 0.1 and a bid IV no lower than mark IV - 3 vol points in at least 80% of (day, leg) cells."
+  rationale: "Many strikes are bid-only or ask-only in the snapshot; the strategy is only executable if the bids it needs are there when it needs them."
+  test: "Share of qualifying (day, leg) cells with a one-sided binomial test of H0: share <= 0.80 (cells clustered by day: day-level block bootstrap CI reported)."
+  success: "Supports iff the lower 95% bound of the share > 0.80; contradicts iff the upper 95% bound < 0.80; else inconclusive."
+  prior: 0.5
+  family: gx_fill
+  status: proposed
+
+H-GX-6:
+  title: "A passive 0.1 offer joining the best ask of a 0DTE/1DTE option fills within 60 minutes in at least half the attempts"
+  statement: "Simulated post-only sell orders of 0.1 joining the best ask (queue ahead = the ask size in the latest depth snapshot, fills only from public taker-buy trades at or above our price after the queue is consumed) on the ATM and 25-delta strikes of the next-day expiry, placed at 08:05, 12:05 and 16:05 UTC, are filled within 60 minutes in >= 50% of attempts."
+  rationale: "Maker entries are the desk's preference; with about 2 trades a minute across the whole chain and one LP, a passive option seller may rarely be lifted. If fills are rare the strategy must cross the spread (H-GX-2/3)."
+  test: "Fill share over attempts; one-sided binomial test of H0: share <= 0.5 with a day-level block bootstrap CI. Markout of filled attempts (mark IV 15 min after the fill minus fill IV) reported."
+  success: "Supports iff the lower 95% bound > 0.5; contradicts iff the upper 95% bound < 0.5; else inconclusive."
+  prior: 0.3
+  family: gx_fill
+  status: proposed
+
+H-GX-7:
+  title: "The XAUT option delivery price is the 07:30-08:00 UTC average of the XAUT index"
+  statement: "For every daily XAUT expiry since launch, |ln(delivery price / mean of the XAUTUSDT index 1m closes 07:30..07:59)| <= 2 bp in at least 95% of expiries."
+  rationale: "Bybit's help centre describes the delivery price as the 30-minute average of the index before expiry; the hedge and the band rules depend on it (the averaging makes delta fall through the last 30 minutes)."
+  test: "Share of expiries within 2 bp, per segment; exact binomial lower bound. Also reported: the deviation from the 07:59 close."
+  success: "Supports iff the share >= 0.95 in both segments (llm_in_sample: expiries before 2026-07-01, clean_holdout: after); contradicts iff the share < 0.80 in clean_holdout; else inconclusive."
+  prior: 0.8
+  family: gx_settle
+  status: proposed
+
+H-GX-8:
+  title: "The Monday 08:00 option day (spanning the Sunday gold reopen) moves more than the Sunday 08:00 option day"
+  statement: "The variance of settlement-to-settlement log returns of option days ending Monday 08:00 (Sun 08:00 -> Mon 08:00, includes the Sunday 23:00 UTC reopen) exceeds that of option days ending Sunday 08:00 (Sat 08:00 -> Sun 08:00, gold shut all day)."
+  rationale: "XAUT trades all weekend on thin flow while spot gold is shut; the reopen reprices the token. Any weekend short-vol rule depends on where the weekend variance sits."
+  test: "One-sided Brown-Forsythe (median-centred Levene) test of Var(Mon) > Var(Sun) on the settlement history, per segment; variance ratio with a bootstrap CI reported, plus the Saturday 08:00 day (Fri close inside) for reference."
+  success: "Supports iff one-sided p < 0.05 in clean_holdout and the ratio > 1 in llm_in_sample; contradicts iff the clean ratio's 95% upper bound < 1; else inconclusive."
+  prior: 0.75
+  family: gx_settle
+  status: proposed
+
+H-GX-9:
+  title: "Market making the XAUUSDT perp with the atx mm rules earns positive net spread after adverse selection"
+  statement: "Replaying the atx mm quoting rules (quote distance from the GARCH-t/EGARCH-t 3-min sigma as in config/mm_weekend.yaml: ask 0.8 / bid 1.0 sigma, inventory skew 1.0 sigma, caps 12 USD) on XAUUSDT with `atx mm-replay` over public ob200 + trade archives, maker fee 0 bp (TradFi schedule), the mean net P&L per filled round trip (spread captured + 60 s markout + inventory P&L, fees included) is positive."
+  rationale: "XG found that touch quotes on XAUUSDT lose 0.98 bp at a 5 s markout before fees (H-XG-14); quotes at sigma offsets with a 0 bp maker fee are a different, untested rule. The perp leg is the only part of the request inside today's live authorisation."
+  test: "Per-day net P&L and per-round-trip mean; one-sided t clustered by day (days 2026-12-06 onward as the archives publish, n >= 20 days). The 2.75 bp taker exit at the window end is charged."
+  success: "Supports iff n >= 20 days and one-sided p < 0.05; contradicts iff the 95% upper bound < 0; else inconclusive."
+  prior: 0.3
+  family: gx_mm
+  status: proposed
+
+H-GX-10:
+  title: "Hedging perp MM inventory with short daily options lowers daily P&L variance at the same delta band"
+  statement: "Simulated on the same forward days: (A) a perp-only book: an MM inventory path on XAUUSDT (the H-GX-9 replay fills, quantities scaled so the inventory cap is +-0.1 oz) hedged to |D| <= 0.2 with XAUTUSDT perp when |D| breaches; (B) the same inventory, but when inventory > +0.04 oz sell 0.1 next-day call with |delta| closest to 0.4 at the bid (< -0.04 oz: a put), at most one option per expiry, held to settlement, residual delta kept in the same band with the perp. The daily net P&L of B has a lower variance than A, and B's mean is not worse than A's by more than 1 USD/day."
+  rationale: "The user's 'sell calls when long / puts when short' overlay. It collects premium and reduces delta for small moves but adds short gamma; whether it lowers variance at equal delta band is an empirical question."
+  test: "Paired daily P&L; one-sided Brown-Forsythe test of Var(B) < Var(A) and a one-sided paired t of mean(B - A) > -1 USD (non-inferiority); both at 5%, NW lag 2 for the mean."
+  success: "Supports iff n >= 40 days and both tests pass; contradicts iff Var(B) > Var(A) at the 5% level (one-sided, reverse direction); else inconclusive."
+  prior: 0.3
+  family: gx_hedge
+  status: proposed
