@@ -1,0 +1,34 @@
+# OPXR-b (agent OPX, 2026-12-05 ~01:35 UTC): POST-HOC follow-up, registered after seeing the H-OPXR-1..6 cycle outcomes and
+# before computing anything below. What was seen: the registered real smile (svi_v2 on side-adjusted TRADE IVs, trailing
+# 60-240 min) put the C2h strangle mid at 3-5x credit on 2026-10-09 17:05 and 2026-10-17 22:00 (thin weekday-evening / Saturday
+# windows) while a taker buy print of the call leg 15 min later was ~150 USD (about 1/3 of the credit) and the cycles expired
+# profitable; i.e. some R-config stops look like trade-IV fit spikes, not market moves. The fix is a different mark source, so it
+# gets new ids and counts as additional trials (family opx_pnl now 5 tests; Holm across all 5).
+#
+# Rm smile: identical to the registered R smile except the per-strike input is the Deribit MARK IV of each print (the
+# exchange's live mid, mark_price inverted with F) instead of the side-adjusted trade IV; refit every 15 minutes on prints in
+# [t - 60, t) (widened to 120 / 240 min), sticky-x with the current index between refits; bid / ask = mark-smile IV -/+ h
+# (the same registered half-spread). Same trades, strikes, sizing, hedge, fees and stop rule as C2h. Configs Rm-1m (checks every
+# minute), Rm-1h, Rm-08. 9 complete cycles 2026-10-02 .. 2026-11-27; the 2026-12-04 cycle reported only. clean_holdout only.
+
+H-OPXR-7:
+  title: "C2h marked on the live Deribit-mark smile (Rm-1h) has positive net P&L"
+  statement: "Config Rm-1h earns a positive mean net return per weekly cycle over the 9 complete cycles entered 2026-10-02 .. 2026-11-27."
+  rationale: "Post-hoc: removes trade-IV fit spikes from the stop trigger while keeping real intraday IV moves; the closest public-data proxy for what a Bybit screen would have shown."
+  test: "One-sided t (df 8) and exact sign-flip p on per-cycle net returns; daily-NAV Sharpe reported."
+  success: "Supports iff the one-sided p < 0.05 (Holm across the opx_pnl family reported); contradicts iff the 95% upper bound < 0; else inconclusive."
+  prior: 0.35
+  family: opx_pnl
+  segment_note: "clean_holdout only; post-hoc mark source"
+  status: proposed
+
+H-OPXR-8:
+  title: "On the live Deribit-mark smile, minute stop checks beat 08:00-only checks"
+  statement: "Paired per cycle, the net return of Rm-1m exceeds that of Rm-08."
+  rationale: "Post-hoc version of H-OPXR-2 with the mark-smile source."
+  test: "One-sided paired t (df 8) and exact sign-flip p; Rm-1h minus Rm-08 reported."
+  success: "Supports iff the one-sided p < 0.05; contradicts iff the 95% upper bound of the mean difference < 0; else inconclusive."
+  prior: 0.5
+  family: opx_pnl
+  segment_note: "clean_holdout only; post-hoc mark source"
+  status: proposed

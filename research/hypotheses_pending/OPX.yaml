@@ -1,0 +1,117 @@
+# OPXR (agent OPX, 2026-12-04 ~23:50 UTC): the minimal clean retest of the trend-following folder's best options candidate,
+# "C2h" (BACKTEST_TREND_FOLLOWING research/btc_options/phase3/complements, PREREG.md + clib.make_c2 + btc_strangle Strangle):
+# a 10-delta 7-day BTC short strangle sold Fridays 08:00 UTC, delta-hedged daily at 08:00 on the Bybit perp (and right after
+# entry), stopped when the strangle mid >= 2 x entry credit (close everything; re-entry next Friday). Folder result (svi_v2
+# surface, 2020-04..2026-09, modelled from one Bybit snapshot): Sharpe 2.34 with an hourly stop on a frozen 08:00 smile, 0.57
+# when the stop is checked only at 08:00 (post-hoc cell C2h_d). Source of the open question: research/reports/tf_retest_2026-12-04.md
+# sec. 2.5 and 5 (H-TF-15, VRP: in-sample supports, clean holdout ~0).
+#
+# Ids are H-OPXR-n (OPX Retest): the older block H-OPX1..4 (2026-11-14, options after compression) already uses "OPX", so a
+# separate prefix avoids two ids that differ only by a hyphen. Families opx_pnl, opx_mark, opx_stop, opx_vol; Holm within family.
+#
+# Registered before any OPXR outcome was computed: no Deribit trade of the sample window had been downloaded (one probe hour,
+# 2026-12-03 12:00-13:00, was counted for volume only: 3,618 prints; no price looked at), no surface fitted, no P&L, mark, stop or
+# DVOL gap computed. Seen before registration: the folder's own C2h logs (entry rel_spread median 2.84%, qty_frac median 0.38 NAV/S,
+# 338 cycles / 85 stops 2020-26, mean stop-cycle -0.27% NAV), the folder's posthoc table, the TF report, and the desk's market read
+# that BTC fell from ~52.8k to ~43k on 2026-12-03/04.
+#
+# SEGMENT. Every observation is after research.knowledge_cutoff (2026-07-01): everything below is clean_holdout. No llm_in_sample
+#   test is re-run; the in-sample leg of the support rule is the folder's own pre-cutoff evidence, cited as such (it is modelled,
+#   not real prices). POWER IS LOW: 9 complete weekly cycles (entries Fri 2026-10-02 .. 2026-11-27; the 2026-12-04 cycle is open at
+#   as_of and reported only). With the folder's per-cycle mean +0.10% NAV and sd ~0.3% the expected one-sided t is ~1: power to
+#   reach p < 0.05 is ~15-25%. "Inconclusive" is the expected verdict for H-OPXR-1/2/6; the value is the paired comparisons and
+#   the crash-week anatomy.
+#
+# DATA (public, no keys). Deribit BTC option prints 2026-09-25 00:00 -> as_of (history.deribit.com public/
+#   get_last_trades_by_currency_and_time, kind=option, every print: timestamp, instrument, price BTC, mark_price BTC, iv, index_price,
+#   direction = taker side, amount, block/combo flags if present); Deribit DVOL BTC hourly (public/get_volatility_index_data);
+#   Deribit delivery prices (public/get_delivery_prices btc_usd); Bybit BTCUSDT perp 1m klines (public v5) and funding (lake /
+#   public). Outputs under data/research/opx/ (zstd parquet).
+# PRICING. Black-76 on the same-expiry forward F = index * ratio_E; ratio_E backed out of near-the-money prints of expiry E in the
+#   trailing 24 h (folder method: bisection of price_BTC = B76(F)/F, per-expiry median). x = ln(K/F)/sqrt(tau). Smile = the folder's
+#   svi_v2 per-expiry fit (raw SVI in total variance, vol-space LS, weights log1p(#prints per strike), robust refit, quad fallback),
+#   ported verbatim. OTM prints only, block and combo prints excluded.
+#   Half-spread h_E(t) (vol pts) = 0.5 * [median(trade_iv - mark_iv | taker buy) - median(trade_iv - mark_iv | taker sell)] over
+#   prints of expiry E with |delta| in [0.03, 0.30] in the trailing 24 h (floor 0). mark_iv = Deribit mark_price inverted with F.
+#   REAL smile at t ("R"): svi_v2 on per-strike medians of side-adjusted TRADE IVs (trade_iv - side * h, side = +1 taker buy,
+#   -1 taker sell) of expiry E in [t - 60 min, t) (widened to 120 / 240 min if < 6 strikes); refit every 5 minutes; between refits
+#   sticky-x with the current index. Real bid / ask = B76 at IV -/+ h.
+#   FOLDER MODEL ("M"): the folder's mechanism rebuilt on the same prints: svi_v2 on per-strike median Deribit MARK IVs of prints in
+#   [04:00, 08:00) of each day, frozen in x until the next 08:00 (F = index(t) * ratio held), bid / ask = mid -/+ half of
+#   max(2.84% * mid, 5 USD) (folder spread model at the C2h entry median).
+# TRADE (both R and M use the same trades; only marks / fills differ). Entry each Friday 08:00 UTC: expiry = the Friday 08:00 Deribit
+#   expiry 7 days later; strikes = the listed strikes (traded on E in the prior 3 days) whose R-smile Black-76 delta is closest to
+#   +0.10 (call) / -0.10 (put). Size: folder stress sizing (c1lib.stress_loss, hedged grid: spot +-10/20/30% x IV {-20,0,+20,+40}
+#   * sqrt(30/7) vol pts + 30-pt front twist; n = 0.08 * NAV / worst loss, cap 0.5 NAV/S BTC per leg), NAV chained from 1e6 USD,
+#   cash earns 0. Sell both legs at the bid. Hedge: Bybit perp to zero net Black-76 delta right after entry and at each 08:00
+#   while open (fill at the 1m open, taker 0.055% + 0.5 bp half-spread), funding paid / received at 00/08/16. Stop: strangle MID
+#   >= 2 x entry credit (credit = sum of entry fills), checked on the regime's grid; close both legs at the ask and the perp at the
+#   next 1m open; no re-entry until next Friday. Otherwise held to expiry, settled at the Deribit delivery price.
+#   Costs: Bybit options taker min(0.03% * index, 7% * option price) per leg per trade (VIP0 schedule, Bybit help centre "Options
+#   Trading: Fees Explained", read 2026-12-04; delivery 0.015% capped 12.5% of value, instruments-info deliveryFeeRate 0.00015);
+#   Deribit 0.03% capped 12.5% (public/get_instruments taker_commission 0.0003) as sensitivity.
+#   Monitoring regimes: "1m" = every minute (R smile refreshed every 5 min, index every minute); "1h" = at hh:00 (folder headline);
+#   "08" = 08:00 only (folder post-hoc C2h_d). Configs R-1m, R-1h, R-08, M-1h, M-08.
+# METRICS. Per-cycle net return on NAV (entry 08:00 Fri -> next Fri 08:00 incl. hedge, fees, funding); daily 08:00 NAV ->
+#   annualised Sharpe (sqrt 365, folder convention); P&L in units of entry credit.
+
+H-OPXR-1:
+  title: "C2h on real Deribit prints (Oct-Dec 2026, Bybit fees) has positive net P&L"
+  statement: "Config R-1h (real rolling smile, hourly stop at 2x credit, taker fills, Bybit fees, daily perp hedge) earns a positive mean net return per weekly cycle over the 9 complete cycles entered 2026-10-02 .. 2026-11-27."
+  rationale: "The folder reports Sharpe 2.34 (hourly stop) on a modelled svi_v2 surface; the premise (VRP, H-TF-15) was ~0 in the clean holdout, so the real-price result could be ~0 or negative."
+  test: "One-sided t on the 9 per-cycle net returns (non-overlapping weeks, iid t, df 8) plus the exact sign-flip permutation p; Sharpe of the daily NAV and of R-1m / R-08 reported alongside (not separately tested here)."
+  success: "Supports iff the one-sided p < 0.05 (the in-sample leg is the folder's pre-cutoff modelled result, positive); contradicts iff the 95% upper bound of the mean < 0; else inconclusive. Power ~15-25% (stated)."
+  prior: 0.35
+  family: opx_pnl
+  segment_note: "clean_holdout only"
+  status: proposed
+
+H-OPXR-2:
+  title: "Intraday stop monitoring beats 08:00-only monitoring on real prices"
+  statement: "Paired per cycle, the net return of R-1m exceeds that of R-08 (the folder's gap: Sharpe 2.34 hourly vs 0.57 at 08:00 only)."
+  rationale: "If the folder's gap is real, intraday checks cut the gap-through on stopped cycles; on real prices intraday IV spikes also add false stops, so the sign is open."
+  test: "One-sided paired t on the 9 per-cycle differences (R-1m minus R-08) and the exact sign-flip p; cycles without a stop in either regime differ by ~0. R-1h minus R-08 and M-1h minus M-08 reported."
+  success: "Supports iff the one-sided p < 0.05; contradicts iff the 95% upper bound of the mean difference < 0; else inconclusive."
+  prior: 0.5
+  family: opx_pnl
+  status: proposed
+
+H-OPXR-3:
+  title: "The folder-model (frozen 08:00 svi_v2) marks of the C2h 10-delta legs are biased against real prints"
+  statement: "Over every non-block print of the C2h leg instruments while a cycle is open, model IV (M: 08:00 svi_v2 on mark IVs, frozen sticky-x, current index) minus the real side-adjusted trade IV (trade_iv - side * h) has a mean different from 0 (sign and size in vol points reported)."
+  rationale: "A frozen smile misses intraday level / skew moves; in sell-offs put IV rises faster than sticky-x implies, so the model should under-mark the put leg exactly when the stop matters."
+  test: "Per (cycle, leg) mean of the IV difference (18 clusters), cluster mean and t (df = clusters - 1), two-sided. Also reported: at-entry difference (prints 08:00-08:30 on entry day), by hours since the last 08:00, by leg, by spot move since 08:00, against the Deribit mark IV, and the price-space entry-credit bias (model bid vs real bid)."
+  success: "Supports iff the two-sided p < 0.05 (direction reported); contradicts iff the 95% CI lies within +-0.5 vol pt (no material bias); else inconclusive."
+  prior: 0.6
+  family: opx_mark
+  status: proposed
+
+H-OPXR-4:
+  title: "Real stop fills gap through the 2x-credit level"
+  statement: "On stopped cycles of R-1h, the realised close cost (both legs at the real ask at the trigger) exceeds 2 x entry credit: gap G = close cost / credit - 2 > 0."
+  rationale: "The folder's hourly stop on a frozen smile fills near 2x plus a modelled half-spread; real IV jumps and wider stressed spreads should fill beyond it."
+  test: "Mean G over stopped R-1h cycles, one-sided t (requires >= 3 stopped cycles, else inconclusive by rule). G also reported for R-1m, R-08, M-1h, M-08, with real taker-buy prints of the leg instruments within 15 minutes after the trigger as a fill check; the 2026-11-27 (crash) cycle reported separately."
+  success: "Supports iff n_stopped >= 3 and the one-sided p < 0.05; contradicts iff the 95% upper bound of mean G < 0; else inconclusive."
+  prior: 0.6
+  family: opx_stop
+  status: proposed
+
+H-OPXR-5:
+  title: "DVOL exceeds real ATM-30D implied vol"
+  statement: "Daily at 08:00, DVOL (Deribit BTC, value at 08:00) minus ATM-forward 30D IV of the 08:00 svi_v2 surface (all expiries, mark IVs of prints in [04:00, 08:00), total variance interpolated linearly in tau at x = 0) has a positive mean."
+  rationale: "DVOL is a variance-swap-style index (wings included), so it sits above ATM; the folder measured +2.0 (quad_v1) / +3.0 (svi_v2) median pre-cutoff, and its overlay used DVOL as ATM, overstating premium."
+  test: "Daily series 2026-09-27 .. as_of; mean, median; Newey-West t (lag 7), one-sided."
+  success: "Supports iff the one-sided NW p < 0.05 (in-sample leg: the folder's pre-cutoff +2/+3 pts); contradicts iff the 95% upper bound < 0; else inconclusive."
+  prior: 0.85
+  family: opx_vol
+  status: proposed
+
+H-OPXR-6:
+  title: "The defined-risk variant (10-delta short strangle + 5-delta wings, unhedged) has positive net P&L on real prints"
+  statement: "Same schedule and expiry; long the listed strikes closest to |delta| 0.05 on the R smile (at least one strike beyond the short strike); no hedge; stop when the condor's net mid >= 2 x net entry credit, checked hourly; taker fills on every leg, Bybit fees; per-cycle net P&L per 1 BTC per leg > 0."
+  rationale: "The desk can only run defined risk; buying the wings costs part of the premium and caps the crash loss."
+  test: "One-sided t and sign-flip p on the 9 per-cycle P&Ls (USD per 1 BTC per leg). Worst-case loss at 0.01 BTC per leg (max wing width - net credit + fees) reported per cycle against the desk's 2 USD per-trade cap."
+  success: "Supports iff the one-sided p < 0.05; contradicts iff the 95% upper bound < 0; else inconclusive."
+  prior: 0.3
+  family: opx_pnl
+  status: proposed
