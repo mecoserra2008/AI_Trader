@@ -414,7 +414,9 @@ pub fn target_quotes(cfg: &MmCfg, rule: &InstrumentRules, x: &Inputs, lv: &Level
             bid_px = bid_px.min(round_to_step(x.avg_entry * (1.0 - e), tick, Round::Down));
         }
     }
-    let lot = min_lot(rule, mid);
+    // Size the lot at the lower of mid and the bid: a bid quoted well below mid must still clear the venue's minimum
+    // order value (XRPUSDT 110094 rejections, 2026-12-05).
+    let lot = min_lot(rule, if bid_px > 0.0 { bid_px.min(mid) } else { mid });
     let flat = x.inv_qty.abs() < rule.qty_step * 0.5;
     // Caps apply after a full fill; one lot from flat is always allowed (some minimum lots exceed a small cap).
     // Net cap counts resting adding orders elsewhere as if filled (they can all fill in one move).
