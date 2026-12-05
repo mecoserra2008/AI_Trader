@@ -1,0 +1,279 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[portuguese]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{microtype,booktabs,graphicx,amsmath,amssymb,xcolor,enumitem}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=1.3em}
+\newcommand{\usd}[1]{\$#1}
+
+\title{Onde estamos com o modelo?\\[2pt]\large Uma semana de uma mesa \emph{forward-only} conduzida por um LLM: \\ trend, redes neuronais, market making ao vivo e o que os dados disseram}
+\author{AI\_Trader --- relatório interno\\ \small Claude (Opus 5.5), com Américo Serra}
+\date{5 de dezembro de 2026, 17:30 UTC}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Este relatório explica o que aconteceu na mesa entre 3 e 5 de dezembro de 2026: que trades se fizeram e porquê, que modelos se testaram e o que resultou, e porque o market maker ao vivo terminou o dia em ligeira perda.
+
+\textbf{A resposta curta à pergunta do título:} ainda não temos um modelo de \emph{direção} intraday com edge provado. Temos três coisas que os dados confirmaram:
+\begin{enumerate}[label=(\roman*)]
+  \item a regra de trend \emph{spec A} (ensemble de 21 modelos a 4h) tem o único edge direcional positivo no holdout limpo, e foi ela que deu todo o lucro da mesa;
+  \item a rede de quantis NNX-Q prevê melhor do que o nosso modelo de $\sigma$ o \emph{tamanho} dos movimentos a 1h, 4h e 24h, mas não a direção;
+  \item o market maker ganha nos ciclos que fecha. Perde quando acumula inventário em tokens finos que entram em tendência.
+\end{enumerate}
+Os testes formais refutam ou deixam inconclusivos os regimes como filtro, os pares de altcoins, as opções vendidas no BTC e o trend a 1 minuto (prior). Estão a correr três programas: microestrutura (MSR), evolução de redes (NNE) e trend intraday mais grelha de short em alts fracas (IX). Este relatório documenta-os sem antecipar resultados.
+\end{abstract}
+
+\section{Contexto e regras do jogo}
+A mesa é \emph{forward-only}: a camada de decisão (o LLM) nunca é avaliada em backtest, só a partir de dados posteriores ao seu cutoff de treino. Tudo o resto (dados, ferramentas, screener, risco) é determinístico e testável historicamente.
+
+O protocolo de investigação tem quatro regras:
+\begin{itemize}
+  \item cada hipótese é registada \textbf{antes} de ser testada;
+  \item os resultados separam o in-sample do LLM do \emph{holdout limpo} (desde 1 jul 2026);
+  \item cada família usa correção de Holm, e cada tentativa conta para um Sharpe deflacionado;
+  \item todos os resultados ficam registados, incluindo os falhados.
+\end{itemize}
+
+A autorização live cobre só perps USDT na Bybit, com estes limites:
+
+\begin{center}\small
+\begin{tabular}{lr}
+\toprule
+Limite & Valor \\
+\midrule
+Perda máxima por trade (pior caso) & \usd{2} \\
+Stop diário & \usd{10} \\
+Posições abertas & 3 \\
+Bruto & \usd{400} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A 5 dez o utilizador financiou uma sub-conta para market making (MM), com loss limit próprio de \usd{10}. Opções e outras classes de ativos não estão autorizadas.
+
+\section{A mesa direcional: nove ordens, oito executadas}
+A Tabela~\ref{tab:desk} lista todos os trades da mesa desde 15 nov:
+\begin{itemize}
+  \item os quatro primeiros são pedidos manuais ou \emph{setups} discricionários;
+  \item os cinco últimos vêm da regra testada spec A: entrada com $|s|\ge 0{,}30$ num fecho de 4h, stop a $\approx 3{,}9\,\sigma$ e saída quando o sinal inverte.
+\end{itemize}
+
+\begin{table}[h]\centering\small
+\begin{tabular}{llllrrrl}
+\toprule
+Data & Ativo & Lado & Origem & Entrada & Saída & R & USD \\
+\midrule
+11-15 & BTC & short & utilizador & --- & --- & --- & cancelado \\
+11-15 & BTC & short & utilizador & 64\,812 & 64\,978 & $-0{,}18$ & $-0{,}21$ \\
+11-15 & ZEC & short & mesa & 908,41 & 911,97 & $-0{,}16$ & $-0{,}17$ \\
+11-20 & BTC & long & mesa (setup C) & 62\,014 & 61\,162 & $-1{,}00$ & $-0{,}90$ \\
+12-03 & ETH & short & spec A & 1655,78 & 1578,53 & $+0{,}97$ & $+0{,}76$ \\
+12-03 & AVAX & short & spec A & 6,407 & 6,175 & $+0{,}68$ & $+0{,}89$ \\
+12-04 & AVAX & short & spec A & 6,227 & 5,928 & $+0{,}48$ & $+0{,}62$ \\
+12-04 & XRP & short & spec A & 0,8496 & 0,7696 & $+1{,}20$ & $+1{,}55$ \\
+12-04 & TSLA & long & spec A & 414,89 & aberto & --- & $\approx-0{,}6$ \\
+\midrule
+\multicolumn{6}{l}{Total realizado (7 fechados)} & $+2{,}00$ R & $+2{,}53$ \\
+\bottomrule
+\end{tabular}
+\caption{Todos os trades da mesa direcional. O stop do TSLA está na bolsa (399,88).}\label{tab:desk}
+\end{table}
+
+\paragraph{Leitura.} Todo o lucro vem da regra: os quatro shorts da spec A somam \usd{3{,}81}. As decisões fora da regra somam $-\usd{1{,}28}$.
+
+Os quatro shorts da spec A foram fechados à mão pelo utilizador:
+\begin{itemize}
+  \item dois na manhã de 3 dez;
+  \item dois na noite de 4 dez, antes do fim de semana, com a visão ``fim de semana = market making''.
+\end{itemize}
+A regra ainda hoje está short nos quatro (sinal entre $-0{,}73$ e $-0{,}85$). Marcados a mercado às 13:30 UTC, valeriam \usd{13{,}86}, contra os \usd{3{,}81} realizados (Figura~\ref{fig:desk}). Isto não é um erro: são decisões de risco razoáveis antes de um fim de semana. Mas é um custo de oportunidade mensurável, e fica registado como hipótese H-DSK-1: ``sair pela regra bate o fecho discricionário''.
+
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_desk.pdf}
+\caption{Esquerda: R de cada trade fechado. Direita: fecho real contra o valor a mercado se a regra tivesse decidido a saída (só spec A).}\label{fig:desk}\end{figure}
+
+\section{O que os testes formais disseram}
+\subsection{Reteste da pasta de trend following (TF)}
+Repetimos o ``campeão'' da pasta antiga com dados limpos e custos realistas. Reproduz exatamente os números da pasta (IS 0,82 / OOS 0,87). Com dados limpos e custos, porém:
+\begin{itemize}
+  \item dá $-0{,}19$ in-sample, $+0{,}64$ no holdout e $-1{,}53$ depois da seleção;
+  \item a probabilidade de sobreajuste (PBO) é 0,53;
+  \item fica abaixo dos próprios benchmarks TSMOM/TRB.
+\end{itemize}
+A spec A da mesa é melhor com os mesmos dados. Não se acrescenta nada da pasta.
+
+\subsection{Trend $\times$ regimes (TR, 25 hipóteses)}
+Resultado no holdout: \textbf{1 confirma, 24 inconclusivas, 0 contraditas}.
+\begin{itemize}
+  \item O padrão ``o trend ganha nas células de tendência'' é \emph{mecânico}. Na mesma barra que define a célula, o P\&L é grande (R3, R9: $\approx+0{,}09$ R/barra). Na barra seguinte, a única negociável, todas as células ficam a $\pm0{,}02$ (Figura~\ref{fig:tr}).
+  \item A spec A é quase exatamente a soma de três pernas TSMOM ($R^2=0{,}98$ no holdout). A perna de 10--30 dias faz 60--69\% do trabalho.
+  \item O P\&L semanal tem o perfil de um \emph{straddle comprado}: perde quando nada se mexe e ganha nos movimentos grandes. Por isso filtrar alta volatilidade corta as semanas que pagam.
+  \item A única confirmada: a spec A \textbf{paga funding} ($+0{,}019$ R/trade no holdout). A expectativa líquida no holdout é $+0{,}098$ R em 134 trades.
+\end{itemize}
+
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_tr.pdf}
+\caption{P\&L por célula de regime v0 (holdout): a barra que define a célula contra a barra seguinte.}\label{fig:tr}\end{figure}
+
+\subsection{Redes neuronais (NNX, 20 hipóteses)}
+A rede de quantis NNX-Q (painel de 23 perps) bate o modelo de $\sigma$ da mesa em quantile score em todos os horizontes:
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Horizonte & Melhoria & $t$ \\
+\midrule
+1h & $-1{,}2\%$ & $-7{,}8$ \\
+4h & $-1{,}2\%$ & $-4{,}7$ \\
+24h & $-2{,}1\%$ & $-3{,}2$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+O ganho a 24h é novo (Figura~\ref{fig:nnx}).
+\begin{itemize}
+  \item \textbf{Direção:} não há skill. A AUC de P(sobe) fica entre 0,51 e 0,54.
+  \item \textbf{Interpretabilidade:} uma unidade de volatilidade, a (0,13), ativa-se em R9 (``liquidation'') e \emph{sobe} a mediana prevista. É um ressalto pós-liquidação aprendido sozinho (t 4,6).
+  \item \textbf{O que a rede usa:} guarda o estado de tendência internamente, mas não o usa.
+  \item \textbf{Kronos-mini:} o modelo pré-treinado do Hugging Face, verificado por sha256 e isolado num ambiente próprio, não acrescenta nada através de embeddings. O zero-shot ainda está a correr.
+\end{itemize}
+
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_nnx.pdf}
+\caption{Variação do quantile score face ao modelo de $\sigma$ da mesa (negativo = melhor), holdout.}\label{fig:nnx}\end{figure}
+
+\subsection{Pares, opções e ouro}
+\begin{description}
+  \item[PX, pares de altcoins.] Spread log$(P_A/P_B)$ em 33 perps, com fade a $|z|\ge 2$ e maker nas duas pernas. \textbf{Todas as versões perdem}: $-18$ bp por round trip no holdout ($t=-3{,}7$). A reversão é de cerca de +4--5 bp, os custos de pelo menos 8 bp, e os fills maker são selecionados contra nós. O lead-lag a 1m é real ($t$ 14,6) mas economicamente nulo (+0,2 bp).
+  \item[OPX, strangle 10$\Delta$ 7D vendido no BTC.] Com preços reais da Deribit, o Sharpe fica abaixo dos dois limites da pasta (0,57 e 2,34):
+  \begin{itemize}
+    \item cerca de $+0{,}17$ com stop verificado hora a hora;
+    \item $-2{,}4$ com stop só às 08:00.
+  \end{itemize}
+  O modelo da pasta marcava as opções 2,2 pontos de vol abaixo dos preços reais. Nenhuma variante cabe nos \usd{2} por trade.
+  \item[GX, ouro com opções XAUT 0DTE.] Arrancou o gravador de dados (100--150 MB/dia). Já há duas confirmações:
+  \begin{itemize}
+    \item as diárias liquidam na média 07:30--08:00 do índice;
+    \item a variância de domingo para segunda é 10$\times$ a de sábado para domingo.
+  \end{itemize}
+  Um piloto de risco definido, com iron condors de pior caso $\le$\,\usd{2}, exigiria autorização explícita para opções.
+\end{description}
+
+\section{O market maker ao vivo (5 dez)}
+\subsection{Cronologia}
+\begin{enumerate}
+  \item \textbf{10:43 UTC.} Arranque na sub-conta, com 20 símbolos, skew de inventário forte e viés $+0{,}10\sigma$ pedido pelo utilizador. O guarda de notícias bloqueou tudo por \emph{jump gates}, depois da cascata das 10:33 (BTC a 41,9k). Desligámos esses gates por escolha do utilizador.
+  \item \textbf{10:49--12:01.} As cotações usavam $\sigma$ de 1h e ficavam a 1--4\% do mid, por isso não havia fills. A pedido do utilizador construímos um motor de volatilidade:
+  \begin{itemize}
+    \item prior = variância realizada das últimas 4h (1m);
+    \item atualização GARCH(1,1)-t e EGARCH(1,1)-t;
+    \item previsão a 3 min = mediana de prior, GARCH e EGARCH;
+    \item âncoras nas medianas de 15/60/240 min.
+  \end{itemize}
+  Os spreads passaram para 25--100 bp.
+  \item \textbf{12:11.} Universo rotativo: cerca de 200 perps elegíveis, 30 ativos (limitado pela margem). O coletor de order flow foi alargado com 135 perps, e o SPYUSDT retirado por regra.
+  \item \textbf{12:31--16:40.} Tokens finos em tendência:
+  \begin{itemize}
+    \item \textbf{UAI}: +72\%/dia, depois $-27\%$ em 5 min;
+    \item \textbf{BTW};
+    \item \textbf{CKB}: +14,5\% em 15 min.
+  \end{itemize}
+  Todos foram pausados e fechados à mão. O gate de tendência passou a disparar também por movimento absoluto (3\%/5\,min, 5\%/15\,min). Também se juntou um vigia de liquidez a 30 s (muros, sweeps, OI, funding).
+  \item \textbf{15:14--16:23.} O portátil ficou na bateria. O MM foi parado de forma limpa aos 28\% e reiniciado aos 40\%.
+  \item \textbf{16:55.} Paragem do MM a pedido do utilizador.
+\end{enumerate}
+
+\subsection{Resultado}
+Os runs com fills somam cerca de $-\usd{2{,}4}$ (Tabela~\ref{tab:mm}). A decomposição por símbolo (Figura~\ref{fig:sym}) é clara: os ciclos fechados (FIFO) renderam $+\usd{2{,}75}$, o inventário aberto marcado a mercado valia $-\usd{2{,}75}$ e as fees custaram \usd{0{,}48}.
+
+O markout médio a 60 s é $+0{,}03\sigma$, por isso \emph{não} há seleção adversa sistemática. As perdas vêm de:
+\begin{enumerate}[label=(\alph*)]
+  \item \textbf{viés long numa queda:} o BTC caiu de 44k para 41k;
+  \item \textbf{a regra de ``não fechar abaixo da entrada +4 bp''}, que prende inventário perdedor;
+  \item \textbf{tokens finos em tendência}, que o gate de tendência inicialmente não apanhou porque a própria $\sigma$ GARCH inchava;
+  \item \textbf{sete reinícios}, cada um a fechar inventário com taker.
+\end{enumerate}
+
+\begin{table}[h]\centering\small
+\begin{tabular}{lllrrr}
+\toprule
+Run & Início & Configuração & Símbolos & Fills & P\&L (USD) \\
+\midrule
+mm12051142 & 11:42 & micro-$\sigma$ & 20 & 2 & $+0{,}02$ \\
+mm12051201 & 12:01 & GARCH 3 min & 20 & 30 & $-0{,}14$ \\
+mm12051211 & 12:11 & rotativo & 30 & 654 & $-1{,}39$ \\
+mm12051623 & 16:23 & rotativo & 30 & 182 & $-0{,}87$ \\
+\midrule
+\multicolumn{5}{l}{Total do dia} & $\approx-2{,}4$ \\
+\bottomrule
+\end{tabular}
+\caption{Runs do MM com fills (os restantes não tiveram fills ou foram dry runs).}\label{tab:mm}
+\end{table}
+
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_mm.pdf}
+\caption{P\&L do ledger de cada run (recomeça a cada reinício) e inventário bruto e net.}\label{fig:mm}\end{figure}
+
+\begin{figure}[p]\centering\includegraphics[width=.92\linewidth]{fig_symbols.pdf}
+\caption{Resultado por símbolo (13:30 UTC): realizado FIFO, em aberto a mercado, fees e líquido.}\label{fig:sym}\end{figure}
+
+\section{Onde estamos com o modelo}
+\paragraph{Confirmado e em uso.}
+\begin{itemize}
+  \item A spec A a 4h, com stops na bolsa. É a única fonte de edge direcional positivo no holdout, e só no fundo da curva (10--30 dias de lookback).
+  \item O controlo de risco funcionou. Nenhuma perda passou os limites, e todas as posições live tinham stop na bolsa ou eram geridas pelo MM, com saída limpa antes da bateria acabar.
+\end{itemize}
+
+\paragraph{Confirmado mas ainda não em uso.}
+\begin{itemize}
+  \item O NNX-Q para escala (largura de bandas, distância de stop, P(movimento grande)). Proposta: shadow ao lado da linha PNN, nunca para escolher o lado.
+\end{itemize}
+
+\paragraph{Refutado ou inconclusivo.} Ficou documentado, para não repetir:
+\begin{itemize}
+  \item regimes como filtro de entrada;
+  \item pares e cestos de altcoins;
+  \item strangles vendidos no BTC;
+  \item a pasta de trend following;
+  \item direção a 1 minuto por redes.
+\end{itemize}
+
+\paragraph{Em curso.}
+\begin{description}
+  \item[MSR.] Microestrutura com hipóteses geradas e testadas em ciclo. Usa holdout reutilizável (Thresholdout) e FDR online.
+  \item[NNE.] Geração 1 de arquiteturas:
+  \begin{itemize}
+    \item pruning com rewind e information bottleneck;
+    \item fusão com o Kronos e mixture-of-experts por regime;
+    \item JEPA, TabM, PatchTST e CfC.
+  \end{itemize}
+  Seleção só no in-sample; um vencedor ainda precisa de 60--90 dias forward.
+  \item[IX.] 22 hipóteses registadas:
+  \begin{itemize}
+    \item score de qualidade dos tokens, incluindo a persistência da sub-performance;
+    \item trend intraday multi-timeframe com filtros de order flow (240 variantes, Sharpe deflacionado);
+    \item grelha de short em alts fracas com AR(1) e espaçamento t-GARCH, dimensionada para squeezes;
+    \item modelo de impacto em função do volume esperado e da profundidade por distância ao mid.
+  \end{itemize}
+  O download de 1m para 198 perps desde junho está a correr.
+\end{description}
+
+\paragraph{A expectativa honesta para o IX.} Pela evidência anterior (AUC $\approx0{,}505$ a 1m, lead-lag abaixo dos custos, perna rápida $\approx0$), o trend a 1m puro provavelmente não passa os custos. A pergunta útil é \emph{em que horizonte, em que tokens e com que execução} algo sobrevive. O MM de hoje sugere que o score de qualidade e o gate de tendência valem mais pela \emph{proteção} contra os tokens que disparam do que como sinal de entrada.
+
+\section{Próximos passos e hipóteses a registar}
+\begin{enumerate}
+  \item \textbf{MM}, quando voltar:
+  \begin{itemize}
+    \item viés 0 em R9 (H-MMW-1);
+    \item deixar cortar perdas, com reduce\_min\_edge a 0 bp (H-MMW-2);
+    \item só nomes com volume de pelo menos \usd{20}M (H-MMW-4);
+    \item reinício com \emph{adopt}, sem fechar inventário (H-MMW-8).
+  \end{itemize}
+  Tudo testado em replay do book gravado antes de ir para live.
+  \item \textbf{Mesa:} H-DSK-1 (regra contra fecho discricionário) e H-DSK-2 (trades fora da regra têm expectativa $\le0$).
+  \item \textbf{Operações:} o carregador falhou três vezes hoje e o portátil hiberna ao fechar a tampa. Para correr algo sempre ligado é preciso alimentação estável, ou um host dedicado.
+  \item \textbf{Relatórios:} quando o IX, o NNE e o MSR acabarem, publicar os resultados com a mesma regra. Registo antes, holdout lido uma vez, forward antes de ir para live.
+\end{enumerate}
+
+\vspace{4pt}\noindent\small\textit{Fontes no repositório:} \texttt{research/reports/} (tf\_retest, tr\_retest, nnx\_results, px\_weekend, opx\_retest, gx\_design, nne\_design, ix registo), \texttt{research/hypotheses\_results.jsonl}, \texttt{research/diary/2026-12-0[3-5].md}, \texttt{data/live/state.json}, \texttt{data/mm/} e os journals do MM. Não há saldos de conta neste documento.
+\end{document}
