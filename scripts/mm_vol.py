@@ -124,7 +124,8 @@ def main() -> None:
                           "garch_1m": math.sqrt(fc["garch"]) / SCALE if "garch" in fc else None,
                           "egarch_1m": math.sqrt(fc["egarch"]) / SCALE if "egarch" in fc else None,
                           "anchor": float(np.median([m15, m60, m240])), "med15": m15, "med60": m60, "med240": m240,
-                          "last": float(c[-1]), "horizon_min": a.horizon_min, "ts_ms": int(time.time() * 1000)}
+                          "last": float(c[-1]), "ret5": float(math.log(c[-1] / c[-6])), "ret15": float(math.log(c[-1] / c[-16])),
+                          "horizon_min": a.horizon_min, "ts_ms": int(time.time() * 1000)}
             except Exception as e:
                 log(f"{s}: {type(e).__name__}: {e}")
             time.sleep(0.15)

@@ -174,6 +174,37 @@ def announcement_triggers(st: dict, symbols: list[str]) -> None:
     st["seen_ann"] = sorted(seen)[-400:]
 
 
+def manual_triggers(st: dict) -> None:
+    """data/mm/control/manual.json {"pause": ["UAIUSDT", ...]}: symbols the user / desk paused by hand (renewed each pass)."""
+    try:
+        m = json.loads((CTL / "manual.json").read_text(encoding="utf-8"))
+    except Exception:
+        return
+    for s in m.get("pause", []):
+        add_pause(st, str(s).upper(), "manual pause", 120)
+
+
+def trend_triggers(st: dict, symbols: list[str], z_max: float) -> None:
+    """Trend gate (user 2026-12-05: UAI +10% in minutes): |5 or 15 min log return| > z_max x the GARCH 1m sigma x sqrt(n)
+    from data/mm/vol.json -> PAUSE_<SYMBOL> 30 min (no new inventory; reducing quotes keep working)."""
+    try:
+        v = json.loads((ROOT / "data" / "mm" / "vol.json").read_text(encoding="utf-8"))
+    except Exception:
+        return
+    for s in symbols:
+        x = v.get(s) or {}
+        sig = float(x.get("sigma_1m") or 0)
+        if sig <= 0 or now_s() * 1000 - float(x.get("ts_ms") or 0) > 300_000:
+            continue
+        for n in (5, 15):
+            r = x.get(f"ret{n}")
+            if r is not None and abs(float(r)) > z_max * sig * (n ** 0.5):
+                if s not in st["pauses"] or "trend gate" not in st["pauses"].get(s, {}):
+                    log(f"trend gate {s}: {float(r) * 100:+.2f}% over {n} min = {abs(float(r)) / (sig * n ** 0.5):.1f} sd")
+                add_pause(st, s, "trend gate", 30 * 60)
+                break
+
+
 def apply(st: dict) -> None:
     now = now_s()
     want = set()
@@ -202,6 +233,7 @@ def main() -> None:
     ap.add_argument("--no-jump-gates", action="store_true",
                     help="ignore the BTC jump-intensity and per-symbol jump-gate pauses (user 2026-12-05); release windows, "
                          "stale gates, battery, liquidation cascades and announcements still pause")
+    ap.add_argument("--trend-z", type=float, default=4.0, help="trend gate: |5/15-min return| beyond this many sd pauses adds (0 = off)")
     a = ap.parse_args()
     symbols = [s.upper() for s in yaml.safe_load((ROOT / a.config).read_text(encoding="utf-8"))["symbols"]]
     end = datetime.fromisoformat(a.until.replace("Z", "+00:00")).timestamp() if a.until else None
@@ -218,6 +250,9 @@ def main() -> None:
             power_triggers(st)
             gates_triggers(st, symbols, jump_gates=not a.no_jump_gates)
             tape_triggers(st, symbols)
+            manual_triggers(st)
+            if a.trend_z > 0:
+                trend_triggers(st, symbols, a.trend_z)
             if now_s() - last_ann >= a.ann_every:
                 announcement_triggers(st, symbols)
                 last_ann = now_s()
