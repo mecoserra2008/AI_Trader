@@ -1,0 +1,232 @@
+# NNE generation 1 (agent NNE, 2026-12-05): "neural evolution" -- unfrozen networks trained and discarded repeatedly
+# (pruning with rewinding, an information bottleneck, continual training), two-brain fusion with a pre-trained encoder,
+# a regime router, distillation and unit transfer, a market JEPA, and efficient architectures from 2024-2026 papers.
+# Stage 1 = design, literature, data inventory, infrastructure and registration. When this block was written no NNE model
+# had been trained beyond capped in-sample timing pilots (kind 'pilot' in research/programs/nne/trials.jsonl, never used for
+# selection), and no NNE statistic of any kind had been computed on clean_holdout. Design note
+# research/reports/nne_design_2026-12-05.md (section 1 = the validity design these rules implement); code
+# src/ai_trader/research/nne/ (validity, registry, data, models, train, prune, continual, interp, pilot); tests
+# tests/test_nne.py.
+#
+# Known before registration (and therefore not evidence for anything below): NNX stage 2 read clean_holdout once for
+# NNX-Q. NNX-Q beats the desk t by 1-2% QS in both segments at 1h/4h/24h (H-NNX-1/2 supports); the linear quantile model on
+# the same inputs ties NNX-Q in-sample and loses by ~0.6% in the holdout (H-NNX-5 inconclusive); no direction skill
+# (H-NNX-3); Kronos-mini PCA-16 embeddings add nothing (H-NNX-14); a searched ablation does not help (H-NNX-16); one
+# layer-0 unit (0,13) of M25 is a liquidation-regime (R9) unit (H-NNX-19 supports); taker flow adds nothing (H-NNX-8).
+# Because the clean_holdout outcome of NNX-Q is known, NNE's holdout evidence is weaker than a first read, and every NNE
+# winner must pass the forward test (below) before desk use.
+#
+# Data. The NNX panel (research/nnx_data.py; universe L, 23 Bybit linear perps; snapshot 2026-12-04 22:40 UTC; 68 row
+#   inputs = 43 per-token Tier A features + 8 market + 9 sector one-hot; targets z_h = R(t,h) / (sqrt(h) s_t), h = 1, 4, 24;
+#   7 quantiles TAUS 0.05..0.95), rebuilt into data/research/nne/cache by nne.data. Rows: present, z_1 finite, desk sigma
+#   finite; deterministic 1/3 subsample (seed 20261112) for training, all rows for scoring. Sequence inputs (sequence
+#   models, JEPA): the last L hours (L = 64, plus 168 for two encoders) of 12 per-hour features (nne.data.SEQ_X + SEQ_M),
+#   ending at hour t (known at the open of t). JEPA targets: hours t+1 .. t+24 of the same features, used only inside
+#   training folds. Regime gate inputs: v0 1h cell one-hot, v0 vol state, UTC weekend flag. Pre-trained brain B: Kronos-mini
+#   (NNX security record: safetensors at pinned commits, sha256-verified, code read in full, nnx_venv, no trust_remote_code),
+#   last-token residual stream after each of its 4 blocks + final state, windows of 512 1h bars ending at t-1, origins every
+#   4 h, the 8 NNX Kronos symbols, from 2025-09-10 (after the weights' last modification).
+# Segments. llm_in_sample: t + 24 h <= 2026-07-01 00:00 UTC (all three labels closed; NNE uses the strict 24 h rule for every
+#   horizon). clean_holdout: t >= 2026-07-01 and t + h <= 2026-12-05 00:00 UTC. Forward: t >= 2026-12-06 00:00 UTC.
+# Validity design (all hypotheses).
+#   Stage A (selection, llm_in_sample only). Purged, embargoed, blocked 5-fold CV over UTC days (nne.validity.blocked_kfold:
+#     training rows whose 24 h label window overlaps the test block's label span are purged, plus a 24 h embargo after the
+#     block; early stopping on the 15% of training days just before the test block, purged). Each candidate config and the
+#     two references -- NNX-Q (MLP 64-32, weight decay 1e-2, NNX's chosen config) and LinQ (linear quantile model, same inputs)
+#     -- are fitted on identical rows and folds with seeds 0, 1, 2 (quantiles averaged). Statistic: per-row QS averaged over
+#     the valid horizons, per-UTC-day mean of (candidate - reference), Newey-West t (lag 5 days), one-sided. Config grids are
+#     declared per hypothesis (<= 6 configs) and chosen by the lowest CV mean QS; every config is a logged trial.
+#     Stage-A pass = the complexity-budget IUT p (max of the one-sided p vs NNX-Q and vs LinQ) < 0.05 AND the deflated p
+#     (nne.validity.deflated_t, N = all generation-1 'trial' rows logged before the test) < 0.05. Hypotheses that do not pass
+#     stage A are recorded llm_in_sample with their stage-A numbers and enter the LORD++ stream with p = 1 (holdout NOT read).
+#   Stage B (confirm, clean_holdout, read once per hypothesis that passed stage A). The chosen config, NNX-Q and LinQ are
+#     each refitted on ALL llm_in_sample training rows (same protocol, 3 seeds, inner purged validation block), frozen, and
+#     scored on clean_holdout with the same daily paired statistic. No holdout row is ever used for training. The confirm
+#     p-value (registered direction, IUT where stated) enters one LORD++ stream (q = 0.05, W0 = q/2, nne.validity.FDRStream,
+#     data/research/nne/sealed/fdr_stream.jsonl) in registration order H-NNE-1, 2, ...
+#   Thresholdout. Every OTHER clean_holdout query of NNE (unregistered variants, diagnostics, generation-2 design questions)
+#     goes through nne.validity.Thresholdout: relative QS difference in % of the reference, T = 0.30 pp, sigma = 0.08 pp,
+#     8 over-threshold answers and 30 queries per generation, 6 generations, released values rounded to 0.05 pp; the state is
+#     sealed (data/research/nne/sealed/), the generators read only the public release log.
+#   Verdict. llm_in_sample record: 'supports' iff stage A passes after Holm across the family's stage-A IUT p-values;
+#     'contradicts' iff the candidate is worse than NNX-Q at one-sided 5% (Holm); else 'inconclusive'. clean_holdout record:
+#     'supports' iff LORD++ rejects the confirm p AND the Holm-adjusted confirm p (within the family) < 0.05 AND the
+#     llm_in_sample estimate is on the registered side; 'contradicts' iff the opposite one-sided test passes at 5% vs NNX-Q
+#     (Holm); else 'inconclusive'. Families: nne_disc (H-NNE-1..5), nne_fuse (6..9), nne_jepa (10..11), nne_arch (12..14),
+#     nne_mi (15..16), nne_alt (17). 17 registered hypotheses; the trial count for deflation is the registry's, not 16.
+#   Forward (desk-use gate). A model with a clean_holdout 'supports' is frozen as confirmed (the stage-B fit) and scored
+#     forward from 2026-12-06 for 60 days (1h / 4h claims) or 90 days (24h claims) against the frozen NNX-Q and LinQ refits:
+#     one-sided NW p < 0.05 (IUT) on the forward days. Only then may it be proposed to the desk (as a scale / band-width tool;
+#     never for side). The forward result is recorded as segment 'forward' under the same id.
+# Scores. QS = mean over the 7 taus of 2 x pinball, in vol-standardised units (lower is better); relative differences in % of
+#   the reference's QS. Brier skill for P(z > 0) after isotonic calibration on the inner validation block.
+
+H-NNE-1:
+  title: "A pruned-and-rewound NNX-Q (lottery ticket) has lower quantile score than dense NNX-Q and LinQ"
+  statement: "Iterative magnitude pruning with weight rewinding of NNX-Q (5 rounds of 30% of the surviving hidden weights, global threshold, rewind to the iterate after 200 optimiser steps, heads and biases never pruned) yields, at the round with the lowest CV QS, a sparse network whose pooled QS is lower than dense NNX-Q and LinQ."
+  rationale: "Train-and-discard as the user asked. H-SP1 found 95% sparsity keeps QLIKE for the daily vol MLP, and rewound tickets sometimes generalise slightly better than dense nets (Frankle et al. 2020). NNX-Q early-stops after 1-2 epochs, so its weights are close to initialisation and pruning may mainly remove noise; a gain over dense is possible but small."
+  test: "Stage A: purged 5-fold CV on llm_in_sample; inside each fold the IMP curve (rounds 0..5) is computed on the fold's training rows with its inner validation block choosing the round; the chosen sparse model vs dense NNX-Q and LinQ on the fold's test rows; daily paired pooled QS difference, NW lag 5, IUT one-sided (< 0). Grid: prune fraction per round {0.2, 0.3}, rewind steps {200, 1000}. Stage B: the chosen schedule refitted on all in-sample rows, frozen, scored on clean_holdout vs NNX-Q and LinQ refits."
+  success: "Per the NNE validity header (stage A IUT + deflation; stage B LORD++ and Holm in nne_disc; forward 60 days for desk use)."
+  prior: 0.15
+  family: nne_disc
+  status: proposed
+
+H-NNE-2:
+  title: "At >= 80% sparsity the rewound NNX-Q is non-inferior to dense NNX-Q (margin +0.1% QS)"
+  statement: "The highest-sparsity IMP round (>= 80% of hidden weights removed) chosen in-sample as the sparsest round whose CV QS is within 0.1% of dense has pooled QS < 1.001 x dense NNX-Q QS out of sample."
+  rationale: "The information-discarding claim in its honest form: most of the network can be thrown away without loss. H-SP1 (in-sample supports, holdout inconclusive) and H-NNX-16 (no harmful units, but nothing to remove either) set a moderate prior. A smaller network is cheaper to run and easier to interpret."
+  test: "Daily paired pooled difference (sparse - 1.001 x dense), NW lag 5, one-sided (< 0) = non-inferiority at margin 0.1%. Stage A: purged 5-fold CV as H-NNE-1 (the schedule chosen there). Stage B: frozen in-sample refit on clean_holdout. No LinQ comparison (this is a non-inferiority claim against the dense parent only)."
+  success: "Per the NNE validity header, with the IUT replaced by the single non-inferiority p; 'contradicts' iff sparse is worse than dense by more than 0.1% at one-sided 5%."
+  prior: 0.55
+  family: nne_disc
+  status: proposed
+
+H-NNE-3:
+  title: "The winning ticket beats the same mask with a random re-initialisation"
+  statement: "At the sparsity chosen in H-NNE-2, the rewound ticket has lower pooled QS than the same mask trained from a fresh random initialisation (Frankle & Carbin's control), i.e. the surviving weights' initial values carry information, not just the mask."
+  rationale: "Distinguishes 'pruning finds a good subnetwork' from 'any sparse net of that shape works'. In small MLPs on noisy targets random re-init often matches the ticket; prior near even."
+  test: "Stage A: purged 5-fold CV, ticket vs random-reinit (seeds 0, 1, 2 for both), daily paired pooled QS difference, NW lag 5, one-sided (< 0). Stage B: both refitted on all in-sample rows, frozen, scored on clean_holdout."
+  success: "Per the NNE validity header with the single p (ticket vs reinit) in place of the IUT."
+  prior: 0.35
+  family: nne_disc
+  status: proposed
+
+H-NNE-4:
+  title: "A variational information bottleneck latent beats plain NNX-Q and LinQ"
+  statement: "VIB-Q (NNX-Q's 64-32 encoder -> Gaussian latent of size d_z -> quantile head; loss = pinball + beta x KL; the latent mean at evaluation) with (d_z, beta) chosen in-sample has lower pooled QS than NNX-Q and LinQ."
+  rationale: "The bottleneck discards input information that does not help the targets (Alemi et al. 2017) and regularises against regime-specific noise. Gains over a well-regularised MLP are usually small on tabular data; NNX-Q already early-stops at 1-2 epochs."
+  test: "Grid d_z {8, 16} x beta {1e-4, 1e-3, 1e-2} (6 configs). Stage A purged 5-fold CV IUT vs NNX-Q and LinQ; stage B frozen in-sample refit on clean_holdout."
+  success: "Per the NNE validity header."
+  prior: 0.2
+  family: nne_disc
+  status: proposed
+
+H-NNE-5:
+  title: "Continual training across time blocks (replay or EWC) beats the expanding-window refit"
+  statement: "NNX-Q trained continually over half-year blocks 2021H2 .. 2026H1 (warm start each block; replay buffer 30% or EWC lambda 10, chosen in-sample) has lower pooled QS on the following block than NNX-Q refitted from scratch on all data up to that block (expanding window), and lower than LinQ."
+  rationale: "The user's 'train and discard, repeatedly': continual training forgets old regimes gradually instead of weighting 2021 equally with 2026. Forgetting is measured (R matrix, backward transfer) as description. Non-stationarity favours recency, but expanding refits with early stopping are hard to beat."
+  test: "Stage A: rolling evaluation on llm_in_sample: for each block b = 2022H1 .. 2026H1, train on blocks < b (purged 24 h before b), score block b; candidate = continual (mode chosen on the 2022H1-2023H2 blocks only), references = expanding NNX-Q and expanding LinQ; daily paired pooled QS difference on 2024H1-2026H1 test days, NW lag 5, IUT one-sided. Stage B: continual model after the 2026H1 block vs the expanding refits through 2026H1, frozen, scored on clean_holdout."
+  success: "Per the NNE validity header (the deflation N includes both modes)."
+  prior: 0.15
+  family: nne_disc
+  status: proposed
+
+H-NNE-6:
+  title: "Two brains: Kronos-mini fused into NNX-Q through a gate beats NNX-Q and LinQ"
+  statement: "GatedFusion (brain A = NNX-Q 64-32 trunk, trainable; brain B = Kronos-mini last-token residual stream, block chosen in-sample, PCA-32 fitted on training rows; h = h_A + g * W e_B with the gate starting closed) or its cross-attention variant over the 5 Kronos block states (chosen in-sample) has lower pooled 1h/4h QS than NNX-Q and LinQ on the Kronos rows (8 symbols, 4-hourly origins from 2025-09-10)."
+  rationale: "The user's 'two brains over the market'. H-NNX-14 (PCA-16 of the final state concatenated to the inputs) found nothing (holdout 1h -0.0007, CI includes 0); a gate and a per-block choice are a different, more flexible coupling, and RG-ResMoE (arXiv 2608.12251) reports gains when information enters through a gate rather than as inputs. The in-sample window is short (2025-09-10 .. 2026-06-30)."
+  test: "Grid: fusion {gated, cross-attention} x Kronos block {2, 4, final} (6 configs). Stage A purged 5-fold CV on the Kronos rows' llm_in_sample part, pooled over h = 1, 4 (24 h reported), IUT vs NNX-Q and LinQ fitted on the same rows. Stage B frozen in-sample refit on clean_holdout Kronos rows."
+  success: "Per the NNE validity header."
+  prior: 0.1
+  family: nne_fuse
+  status: proposed
+
+H-NNE-7:
+  title: "A regime-routed mixture of quantile experts beats NNX-Q and LinQ"
+  statement: "RegimeMoE (shared NNX-Q trunk, K quantile experts, a router that sees ONLY the v0 cell, vol state and weekend; load-balance loss) with K chosen in-sample has lower pooled QS than NNX-Q and LinQ."
+  rationale: "NNX found a genuine liquidation-regime unit (H-NNX-19), i.e. the dense net already spends capacity on regimes; explicit routing may do it better. RG-ResMoE (arXiv 2608.12251) found regime information helps through the gate and hurts as inputs (NNX-Q already has v0 states as inputs)."
+  test: "Grid K {2, 4, 8} x load-balance {1e-2, 1e-1} (6 configs). Stage A purged 5-fold CV IUT; stage B frozen in-sample refit on clean_holdout."
+  success: "Per the NNE validity header."
+  prior: 0.25
+  family: nne_fuse
+  status: proposed
+
+H-NNE-8:
+  title: "A small student distilled from the generation-1 ensemble beats NNX-Q and LinQ"
+  statement: "An MLP 32-16 trained on 0.5 x pinball(y) + 0.5 x L1 to the teacher quantiles, where the teacher is the equal-weight quantile average of the generation-1 stage-A models with the best CV QS in each of nne_disc, nne_fuse (excluding H-NNE-6, which covers only 8 symbols) and nne_arch, has lower pooled QS than NNX-Q (64-32) and LinQ."
+  rationale: "Keeps the good parts of several brains in one cheap model (TimeDistill arXiv 2502.15016, DistilTS 2601.12785 report near-teacher accuracy at a fraction of the size). The teacher is chosen from in-sample CV only; if the teacher is no better than NNX-Q the student is unlikely to be."
+  test: "Teacher predictions on each fold's training rows come from models fitted without those rows (nested: the teacher for fold f is trained on the other folds' training rows, purged), so the student never sees in-fold teacher outputs. Stage A purged 5-fold CV IUT; stage B: teacher and student refitted on all in-sample rows, frozen, scored on clean_holdout."
+  success: "Per the NNE validity header."
+  prior: 0.2
+  family: nne_fuse
+  status: proposed
+
+H-NNE-9:
+  title: "Grafting in-sample-identified regime units into a fresh network beats grafting random units (R9 cells)"
+  statement: "Units of the first hidden layer of in-sample NNX-Q fits (seeds 10..14) whose ablation cost inside v0 cell R9 minus outside is largest (top k = 2, selected on the CV test folds of llm_in_sample with the activation check of H-NNX-19), grafted into a recipient NNX-Q (seed 0, frozen trunk, only the grafted units' outgoing weights and the head trained), lower the recipient's QS on R9 rows more than grafting k random first-layer units from the same donors (200 draws), and more than the recipient alone."
+  rationale: "The user's 'keep the good neurons, take neurons from them'. NNX's (0,13) shows that a layer-0 unit can carry a post-liquidation rebound correction; whether such a unit transfers as a module, beyond what any extra capacity gives, is the question. Random-unit grafts and fine-tuning the same parameters control for capacity."
+  test: "Rows: R9 rows only for the primary statistic (all rows reported). Stage A purged 5-fold CV: per fold, donors and selection on the fold's training rows, graft + fine-tune on the fold's fit rows, score on the fold's test rows. Three conditions: (i) (graft - mean of the random grafts) daily paired R9 QS difference, NW lag 5, one-sided (< 0); (ii) (graft - recipient) the same; (iii) the graft's pooled R9 QS is below that of >= 95% of the 200 random grafts. p = max of the p-values of (i) and (ii) (IUT), reported only if (iii) holds, else p = 1. Stage B: selection and graft on all in-sample rows, frozen, scored on clean_holdout R9 rows (about 100 R9 days in the holdout, H-NNX-19)."
+  success: "Per the NNE validity header, with the IUT over (vs random grafts, vs recipient) and the >= 95th-percentile condition on clean_holdout."
+  prior: 0.2
+  family: nne_fuse
+  status: proposed
+
+H-NNE-10:
+  title: "A market JEPA latent with linear quantile probes beats NNX-Q and LinQ at 1h, 4h and 24h"
+  statement: "A JEPA (context encoder on the past L = 64 hours, EMA target encoder on the future 1 / 4 / 24 hours, latent predictor conditioned on the horizon, VICReg variance / covariance anti-collapse), pre-trained on llm_in_sample training rows, frozen; linear quantile probes on [JEPA latent, row inputs] have lower QS than NNX-Q and LinQ at every horizon (IUT over h = 1, 4, 24 and the two references)."
+  rationale: "Predicting in latent space (I-JEPA, V-JEPA, LeJEPA arXiv 2511.08544) can learn the slow state of the market without reconstructing noise; finance JEPAs (MC-JEPA arXiv 2611.13572, STOCK-JEPA 2610.07006) report rank-IC gains on equities but are unreplicated and not distributional. Vol state is easy to learn from raw windows, so scale gains are plausible; the IUT over three horizons and two references is strict."
+  test: "Grid: encoder {patchtst, mamba or cfc (chosen by pilot timing only, before generation 1)} x latent d {16, 32} (4 configs); probes fitted on each fold's fit rows with the encoder frozen; JEPA pre-training only on the fold's training rows (the target window t+1..t+24 lies inside the purged label span). Stage A purged 5-fold CV IUT; stage B frozen in-sample refit on clean_holdout."
+  success: "Per the NNE validity header, IUT over 3 horizons x 2 references."
+  prior: 0.1
+  family: nne_jepa
+  status: proposed
+
+H-NNE-11:
+  title: "The JEPA latent encodes regime and next-day vol selectively (beyond a random encoder and raw-window PCA)"
+  statement: "Linear probes on the frozen JEPA context latent decode (a) the v0 cell of the coming 24 h (balanced accuracy) and (b) log realised variance over the next 24 h (R^2) better than the same probes on a random-init encoder of the same architecture AND on a PCA of the raw input window of the same dimension, by >= 0.05 each."
+  rationale: "The 'advance the latent representation of the market regime' question, with the NNX probe controls (random-init selectivity, H-NNX-17/20). Raw windows already contain vol, so the PCA control is strict; regime cells depend on the trend state, which NNX nets encode but do not use."
+  test: "JEPA config = the H-NNE-10 stage-A choice. Probes (logistic, ridge; C / lambda by inner CV) fitted on in-sample fit rows; stage A on CV test folds; stage B on clean_holdout (probe targets need labels up to t + 24 h; same segment rule). Selectivity = trained - max(random-init, PCA); one-sided day-block bootstrap (mean block 10 days, B 2000) p of selectivity > 0.05 for each of (a) and (b); IUT."
+  success: "Per the NNE validity header (no LinQ / NNX-Q references for this probe claim; the IUT is over (a) and (b))."
+  prior: 0.35
+  family: nne_jepa
+  status: proposed
+
+H-NNE-12:
+  title: "TabM-mini (parameter-efficient ensemble MLP) beats NNX-Q and LinQ"
+  statement: "TabM-mini (BatchEnsemble MLP 64-32 with k implicit members sharing weights, one quantile head per member, each member trained on its own pinball loss, prediction = member mean) with k chosen in-sample has lower pooled QS than NNX-Q and LinQ."
+  rationale: "TabM (Gorishniy et al., arXiv 2410.24210, ICLR 2025) is the strongest tabular deep baseline on public benchmarks and runs on CPU at our size; it is the most direct upgrade of a row MLP. No finance evidence; NNX-Q's own 3-seed average already captures part of the ensemble gain."
+  test: "Grid k {8, 16, 32} x weight decay {1e-3, 1e-2} (6 configs). Stage A purged 5-fold CV IUT; stage B frozen in-sample refit on clean_holdout."
+  success: "Per the NNE validity header."
+  prior: 0.3
+  family: nne_arch
+  status: proposed
+
+H-NNE-13:
+  title: "An efficient sequence branch on raw hourly windows (linear first) beats NNX-Q and LinQ"
+  statement: "SeqResidualQ (NNX-Q row trunk + a sequence encoder over the last L hours whose latent adds a zero-initialised increment to the raw quantile outputs) with the encoder chosen in-sample in the declared order -- LinSeq (DLinear / SparseTSF-style channel-independent linear map) first; TSMixer, PatchTST-lite and one recurrent encoder (Mamba-lite or CfC, chosen by pilot timing only) are kept only if they beat LinSeq in stage-A CV -- has lower pooled QS than NNX-Q and LinQ."
+  rationale: "Tests whether raw windows carry scale information the 68 hand-made features miss, linear-first per the complexity budget. Crypto vol-quantile work finds linear log-RV models beat MLP / LSTM (arXiv 2508.15922); a 2026 study of PatchTST / ModernTCN on hourly crypto finds no direction skill (arXiv 2603.16886). Prior low."
+  test: "Grid: LinSeq L {64, 168}; TSMixer L {64, 168}; PatchTST-lite L 64; recurrent L 64 (6 configs, all logged). Stage A purged 5-fold CV IUT for the chosen encoder; stage B frozen in-sample refit on clean_holdout."
+  success: "Per the NNE validity header."
+  prior: 0.15
+  family: nne_arch
+  status: proposed
+
+H-NNE-14:
+  title: "The best generation-1 model has positive Brier skill for P(z_h > 0) at some horizon"
+  statement: "For the generation-1 model with the lowest stage-A CV QS, the isotonic-calibrated P(z_h > 0) has positive Brier skill over the training base rate at h = 1, 4 or 24 (Bonferroni x3)."
+  rationale: "Registered to keep the direction question honest at every generation: NNX (H-NNX-3), NN2, NN6, OFX found none; nothing in NNE targets location."
+  test: "Daily mean Brier difference (base rate - model), NW lag 5, one-sided (> 0), per horizon; Bonferroni x3. Stage A purged 5-fold CV; stage B frozen in-sample refit on clean_holdout."
+  success: "Per the NNE validity header (no IUT: single best-horizon p, Bonferroni x3)."
+  prior: 0.05
+  family: nne_arch
+  status: proposed
+
+H-NNE-15:
+  title: "What NNX-Q misses most is stable: the v0 cell with the largest loss excess in-sample is also top-2 out of sample"
+  statement: "In NNX-Q's stage-A CV residual decomposition, the v0 cell with the largest (share of total QS x excess QS over the mean) ranks first or second of the 9 cells by the same statistic out of sample."
+  rationale: "The 'what the models miss most' diagnosis is only useful for designing generation 2 if it is stable. Liquidation and high-vol cells are the natural candidates (H-NNX-19, R9), but the ranking can move with the sample's events."
+  test: "Stage A: rank computed on the CV test folds of the first 3 years (2021-05 .. 2024-06) and checked on 2024-07 .. 2026-06 (llm_in_sample record). Stage B: clean_holdout, NNX-Q in-sample refit. p = the permutation p of the observed rank (cells' day-level losses permuted across cells within days, 2000 draws) for rank <= 2."
+  success: "Per the NNE validity header with the single permutation p."
+  prior: 0.5
+  family: nne_mi
+  status: proposed
+
+H-NNE-16:
+  title: "Hidden-layer activation clusters of the best generation-1 model align with the v0 regime cells beyond a random-init network"
+  statement: "k-means (k = 9) on the last hidden layer of the stage-A best model has adjusted mutual information with the v0 cell higher than the same statistic for 5 random-init networks of the same architecture by >= 0.02."
+  rationale: "The 'which regions activate in which regimes' question as a falsifiable statement with the NNX selectivity control; NNX probes found the trend state decodable but random projections of the inputs already carry much of the vol state (H-NNX-17 selectivity 0.038)."
+  test: "50,000 sampled rows per segment. Stage A on CV test folds; stage B on clean_holdout (the in-sample refit). Day-block bootstrap (mean block 10 days, B 1000) one-sided p of (AMI trained - max AMI random-init) > 0.02."
+  success: "Per the NNE validity header with the single bootstrap p."
+  prior: 0.35
+  family: nne_mi
+  status: proposed
+
+H-NNE-17:
+  title: "Alternative data already in the lake (implied vol, macro, sentiment, stablecoins, event calendar) lowers NNX-Q's quantile score"
+  statement: "NNX-Q with an added point-in-time alternative-data block (below) has lower pooled QS than NNX-Q without it, and than LinQ with the same block (complexity budget on the augmented inputs)."
+  rationale: "The user's 'train on alternative data'. Nothing needs downloading: the lake and data/research already hold these series point in time. Implied vol carried information beyond HAR for daily vol in the holdout (H-VCL4 holdout supports, in-sample inconclusive); scheduled macro events shift intraday variance; the rest is weaker. A gain is plausible for scale, not for direction. Data acquisition beyond this block (Binance taker flow and metrics 2020+, premium index, Coinbase premium, Deribit term structure, ETF flows) is a proposal for the user (design note section 4) and is NOT part of this test."
+  test: "Alt block (19 inputs, each read as of the close of bar t-1 with the source's known_ts / effective_ts rule; daily series forward-filled; z-scored on the training rows): BTC and ETH DVOL (alt_series deribit dvol_close, hourly) as log level and 24 h change, the token's own-coin DVOL where it exists else BTC's; Deribit SVI BTC iv_atm_7, iv_ts_slope_30_7, iv_rr25_30 (daily, alt_series deribit_svi); log(DVOL^2 / 365) minus the token's lsig2 (implied-minus-realised); Fear & Greed (alternative_me) level and 7-day change; stablecoin total supply 7-day log change (defillama, revisable: as-first-seen); FRED daily VIXCLS, DGS2 1-day change, DTWEXBGS 5-day log change, BAMLH0A0HYM2 level (data/research/macro, read_asof, T+1 rule); hours to the next scheduled FOMC / CPI / NFP release and an in-release-hour flag (data/research/news/events). Stage A purged 5-fold CV IUT (vs NNX-Q without the block, vs LinQ with it); stage B frozen in-sample refit on clean_holdout. Rows where any core alt series is missing (before 2021-03-24 for DVOL) are dropped for all three models."
+  success: "Per the NNE validity header."
+  prior: 0.3
+  family: nne_alt
+  status: proposed
