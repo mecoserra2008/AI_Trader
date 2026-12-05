@@ -88,7 +88,11 @@ def main() -> None:
         x["turnover_rank"] = 1 - k / max(1, n - 1)
         x["score"] = x["turnover_rank"] + 0.5 * min(x["spread_bp"], 10) / 10
         x["eligible_active"] = x["turnover24h"] >= a.min_turnover and x["spread_bp"] <= a.max_spread_bp
-    pool = sorted((x for x in uni if x["eligible_active"]), key=lambda x: -x["score"])
+    try:  # symbols the user / desk paused by hand never enter the active set
+        manual = {s.upper() for s in json.loads((ROOT / "data" / "mm" / "control" / "manual.json").read_text(encoding="utf-8")).get("pause", [])}
+    except Exception:
+        manual = set()
+    pool = sorted((x for x in uni if x["eligible_active"] and x["symbol"] not in manual), key=lambda x: -x["score"])
     active = [x["symbol"] for x in pool[: a.active]]
     for s in a.keep:
         if s not in active and any(x["symbol"] == s for x in uni):
