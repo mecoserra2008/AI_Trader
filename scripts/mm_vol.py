@@ -79,10 +79,11 @@ def filtered_var(r_bp: np.ndarray, prior_var: float, p: dict, kind: str) -> floa
         return s2
     w, a, g, b, nu = p["omega"], p["alpha[1]"], p["gamma[1]"], p["beta[1]"], p["nu"]
     k = e_abs_t(nu) if nu > 2.05 else math.sqrt(2 / math.pi)
-    ls2 = math.log(prior_var)
+    ls2 = lo = hi = math.log(prior_var)
+    lo, hi = lo - 8.0, hi + 8.0  # keep the recursion inside e^+-8 of the prior (thin books give wild fits)
     for x in r_bp:
         z = x / math.sqrt(math.exp(ls2))
-        ls2 = w + a * (abs(z) - k) + g * z + b * ls2
+        ls2 = min(hi, max(lo, w + a * (abs(z) - k) + g * z + b * ls2))
     return math.exp(ls2)
 
 
