@@ -77,7 +77,7 @@ def add_pause(st: dict, key: str, why: str, secs: float) -> None:
         cur[why] = until
 
 
-def gates_triggers(st: dict, symbols: list[str]) -> None:
+def gates_triggers(st: dict, symbols: list[str], jump_gates: bool = True) -> None:
     try:
         g = json.loads(GATES.read_text(encoding="utf-8"))
         age_s = now_s() - g["written_ms"] / 1000
@@ -93,6 +93,8 @@ def gates_triggers(st: dict, symbols: list[str]) -> None:
             add_pause(st, "ALL", f"release window {w.get('event', '')}", max(60, end / 1000 - now_s()))
     if not (g.get("calendar") or {}).get("ok", True):
         add_pause(st, "ALL", "release calendar not ok", 120)
+    if not jump_gates:  # --no-jump-gates (user 2026-12-05): only the MM's own shock / toxicity pauses react to jumps
+        return
     jump = g.get("jump") or {}
     btc = jump.get("BTCUSDT") or {}
     if btc.get("elevated") and float(btc.get("ratio") or 0) >= BTC_ALL_RATIO:
@@ -197,17 +199,24 @@ def main() -> None:
     ap.add_argument("--until", default=None, help="UTC end, e.g. 2026-11-29T22:30:00Z")
     ap.add_argument("--every", type=float, default=20.0)
     ap.add_argument("--ann-every", type=float, default=300.0)
+    ap.add_argument("--no-jump-gates", action="store_true",
+                    help="ignore the BTC jump-intensity and per-symbol jump-gate pauses (user 2026-12-05); release windows, "
+                         "stale gates, battery, liquidation cascades and announcements still pause")
     a = ap.parse_args()
     symbols = [s.upper() for s in yaml.safe_load((ROOT / a.config).read_text(encoding="utf-8"))["symbols"]]
     end = datetime.fromisoformat(a.until.replace("Z", "+00:00")).timestamp() if a.until else None
     CTL.mkdir(parents=True, exist_ok=True)
     st = load_state()
-    log(f"start: {len(symbols)} symbols from {a.config}; every {a.every:.0f}s, announcements every {a.ann_every:.0f}s")
+    if a.no_jump_gates:
+        for key in list(st["pauses"]):
+            st["pauses"][key] = {w: u for w, u in st["pauses"][key].items() if "jump" not in w}
+    log(f"start: {len(symbols)} symbols from {a.config}; every {a.every:.0f}s, announcements every {a.ann_every:.0f}s"
+        + ("; jump gates OFF" if a.no_jump_gates else ""))
     last_ann = 0.0
     while end is None or now_s() < end:
         try:
             power_triggers(st)
-            gates_triggers(st, symbols)
+            gates_triggers(st, symbols, jump_gates=not a.no_jump_gates)
             tape_triggers(st, symbols)
             if now_s() - last_ann >= a.ann_every:
                 announcement_triggers(st, symbols)
