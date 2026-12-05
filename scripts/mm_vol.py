@@ -7,7 +7,7 @@ Per symbol, every --every seconds:
   prior   : the realised variance of the last 4 h of 1m log returns (240 returns)
   models  : GARCH(1,1)-t and EGARCH(1,1)-t, zero mean, fitted on the last ~16 h of 1m returns (refit every --refit-min)
   update  : each model's variance recursion starts at the 4 h prior at t-240 and runs through the last 240 returns;
-            the one-step 1m forecast is the geometric mean of the two models (the prior alone if both fits fail)
+            each model capped at x0.25..x6 of the prior; the 1m forecast is the median of prior, GARCH and EGARCH
   sigma_h : sqrt(H) x the 1m forecast, H = --horizon-min (the quote horizon the MM's offsets are expressed in)
   anchor  : median of the medians of 1m closes over the last 15, 60 and 240 minutes
 Writes data/mm/vol.json atomically: {"SYM": {"sigma_h", "sigma_1m", "prior_1m", "garch_1m", "egarch_1m", "anchor",
@@ -116,8 +116,10 @@ def main() -> None:
                     params[s] = fit(r_bp)
                     fitted_at[s] = t0
                 fc = {k: filtered_var(win, prior, p, k) for k, p in params.get(s, {}).items()}
-                fc = {k: v for k, v in fc.items() if np.isfinite(v) and v > 0}
-                v1 = math.exp(np.mean([math.log(v) for v in fc.values()])) if fc else prior
+                # each model's update may move the 4h prior by at most x0.25..x6 in variance (thin books give wild EGARCH
+                # fits: UAI read 9.4 %/min); the forecast is the median of prior, GARCH and EGARCH (liq_watch review 12:40)
+                fc = {k: min(prior * 6.0, max(prior * 0.25, v)) for k, v in fc.items() if np.isfinite(v) and v > 0}
+                v1 = float(np.median([prior, *fc.values()]))
                 sig1 = math.sqrt(v1) / SCALE
                 m15, m60, m240 = (float(np.median(c[-n:])) for n in (15, 60, 240))
                 out[s] = {"sigma_h": sig1 * math.sqrt(a.horizon_min), "sigma_1m": sig1, "prior_1m": math.sqrt(prior) / SCALE,
