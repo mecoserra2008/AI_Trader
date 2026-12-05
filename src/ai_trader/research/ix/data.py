@@ -59,7 +59,7 @@ def _get(path: str, params: dict) -> dict:
                 js = json.loads(r.read().decode())
             if js.get("retCode") == 0:
                 return js["result"]
-            if js.get("retCode") == 10006:
+            if js.get("retCode") in (10006, 10016):   # rate limit / transient service error
                 time.sleep(3 + 3 * k)
                 continue
             raise RuntimeError(f"{path} {params.get('symbol')}: {js.get('retCode')} {js.get('retMsg')}")
