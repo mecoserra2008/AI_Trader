@@ -17,7 +17,7 @@ A forward-only trading system where Claude is the decision-maker. See [docs/PLAN
 
 - `config/`: `settings.yaml`, `risk.yaml`, `schema.yaml` (lake contract shared by Rust and Python), `datasources.yaml`, `tools.yaml`. Secrets only in `.env`.
 - `crates/` (Rust, hot path): at-core, at-store, at-bybit, at-alt, at-filters, at-risk, at-exec, at-flow (order-flow collector), `atx` CLI.
-- Order flow: only 3 s candles (`flow_3s`) are stored; 1 m rollups and SMA/EMA stacks are derived ([docs/ORDER_FLOW.md](docs/ORDER_FLOW.md)). The lake must stay under `storage.budget_gb` (30 GB). The collector runs from `bin/atx-collector.exe` (a copy), so builds don't hit a locked binary.
+- Order flow: only 3 s candles (`flow_3s`) are stored; 1 m rollups and SMA/EMA stacks are derived ([docs/ORDER_FLOW.md](docs/ORDER_FLOW.md)). The lake must stay under `storage.budget_gb` (50 GB since 2026-12-05). The collector runs from `bin/atx-collector.exe` (a copy), so builds don't hit a locked binary.
 - Never edit `config/schema.yaml` while ingestion jobs are running: older binaries re-read it per command.
 - `src/ai_trader/` (Python): `storage` (Lake.read_asof), `research` (frame, regimes v0, calendar/weekend, evaluate, studies, verdicts, hypotheses, diary), `strategies` (13 deterministic signal generators), `tools`, `journal`, `agent` (phase 4).
 - `research/`: hypotheses registry + results, diary, reports. `scripts/run_research.py` regenerates the playbook and verdicts.

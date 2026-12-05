@@ -117,6 +117,20 @@ pub struct MmCfg {
     pub micro_horizon_s: f64,
     #[serde(default)]
     pub micro_floor_bps: f64,
+    /// External volatility / anchor file written by scripts/mm_vol.py (user 2026-12-05: "look at the past 4 hour vol ...
+    /// GARCH updated from this prior ... anchors from the median"): {"SYM": {"sigma_h": .., "anchor": .., "ts_ms": ..}}.
+    /// While an entry is fresh (age <= `vol_file_max_age_s`, default 300 s) its `sigma_h` (expected move over the
+    /// script's horizon, a fraction) is the quote sigma, floored at `micro_floor_bps`; otherwise micro / 1h sigma.
+    #[serde(default)]
+    pub vol_file: Option<String>,
+    #[serde(default)]
+    pub vol_file_max_age_s: f64,
+    /// Reservation shift toward the file's median anchor: `anchor_shift_sigma` quote sigmas when the anchor is
+    /// `anchor_reach_sigma` (default 3) quote sigmas away or further, linear inside; off under the trend guard.
+    #[serde(default)]
+    pub anchor_shift_sigma: f64,
+    #[serde(default)]
+    pub anchor_reach_sigma: f64,
     /// Pivot-level tilt: reservation shift (quote-sigma units) toward the nearer level side (near support: up). Levels
     /// further than `level_reach_sigma` (1h sigma) count as that far. Evidence (P4 / R-PX-4): levels break about as often
     /// as they hold, so keep this small and A/B it.
@@ -580,6 +594,9 @@ pub struct SymState {
     /// Log return and span (s) of the recent-trade window (oldest to newest trade), for the trend guard.
     pub trend_ret: f64,
     pub trend_span_s: f64,
+    /// Quote sigma and median anchor from `vol_file` (0 = absent or stale).
+    pub ext_sigma: f64,
+    pub anchor: f64,
 }
 
 // ---------------------------------------------------------------- per-tick decision steps (pure; shared by the live loop and `atx mm-replay`)
@@ -655,6 +672,16 @@ pub fn quote_sigma(cfg: &MmCfg, micro: f64, sigma_1h: f64) -> f64 {
     }
 }
 
+/// Reservation shift (quote-sigma units) toward the `vol_file` median anchor; 0 without an anchor or ext sigma.
+pub fn anchor_sigma(cfg: &MmCfg, e: &SymState, mid: f64) -> f64 {
+    if cfg.anchor_shift_sigma == 0.0 || e.anchor <= 0.0 || e.ext_sigma <= 0.0 || mid <= 0.0 {
+        return 0.0;
+    }
+    let reach = if cfg.anchor_reach_sigma > 0.0 { cfg.anchor_reach_sigma } else { 3.0 };
+    let dist = (e.anchor / mid - 1.0) / e.ext_sigma.max(cfg.micro_floor_bps / 1e4);
+    cfg.anchor_shift_sigma * (dist / reach).clamp(-1.0, 1.0)
+}
+
 /// Signed discretionary view of a symbol (bias, or the sign of its inventory target), for the trend guard.
 pub fn view_of(cfg: &MmCfg, sym: &str, mid: f64) -> f64 {
     cfg.bias.get(sym).map(|b| b.active_sigma(mid) + b.target_usd.unwrap_or(0.0).signum() * 1e-9).unwrap_or(0.0)
@@ -676,7 +703,7 @@ pub fn symbol_inputs(cfg: &MmCfg, sym: &str, e: &SymState, bid1: f64, ask1: f64,
     Inputs {
         bid1,
         ask1,
-        sigma: quote_sigma(cfg, e.micro, e.sigma),
+        sigma: if e.ext_sigma > 0.0 { e.ext_sigma.max(cfg.micro_floor_bps / 1e4) } else { quote_sigma(cfg, e.micro, e.sigma) },
         level_tilt: if cfg.level_shift_sigma != 0.0 || cfg.add_level_weight != 0.0 { level_tilt(mid, e.sigma, &e.levels, cfg.level_reach_sigma) } else { 0.0 },
         inv_qty: pos.0,
         avg_entry: pos.1,
@@ -685,7 +712,7 @@ pub fn symbol_inputs(cfg: &MmCfg, sym: &str, e: &SymState, bid1: f64, ask1: f64,
         tox: e.tox,
         exit_only,
         paused,
-        bias_sigma: if guard { 0.0 } else { cfg.bias.get(sym).map(|b| b.active_sigma(mid)).unwrap_or(0.0) },
+        bias_sigma: if guard { 0.0 } else { cfg.bias.get(sym).map(|b| b.active_sigma(mid)).unwrap_or(0.0) + anchor_sigma(cfg, e, mid) },
         cap_short_usd: cfg.bias.get(sym).and_then(|b| b.max_short_usd).unwrap_or(0.0),
         cap_long_usd: cfg.bias.get(sym).and_then(|b| b.max_long_usd).unwrap_or(0.0),
         target_usd: if guard { 0.0 } else { cfg.bias.get(sym).and_then(|b| b.target_usd).unwrap_or(0.0) },
@@ -1113,6 +1140,17 @@ pub async fn run(ctx: &Ctx, until: &str, config: Option<&str>, skip_busy: bool, 
                 }
                 sigma_at = now_ms();
             }
+            if let Some(f) = &cfg.vol_file {
+                let max_age = if cfg.vol_file_max_age_s > 0.0 { cfg.vol_file_max_age_s } else { 300.0 };
+                let v: Value = std::fs::read_to_string(ctx.s.root.join(f)).ok().and_then(|x| serde_json::from_str(&x).ok()).unwrap_or(Value::Null);
+                for s in &symbols {
+                    let x = &v[s.as_str()];
+                    let fresh = x["ts_ms"].as_f64().is_some_and(|ts| (now_ms() as f64 - ts) / 1000.0 <= max_age);
+                    let e = st.get_mut(s).expect("state");
+                    e.ext_sigma = if fresh { x["sigma_h"].as_f64().unwrap_or(0.0).max(0.0) } else { 0.0 };
+                    e.anchor = if fresh { x["anchor"].as_f64().unwrap_or(0.0).max(0.0) } else { 0.0 };
+                }
+            }
             // Book tops: one whole-category call, or one small call per symbol on a short list (slow links); each top
             // keeps the time it was read so stale prices never add inventory. Order flow for a rotating batch.
             let mut tops: HashMap<String, (f64, f64)> = HashMap::new();
@@ -1450,6 +1488,29 @@ mod tests {
 
     fn cfg() -> MmCfg {
         serde_yaml::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/mm.yaml")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn vol_file_sigma_and_median_anchor() {
+        let mut c = cfg();
+        c.micro_floor_bps = 6.0;
+        c.anchor_shift_sigma = 0.3;
+        c.anchor_reach_sigma = 3.0;
+        let e = SymState { sigma: 0.02, ext_sigma: 0.002, anchor: 101.0, ..Default::default() };
+        let x = symbol_inputs(&c, "SOLUSDT", &e, 99.99, 100.01, (0.0, 0.0), Others::default(), false, false, false);
+        assert!((x.sigma - 0.002).abs() < 1e-12, "fresh ext sigma is the quote sigma");
+        // anchor 1% above = 5 quote sigmas > reach 3 -> full +0.3 sigma pull up
+        assert!((x.bias_sigma - 0.3).abs() < 1e-9);
+        let below = SymState { anchor: 99.85, ..e.clone() };
+        let xb = symbol_inputs(&c, "SOLUSDT", &below, 99.99, 100.01, (0.0, 0.0), Others::default(), false, false, false);
+        assert!((xb.bias_sigma + 0.3 * 0.75 / 3.0).abs() < 1e-6, "inside reach: linear");
+        let guarded = symbol_inputs(&c, "SOLUSDT", &e, 99.99, 100.01, (0.0, 0.0), Others::default(), false, false, true);
+        assert_eq!(guarded.bias_sigma, 0.0, "trend guard switches the anchor off");
+        let tiny = SymState { ext_sigma: 0.0001, ..e.clone() };
+        assert!((symbol_inputs(&c, "SOLUSDT", &tiny, 99.99, 100.01, (0.0, 0.0), Others::default(), false, false, false).sigma - 0.0006).abs() < 1e-12, "floored");
+        let stale = SymState { ext_sigma: 0.0, anchor: 0.0, ..e };
+        let xs = symbol_inputs(&c, "SOLUSDT", &stale, 99.99, 100.01, (0.0, 0.0), Others::default(), false, false, false);
+        assert_eq!(xs.bias_sigma, 0.0);
     }
 
     fn rule() -> InstrumentRules {

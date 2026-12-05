@@ -13,10 +13,10 @@ sigma_lookback_min: 240        # slow sigma window (1m klines)
 sigma_fast_min: 30             # fast sigma window; sigma used = max(slow, fast)
 sigma_floor_bps: 20.0
 
-ask_offset_sigma: 0.45         # sell quote: r * (1 + 0.45 sigma)
-bid_offset_sigma: 0.90         # buy quote:  r * (1 - 0.90 sigma)   (falling-knife protection in a sell-off)
-requote_sigma: 0.30
-min_rest_s: 45
+ask_offset_sigma: 0.80         # quote-sigma units: GARCH-t/EGARCH-t 3-min sigma from scripts/mm_vol.py (user 11:45)
+bid_offset_sigma: 1.00         # quote-sigma units (bid a little further: falling-knife protection)
+requote_sigma: 0.50            # micro units
+min_rest_s: 20
 
 inventory_shift_sigma: 1.00     # was 0.60 (mm_mix20): stronger inventory skew (user 2026-12-05)
 take_profit_sigma: 0.60
@@ -88,3 +88,21 @@ bias:
   ARBUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
   INJUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
   SEIUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+
+# Tight quoting (user 2026-12-05 ~11:40 UTC: "the quotes are off the roof, we need much tighter market making"): distances,
+# skews, take-profit and requotes in units of the expected move over 60 s, from 15 s returns of recent trades (last 40
+# intervals = 10 min), floored at 6 bp (crypto maker fee 2 bp per side). 1h sigma still drives shock and toxicity pauses.
+micro_interval_s: 15
+micro_lookback: 40
+micro_horizon_s: 60
+micro_floor_bps: 6.0
+reduce_min_edge_bps: 4.0       # never close inventory inside entry +/- 4 bp (two maker fees), except in the wind-down
+
+# Realistic quote volatility (user 2026-12-05 ~11:45 UTC: "adjust to the reality ... past 4 hour vol ... GARCH E updated
+# and t-GARCH updated from this prior ... not too tight ... anchors from the median"): scripts/mm_vol.py writes per-symbol
+# sigma over 3 min (4h realised-variance prior, GARCH(1,1)-t and EGARCH(1,1)-t recursions, geometric mean) and a median
+# anchor (median of the 15/60/240-min medians) every 60 s. While fresh it replaces the micro sigma above (fallback).
+vol_file: data/mm/vol.json
+vol_file_max_age_s: 300
+anchor_shift_sigma: 0.25       # reservation pulled toward the median anchor by up to 0.25 quote sigma (at >= 3 sigma away)
+anchor_reach_sigma: 3.0
