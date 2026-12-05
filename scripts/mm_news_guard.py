@@ -196,9 +196,11 @@ def trend_triggers(st: dict, symbols: list[str], z_max: float) -> None:
         sig = float(x.get("sigma_1m") or 0)
         if sig <= 0 or now_s() * 1000 - float(x.get("ts_ms") or 0) > 300_000:
             continue
-        for n in (5, 15):
+        for n, cap in ((5, 0.03), (15, 0.05)):
             r = x.get(f"ret{n}")
-            if r is not None and abs(float(r)) > z_max * sig * (n ** 0.5):
+            # sd test on the GARCH sigma, or an absolute cap (3 % / 5 min, 5 % / 15 min): in a trend the GARCH sigma itself
+            # inflates and hides the move (CKB +14.5 % in 15 min read 2.6 sd, 2026-12-05)
+            if r is not None and (abs(float(r)) > z_max * sig * (n ** 0.5) or abs(float(r)) > cap):
                 if s not in st["pauses"] or "trend gate" not in st["pauses"].get(s, {}):
                     log(f"trend gate {s}: {float(r) * 100:+.2f}% over {n} min = {abs(float(r)) / (sig * n ** 0.5):.1f} sd")
                 add_pause(st, s, "trend gate", 30 * 60)
