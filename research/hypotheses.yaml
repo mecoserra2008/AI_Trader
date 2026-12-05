@@ -8119,3 +8119,308 @@ hypotheses:
     family: gx_vrp
     segment_note: "clean_holdout only (forward Saturdays from 2026-12-12); post-hoc idea, extra trial"
     status: proposed
+
+  # IX (agent IX, 2026-12-05 ~17:15 UTC): intraday trend at 1m-4h with multi-timeframe and order-flow confirmation, a token
+  # quality ("shittiness") score, a downside short grid on weak alts, and an impact / liquidity model. Asked by the user at
+  # ~16:55 UTC after stopping all market making (today's MM losses came from thin tokens trending hard: UAI, CKB, BTW).
+  # Registered BEFORE any outcome of these hypotheses was computed: only the raw public data download (klines, funding, OI,
+  # instrument launch times) had started; no return, IC, P&L, fill or impact number had been looked at.
+  #
+  # Known before registration (recorded results, not re-registered): 1m direction is very hard (H-NN6 1m AUC ~0.505);
+  #   BTC->alt 1m lead-lag inconclusive after costs (H-TVTP3/6b); PX 2026-12-04: 1m lead-lag significant but +0.2 bp vs 4 bp
+  #   costs, pairs all negative; TR 2026-12-04: spec A = three TSMOM legs, the medium 10-30 d leg does the work, the fast leg
+  #   (1-5 d) ~0 / negative after costs; trend P&L is a bought straddle; funding is a real cost. OFX: taker-type mix describes
+  #   but does not predict. The prior for any pure 1m trend rule net of taker costs is therefore low.
+  #
+  # DATA (public Bybit v5 only, no keys; src/ai_trader/research/ix/data.py; data/research/ix/raw/):
+  #   universe U = data/mm/universe.json snapshot 2026-12-05 16:23 UTC (200 USDT perps) minus SPYUSDT (never touched) and minus
+  #   the gold tokens XAUTUSDT / PAXGUSDT = 198 symbols (survivorship: today's list; stated in every report).
+  #   1m last-price klines 2026-06-01 00:00 .. 2026-12-05 17:00 UTC (END); 1d klines 2023-01-01 .. 2026-12-04; funding history
+  #   and 4h open interest from 2026-04-17; instrument launchTime. Order flow: the lake's flow_1m / flow_3s (Bybit linear, from
+  #   2026-11-07; flow_1m for 12-05 rolled up from flow_3s with storage.flow.rollup), as-of joined on known_ts.
+  #   Point in time: a kline is known at open + interval; daily factors at day d use bars closed by d 00:00 UTC.
+  # SEGMENTS AND BLOCKS (by decision time):
+  #   llm_in_sample: before 2026-07-01 (daily panel tests: 2024-01-01 .. 2026-06-30; 1m-based tests: 2026-06-01 .. 06-30).
+  #   clean period 2026-07-01 .. END, split into DISCOVERY 2026-07-01 .. 2026-11-13 23:59 and VALIDATION 2026-11-14 00:00 ..
+  #   END (21.7 days, includes this week's crash). Flow-based tests: discovery 11-07 .. 11-13, validation 11-14 .. END.
+  #   Forward (paper only, no verdict here): from 2026-12-06 00:00 UTC.
+  #   FIXED-RULE hypotheses (no parameter chosen from data): clean_holdout record = the whole clean period; discovery and
+  #   validation are reported separately as metrics. SELECTED hypotheses (a variant, weight or parameter chosen from data):
+  #   chosen on data before VALIDATION only; clean_holdout record = VALIDATION only. Validation is read once per hypothesis.
+  # COSTS: taker 5.5 bp / side, maker 2.0 bp / side; taker slippage per side = half-spread + 1 bp floor, half-spread proxy =
+  #   per-symbol median spread_bps / 2 of flow_1m 11-07 .. 11-13 where streamed, else spread_bp / 2 of the universe snapshot,
+  #   floored at 0.5 bp; stop / squeeze exits add the impact model's slippage for the position (study 4) or, before it exists,
+  #   a 10 bp stress slip. Funding: every settlement held through is booked (shorts receive positive rates).
+  # INFERENCE: cross-sectional and pooled tests average across symbols per timestamp first (clustering by time), then
+  #   Newey-West over time (lags stated). One-sided p in the registered direction. Holm within family per segment over the
+  #   family's p-values. Every variant / trial evaluated is logged to data/research/ix/trials.jsonl; the deflated Sharpe ratio
+  #   is reported for every selected variant with N = all trials of its study (and of the program).
+  # VERDICT (RESEARCH_PROTOCOL 1): clean_holdout supports iff the one-sided Holm-adjusted p < 0.05 AND the llm_in_sample point
+  #   estimate is on the registered side (flow-only hypotheses have no llm_in_sample; for them the holdout test alone decides,
+  #   stated in the record); contradicts iff the one-sided raw p of the opposite direction < 0.05 in clean_holdout; else
+  #   inconclusive. The llm_in_sample record uses the same rule on llm_in_sample p-values.
+  # Families: ix_quality (H-IX-1..9), ix_trend (H-IX-10..16), ix_grid (H-IX-17..19), ix_impact (H-IX-20..22). 22 ids.
+  #
+  # QUALITY SCORE S (fixed, equal weights, no outcome used): daily panel P_D, decision at d 00:00 UTC, eligible symbol-days have
+  #   >= 45 days of 1d bars and a 30-day median daily turnover >= 200k USD (both up to d-1). Eight factors oriented so that
+  #   higher = "shittier": PERS = - mean over the last 30 days of the symbol's daily cross-sectional percentile of its 1-day log
+  #   return; MOM30 = - percentile of the 30-day log return; AGE = - log(days since launchTime, or first 1d bar); TURN = - log
+  #   30-day median daily turnover; ILLIQ = log 30-day median of |r_d| / turnover_d (Amihud); RV = log std of 30 daily log
+  #   returns; VOV = std over 30 days of log(log(high / low)) daily; DD = - log(close / max close of the last 180 days).
+  #   S = mean of the eight cross-sectional percentiles (0..1). Deciles of S by day; D10 = top decile = shittiest.
+  #   Forward relative return R_h = log(P_{t+h} / P_t) minus its cross-sectional mean over eligible symbols.
+
+  H-IX-1:
+    title: "Quality score predicts 1-day relative underperformance (rank IC < 0)"
+    statement: "On P_D, the mean daily Spearman IC between S at d 00:00 and the next-day relative log return R_1d is < 0."
+    rationale: "Thin, young, illiquid, high-vol, persistently losing tokens attract supply (unlocks, emissions, sellers) and are the first to be sold in de-risking; lottery demand (high RV) predicts low returns in equities (Bali-Cakici-Whitelaw) and crypto. Against: short-horizon reversal and squeezes of crowded shorts."
+    test: "Daily Spearman IC series; mean IC; Newey-West t (lag 5); one-sided p of mean IC < 0. Fixed rule: clean_holdout = whole clean period (discovery and validation reported)."
+    success: "Supports iff clean_holdout Holm p (ix_quality) < 0.05 and llm_in_sample mean IC < 0; contradicts iff the clean_holdout mean IC > 0 with one-sided p < 0.05; else inconclusive."
+    prior: 0.4
+    family: ix_quality
+    status: proposed
+    notes: "In-sample 2024-01-01 .. 2026-06-30 (daily bars from 1d klines). Survivorship of today's universe biases toward survivors (fewer collapses), against the hypothesis."
+  H-IX-2:
+    title: "Quality score predicts 7-day relative underperformance"
+    statement: "On P_D, the mean daily Spearman IC between S at d and R_7d (d -> d+7) is < 0."
+    rationale: "Same as H-IX-1 at the horizon where supply overhangs and narrative decay act."
+    test: "Daily origins (overlapping 7-day labels); Newey-West t (lag 10); one-sided."
+    success: "As H-IX-1 (Holm in ix_quality)."
+    prior: 0.4
+    family: ix_quality
+    status: proposed
+    notes: "About 23 independent 7-day windows in the clean period: low power."
+  H-IX-3:
+    title: "Quality score predicts 4-hour relative underperformance"
+    statement: "On the 4h panel (decisions at 00/04/../20 UTC; S of that UTC day; returns from 1m closes), the mean Spearman IC between S and R_4h is < 0."
+    rationale: "If the effect is a slow drift it should show at 4h with a 1/6 scale; this is the horizon an intraday desk can act on."
+    test: "IC per 4h decision; mean over decisions; Newey-West t (lag 6); one-sided."
+    success: "As H-IX-1 (Holm in ix_quality). llm_in_sample = June 2026 only (1m data)."
+    prior: 0.35
+    family: ix_quality
+    status: proposed
+    notes: "Fixed rule; clean_holdout = whole clean period."
+  H-IX-4:
+    title: "Quality score predicts 1-hour relative underperformance"
+    statement: "On the 1h panel (decisions at each UTC hour; S of that UTC day), the mean Spearman IC between S and R_1h is < 0."
+    rationale: "Intraday version of H-IX-1; expected weaker per hour."
+    test: "IC per hour; Newey-West t (lag 24); one-sided."
+    success: "As H-IX-1 (Holm in ix_quality). llm_in_sample = June 2026 only."
+    prior: 0.3
+    family: ix_quality
+    status: proposed
+    notes: "Fixed rule; clean_holdout = whole clean period."
+  H-IX-5:
+    title: "Short the shittiest decile against the equal-weight universe, net of costs and funding, earns > 0"
+    statement: "A daily-rebalanced book short D10 of S (equal weight) and long the equal-weight eligible universe (equal gross on both legs), with taker costs on turnover and funding on every settlement, has mean daily net log return > 0."
+    rationale: "The tradable form of H-IX-1 for a desk that can short perps; funding is the borrow cost (shitcoin shorts often pay negative funding)."
+    test: "Daily net return series; Newey-West t (lag 5); one-sided; annualised Sharpe and max drawdown reported, and the short leg alone vs BTC."
+    success: "As H-IX-1 (Holm in ix_quality)."
+    prior: 0.3
+    family: ix_quality
+    status: proposed
+    notes: "Funding only from 2026-04-17: in-sample days before it are booked with zero funding and reported separately."
+  H-IX-6:
+    title: "Cross-sectional persistence of weekly underperformance"
+    statement: "The mean daily Spearman correlation between the cross-sectional rank of the trailing 7-day log return at d and the rank of the next 7-day log return (d -> d+7) is > 0."
+    rationale: "The user's 'persistence of underperformance' factor rests on weekly cross-sectional momentum among alts; the alternative is weekly reversal."
+    test: "Daily origins, Newey-West t (lag 10), one-sided > 0."
+    success: "As H-IX-1 with the direction > 0 (Holm in ix_quality)."
+    prior: 0.4
+    family: ix_quality
+    status: proposed
+    notes: "Fixed rule."
+  H-IX-7:
+    title: "The shittiest decile carries more squeeze tail risk"
+    statement: "The daily rate of squeeze events (max over the next 24 h of log(high / close at d) >= log 1.15) is higher in D10 than in deciles 1-9."
+    rationale: "Today's MM losses (UAI +72 %/day, CKB +14.5 %/15 min) came from thin tokens: a short book on D10 must be sized for these spikes. This tests whether the tail is concentrated where the drift is."
+    test: "Daily series of (event rate D10 - event rate D1-9); Newey-West t (lag 5); one-sided > 0. Reported: 99th percentiles of the max 15 min / 1 h / 4 h / 24 h run-up per decile (1m data), with and without validation."
+    success: "As H-IX-1 with the direction > 0 (Holm in ix_quality)."
+    prior: 0.6
+    family: ix_quality
+    status: proposed
+    notes: "Fixed rule. 24 h run-up from 1d highs in-sample (2024-26) and from 1m highs from June 2026."
+  H-IX-8:
+    title: "A ridge-weighted quality score predicts 1-day relative underperformance in validation"
+    statement: "A cross-sectional ridge regression of R_1d on the eight factor percentiles (pooled, alpha chosen by purged 5-fold CV by month), fitted on 2024-01-01 .. 2026-11-13, gives a score whose mean daily Spearman IC with R_1d in VALIDATION is < 0 (score oriented so that higher = lower predicted return)."
+    rationale: "Linear-first learned weights; tests whether the equal-weight score leaves information on the table. Selected on pre-validation data, so only validation counts."
+    test: "Mean daily IC in validation; Newey-West t (lag 5); one-sided. llm_in_sample record: the IC of a fit on 2024-01-01 .. 2025-12-31 evaluated on 2026-01-01 .. 06-30."
+    success: "As H-IX-1 (Holm in ix_quality); SELECTED: clean_holdout = validation only."
+    prior: 0.3
+    family: ix_quality
+    status: proposed
+    notes: "Weights and the in-sample IC of each factor are reported."
+  H-IX-9:
+    title: "Crowded shorts (negative funding) are squeezed: funding predicts the next day's relative return negatively"
+    statement: "On P_D restricted to days with funding data, the mean daily Spearman IC between the 7-day mean funding rate at d and R_1d is < 0."
+    rationale: "Negative funding means shorts pay to hold: crowding, and the classic precondition of squeezes in thin perps; a short grid must avoid them. Against: negative funding can simply reflect informed shorting that keeps winning."
+    test: "Daily IC; Newey-West t (lag 5); one-sided < 0."
+    success: "As H-IX-1 (Holm in ix_quality). llm_in_sample = 2026-05-17 .. 06-30 (funding from 04-17 + 30 days)."
+    prior: 0.35
+    family: ix_quality
+    status: proposed
+    notes: "Fixed rule."
+
+  # INTRADAY TREND PANEL P_T (1m klines, eligible symbols of P_D on that UTC day). Decisions every 5 minutes on completed 1m
+  #   bars. Signals s in {-1, 0, +1}: TSMOM_L = sign(log C_t - log C_{t-L}), L in {5, 15, 60} min; BRK_N = +1 if C_t > max high
+  #   of the previous N bars, -1 if C_t < min low, else 0, N in {15, 60}. Holding H in {5, 15, 60, 240} min. Taker execution:
+  #   enter at the next bar's open, exit at the open H minutes later; net bp = s x 1e4 x log(exit / entry) - 2 x (5.5 + half
+  #   spread + 1). Maker execution: limit at C_t, filled only if the next 3 bars trade through it by >= 1 bp (low for a buy,
+  #   high for a sell), fee 2 bp, exit taker at fill + H; unfilled signals are not trades. Filters: F0 none; F1 higher time
+  #   frame agrees: sign(log C_t / C_{t-240}) = sign(log C_t / C_{t-1440}) = s; F2 = F1 and order-arrival intensity high:
+  #   turnover of the last 15 min / mean 15-min turnover of the last 24 h >= 1.5. Slices: LIQ = the 40 eligible symbols with
+  #   the largest 30-day median daily turnover (as of d), THIN = the rest. Trial grid: 5 signals x 4 H x 3 filters x 2 slices x
+  #   2 executions = 240 trials. Unit of inference: per decision time the mean net bp over symbols with a trade, NW over time.
+
+  H-IX-10:
+    title: "The best intraday trend variant chosen on discovery stays positive net of costs in validation"
+    statement: "Of the 240 trials, the one with the largest discovery mean net bp per trade (among trials with >= 2,000 discovery trades) has validation mean net bp per trade > 0."
+    rationale: "The direct answer to 'find a model that has been performing well on the 1-minute time frame': choose honestly on the past, test on the future."
+    test: "Time-clustered series of mean net bp per decision time in validation; Newey-West t (lag = H / 5 + 12); one-sided. Deflated Sharpe with N = 240 reported. llm_in_sample record: the same variant's June mean (descriptive, chosen on discovery)."
+    success: "Supports iff the validation one-sided Holm p (ix_trend) < 0.05 and the June estimate > 0; contradicts iff the validation mean < 0 with one-sided p < 0.05; else inconclusive. SELECTED."
+    prior: 0.15
+    family: ix_trend
+    status: proposed
+    notes: "Validation is a one-directional crash: the long / short split and a BTC-beta-adjusted version are reported."
+  H-IX-11:
+    title: "Pure 1-minute trend: TSMOM_5, H = 5 min, no filter, taker, all eligible symbols, is positive net of costs"
+    statement: "Mean net bp per trade of TSMOM_5 / H 5 / F0 / taker over all eligible symbols is > 0."
+    rationale: "The user's literal question. Registered so that the expected negative answer is on the record (prior evidence H-NN6, PX)."
+    test: "Time-clustered NW (lag 12); one-sided > 0. Gross bp and cost bp reported separately."
+    success: "As H-IX-10 for a FIXED rule (clean_holdout = whole clean period, Holm in ix_trend)."
+    prior: 0.05
+    family: ix_trend
+    status: proposed
+    notes: "Fixed rule."
+  H-IX-12:
+    title: "Higher-time-frame agreement raises gross intraday trend edge"
+    statement: "Averaged over the 20 signal x H combinations (all symbols, taker), the per-trade gross bp under F1 minus under F0 is > 0."
+    rationale: "Multi-timeframe confirmation: a 1m-15m impulse in the direction of the 4h and 1d trend should persist more than one against it (the medium leg carries trend, TR)."
+    test: "Per decision time, mean over symbols and combos of (gross bp | F1) - (gross bp | F0 on all signals); NW (lag 60); one-sided > 0."
+    success: "As H-IX-11 (fixed rule, Holm in ix_trend)."
+    prior: 0.4
+    family: ix_trend
+    status: proposed
+    notes: "Fixed rule."
+  H-IX-13:
+    title: "Slow intraday trend with confirmation: TSMOM_60, H = 240, F1, taker, all symbols, is positive net of costs"
+    statement: "Mean net bp per trade of TSMOM_60 / H 240 / F1 / taker over all eligible symbols is > 0."
+    rationale: "The a-priori best guess: the longest lookback and holding period of the grid with HTF agreement, where costs are smallest relative to the move."
+    test: "Time-clustered NW (lag 60); one-sided > 0."
+    success: "As H-IX-11 (fixed rule, Holm in ix_trend)."
+    prior: 0.2
+    family: ix_trend
+    status: proposed
+    notes: "Fixed rule."
+  H-IX-14:
+    title: "Order-flow confirmation raises intraday trend edge (lake flow, 11-07 .. END)"
+    statement: "On symbols with flow_1m, for TSMOM_15 / H 60 / F1 / taker trades, gross bp with flow agreement (sign of 15-min taker notional imbalance = s AND sign of 15-min summed OFI = s) minus gross bp of all such trades is > 0."
+    rationale: "Trend that is being pushed by aggressive takers and by the book (OFI) should persist; OFX found the winning side is the faster, sweeping side."
+    test: "Per decision time difference averaged over symbols; NW (lag 24); one-sided > 0. Also reported: OBI_10 agreement, and the same with the intensity filter F2."
+    success: "Fixed rule; flow-only: no llm_in_sample; clean_holdout = 11-07 .. END; supports iff Holm p (ix_trend) < 0.05; contradicts iff the opposite one-sided p < 0.05."
+    prior: 0.3
+    family: ix_trend
+    status: proposed
+    notes: "About 100 flow symbols, 29 days."
+  H-IX-15:
+    title: "A ridge model of the 60-minute vol-standardised return has positive rank IC in validation"
+    statement: "A pooled ridge regression of z_60 = log(C_{t+60} / C_t) / sigma_60 on features [vol-standardised log returns over 5, 15, 60, 240, 1440 min; F1 indicator x sign; log intensity ratio; log(sigma_1m EWMA / its 7-day median); return_15 x log intensity] fitted on 2026-06-01 .. 11-13 has mean per-decision Spearman IC with z_60 in VALIDATION > 0."
+    rationale: "Linear-first regularised model of intraday continuation with arrival intensity and vol regime (the user's 'adapt to arrival of orders and volatility dynamics')."
+    test: "Decisions every 15 min; IC per decision; NW (lag 8); one-sided > 0. sigma_60 = EWMA (halflife 60 bars) of 1m returns x sqrt 60. llm_in_sample record: fit 06-01 .. 06-20, test 06-21 .. 06-30."
+    success: "As H-IX-10 (SELECTED, Holm in ix_trend)."
+    prior: 0.3
+    family: ix_trend
+    status: proposed
+    notes: "Ridge alpha by purged time-series CV on the fit window (embargo 1 day)."
+  H-IX-16:
+    title: "The ridge model traded with a cost threshold is positive net of costs in validation"
+    statement: "Taking position sign(pred) for 60 minutes when |pred| x sigma_60 x 1e4 > the symbol's taker round-trip cost (decisions every 15 min, one open position per symbol), mean net bp per trade in VALIDATION > 0."
+    rationale: "IC is not P&L: the cost hurdle at 60 minutes is about 13-30 bp."
+    test: "Time-clustered NW (lag 8); one-sided > 0. Trade count, long / short split reported."
+    success: "As H-IX-10 (SELECTED, Holm in ix_trend)."
+    prior: 0.15
+    family: ix_trend
+    status: proposed
+    notes: ""
+
+  # DOWNSIDE GRID (1m klines). Eligible session start: every 4h close (00/04/../20 UTC) for a symbol not already in a session,
+  #   with S in D10 of that day AND a confirmed downtrend: log C_t < log EMA_24h(1h closes, span 24) AND the 7-day log return < 0.
+  #   Centre c = log C_t + 12-step forecast of an AR(1) (ARIMA(1,1,0)) on the last 7 days of 5m log returns, refitted at each
+  #   session start. sigma_h = 1h-ahead sigma from a Student-t GARCH(1,1) on 5m log returns of the previous 14 days (fitted per
+  #   symbol per UTC day, filtered through the day; fallback EWMA if the fit fails). Levels: sell limits at exp(c + k j sigma_h),
+  #   j = 1..J, one notional unit each; a level fills only when a 1m high exceeds it by >= 1 bp (trade-through). Each filled
+  #   unit gets a buy-back limit at fill x exp(-m sigma_h), filled only when a 1m low is below it by >= 1 bp; after a buy-back
+  #   the level re-arms. Same-bar ambiguity is resolved against the grid (no same-bar round trip; a stop hit in a bar comes
+  #   first). Fees maker 2 bp per fill. Squeeze stop (taker, all open units, fill at the trigger bar's high + slippage): price
+  #   >= session start x exp((J + 1) k sigma_h) OR the absolute cap log(C / start) >= log 1.08. Session ends after 24 h (taker
+  #   close). Funding on open units. Session P&L in units of J notional units. Variants: k in {0.5, 1.0}, m in {0.5, 1.0},
+  #   J in {3, 5} = 8 trials, chosen on llm_in_sample + discovery (06-01 .. 11-13) by mean session P&L / its std.
+  #   Comparators on the same sessions: (a) the same grid on every symbol in a confirmed downtrend (no quality filter);
+  #   (b) plain short-and-hold: J units short at the session-start close (taker), same stop and 24 h exit.
+
+  H-IX-17:
+    title: "The downside grid on D10 tokens in a confirmed downtrend is positive net of costs and funding in validation"
+    statement: "For the variant chosen on 06-01 .. 11-13, mean daily net P&L (sum of session P&L closed that day, units of J notional) in VALIDATION > 0."
+    rationale: "Weak tokens in downtrends bounce and fade; a grid of maker shorts above the forecast centre sells the bounces and buys back the fades, earning maker spread plus drift, with a hard squeeze stop."
+    test: "Daily series; NW (lag 3); one-sided > 0. Deflated Sharpe with N = 8 (and program N) reported; the 99th percentile session loss, max drawdown and worst session reported."
+    success: "As H-IX-10 (SELECTED, Holm in ix_grid)."
+    prior: 0.3
+    family: ix_grid
+    status: proposed
+    notes: "Validation is a crash: the comparators carry the interpretation."
+  H-IX-18:
+    title: "The quality filter adds to the downside grid"
+    statement: "With the chosen variant, the mean session P&L of the D10-filtered grid minus that of the unfiltered grid (all downtrend tokens), daily, in VALIDATION > 0."
+    rationale: "If the score finds tokens that keep fading, the same grid should do better on them."
+    test: "Daily paired difference of mean session P&L; NW (lag 3); one-sided > 0."
+    success: "As H-IX-10 (SELECTED, Holm in ix_grid)."
+    prior: 0.3
+    family: ix_grid
+    status: proposed
+    notes: ""
+  H-IX-19:
+    title: "The downside grid beats plain short-and-hold per session"
+    statement: "On the same D10 downtrend sessions, the mean of (grid P&L - short-and-hold P&L) per session, daily, in VALIDATION > 0."
+    rationale: "The grid should give up drift for lower variance and maker fees; in a crash short-and-hold should win, so the prior is low; the risk-adjusted comparison (Sharpe, 99 % loss) is reported."
+    test: "Daily paired difference; NW (lag 3); one-sided > 0."
+    success: "As H-IX-10 (SELECTED, Holm in ix_grid)."
+    prior: 0.25
+    family: ix_grid
+    status: proposed
+    notes: ""
+
+  # IMPACT / LIQUIDITY (lake flow_1m, from 11-07; fit on discovery 11-07 .. 11-13, test on validation 11-14 .. END). Per symbol
+  #   minute: D25 = depth_bid_25 + depth_ask_25 (USD within 25 bp of mid, time-weighted); V-hat = EWMA (halflife 30) of 1m
+  #   turnover; Q = buy_notional - sell_notional; r = 1e4 log(mid_t / mid_{t-1}); sigma-hat = EWMA (halflife 60) of |r|-based
+  #   1m vol. Minutes with book_cov < 0.8 or book_span_bps < 25 are dropped.
+
+  H-IX-20:
+    title: "Expected liquidity: a linear model forecasts next-minute log depth better than persistence"
+    statement: "A pooled OLS of log D25_{t+1} on [log D25_t, 60-min mean log D25, log V-hat, |r_t| / sigma-hat, spread_bps_t, log intensity ratio] fitted on discovery has lower validation MSE than log D25_t (persistence)."
+    rationale: "Expected liquidity at the time an order lands is what sets impact; depth mean-reverts and thins after shocks."
+    test: "Per-minute squared-error differences averaged over symbols per minute; Diebold-Mariano NW (lag 60); one-sided."
+    success: "Flow-only: supports iff the validation Holm p (ix_impact) < 0.05; contradicts iff persistence is significantly better; else inconclusive."
+    prior: 0.7
+    family: ix_impact
+    status: proposed
+    notes: "Also reported at 5 minutes ahead."
+  H-IX-21:
+    title: "Aggregate 1-minute impact is concave in signed flow"
+    statement: "Fitting r_t / sigma-hat = lambda sign(Q_t) |Q_t / V-hat|^delta by nonlinear least squares on VALIDATION minutes gives delta < 1."
+    rationale: "The square-root law (delta ~ 0.5) is universal in equities and crypto metaorders; aggregate 1m flow is concave at small sizes too."
+    test: "Day-block bootstrap (B 1000, seed 20261205) of delta; one-sided p = share of draws >= 1."
+    success: "Flow-only: as H-IX-20."
+    prior: 0.8
+    family: ix_impact
+    status: proposed
+    notes: "Discovery delta reported."
+  H-IX-22:
+    title: "Depth-normalised impact beats the volume-only square-root law out of sample"
+    statement: "Model D: r / sigma-hat = a sign(Q) sqrt(|Q| / D25_side) (side = ask depth for Q > 0, bid for Q < 0) has lower validation MSE than model V: r / sigma-hat = b sign(Q) sqrt(|Q| / V-hat), both fitted on discovery."
+    rationale: "Impact should scale with the liquidity actually resting near the mid, not only with traded volume; thin books (UAI, CKB) are where the two diverge."
+    test: "Per-minute squared-error difference averaged over symbols per minute; DM with NW (lag 60); one-sided D < V."
+    success: "Flow-only: as H-IX-20."
+    prior: 0.5
+    family: ix_impact
+    status: proposed
+    notes: "The deliverable slippage function slip_bps(Q, symbol, state) uses whichever model wins (or both, max)."
