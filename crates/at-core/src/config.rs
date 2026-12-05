@@ -217,10 +217,18 @@ pub fn secret(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
-/// `(api_key, api_secret)` for a Bybit environment, from `BYBIT_<ENV>_API_KEY/_SECRET`.
+/// `(api_key, api_secret)` for a Bybit environment, from `BYBIT_<ENV>_API_KEY/_SECRET`, or from
+/// `BYBIT_<PROFILE>_API_KEY/_SECRET` when `AI_TRADER_KEY_PROFILE=<PROFILE>` is set (e.g. `SUBACC`, the user's sub-account,
+/// 2026-12-05). The profile only picks the key pair; endpoints and the mainnet two-key rule stay the environment's.
 pub fn bybit_credentials(env: Environment) -> Option<(String, String)> {
-    let p = env.as_str().to_ascii_uppercase();
+    let p = key_profile().unwrap_or_else(|| env.as_str().to_ascii_uppercase());
     Some((secret(&format!("BYBIT_{p}_API_KEY"))?, secret(&format!("BYBIT_{p}_API_SECRET"))?))
+}
+
+/// `AI_TRADER_KEY_PROFILE`, upper-cased; ignored unless it is a plain identifier (A-Z, 0-9, _).
+pub fn key_profile() -> Option<String> {
+    let p = secret("AI_TRADER_KEY_PROFILE")?.trim().to_ascii_uppercase();
+    p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_').then_some(p)
 }
 
 #[cfg(test)]

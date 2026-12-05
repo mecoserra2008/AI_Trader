@@ -1,0 +1,90 @@
+# Weekend market making on the user's Bybit SUB-ACCOUNT (user 2026-12-05 ~09:50 UTC: "now that we don't have any more
+# liquidations we could start the market making and have the inventory skew very present, minimal positions").
+# Quoting rules copied from config/mm_mix20.yaml (the 2026-11-29 run, +0.13 USD on 9 round trips); changes: stronger
+# inventory and portfolio skew (1.0 sigma), smaller per-symbol caps (10 long / 12 short USD), max_net 30, max_gross 200.
+# Keys: run with AI_TRADER_KEY_PROFILE=SUBACC (BYBIT_SUBACC_API_KEY / _SECRET, set by the user; never read by hand).
+# Stop before the TradFi reopen (Sunday 22:00 UTC). News risk: scripts/mm_news_guard.py writes data/mm/control/.
+# Changing any value starts a new track record (log it in the diary). NEVER add SPYUSDT (the user's own position).
+
+symbols: [ETHUSDT, SOLUSDT, XRPUSDT, HYPEUSDT, ZECUSDT, XMRUSDT, NEARUSDT, OPUSDT,
+          WIFUSDT, SUIUSDT, ENAUSDT, ADAUSDT, LINKUSDT, LTCUSDT, AAVEUSDT, AVAXUSDT, UNIUSDT, ARBUSDT, INJUSDT, SEIUSDT]
+refresh_s: 10
+sigma_lookback_min: 240        # slow sigma window (1m klines)
+sigma_fast_min: 30             # fast sigma window; sigma used = max(slow, fast)
+sigma_floor_bps: 20.0
+
+ask_offset_sigma: 0.45         # sell quote: r * (1 + 0.45 sigma)
+bid_offset_sigma: 0.90         # buy quote:  r * (1 - 0.90 sigma)   (falling-knife protection in a sell-off)
+requote_sigma: 0.30
+min_rest_s: 45
+
+inventory_shift_sigma: 1.00     # was 0.60 (mm_mix20): stronger inventory skew (user 2026-12-05)
+take_profit_sigma: 0.60
+max_short_usd: 12.0            # was 25            # per symbol after a fill (one lot from flat is always allowed)
+max_long_usd: 10.0             # was 15
+max_gross_usd: 200.0           # was 400           # all symbols
+reduce_lots_max: 3             # reducing side: 1 lot near flat -> 3 lots at the cap
+
+flow_window_s: 300
+flow_depth_bps: 25
+flow_shift_sigma: 0.30
+flow_batch: 5                  # symbols whose book + trades are refreshed per tick (rotating)
+
+tox_horizon_s: 60
+tox_alpha: 0.30
+tox_widen: 1.0
+tox_pause_sigma: 0.75
+
+shock_pause_sigma: 3.0         # |mid move| between ticks > 3 x sigma scaled to the tick -> no adding for the cooldown
+shock_cooldown_s: 120
+
+level_lookback_h: 48
+level_pivot_bars: 3
+level_snap_sigma: 0.5
+level_buffer_sigma: 0.05
+
+loss_limit_usd: 10.0           # global: fill-ledger P&L since start -> cancel all, flatten all, stop
+symbol_loss_limit_usd: 1.5     # per symbol: cancel + flatten that symbol only, stop quoting it
+exit_window_min: 30
+leverage: 10                   # user decision 2026-11-15: 10x (margin only; size and limits unchanged)
+order_pause_ms: 80             # throttle between order operations (~12/s max)
+
+# Structural zones (scripts/levels.py, 4h pivots clustered by ATR; refresh before each run). Quotes go just BEYOND zones.
+levels_file: data/mm/levels.json
+
+
+# Portfolio balance (added 2026-11-08 23:10 UTC after the first run filled 38 shorts in 2 min on a bounce):
+max_net_usd: 30.0              # was 60              # signed sum of all inventory; adds that push |net| beyond it pause on every symbol
+portfolio_shift_sigma: 1.0     # was 0.6: every reservation leans against the portfolio net by up to 1.0 sigma
+
+# Slow link (added 2026-11-10, see scripts/conn_probe.py):
+per_symbol_tickers_max: 25     # <= 25 symbols: one ~1 KB ticker call per symbol instead of the ~700 KB category call
+flow_trades_limit: 200         # public trades per flow refresh (venue max 1000; 500 was ~50 KB per call)
+max_quote_age_s: 4.0           # a book top older than this (request start -> decision) adds no inventory that tick
+
+# Slight positive directional bias (user 2026-12-05 ~10:40 UTC: "start the market making with a slight positive directional
+# bias even in this environment"): reservation +0.10 x 1h sigma on every symbol, long cap 12 / short cap 8 USD; no inventory
+# target (steer to flat). The falling-knife bid offset (0.90 sigma) stays. The trend guard switches the bias off for a tick
+# when the recent-trade move is beyond 1.5 sd against it, so the quoter does not lean into a cascade.
+trend_guard_sigma: 1.5
+bias:
+  ETHUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  SOLUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  XRPUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  HYPEUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  ZECUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  XMRUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  NEARUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  OPUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  WIFUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  SUIUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  ENAUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  ADAUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  LINKUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  LTCUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  AAVEUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  AVAXUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  UNIUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  ARBUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  INJUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}
+  SEIUSDT: {sigma: 0.10, max_long_usd: 12, max_short_usd: 8, note: "user 2026-12-05: slight positive bias"}

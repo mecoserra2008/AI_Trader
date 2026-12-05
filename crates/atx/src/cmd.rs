@@ -143,7 +143,8 @@ pub async fn check(ctx: &Ctx) -> anyhow::Result<()> {
         .await;
     }
 
-    println!("\nBybit credentials ({})", ctx.s.environment.as_str());
+    let keys = config::key_profile().unwrap_or_else(|| ctx.s.environment.as_str().to_uppercase());
+    println!("\nBybit credentials ({}, key pair BYBIT_{keys}_*)", ctx.s.environment.as_str());
     let exec = ctx.exec_rest()?;
     if exec.has_credentials() {
         ok &= probe("wallet balance (private, signed)", async {
@@ -152,7 +153,7 @@ pub async fn check(ctx: &Ctx) -> anyhow::Result<()> {
         })
         .await;
     } else {
-        skip("private REST", &format!("no BYBIT_{}_API_KEY/SECRET in .env", ctx.s.environment.as_str().to_uppercase()));
+        skip("private REST", &format!("no BYBIT_{keys}_API_KEY/SECRET in .env"));
     }
 
     println!("\nBybit WebSocket");
