@@ -8680,3 +8680,63 @@ hypotheses:
     prior: 0.05
     family: fpt_dec
     status: proposed
+
+  # ---------------------------------------------------------------- block WKD (program BIAS part A, 2026-12-06)
+  # The user (2026-12-06): weekends that follow a very volatile week are a good time for directional positions;
+  # "just watch the volatility". R-PX-9 blocks weekend directional trades on a calendar condition. This block tests
+  # the vol-conditional version. Registered before any WKD data run (diary "WKD design registered before results").
+  # Shared definitions (src/ai_trader/research/wkd_study.py):
+  #   universe     trend_zoo_study.UNIVERSE (23 Bybit USDT perps, universe L); Bybit 1h + 4h bars, lake as_of the run.
+  #                TradFi perps are not tested (listed Apr-Jun 2026: < 13 in-sample weekends).
+  #   W            weekend window Fri 22:00 UTC -> Sun 23:00 UTC (49 h); only complete windows (end <= as_of).
+  #   T            trailing week Mon 00:00 UTC -> Fri 22:00 UTC before W (118 h).
+  #   RV           mean squared 1h log return per hour over a window (>= 90% of bars present).
+  #   B            median daily RV per hour over the 90 complete UTC days before the Friday (PIT baseline).
+  #   q            RV_T / B. State HV if q > the symbol's expanding 2/3 quantile of q over strictly earlier weekends
+  #                (>= 26 of them), LV if q < the 1/3 quantile, MID otherwise.
+  #   segments     by the Friday date: llm_in_sample before research.knowledge_cutoff (2026-07-01), clean_holdout after.
+  #   spec A       stress.walk_signal on the equal-weight 21-variant 4h zoo (zoo_ensemble): enter at a 4h close when flat
+  #                and |s| >= 0.30, exit at the first 4h close with s * side <= 0, exchange stop 4 sigma_risk (STRESS
+  #                defaults), peg entry, taker exit, funding paid; R = stress.r_net (net of fees, slippage and funding).
+  #   inference    stationary block bootstrap over weekends (H-WKD-1: Driscoll-Kraay over weekends), 5000 reps, mean block
+  #                4 weekends; one-sided p in the registered direction. Holm over H-WKD-1..4 within each segment.
+  #   holdout      read once, in the same run, with no variant selection (one pre-specified spec per hypothesis).
+  #   verdicts     supports = registered statistic passes in llm_in_sample AND in clean_holdout keeps its sign with
+  #                one-sided p < 0.05 (Holm-adjusted p reported); contradicts = in-sample point estimate on the wrong
+  #                side (or, in the holdout, on the wrong side); else inconclusive.
+  H-WKD-1:
+    title: "Weekend realised vol carries over from the trailing Mon-Fri vol"
+    statement: "Pooled over universe L, log(RV_W / B) = a + b log(q) + e has b > 0: a volatile trailing week (relative to its 90-day baseline) predicts a volatile weekend."
+    rationale: "Vol clustering (V5, HAR) should survive the weekend calendar dip (V1); mostly a calibration fact the desk needs before reading weekend direction."
+    test: "Pooled OLS, Driscoll-Kraay SE with weekends as the time unit (NW lag 4); report b, the median RV_W / RV_T ratio per state and the share of HV weekends whose RV_W exceeds B."
+    success: "b > 0 with one-sided p < 0.05 in llm_in_sample and in clean_holdout."
+    prior: 0.9
+    family: WKD
+    status: proposed
+  H-WKD-2:
+    title: "Spec A trend entries in weekends after a high-vol week earn more than after a calm week, and are positive"
+    statement: "Mean net R of spec A trades entered at 4h closes inside W is higher when the symbol's state is HV than when it is LV (Delta = mean R_HV - mean R_LV > 0), and mean R_HV > 0."
+    rationale: "User view 2026-12-06: after a very volatile week, weekends are good for directional positions. R-PX-9 blocks weekend direction on a calendar condition; H-WS16-9 found the weekend entry block worth +0.012 R (ns) unconditionally. If momentum after big weeks persists through thin weekend liquidity, the block should depend on vol, not on the calendar."
+    test: "Trade-level net R pooled per state; Delta and mean R_HV with weekend block-bootstrap CIs; one-sided p for Delta > 0; P(mean R_HV <= 0) reported."
+    success: "Supports iff Delta > 0 with one-sided p < 0.05 and mean R_HV > 0 in llm_in_sample and Delta > 0 with one-sided p < 0.05 in clean_holdout; contradicts iff the in-sample Delta <= 0; else inconclusive."
+    prior: 0.3
+    family: WKD
+    status: proposed
+  H-WKD-3:
+    title: "Matched on the vol state, weekend spec A entries are not worse than weekday entries (non-inferiority, margin 0.10 R)"
+    statement: "Stratified by state (LV / MID / HV, weekday states from the trailing 118 weekday hours with the same expanding thresholds), D = sum_s w_s (mean R_weekend,s - mean R_weekday,s), w_s = weekend trade share, exceeds -0.10 R."
+    rationale: "Is the weekend itself the problem, or only that weekends follow / are calmer states? If weekend entries match weekday entries in the same vol state, a calendar block is the wrong condition."
+    test: "Trade-level net R for all spec A entries; D with a block bootstrap over ISO weeks (mean block 4 weeks); one-sided p for D <= -0.10. Also reported: the unconditional weekend - weekday difference."
+    success: "Supports iff the one-sided p (H0: D <= -0.10) < 0.05 in llm_in_sample and in clean_holdout; contradicts iff the in-sample point D <= -0.10; else inconclusive."
+    prior: 0.55
+    family: WKD
+    status: proposed
+  H-WKD-4:
+    title: "Weekends after a calm week are more range-bound (market-making friendly) than weekends after a high-vol week"
+    statement: "The weekend variance ratio VR_W = (sum of the 49 1h log returns in W)^2 / (sum of their squares), which is about 1 under a driftless random walk and < 1 when moves revert, is lower after LV weeks than after HV weeks (Delta4 = mean VR_LV - mean VR_HV < 0), and mean VR_LV < 1."
+    rationale: "User view 2026-12-04: weekends are for market making. A maker earns when price oscillates inside a range; trend days hurt it. The claim is that calm-week weekends are the MM weekends."
+    test: "Per (symbol, weekend) VR_W; per-state means pooled over symbols; weekend block bootstrap; one-sided p for Delta4 < 0. Also reported: lag-1 autocorrelation of 1h returns inside W per state."
+    success: "Supports iff Delta4 < 0 with one-sided p < 0.05 and mean VR_LV < 1 in llm_in_sample and Delta4 < 0 with one-sided p < 0.05 in clean_holdout; contradicts iff the in-sample Delta4 >= 0; else inconclusive."
+    prior: 0.3
+    family: WKD
+    status: proposed

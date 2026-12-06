@@ -1,0 +1,52 @@
+# Rule candidates from block WKD (program BIAS part A, research/reports/wkd_2026-12-06.md); schema of research/rules.yaml.
+# The orchestrator merges. The registered vol-conditional replacement of R-PX-9's calendar condition is NOT proposed:
+# H-WKD-2 is inconclusive in both segments (HV-week weekend entries lose: -0.16 R in-sample, -0.33 R holdout) and H-WKD-3
+# contradicts (weekend entries lose against weekday entries in every vol state). What is proposed: R-PX-9 kept, with its
+# effect and evidence extended, and one new expect rule (R-WKD-1) from H-WKD-1.
+rules:
+- id: R-PX-9
+  kind: avoid
+  rule: WHEN it is the weekend THEN do not trade direction from weekend price or volume, even after a volatile week; weekend moves carry no information about Monday
+  when: calendar.weekend == true (any trailing-week vol state)
+  then: no weekend directional entries; a high-vol trailing week does not lift the block (H-WKD-2/3); note Bybit TradFi perps keep trading on weekends at about 0.1-0.15x weekday
+    turnover and 0.25-0.33x hourly |r| (not frozen; corrected 2026-11-11, R-TF-7)
+  scope:
+    assets: all
+    horizon: weekend
+    sides: both
+  effect: 'W2/W3/W6 not supported in both segments; 4h zoo_ew entries at weekend closes (Fri 22:00-Sun 23:00 UTC) lose in every trailing-week vol state while weekday entries in the same
+    state win (in-sample R weekend / weekday: LV -0.25 / +0.37, MID -0.19 / +0.59, HV -0.16 / +0.25; stratified D -0.63 R, CI [-1.10, -0.18]; holdout D -0.42); HV-week weekend
+    entries -0.16 R in-sample (n 111), -0.33 R holdout (n 9); the entry block itself changes zoo_ew little (+0.012 R, H-WS16-9) because blocked entries mostly re-enter on Monday'
+  confidence: B
+  evidence:
+  - H-W2
+  - H-W3
+  - H-W6
+  - H-TP1
+  - H-WS16-9
+  - H-WKD-2
+  - H-WKD-3
+  - research/reports/stress_test_2026-11-26.md
+  - research/reports/wkd_2026-12-06.md
+  review: 'restated 2026-12-06 (WKD): calendar condition kept, vol-conditional exemption tested and not supported; revisit when the bias ledger (research/live/BIASES.md) shows
+    HV-week weekend entries with positive mean net R over >= 30 forward trades, or a registered re-test supports H-WKD-2 in both segments'
+  status: active
+- id: R-WKD-1
+  kind: expect
+  rule: WHEN the trailing Mon-Fri realised vol is high relative to its 90-day median THEN expect the weekend to stay volatile (above the 90-day baseline), though well below the trailing week
+  when: q = RV(Mon 00:00-Fri 22:00 UTC) / median daily RV over the prior 90 days, in the symbol's top tercile (wkd_study.current_state)
+  then: weekend RV per hour scales about q^0.8 x 0.55 x baseline; after a top-tercile week expect about 1.2x the baseline and about 0.4x the trailing week, and range-bound rather
+    than trending paths (weekend variance ratio 0.64-0.73 after HV weeks vs 0.81-0.95 after LV weeks; H-WKD-4 contradicted the opposite claim)
+  scope:
+    assets: crypto
+    horizon: weekend
+    sides: both
+  effect: 'elasticity b 0.80 (DK t 18.5, 316 weekends x 23 perps) in-sample, 0.88 (t 4.5, 22 weekends) holdout; HV weekends RV / baseline median 1.17 / 1.23, above the baseline
+    57% / 60% of weekends; RV_W / RV_T median 0.41 / 0.43'
+  confidence: A
+  evidence:
+  - H-WKD-1
+  - H-WKD-4
+  - research/reports/wkd_2026-12-06.md
+  review: a holdout quarter with elasticity b <= 0.3, or HV-weekend RV below the 90-day baseline in most weekends
+  status: active
