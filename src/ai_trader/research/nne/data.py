@@ -111,25 +111,38 @@ def seq_cols(P: dict) -> tuple[list[int], list[int]]:
 
 
 class Batcher:
-    """Builds model batches for row indices. Standardisation statistics come from the fit rows only (`fit_idx`)."""
+    """Builds model batches for row indices. Standardisation statistics come from the fit rows only (`fit_idx`).
+
+    The raw design (rows x inputs; nnx_study.design, optionally + `extra` columns) is kept once (float16 when shared via
+    `design`) and standardised lazily per batch: (x - mu) / sd, missing -> 0, clip +/- clip (NNX's Std rule)."""
 
     def __init__(self, P: dict, ti: np.ndarray, ni: np.ndarray, fit_idx: np.ndarray, L: int = 0, future: bool = False,
-                 regime: bool = False, ext: np.ndarray | None = None, clip: float = 6.0) -> None:
+                 regime: bool = False, ext: np.ndarray | None = None, clip: float = 6.0, design: np.ndarray | None = None,
+                 extra: np.ndarray | None = None, v0vol: np.ndarray | None = None, SX: np.ndarray | None = None,
+                 SM: np.ndarray | None = None) -> None:
         from ai_trader.research import nnx_study as ns
 
         self.P, self.ti, self.ni, self.L, self.future, self.regime, self.ext = P, ti, ni, L, future, regime, ext
-        Xd = ns.design(P, ti, ni)
-        st = ns.Std(Xd[fit_idx])
-        self.X = st(Xd)
-        del Xd
+        D = design if design is not None else ns.design(P, ti, ni)
+        self.D, self.E = D, extra  # extra columns are kept separately (no concatenated copy: memory)
+        n = D.shape[1] + (0 if extra is None else extra.shape[1])
+        self.mu_x, self.sd_x = np.zeros(n, dtype=np.float32), np.ones(n, dtype=np.float32)
+        for j in range(n):
+            c = (D[fit_idx, j] if j < D.shape[1] else extra[fit_idx, j - D.shape[1]]).astype(np.float64)
+            c = c[np.isfinite(c)]
+            if len(c):
+                sd = c.std()
+                self.mu_x[j] = c.mean()
+                self.sd_x[j] = sd if np.isfinite(sd) and sd > 0 else 1.0
         self.Y = P["Z"][ti, ni].astype(np.float32)
         self.ts = P["ts"][ti]
         self.clip = clip
         if L or future:
             cx, cm = seq_cols(P)
             self.cx, self.cm = cx, cm
-            self.SX = np.ascontiguousarray(P["X"][..., cx])  # (T, N, 10) compact copy: windows never touch the full X
-            self.SM = np.ascontiguousarray(P["M"][:, cm])
+            # (T, N, 10) compact copy: windows never touch the full X (shared from the caller when given)
+            self.SX = SX if SX is not None else np.ascontiguousarray(P["X"][..., cx])
+            self.SM = SM if SM is not None else np.ascontiguousarray(P["M"][:, cm])
             Xs = self.SX[ti[fit_idx], ni[fit_idx]].astype(np.float32)
             Ms = self.SM[ti[fit_idx]].astype(np.float32)
             S = np.concatenate([Xs, Ms], 1)
@@ -139,13 +152,30 @@ class Batcher:
         if regime:
             cell = P["cell"][ti, ni].astype(int)
             names = P["features"].tolist()
-            vol = P["X"][ti, ni, names.index("v0_vol")].astype(np.float32)
+            vol = v0vol if v0vol is not None else P["X"][ti, ni, names.index("v0_vol")].astype(np.float32)
             dow = ((P["ts"][ti] // V.DAY) + 3) % 7  # 1970-01-01 was a Thursday (0 = Monday)
             R = np.zeros((len(ti), N_CELLS + 2), dtype=np.float32)
             R[np.arange(len(ti)), np.clip(cell, 0, N_CELLS - 1)] = 1
             R[:, N_CELLS] = np.nan_to_num(vol)
             R[:, N_CELLS + 1] = dow >= 5
             self.R = R
+
+    @property
+    def n_in(self) -> int:
+        return int(self.D.shape[1] + (0 if self.E is None else self.E.shape[1]))
+
+    def xs(self, idx: np.ndarray) -> np.ndarray:
+        x = self.D[idx].astype(np.float32)
+        if self.E is not None:
+            x = np.concatenate([x, self.E[idx].astype(np.float32)], 1)
+        x = (x - self.mu_x) / self.sd_x
+        x[~np.isfinite(x)] = 0.0
+        return np.clip(x, -self.clip, self.clip)
+
+    @property
+    def X(self) -> np.ndarray:
+        """Full standardised matrix (small slices / tests only)."""
+        return self.xs(np.arange(self.D.shape[0]))
 
     def _window(self, t: np.ndarray, n: np.ndarray, offs: np.ndarray) -> np.ndarray:
         T = self.SX.shape[0]
@@ -161,7 +191,7 @@ class Batcher:
 
     def batch(self, idx: np.ndarray) -> dict:
         torch = __import__("torch")
-        b = {"x": torch.as_tensor(self.X[idx]), "y": torch.as_tensor(self.Y[idx])}
+        b = {"x": torch.as_tensor(self.xs(idx)), "y": torch.as_tensor(self.Y[idx])}
         t, n = self.ti[idx], self.ni[idx]
         if self.L:
             b["seq"] = torch.as_tensor(self._window(t, n, np.arange(-self.L + 1, 1)))

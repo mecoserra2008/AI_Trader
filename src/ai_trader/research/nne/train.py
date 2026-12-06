@@ -64,12 +64,14 @@ def init_bias(model, Y: np.ndarray) -> None:
 
 def _chunk(batcher, chunk: int) -> int:
     """Sequence batches are (n, L, Fs) plus per-step states: keep evaluation chunks small (memory cap)."""
-    return min(chunk, 1024) if getattr(batcher, "L", 0) or getattr(batcher, "future", False) else chunk
+    return min(chunk, 1024) if getattr(batcher, "L", 0) or getattr(batcher, "future", False) else min(chunk, 2048)
 
 
 def evaluate_loss(model, batcher, idx: np.ndarray, chunk: int = 8192) -> float:
     taus_t = _taus()
     chunk = _chunk(batcher, chunk)
+    if getattr(model, "k", 0) > 8:  # TabM with many members: (chunk, k, width) activations (memory)
+        chunk = min(chunk, 512)
     model.eval()
     tot, cnt = 0.0, 0
     with torch.no_grad():
@@ -83,7 +85,8 @@ def evaluate_loss(model, batcher, idx: np.ndarray, chunk: int = 8192) -> float:
 
 
 def fit(model, batcher, fit_idx: np.ndarray, val_idx: np.ndarray, *, seed: int = 0, cfg: dict | None = None, post_step=None,
-        penalty=None, time_budget_s: float | None = None, max_batches: int | None = None, init: bool = True) -> FitResult:
+        penalty=None, time_budget_s: float | None = None, max_batches: int | None = None, init: bool = True,
+        restore_best: bool = True) -> FitResult:
     c = {**CFG, **(cfg or {})}
     torch.manual_seed(seed)
     g = np.random.default_rng(seed)
@@ -122,19 +125,24 @@ def fit(model, batcher, fit_idx: np.ndarray, val_idx: np.ndarray, *, seed: int =
             bad += 1
         if stop or bad >= c["patience"]:
             break
-    model.load_state_dict(best_state)
+    if restore_best:
+        model.load_state_dict(best_state)
+    else:
+        best_state = copy.deepcopy(model.state_dict())
     return FitResult({k: v.clone() for k, v in best_state.items()}, best, ep, best_ep, time.time() - t0, hist, nb)
 
 
 def predict(model, batcher, idx: np.ndarray, chunk: int = 8192, keys=("q",)) -> dict:
     chunk = _chunk(batcher, chunk)
+    if getattr(model, "k", 0) > 8:
+        chunk = min(chunk, 512)
     model.eval()
     out = {k: [] for k in keys}
     with torch.no_grad():
         for i in range(0, len(idx), chunk):
             o = model(batcher.batch(idx[i:i + chunk]))
             for k in keys:
-                out[k].append(o[k].numpy().astype(np.float64))
+                out[k].append(o[k].numpy().astype(np.float32))
     return {k: np.concatenate(v) if v else np.zeros((0,)) for k, v in out.items()}
 
 
@@ -200,7 +208,7 @@ def kfold(make_model, P: dict, ti: np.ndarray, ni: np.ndarray, *, arch: str, con
                    "n_test": int(len(te_idx)), "epochs": r.epochs, "best_epoch": r.best_epoch, "val": r.best_val,
                    "wall_s": round(r.wall_s, 1)}
             if refs:
-                for name, mk in (("nnxq", lambda: MLPQ(bt.X.shape[1], ref_hidden)), ("linq", lambda: LinQ(bt.X.shape[1]))):
+                for name, mk in (("nnxq", lambda: MLPQ(bt.n_in, ref_hidden)), ("linq", lambda: LinQ(bt.n_in))):
                     mr = mk()
                     fit(mr, bt, fit_idx, val_idx, seed=seed, cfg=cfg, time_budget_s=time_budget_s, max_batches=max_batches)
                     allq[name][te_idx] = predict(mr, bt, te_idx)["q"]

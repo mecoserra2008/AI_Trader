@@ -80,17 +80,17 @@ def _split(ts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 ARCHS = {
-    "mlpq_64_32": dict(kind="row", make=lambda bt: M.MLPQ(bt.X.shape[1], (64, 32))),
-    "linq": dict(kind="row", make=lambda bt: M.LinQ(bt.X.shape[1])),
-    "vib_d16": dict(kind="row", make=lambda bt: M.VIBQ(bt.X.shape[1], (64, 32), 16, 1e-3)),
-    "tabm_k16": dict(kind="row", make=lambda bt: M.TabMQ(bt.X.shape[1], (64, 32), 16)),
-    "moe_k4": dict(kind="reg", make=lambda bt: M.RegimeMoE(M.MLPQ(bt.X.shape[1], (64, 32)), 32, ND.N_CELLS + 2, K=4)),
-    "fusion_gated": dict(kind="ext", make=lambda bt: M.GatedFusion(M.MLPQ(bt.X.shape[1], (64, 32)), 16, freeze_a=False)),
-    "fusion_xattn": dict(kind="ext3", make=lambda bt: M.CrossAttnFusion(M.MLPQ(bt.X.shape[1], (64, 32)), 16, freeze_a=False)),
-    **{f"seq_{e}_L{L}": dict(kind="seq", L=L, make=(lambda bt, e=e, L=L: M.SeqResidualQ(bt.X.shape[1], M.make_seq_encoder(e, L, bt.fs, d=32))))
+    "mlpq_64_32": dict(kind="row", make=lambda bt: M.MLPQ(bt.n_in, (64, 32))),
+    "linq": dict(kind="row", make=lambda bt: M.LinQ(bt.n_in)),
+    "vib_d16": dict(kind="row", make=lambda bt: M.VIBQ(bt.n_in, (64, 32), 16, 1e-3)),
+    "tabm_k16": dict(kind="row", make=lambda bt: M.TabMQ(bt.n_in, (64, 32), 16)),
+    "moe_k4": dict(kind="reg", make=lambda bt: M.RegimeMoE(M.MLPQ(bt.n_in, (64, 32)), 32, ND.N_CELLS + 2, K=4)),
+    "fusion_gated": dict(kind="ext", make=lambda bt: M.GatedFusion(M.MLPQ(bt.n_in, (64, 32)), 16, freeze_a=False)),
+    "fusion_xattn": dict(kind="ext3", make=lambda bt: M.CrossAttnFusion(M.MLPQ(bt.n_in, (64, 32)), 16, freeze_a=False)),
+    **{f"seq_{e}_L{L}": dict(kind="seq", L=L, make=(lambda bt, e=e, L=L: M.SeqResidualQ(bt.n_in, M.make_seq_encoder(e, L, bt.fs, d=32))))
        for e in ("linseq", "tsmixer", "patchtst", "mamba", "cfc") for L in (64,)},
-    "seq_patchtst_L168": dict(kind="seq", L=168, make=lambda bt: M.SeqResidualQ(bt.X.shape[1], M.make_seq_encoder("patchtst", 168, bt.fs, d=32))),
-    "seq_tsmixer_L168": dict(kind="seq", L=168, make=lambda bt: M.SeqResidualQ(bt.X.shape[1], M.make_seq_encoder("tsmixer", 168, bt.fs, d=32))),
+    "seq_patchtst_L168": dict(kind="seq", L=168, make=lambda bt: M.SeqResidualQ(bt.n_in, M.make_seq_encoder("patchtst", 168, bt.fs, d=32))),
+    "seq_tsmixer_L168": dict(kind="seq", L=168, make=lambda bt: M.SeqResidualQ(bt.n_in, M.make_seq_encoder("tsmixer", 168, bt.fs, d=32))),
 }
 
 
@@ -201,7 +201,7 @@ def kfold_pilot() -> dict:
     ti, ni = _slice(P, PILOT_LO, PILOT_HI, sub=0.1)
     reg = Registry()
     t0 = time.time()
-    res = T.kfold(lambda bt: M.VIBQ(bt.X.shape[1], (64, 32), 16, 1e-3), P, ti, ni, arch="vib_d16", config={"beta": 1e-3},
+    res = T.kfold(lambda bt: M.VIBQ(bt.n_in, (64, 32), 16, 1e-3), P, ti, ni, arch="vib_d16", config={"beta": 1e-3},
                   registry=reg, generation=0, kind="pilot", k=3, cfg={"max_epochs": 3, "patience": 1},
                   max_batches=60, note="driver check on a 2-year 10% slice, capped; not for selection")
     res["wall_s"] = round(time.time() - t0, 1)
@@ -234,7 +234,7 @@ def tools() -> dict:
         q = T.predict(model, bt, inf)["q"]
         return {"qs_inf": float(np.nanmean(T.qs_rows(bt.Y[inf].astype(float), q)))}
 
-    hist = PR.imp_rewind(lambda: M.MLPQ(bt.X.shape[1], (64, 32)), train_fn, score_fn, rounds=2, frac=0.5, rewind_batches=20)
+    hist = PR.imp_rewind(lambda: M.MLPQ(bt.n_in, (64, 32)), train_fn, score_fn, rounds=2, frac=0.5, rewind_batches=20)
     out["prune"] = {"rounds": [{k: v for k, v in h.items() if k != "alive_per_layer"} for h in hist], "wall_s": round(time.time() - t0, 1)}
     # continual: 3 consecutive blocks of the slice
     t0 = time.time()
@@ -246,12 +246,12 @@ def tools() -> dict:
         blocks.append({"fit": b_[: int(0.7 * n)], "val": b_[int(0.7 * n) + 50: int(0.8 * n)], "test": b_[int(0.8 * n) + 50:]})
     for mode in ("naive", "replay", "ewc"):
         torch.manual_seed(0)
-        r = C.run(M.MLPQ(bt.X.shape[1], (64, 32)), bt, blocks, mode=mode, cfg={"max_epochs": 1}, max_batches=40)
+        r = C.run(M.MLPQ(bt.n_in, (64, 32)), bt, blocks, mode=mode, cfg={"max_epochs": 1}, max_batches=40)
         out[f"continual_{mode}"] = {"forgetting": r["forgetting"], "bwt": r["bwt"]}
     out["continual_wall_s"] = round(time.time() - t0, 1)
     # interpretability on a trained pilot MLP
     t0 = time.time()
-    m = M.MLPQ(bt.X.shape[1], (64, 32))
+    m = M.MLPQ(bt.n_in, (64, 32))
     T.fit(m, bt, fit, val, cfg={"max_epochs": 1}, max_batches=60)
     groups, keys = I.groups_from_panel(P, ti[inf], ni[inf])
     Xi, Yi = bt.X[inf], bt.Y[inf].astype(float)
