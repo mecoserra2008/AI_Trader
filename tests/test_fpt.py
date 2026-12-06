@@ -213,3 +213,61 @@ def test_panel_is_sealed():
         pytest.skip("NNE in-sample panel not present")
     P = C.load_panel_is(("ts",))
     assert int(P["ts"].max()) < C.CUT
+
+
+def _toy_data(n=3000, seed=0):
+    rng = np.random.default_rng(seed)
+    ts = 1_600_000_000_000_000 + (np.arange(n) // 3) * C.HOUR
+    X = rng.normal(size=(n, 6)).astype(np.float16)
+    Dn = np.tile(np.array([k * np.sqrt(h) for h in C.H_HOURS for k in C.K], dtype=np.float32), (n, 1))
+    Y = (rng.random((n, 30)) < 0.3).astype(np.float16)
+    E = rng.integers(0, 7, (n, 2, 15)).astype(np.int8)
+    zq = rng.standard_t(4, (n, 3)).astype(np.float32)
+    return {"ts": ts, "X": X, "Y": Y, "E": E, "Dn": Dn, "zq": zq}
+
+
+def test_s12_holm_violations_and_tls():
+    from ai_trader.research.fpt import s12 as S
+
+    assert S.holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
+    P = np.tile(np.linspace(0.9, 0.1, 5).repeat(2)[None, :].repeat(3, 0).reshape(1, 30), (4, 1)).astype(np.float32)
+    assert S.violations(P) == 0.0
+    P2 = P.copy()
+    P2[0, 2] = 0.99  # k = 1 above k = 0.5 on the up side of the 1h window
+    assert S.violations(P2) == pytest.approx(0.25)
+    Y = np.full((4, 30), np.nan, dtype=np.float16)
+    Y[:, 0] = 1
+    assert S.tls_rows(P, Y)[0] == pytest.approx(-np.log(0.9), rel=1e-4)
+    # target index map: c = (h_i * 5 + k_i) * 2 + side
+    assert S._C_PAIR[29] == 14 and S._C_SIDE[29] == 1 and S._C_J[29] == 5 and S._C_J[0] == 0
+
+
+def test_s12_imp_sparsity_rewind_and_heads():
+    pytest.importorskip("torch")
+    from ai_trader.research.fpt import s12 as S
+
+    d = _toy_data()
+    n = len(d["ts"])
+    fit = np.arange(n) < 2400
+    val = ~fit
+    for cfg in ({"w": (16, 8), "loss": "nll", "head": "hazard", "aux": True},
+                {"w": (16, 8), "loss": "bern", "head": "free", "aux": False}):
+        st = S.standardise_stats(d["X"], fit)
+        r = S.train_imp(d, fit, val, cfg, 0, st, rounds=3, max_epochs=1, rewind_step=2, batch=256)
+        sp = [x["sparsity"] for x in r["path"]]
+        assert sp[0] == 0 and sp[1] == pytest.approx(0.3, abs=0.02) and sp[3] == pytest.approx(1 - 0.7 ** 3, abs=0.03)
+        for k, v in S._trunk_params(r["net"]).items():
+            assert float((v.detach()[r["masks"][k] == 0]).abs().max()) == 0.0
+        P = S.net_predict(r["net"], d, st, np.arange(50))
+        assert P.shape == (50, 30) and np.all((P > 0) & (P < 1))
+        if cfg["head"] == "hazard":
+            assert S.violations(P) == 0.0  # monotone in k by construction
+
+
+def test_s12_quantile_head_non_crossing():
+    torch = pytest.importorskip("torch")
+    from ai_trader.research.fpt import s12 as S
+
+    net = S.net_class()(6, {"w": (8, 4), "loss": "nll", "head": "hazard", "aux": True})
+    q = net.quantiles(torch.randn(20, 4) * 5)
+    assert torch.all(q[..., 1:] >= q[..., :-1])

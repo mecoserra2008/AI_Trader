@@ -61,6 +61,63 @@ def load_panel_is(keys: tuple[str, ...] = ("ts", "symbols", "s", "lfac", "presen
     return out
 
 
+HO_END = datetime(2026, 12, 6, tzinfo=UTC)  # registered: clean_holdout origins with t + 24 h <= this
+HO_END_US = int(HO_END.timestamp() * 1_000_000)
+
+
+def build_panel_holdout() -> Path:
+    """STAGE B ONLY. Rebuild the NNX panel (research/nnx_data.py, snapshot 2026-12-04 22:40, the same code and as-of that
+    produced NNE's panels) into FPT's own cache, keep the row inputs / desk sigma for hours >= cutoff - 1 h in
+    cache/panel_ho.npz (X float16 like the in-sample panel), and delete the full build. Targets Z are not kept."""
+    import shutil
+
+    from ai_trader.research import nnx_data as D
+
+    out = sub("cache") / "panel_ho.npz"
+    if out.is_file():
+        return out
+    tmp = sub("cache") / "nnx_build"
+    old = D.cache
+    D.cache = lambda: (tmp.mkdir(parents=True, exist_ok=True), tmp)[1]
+    try:
+        P = D.build()
+    finally:
+        D.cache = old
+    ts = P["ts"]
+    a = int(np.searchsorted(ts, CUT - HOUR))
+    keep = {"ts": ts[a:], "symbols": P["symbols"], "features": P["features"], "sector": P["sector"],
+            "X": P["X"][a:].astype(np.float16), "M": P["M"][a:], "s": P["s"][a:], "lfac": P["lfac"][a:],
+            "present": P["present"][a:], "cell": P["cell"][a:]}
+    del P
+    np.savez(out, **keep)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def load_panel_holdout(keys: tuple[str, ...]) -> dict:
+    """STAGE B ONLY. FPT's holdout panel slice (hours from 1 h before the cutoff = bar t-1 of the first holdout origin)."""
+    d = np.load(build_panel_holdout(), allow_pickle=False)
+    ts = d["ts"]
+    a = int(np.searchsorted(ts, CUT - HOUR))
+    T = len(ts)
+    out = {}
+    for k in keys:
+        v = d[k]
+        out[k] = v[a:] if (isinstance(v, np.ndarray) and v.ndim >= 1 and len(v) == T and k != "symbols") else v
+    return out
+
+
+def log_holdout_access(purpose: str) -> None:
+    p = sub("sealed") / "holdout_access.jsonl"
+    with p.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"ts": utc_now(), "purpose": purpose}) + "\n")
+
+
+def holdout_origin(ts_us) -> np.ndarray:
+    t = np.asarray(ts_us, dtype=np.int64)
+    return (t >= CUT) & (t + 24 * HOUR <= HO_END_US)
+
+
 def insample_origin(ts_us) -> np.ndarray:
     """t + 24 h <= cutoff (every horizon's label closed before the knowledge cutoff)."""
     return np.asarray(ts_us, dtype=np.int64) + 24 * HOUR <= CUT

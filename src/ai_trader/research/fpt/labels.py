@@ -40,19 +40,22 @@ def _us(s: pl.Series) -> np.ndarray:
     return s.dt.convert_time_zone("UTC").dt.replace_time_zone(None).cast(pl.Datetime("us")).cast(pl.Int64).to_numpy()
 
 
-def lake_bars(sym: str, freq: str, lake=None) -> pl.DataFrame:
-    """Bybit last bars of `freq` with event_ts < cutoff (never reads the clean_holdout)."""
+def lake_bars(sym: str, freq: str, lake=None, end=None) -> pl.DataFrame:
+    """Bybit last bars of `freq` with event_ts < end (default: the cutoff, so the clean_holdout is never read; the stage-B
+    holdout build passes end = HO_END)."""
     from ai_trader.storage.lake import Lake
 
     lake = lake or Lake()
-    df = lake.read_asof("bars", AS_OF_READ, symbols=[sym], end=C.KNOWLEDGE_CUTOFF,
+    end = end or C.KNOWLEDGE_CUTOFF
+    end_us = int(end.timestamp() * 1_000_000)
+    df = lake.read_asof("bars", end + timedelta(minutes=10), symbols=[sym], end=end,
                         filters={"venue": "bybit", "price_type": "last", "freq": freq},
                         columns=["event_ts", "open", "high", "low", "close", "known_ts"])
     if not df.height:
         return df
     df = df.with_columns(pl.Series("t", _us(df["event_ts"]))).sort("t").unique("t", keep="last", maintain_order=True)
-    if int(df["t"].max()) >= C.CUT:
-        raise PermissionError(f"{sym} {freq}: bar at/after the cutoff returned")
+    if int(df["t"].max()) >= end_us:
+        raise PermissionError(f"{sym} {freq}: bar at/after {end} returned")
     return df
 
 
@@ -87,19 +90,21 @@ def on_grid(df: pl.DataFrame, t0: int, n: int, step_us: int) -> dict[str, np.nda
 # ------------------------------------------------------------------ hourly tier
 
 
-def hourly_symbol(sym: str, j: int, P: dict, lake=None) -> pl.DataFrame | None:
+def hourly_symbol(sym: str, j: int, P: dict, lake=None, segment: str = "llm_in_sample") -> pl.DataFrame | None:
     ts = P["ts"]
     T = len(ts)
     t0 = int(ts[0]) - C.HOUR  # one extra bar before the first origin (bar t-1)
     n = T + 1 + NJ
-    b = on_grid(lake_bars(sym, "1h", lake), t0, n, C.HOUR)
+    end = C.KNOWLEDGE_CUTOFF if segment == "llm_in_sample" else C.HO_END
+    b = on_grid(lake_bars(sym, "1h", lake, end=end), t0, n, C.HOUR)
     with np.errstate(all="ignore"):
         lh, ll, lc, lo = np.log(b["high"]), np.log(b["low"]), np.log(b["close"]), np.log(b["open"])
     # origin t = ts[r] -> grid index r + 1; bar t-1 -> r
     c0 = lc[:T]
     s = P["s"][:, j].astype(np.float64)
     lf = P["lfac"][:, j, :].astype(np.float64)
-    keep = P["present"][:, j] & np.isfinite(s) & (s > 0) & np.isfinite(c0) & C.insample_origin(ts) & np.isfinite(lf).all(1)
+    seg_ok = C.insample_origin(ts) if segment == "llm_in_sample" else C.holdout_origin(ts)
+    keep = P["present"][:, j] & np.isfinite(s) & (s > 0) & np.isfinite(c0) & seg_ok & np.isfinite(lf).all(1)
     rows = np.flatnonzero(keep)
     if not len(rows):
         return None
@@ -151,8 +156,29 @@ def build_hourly(symbols: list[str] | None = None) -> None:
         print(sym, df.height, f"{time.time() - t1:.1f}s", flush=True)
 
 
-def load_hourly(columns: list[str] | None = None) -> pl.DataFrame:
-    fs = sorted(C.sub("labels_h").glob("*.parquet"))
+def build_holdout(purpose: str) -> None:
+    """STAGE B ONLY: hourly-tier labels for clean_holdout origins (t >= cutoff, t + 24 h <= HO_END) into labels_ho/.
+    Inputs (desk sigma, lfac, presence) come from NNE's full panel (snapshot 2026-12-04 22:40, last hour 12-04 21:00).
+    Every call is logged to data/research/fpt/sealed/holdout_access.jsonl with its purpose."""
+    from ai_trader.storage.lake import Lake
+
+    C.log_holdout_access(purpose)
+    P = C.load_panel_holdout(("ts", "symbols", "s", "lfac", "present", "cell"))
+    syms = [str(x) for x in P["symbols"]]
+    lake = Lake()
+    out = C.sub("labels_ho")
+    for j, sym in enumerate(syms):
+        p = out / f"{sym}.parquet"
+        if p.is_file() or sym in C.EXCLUDED:
+            continue
+        df = hourly_symbol(sym, j, P, lake, segment="clean_holdout")
+        if df is not None:
+            df.write_parquet(p, compression="zstd", compression_level=9)
+            print("holdout", sym, df.height, flush=True)
+
+
+def load_hourly(columns: list[str] | None = None, folder: str = "labels_h") -> pl.DataFrame:
+    fs = sorted(C.sub(folder).glob("*.parquet"))
     return pl.concat([pl.read_parquet(f, columns=columns) for f in fs], how="vertical")
 
 
