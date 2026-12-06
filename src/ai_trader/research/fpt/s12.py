@@ -564,6 +564,10 @@ def stageA_net(name: str, cfg: dict | None = None, reverse: bool = False) -> Non
 
 
 def oof(key: str, n: int, folds_list, seeds: bool = False) -> np.ndarray | None:
+    """Out-of-fold predictions (seed-averaged). After compaction (`compact`) they live in oof.npy as float16."""
+    f16 = cache("stageA", key) / "oof.npy"
+    if f16.is_file():
+        return np.load(f16).astype(np.float32)
     P = np.full((n, 30), np.nan, dtype=np.float32)
     for k, _fit, _val, test in folds_list:
         ti = np.flatnonzero(test)
@@ -889,6 +893,29 @@ def record_rows(segment: str) -> None:
             HY.record(h, segment, t["verdict"], t, note=note, data=data)
 
 
+def compact() -> None:
+    """Disk: keep seed-averaged out-of-fold predictions as float16 oof.npy for GLM-L, GLM-H, the chosen S2 config and the two
+    ablations; for the analytic models and the non-chosen S2 configs keep only tls.npy, the fold jsons and fold-4 models.
+    Run only after the stage-A statistics are frozen (s12_stageA.json)."""
+    d = build_data("is")
+    n = len(d["ts"])
+    fl = folds(d["ts"])
+    A_ = json.loads((C.sub("out") / "s12_stageA.json").read_text(encoding="utf-8"))
+    keep = {"glm_l", "glm_h", A_["S2_chosen"], "s2_touchonly", "s2_free"}
+    for key in ("an", "at", "glm_l", "glm_h", *NET_CFGS, "s2_touchonly", "s2_free"):
+        dr = cache("stageA", key)
+        seeds = key.startswith("s2_")
+        if key in keep and not (dr / "oof.npy").is_file():
+            P = oof(key, n, fl, seeds=seeds)
+            if P is None:
+                continue
+            np.save(dr / "oof.npy", P.astype(np.float16))
+        if (dr / "tls.npy").is_file() and ((dr / "oof.npy").is_file() or key not in keep):
+            for f in dr.glob("fold*.npy"):
+                f.unlink()
+    print("compacted", flush=True)
+
+
 # ------------------------------------------------------------------ plot-ready outputs (small)
 
 
@@ -1043,4 +1070,6 @@ if __name__ == "__main__":
         record_rows("clean_holdout")
     elif cmd == "outputs":
         outputs()
+    elif cmd == "compact":
+        compact()
     _ = pl
