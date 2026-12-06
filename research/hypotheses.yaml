@@ -8740,3 +8740,147 @@ hypotheses:
     prior: 0.3
     family: WKD
     status: proposed
+
+  # SRZ (agent SRZ, 2026-12-06): support / resistance ZONES = FPT S4 stage A, linear first. User 2026-12-06: "analisar as regioes
+  # de suporte e resistencia, observar os padroes de diferentes formas ... apenas tradar aquilo que parece de facto ir de encontro
+  # com os nossos vieses"; earlier: zones that "puxam a energia cinetica do preco", with touch / first-touch probabilities.
+  # Code src/ai_trader/research/srz/ (zones, build, outcomes, fit, card, forward); tests tests/test_srz.py.
+  #
+  # Registered BEFORE any SRZ statistic: when this block was written no zone had been built and no SRZ label, touch rate, hold
+  # rate or model score had been computed in either segment. Known before registration (not evidence here): R-PX-4 (levels
+  # break slightly more often than they hold, 0.52-0.55, vs placebo), R-PX-10 / R-GEO-2 (pivots, VA edges, POC, round numbers:
+  # no executable direction edge), FPT S0-S2 (H-FPT-1/2 support: the t mixture and GLM-L touch models confirm out of sample;
+  # GLM-L is calibrated, ECE <= 0.013), FPT label audit (1h touch labels exact; first-touch order needs 1m).
+  #
+  # Data. Origins = FPT hourly origins (universe L, 23 Bybit perps; t = open of hour t, c0 = log C_{t-1}, desk sigma
+  #   sig_1 = s_t, sig_h = s_t sqrt(h exp(lfac_h))); llm_in_sample: t + 24 h <= 2026-07-01 (898,436 origins);
+  #   clean_holdout: 2026-07-01 <= t, t + 24 h <= 2026-12-04 21:00 + 24 h (FPT stage-B panel snapshot, 86,618 origins).
+  # Levels (desk geometry, desk/geometry.py, rebuilt hour by hour from Bybit last 1h bars <= t-1; 4h / 1d = UTC-aligned
+  #   aggregates of complete hours): unswept fractal swings 1h (k 3, last 400 h), 4h (k 3) and 1d (k 2) (last 200 days);
+  #   prior UTC day / ISO week / month high and low; current day / week / month open; untouched vecopen leg origins 1h / 4h / 1d
+  #   (frozen vecopen config, zone +- kappa ATR, expiry a_max_bars); volume profile POC / VAH / VAL of the last 24 h and 7 d
+  #   (from 1h bars: the desk uses 1m / 15m; deviation); round numbers (major 10^e / 2, minor 10^(e-1)). Estimated liquidation
+  #   clusters are not built historically (hourly OI model; forward only).
+  # Kind groups (6): swing, period extreme, period open, leg origin, profile, round.
+  # Zones. Per side (above / below c0) the levels are sorted by log price and chained while the gap to the previous level is
+  #   <= 0.25 sig_1 and the chain width stays <= 1.0 sig_1; zone = [lowest, highest] member (leg members contribute their band).
+  #   Confluence = number of distinct kind groups (1..6). Age = hours since the oldest member was known. Prior tests = number
+  #   of separate episodes (runs of consecutive hourly bars whose range intersects the zone) in the last min(age, 720) hours.
+  #   Near edge = the zone edge closest to c0; d = |log(near edge) - c0| / sig_1.
+  # Approach rows (H-SRZ-1/2). For every origin and side, the NEAREST zone with 0.25 <= d <= 3. Labels: touch of the near edge
+  #   within 4 h / 24 h (hourly tier, exact). Distance-only reference p_base(d, side, h) = GLM-L (FPT S1; out-of-fold in-sample,
+  #   frozen stage-B fit in the holdout) at the zone's distance d_h = d sig_1 / sig_h: logit p_base = logit ANALYTIC-T(d_h) +
+  #   r(d_h), r = logit GLM-L - logit ANALYTIC-T at k in {0.5,1,1.5,2,3}, linear in k, constant outside [0.5, 3].
+  # Touch events (H-SRZ-3..8). Approach rows (any d > 0) whose nearest zone is touched within the origin's first hour; tokens =
+  #   those whose 1m backfill (data/research/fpt/1m) is complete at stage A (listed in the result rows; the holdout uses the
+  #   same tokens with IX 1m files). Touch minute = first 1m bar in the hour reaching the near edge. With b = 1.0 sig_1 and
+  #   zone width w (log): BREAK = a later trade b beyond the far edge, HOLD = a trade b back outside the near edge, whichever
+  #   comes first within 24 h of the touch minute; same-minute double hits and hold hits inside the touch minute are censored;
+  #   neither within 24 h = unresolved (excluded, counted). Geometric null (driftless BM from the near edge):
+  #   p_null = (w + b) / (w + 2 b). Placebo events: vol barriers at +-0.5 and +-1.0 sig_1 from c0 (w = 0, p_null = 0.5)
+  #   touched within the first hour, same outcome rule.
+  # Hold model (H-SRZ-4..8, one joint fit, no variants): logistic of HOLD on touch events, offset logit p_null, covariates
+  #   conf = min(confluence, 4) - 1; first = 1[prior tests = 0]; v0 vol state low / high dummies (normal = reference, state of
+  #   bar t-1); speed = clip(side x (c0 - log C_{t-5}) / (2 sig_1), -4, 4) (4 h move toward the zone in ~sig_4 units); weekend =
+  #   1[touch minute on Sat / Sun UTC]; controls side, log(w / sig_1 + 0.05), d, 6-hour UTC block dummies. Standard errors
+  #   clustered by UTC day (sandwich). Stage A = the fit on all in-sample events; stage B = the same specification refitted on
+  #   clean_holdout events only.
+  # Validity. Each hypothesis has ONE pre-specified statistic and specification (no grid, no selection), so per-hypothesis
+  #   deflation is N = 1 (stated in every row). In-sample: Holm over the 8 one-sided p-values; a hypothesis passes stage A iff
+  #   Holm p < 0.05 with the registered sign. clean_holdout is read once per hypothesis that passed stage A (models frozen at
+  #   their in-sample fit where a model is scored); supports iff one-sided p < 0.05 in the registered direction after Holm over
+  #   the hypotheses read. Otherwise inconclusive (contradicts iff the opposite one-sided Holm p < 0.05). Daily statistics:
+  #   per-UTC-day means, Newey-West lag 5. Forward gate before any desk use as a bias: 60 days of forward evidence rows
+  #   (srz.forward) with the same sign.
+  # Order flow (flow_3s / flow_1m, liquidations, book walls) starts 2026-11-07 inside clean_holdout: no SRZ statistic is
+  #   computed on it; H-SRZ-F1 below is a forward-only registration.
+
+  H-SRZ-1:
+    title: "Zones carry touch information beyond distance: a linear zone model beats the distance-only touch model"
+    statement: "On approach rows (nearest zone per side, 0.25 <= d <= 3 sig_1), a logistic model with offset logit p_base, a natural cubic spline in log d (4 df) by side, PLUS zone features (confluence one-hots 2 / 3 / >= 4, the six kind-group flags, log1p age, log1p prior tests (cap 10), width / sig_1, log member count, major-round flag) has lower log loss for touch within 4 h and 24 h than the same model without the zone features (DIST)."
+    rationale: "The user's 'regions that pull price': a zone matters only if its touch rate differs from what the calibrated vol model already implies at that distance (FPT S1 GLM-L is the distance-only reference; H-FPT-10 asks the same per single level kind). Osler (2003) finds clustered orders at round numbers and prior extremes; R-GEO-2 found no direction edge, which does not rule out touch information."
+    test: "Purged blocked 5-fold CV on llm_in_sample (FPT folds, 24 h purge / embargo), L2 1e-3 on standardised features (fixed), both models fitted per fold per horizon; row statistic = mean over h in {4, 24} of LL(zone) - LL(DIST); per-day means, NW lag 5, one-sided (< 0). Stage B: both models refitted on all in-sample rows, scored once on clean_holdout rows."
+    success: "Supports iff the SRZ validity header passes in both segments."
+    prior: 0.45
+    family: SRZ
+    status: proposed
+
+  H-SRZ-2:
+    title: "Magnet: confluence zones (>= 2 kind groups) are touched more often than the distance-only model implies"
+    statement: "On approach rows whose nearest zone has confluence >= 2, the mean of (touch within 24 h - p_base at 24 h) is > 0."
+    rationale: "The direct form of 'zones that attract price': stop and liquidity pools where several kinds of level coincide (swing + prior extreme + round) should be visited more often than an ordinary price at the same distance. The calibrated GLM-L acts as the placebo price (FPT: vol barriers are placebo levels); its off-grid interpolation error is reported alongside (off-grid vol barriers 0.75 / 1.25 / 2.5 sig_h on the same origins)."
+    test: "Row statistic y - p_base (24 h); per-day means, NW lag 5, one-sided (> 0). p_base out-of-fold in-sample, frozen stage-B GLM-L in the holdout."
+    success: "Supports iff the SRZ validity header passes in both segments."
+    prior: 0.3
+    family: SRZ
+    status: proposed
+
+  H-SRZ-3:
+    title: "Zones break more often than generic prices (R-PX-4 on zones)"
+    statement: "Among resolved touch events, the per-day mean of (HOLD - p_null) over zone events is lower than the per-day mean of (HOLD - 0.5) over placebo events (vol barriers +-0.5 / +-1.0 sig_1) on the same days."
+    rationale: "R-PX-4 (break rate 0.52-0.55 vs placebo levels, B) rebuilt with zones, 1m first-touch order and a geometry-aware null. If zones were support / resistance, they would hold MORE than generic prices; the registered direction follows the existing rule."
+    test: "Daily difference d_t = mean_zone(HOLD - p_null) - mean_placebo(HOLD - 0.5) on days with both; NW lag 5; one-sided (< 0)."
+    success: "Supports iff the SRZ validity header passes in both segments."
+    prior: 0.4
+    family: SRZ
+    status: proposed
+
+  H-SRZ-4:
+    title: "Confluence raises the hold probability"
+    statement: "In the registered hold model, the coefficient of conf = min(confluence, 4) - 1 is > 0."
+    rationale: "Trader lore: levels where several reasons coincide hold better. Counter-view: confluence = bigger stop pool = more likely to be run (R-PX-4)."
+    test: "Day-clustered sandwich z of the coefficient, one-sided (> 0)."
+    success: "Supports iff the SRZ validity header passes in both segments."
+    prior: 0.35
+    family: SRZ
+    status: proposed
+
+  H-SRZ-5:
+    title: "The first test of a zone holds more often than later tests"
+    statement: "In the registered hold model, the coefficient of first = 1[prior tests = 0] is > 0."
+    rationale: "Resting orders are consumed by each test, so later tests should break more (classic 'levels weaken with each touch')."
+    test: "Day-clustered sandwich z, one-sided (> 0)."
+    success: "Supports iff the SRZ validity header passes in both segments."
+    prior: 0.35
+    family: SRZ
+    status: proposed
+
+  H-SRZ-6:
+    title: "Approaches in a high-vol state break more often"
+    statement: "In the registered hold model, the coefficient of the v0 high-vol dummy (reference: normal) is < 0."
+    rationale: "In high vol, flows overwhelm resting liquidity and moves carry (vol clustering); calm states mean-revert (FPT stage 0: touches 18-67 % above the vol model after calm states)."
+    test: "Day-clustered sandwich z, one-sided (< 0)."
+    success: "Supports iff the SRZ validity header passes in both segments."
+    prior: 0.4
+    family: SRZ
+    status: proposed
+
+  H-SRZ-7:
+    title: "Fast approaches break more often"
+    statement: "In the registered hold model, the coefficient of speed (sigma-normalised 4 h move toward the zone) is < 0."
+    rationale: "Momentum into a level carries through it; slow grinds into a level stall. Counter-lore: fast moves exhaust at levels."
+    test: "Day-clustered sandwich z, one-sided (< 0)."
+    success: "Supports iff the SRZ validity header passes in both segments."
+    prior: 0.35
+    family: SRZ
+    status: proposed
+
+  H-SRZ-8:
+    title: "Weekend touches behave like weekday touches once vol state is conditioned on"
+    statement: "In the registered hold model, the weekend coefficient lies inside (-0.20, +0.20) logit (about +-5 pp at 50 %)."
+    rationale: "The user prefers market making on weekends (their experience, untested); if zones hold / break the same at weekends after conditioning on vol, weekday zone evidence transfers to weekend quoting."
+    test: "TOST: two one-sided day-clustered z tests against -0.20 and +0.20; p = max of the two."
+    success: "Supports iff the SRZ validity header passes in both segments (equivalence direction)."
+    prior: 0.55
+    family: SRZ
+    status: proposed
+
+  H-SRZ-F1:
+    title: "FORWARD ONLY: taker-flow imbalance into a zone predicts break vs hold"
+    statement: "For zone touch events from 2026-12-07 onward, the flow_1m taker imbalance over the 15 minutes before the touch minute, signed toward the zone, has a negative coefficient on HOLD when added to the frozen in-sample hold model (flow pushing into the zone = break)."
+    rationale: "Order flow exists only from 2026-11-07 (inside clean_holdout), so it can only be tested forward. Ledger rows come from srz.forward."
+    test: "After >= 300 resolved forward events: day-clustered z of the added coefficient with the frozen hold model as offset; one-sided (< 0). No look at the 2026-11-07..12-06 flow data for this test."
+    success: "Supports iff one-sided p < 0.05 on forward events only."
+    prior: 0.35
+    family: SRZ_fwd
+    status: proposed
