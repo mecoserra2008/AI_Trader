@@ -203,6 +203,25 @@ def _lvl(r: dict) -> str:
     return f"{_px(r['price'])} {r['kind']} ({_p(r['dist_pct'], 2)}%, {_p(r['dist_atr_1h'])}A)"
 
 
+def _zone_cards(syms: list[str], as_of: datetime) -> dict:
+    """SRZ zone cards (research/reports/srz_stageA_2026-12-06.md) for the watched symbols only (~2-3 s each): touch odds
+    from the frozen in-sample model, hold odds descriptive. Zones are places, not biases (H-SRZ-2/3/4/5)."""
+    out: dict = {}
+    if not syms:
+        return out
+    try:
+        from ai_trader.research.srz.card import card_lines, zone_card
+    except Exception as e:  # noqa: BLE001
+        return {"status": f"unavailable: {type(e).__name__}"}
+    for s in syms:
+        try:
+            c = zone_card(s, as_of)
+            out[s] = {"card": c, "lines": card_lines(c)}
+        except Exception as e:  # noqa: BLE001
+            out[s] = {"card": {"symbol": s, "status": f"error {type(e).__name__}: {e}"[:160]}, "lines": [f"{s[:-4]} zones: error {type(e).__name__}"]}
+    return out
+
+
 def digest_geometry(g: dict) -> list[str]:
     L = [f"# Geometry {g['as_of'][:16]}Z - {g['note']}",
          ("Per token: price | ATR14 1h (% of price) | 24h POC [VAL-VAH] | 7d POC | largest est. liq cluster below (L) / above (S) (a model); then the "
@@ -230,6 +249,12 @@ def digest_geometry(g: dict) -> list[str]:
                  f"24h POC {_px(p24.get('poc'))} [{_px(p24.get('val'))}-{_px(p24.get('vah'))}] | 7d POC {_px(p7.get('poc'))}{lq}{why}")
         n = t["nearest"]
         L.append("  up: " + "; ".join(_lvl(r) for r in n["above"][:3]) + " || dn: " + "; ".join(_lvl(r) for r in n["below"][:3]))
+        zc = (g.get("zones") or {}).get(t["symbol"])
+        if zc:
+            c = zc["card"]
+            if c.get("origin"):  # zones are measured from the last closed 1h bar, not the live price
+                L.append(f"  zones from the {c['origin'][11:16]} close {_px(c['price'])} (SRZ: touch ~ vol model, zones break slightly more than random prices; places, not biases)")
+            L += zc["lines"][1:]
     if len(g["tokens"]) > room:
         L.append(f"(+{len(g['tokens']) - room} more tokens in geometry.json: " + ", ".join(t["symbol"] for t in g["tokens"][room:]) + ")")
     return L[:DIGEST_MAX]
@@ -436,6 +461,7 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
             gtoks[s] = {"price": last, "bars": {**gb[s], "1h": b1h.get(s)}, "oi": oi.get(s)}
     field = G.field_card(root / "data" / "journal" / "live_nn", as_of)
     geo = G.build_geometry(as_of, gtoks, field=field, reasons=reasons)
+    geo["zones"] = _zone_cards(watch[:4], as_of)
     lap("geometry")
     tape = T.build_tape(as_of, {s: {"ticker": tk[s], "ticker_known": tk_known, "k1m": k1m.get(s), "book": books.get(s), "liq": liq.get(s),
                                     "flow": flow.get(s), "players": players.get(s)} for s in tape_syms}, reasons=reasons)
