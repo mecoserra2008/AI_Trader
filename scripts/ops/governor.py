@@ -151,6 +151,7 @@ def run(a) -> int:
               "POLARS_MAX_THREADS", "RAYON_NUM_THREADS", "TORCH_NUM_THREADS", "LOKY_MAX_CPU_COUNT"):
         env[k] = t
     env["AI_TRADER_GOVERNOR_SLOT"] = f"{a.slots}{i}"
+    env["AT_NO_POWER_THROTTLE"] = "1"  # ai_trader jobs opt out of EcoQoS throttling (10-66x slower, NNE 2026-12-05); priority stays below normal
     job = make_job(a.mb)
     t0 = time.time()
     log({"ts": t0, "event": "start", "name": a.name, "pool": a.slots, "slot": i, "mb": a.mb, "waited_s": waited, "cmd": a.cmd[:12]})
