@@ -8452,3 +8452,231 @@ hypotheses:
     family: ix_fwd
     status: proposed
     notes: "Forward only; post-hoc idea (one extra trial)."
+
+  # FPT (agent FPT, 2026-12-06): first-passage / touch probabilities -- "it will touch level A with x % and level B with y %;
+  # w % that it reaches A first, z % that B first" -- for vol-scaled barriers and structural levels, built as a ladder of
+  # small structural additions to a network, each kept only if it beats the previous step AND the linear benchmark.
+  # User direction 2026-12-06: drop Kronos; add structure gradually, guided by the sparsity / autoencoder lessons; discrete
+  # overlapping time windows with the overlaps accounted for; frontier-lab techniques (multi-token prediction, fine-grained
+  # MoE, distillation, sparse dictionaries, JEPA). Design note research/reports/fpt_stage0_2026-12-06.md; code
+  # src/ai_trader/research/fpt/; tests tests/test_fpt.py.
+  #
+  # Registered BEFORE any FPT outcome statistic: when this block was written the hourly / fine label files and the level files
+  # existed (pure data, no statistic computed or looked at), and one GLM pipeline pilot was planned (timing only). The stage-0
+  # descriptive calibration of the analytic baselines on llm_in_sample is computed AFTER this registration. No clean_holdout
+  # label of any FPT target has been built or read.
+  #
+  # Known before registration (not evidence for anything below): NNX-Q beats the desk sigma t (B0) in quantile score by 1-2 %
+  # at 1h/4h/24h in both segments, with no direction skill (H-NNX-1/2 supports, H-NNX-3 inconclusive); a linear quantile model
+  # ties NNX-Q in-sample (H-NNX-5); unit (0,13) of NNX-Q is a liquidation-regime unit that lifts the R9 median by 0.03-0.09 sd
+  # (H-NNX-19 supports); Kronos-mini adds nothing (H-NNX-12/14, dropped by the user); 83 %-pruned rewound NNX-Q is
+  # non-inferior in-sample (H-NNE-2 llm_in_sample supports, clean_holdout inconclusive: LORD++ did not reject); NNE gen-1
+  # stage A failed for IMP-beats-dense, ticket-vs-reinit, VIB, continual, alt data (H-NNE-1/3/4/5/17); sparse autoencoders on
+  # small vol MLPs found no monosemantic state features (H-NN4/H-NN9 contradict: dictionaries 64/128 on 16/64 units); IX:
+  # alts mean-revert at 5m-4h, 1m impact r/sigma ~ |Q/V|^0.33, taker round trip ~16-22 bp.
+  #
+  # Data. Universe L (23 Bybit linear perps; NNE's sealed in-sample panel data/research/nne/cache/panel_is.npz, read only),
+  #   hourly origins t (open of bar t) with t + 24 h <= 2026-07-01 00:00 UTC (llm_in_sample); reference price c0 = log C_{t-1};
+  #   desk sigma sig_h = s_t sqrt(h exp(lfac_h)) (NNX B0 inputs), sig_15m = s_t sqrt(0.25 exp(lfac_1)). Row inputs = the 60 NNX
+  #   inputs (43 per-token + 8 market + 9 sector), standardised in each fold. Hourly tier (all 23, 2021-05-25..2026-06-30,
+  #   838k origins): running max U_j / min D_j of log High / Low over (t, t + j h], j = 1..24. Fine tier: first-touch times to
+  #   the sub-bar (BTC 5m 2021-05..2026-06, ETH 15m 2024-01..2026-06, all 23 at 1m in June 2026; clean_holdout: IX 1m files).
+  # Targets.
+  #   TOUCH (family A): T(k, side, h) = 1[U_h >= k sig_h] (up) / 1[D_h <= -k sig_h] (down); k in {0.5,1,1.5,2,3}, h in
+  #     {1,4,24} h: 30 binary targets. 15-min window: fine tier only (secondary, no verdict).
+  #   FIRST PASSAGE (A2): symmetric pairs +-k sig_h within h: up first / down first / neither; k in {1,1.5,2,3}, h in {4,24}
+  #     on the hourly tier (rows whose two sides are first reached in the same hour bar are excluded; sensitivity: OHLC
+  #     convention), h = 1 on the fine tier (secondary).
+  #   SURVIVAL: first-passage interval e of a level at distance d (sig_1 units) on GRID (1,2,4,8,12,24 h); interval-censored
+  #     likelihood; models built on the monotone hazard head are monotone in d and t by construction (fpt.hazard).
+  #   LEVELS (family B): ten candidate levels per origin (unbroken 1h and 4h swing pivots above / below, 4h / 24h medians of
+  #     hourly closes, round numbers above / below, prior UTC day high / low; fpt.levels), label touch within h in {4, 24} h,
+  #     scored for levels with 0.25 <= |distance| / sig_h <= 3.
+  # Scores (lower is better). TLS = mean over the 30 TOUCH targets of the Bernoulli log loss (nats); FPS = mean 3-class log
+  #   loss over the 8 (k, h) FIRST-PASSAGE pairs; LLS = Bernoulli log loss over eligible (level, h) labels. Secondary: Brier,
+  #   reliability (10-bin ECE), monotonicity violations (share of rows where a model's touch probability rises with k or falls
+  #   with h). Relative differences in % of the reference's score.
+  # Models. ANALYTIC-N: Gaussian reflection 2(1 - Phi(k)). ANALYTIC-T: Student-t variance mixture, 2 sf_t(k / c_h, nu_h) with
+  #   (nu_h, c_h) the zero-location t MLE of z_h = r_h / sig_h on the fold's training rows (= NNX's B0 distribution).
+  #   GLM-L (linear benchmark): per-target L2 logistic on the 60 inputs with the ANALYTIC-T logit as offset, penalty chosen on
+  #   the purged inner block from {1e-4, 1e-3, 1e-2}. GLM-H: linear time-changed-BM model (log interval variances linear in the
+  #   inputs, per side, t mixture; fpt.glm), monotone and coherent by construction.
+  # Validity design (all hypotheses; mirrors NNE generation 1, nne.validity reused read-only).
+  #   Stage A (selection, llm_in_sample only): purged, embargoed, blocked 5-fold CV over UTC days (nne.validity.blocked_kfold,
+  #     h_max = 24 h, 24 h embargo; early stopping and penalty / config choice on the 15 % of training days before the test
+  #     block, purged). Networks: seeds 0, 1, 2 averaged (probabilities). Every model of a comparison is fitted on identical rows
+  #     and folds. Statistic: per-UTC-day mean of the row score difference (candidate - reference), Newey-West t (lag 5),
+  #     one-sided. Config grids <= 4 per hypothesis, chosen by CV score; every config and seed set is a logged trial in
+  #     research/programs/fpt/trials.jsonl. Stage-A pass = the IUT p (max of the one-sided p vs the PREVIOUS STEP and vs the
+  #     LINEAR BENCHMARK, as stated per hypothesis) < 0.05 AND the deflated p (nne.validity.deflated_t, N = all FPT 'trial' rows
+  #     logged before the test) < 0.05.
+  #   The ladder. The design below is frozen now. Every step is run regardless of earlier outcomes. The PREVIOUS STEP for a
+  #     network step is the best (lowest stage-A TLS) model among the earlier steps that passed stage A, else GLM-L. The choice
+  #     uses stage-A numbers only, never the holdout.
+  #   Stage B (confirm, clean_holdout, read once per hypothesis that passed stage A): the chosen config and its references are
+  #     refitted on ALL llm_in_sample rows (same protocol, 3 seeds, inner purged block), frozen, and scored on clean_holdout
+  #     origins t >= 2026-07-01 with t + 24 h <= 2026-12-06 00:00 UTC with the same daily paired statistic. No holdout row is
+  #     ever used for training. The confirm p enters ONE LORD++ stream for the program (q = 0.05, W0 = q/2,
+  #     nne.validity.FDRStream at data/research/fpt/sealed/fdr_stream.jsonl) in registration order H-FPT-1, 2, ...; a hypothesis
+  #     that fails stage A enters with p = 1 and its holdout is not read. No other clean_holdout query is made by FPT (no
+  #     Thresholdout needed: the ladder is chosen in-sample).
+  #   Verdicts. llm_in_sample: 'supports' iff stage A passes after Holm across the family's stage-A p-values; 'contradicts' iff
+  #     the opposite one-sided test vs the previous step passes at 5 % (Holm); else 'inconclusive'. clean_holdout: 'supports' iff
+  #     LORD++ rejects AND the Holm-adjusted confirm p (within family) < 0.05 AND the in-sample estimate is on the registered
+  #     side; 'contradicts' iff the opposite one-sided test passes at 5 % (Holm); else 'inconclusive'. Families: fpt_base (1-3),
+  #     fpt_net (4-6), fpt_dir (7-8), fpt_lvl (9-10), fpt_arch (11-12), fpt_mi (13), fpt_jepa (14), fpt_dec (15).
+  #   Forward gate (desk use). A clean_holdout 'supports' freezes the stage-B model; it is scored forward from the day after
+  #     stage B for 60 days (claims at 1h / 4h only) or 90 days (claims involving 24 h) against the frozen references, one-sided
+  #     NW p < 0.05 (IUT where stated), recorded as segment 'forward'. Only then may it be proposed to the desk, as a scale /
+  #     touch-probability tool; direction claims (H-FPT-7/8) and the bracket rule (H-FPT-15) stay paper-only until their own
+  #     forward record.
+
+  H-FPT-1:
+    title: "S0: the Student-t variance-mixture reflection baseline beats the Gaussian reflection baseline in touch log score"
+    statement: "ANALYTIC-T (2 sf_t(k / c_h, nu_h), B0's window t fitted on training rows) has lower TLS than ANALYTIC-N (2(1 - Phi(k))) over the 30 touch targets."
+    rationale: "Window returns are fat-tailed (NNX fits nu ~ 3-5 at 1h); with a variance mixture the reflection principle survives, so far barriers should be touched more and near barriers less than the Gaussian formula says. The desk sigma may also be biased in level, which the fitted scale c absorbs. Analytic baselines must be explicit before the network is compared with them (RESEARCH_PROTOCOL section 3)."
+    test: "Stage A: purged 5-fold CV, (nu_h, c_h) refitted per fold; daily paired TLS difference (T - N), NW lag 5, one-sided (< 0). No IUT (single comparison). Stage B: fitted on all in-sample rows, scored once on clean_holdout."
+    success: "Per the FPT validity header (stage A + deflation, LORD++ and Holm in fpt_base, forward 90 days)."
+    prior: 0.75
+    family: fpt_base
+    status: proposed
+
+  H-FPT-2:
+    title: "S1: a regularised logistic GLM on the NNX inputs (offset = analytic t) beats the analytic t in touch log score"
+    statement: "GLM-L has lower TLS than ANALYTIC-T."
+    rationale: "The analytic baseline gives one probability per (k, h) for every row. Anything predictable about the coming range beyond the desk sigma -- vol clustering the sigma under-reacts to, recent jumps, intraday seasonality inside the window, funding / OI states, market-wide vol -- is linear-first territory. NNX-Q's scale gain over B0 (1-2 % QS) and LinQ's in-sample tie with NNX-Q make a linear gain likely."
+    test: "Stage A: purged 5-fold CV; daily paired TLS difference (GLM-L - ANALYTIC-T), NW lag 5, one-sided (< 0). Secondary: per-h differences, Brier, ECE, monotonicity violations of GLM-L. Stage B: frozen in-sample refit, one clean_holdout read."
+    success: "Per the FPT validity header (fpt_base; forward 90 days)."
+    prior: 0.85
+    family: fpt_base
+    status: proposed
+
+  H-FPT-3:
+    title: "S1b: the coherent linear hazard model (GLM-H) is non-inferior to the per-target GLM (margin +0.25 % TLS)"
+    statement: "GLM-H (time-changed Brownian motion with t mixture, log interval variances linear in the inputs, per side; monotone in k and h and consistent across nested windows by construction) has TLS < 1.0025 x GLM-L TLS."
+    rationale: "Coherence (P(touch) monotone in distance and time; the 15m / 1h / 4h / 24h windows as partial sums of one set of interval hazards) is the user's requirement for the network head. If the linear coherent model costs nothing against 30 free logistic fits, the constraint is safe to impose on the network too. It may cost something: GLM-H cannot bend the k-profile per row beyond a scale and side effect."
+    test: "Daily paired difference (GLM-H - 1.0025 x GLM-L), NW lag 5, one-sided (< 0) = non-inferiority at 0.25 %. Stage A purged 5-fold CV; stage B frozen in-sample refit. Reported: GLM-L's monotonicity violation rate (GLM-H's is 0 by construction)."
+    success: "Per the FPT validity header with the IUT replaced by the single non-inferiority p; 'contradicts' iff GLM-H is worse than GLM-L by more than 0.25 % at one-sided 5 %."
+    prior: 0.5
+    family: fpt_base
+    status: proposed
+
+  H-FPT-4:
+    title: "S2: a pruned NNX-Q trunk with a monotone hazard head, trained multi-target with the quantile head, beats the previous step and GLM-L"
+    statement: "NNX-Q's MLP trunk (64-32 or 128-64) pruned by iterative magnitude pruning with rewinding to >= 80 % sparsity (H-NNE-2's schedule: 30 % of surviving hidden weights per round, rewind to step 200, the sparsest round within 0.1 % of dense on the inner block), with (i) the monotone hazard head (fpt.hazard; both sides, intervals 1,2,4,8,12,24 h) and (ii) NNX's 7-quantile head at 1/4/24 h as an auxiliary target set (multi-token / multi-target prediction: one trunk, several horizons and barriers), has lower TLS than the previous step AND GLM-L."
+    rationale: "Multi-target training regularises a shared representation (Gloeckle et al. 2024 multi-token prediction; DeepSeek-V3 MTP): the quantile targets carry scale information every touch target needs. Pruning keeps the network small and readable at no measured cost (H-NNE-2). The hazard head makes every probability coherent. Prior is modest: NNX-Q beat LinQ only in the holdout, in-sample they tied, and most NNE architectures failed stage A."
+    test: "Grid (4 configs): trunk {64-32, 128-64} x hazard loss {interval-censored first-passage NLL on the 15 distinct barrier distances, Bernoulli loss on the 30 touch targets}; loss = hazard loss + 0.5 x pinball. Stage A: purged 5-fold CV, 3 seeds, IUT one-sided (< 0) vs the previous step and vs GLM-L on TLS. Stage B: frozen refit, one clean_holdout read."
+    success: "Per the FPT validity header (fpt_net; forward 90 days)."
+    prior: 0.3
+    family: fpt_net
+    status: proposed
+
+  H-FPT-5:
+    title: "S2 ablation: the quantile auxiliary targets lower the touch log score of the S2 network"
+    statement: "The S2 configuration chosen in H-FPT-4 has lower TLS than the identical network, pruning schedule and seeds trained on the hazard loss alone."
+    rationale: "Isolates the multi-target claim. Auxiliary targets help when they share structure with the main task and the main labels are noisy; touch labels are binary and highly overlapping, the quantiles are continuous."
+    test: "Stage A: purged 5-fold CV, 3 seeds, daily paired TLS difference (with aux - without), NW lag 5, one-sided (< 0); single comparison. Stage B as usual."
+    success: "Per the FPT validity header (fpt_net)."
+    prior: 0.3
+    family: fpt_net
+    status: proposed
+
+  H-FPT-6:
+    title: "S2 ablation: the monotone hazard head is non-inferior to an unconstrained per-target sigmoid head (margin +0.1 % TLS)"
+    statement: "On the S2 trunk, the monotone hazard head has TLS < 1.001 x the TLS of an unconstrained head (30 independent sigmoids on the same trunk, same training budget)."
+    rationale: "Coherence by construction should cost nothing if the true touch surface is monotone (it is, for continuous paths); the unconstrained head will produce crossing probabilities on some rows. Reported: its violation rate."
+    test: "Daily paired (monotone - 1.001 x unconstrained), NW lag 5, one-sided (< 0). Stage A purged 5-fold CV, 3 seeds; stage B as usual."
+    success: "Per the FPT validity header with the single non-inferiority p; 'contradicts' iff the monotone head is worse by more than 0.1 % at one-sided 5 %."
+    prior: 0.6
+    family: fpt_net
+    status: proposed
+
+  H-FPT-7:
+    title: "S3: a drift head adds first-passage ORDER skill beyond the symmetric model (P(up first) != P(down first))"
+    statement: "The previous-step network plus a drift output mu(x), with P(up first | exit) = sigmoid(2 mu~ k) for the symmetric pair +-k sig_h (mu~ = drift in sig_h units per window) and the exit probability from the hazard head, has lower FPS than the symmetric previous step AND than a linear drift GLM (logistic of up-first among exits with linear predictor k x (x' w))."
+    rationale: "The user's 'w % that it reaches A first' is a direction claim in disguise: for a driftless path it is exactly 1/2 whatever the volatility. NNX found no direction skill at any horizon (Brier skill within +-0.007, AUC 0.51-0.54) and IX found reversal, not continuation, at 5m-4h, so the prior is low. The form sigmoid(2 mu d / sigma^2) is the exact BM-with-drift result, so the head stays interpretable."
+    test: "FPS over k in {1,1.5,2,3}, h in {4,24} on the hourly tier (same-bar-ambiguous rows excluded; sensitivity with the OHLC convention, no verdict). Stage A: purged 5-fold CV, 3 seeds, IUT one-sided (< 0) vs the symmetric previous step and vs the linear drift GLM. Stage B as usual."
+    success: "Per the FPT validity header (fpt_dir; paper-only until its own forward record)."
+    prior: 0.08
+    family: fpt_dir
+    status: proposed
+
+  H-FPT-8:
+    title: "S3 check: after liquidation states (v0 cell R9) the up-first share among exits exceeds 1/2 at 4h / 24h"
+    statement: "Over origins whose last bar is in v0 cell R9, the share of up-first among unambiguous exits of the symmetric pairs k in {1, 1.5, 2}, h in {4, 24}, pooled, exceeds 0.5."
+    rationale: "NNX's unit (0,13) lifts the R9 median by 0.03 / 0.05 / 0.09 sd at 1h / 4h / 24h (H-NNX-19 supports): a post-liquidation rebound. For a drift of 0.05-0.09 window sd the BM-with-drift result gives an up-first share of about 0.52-0.55 at k = 1-2. A model-free frequency check of that unit's story; R9 is rare (about 1-3 % of hours), so power is limited."
+    test: "Per UTC day with R9 origins: (up-first - down-first) / exits over the pooled (k, h, symbol) cells; NW lag 5 one-sided (> 0) on the daily series. Stage A = the in-sample frequency test (no fitting); stage B = the same statistic on clean_holdout, read once."
+    success: "Per the FPT validity header (fpt_dir; stage A = the in-sample test at 5 % after Holm in fpt_dir)."
+    prior: 0.3
+    family: fpt_dir
+    status: proposed
+
+  H-FPT-9:
+    title: "S4: a set model over candidate structural levels predicts touches beyond distance (magnet model beats distance-only)"
+    statement: "A DeepSets / single-head attention block over the ten candidate levels (per-level inputs: type one-hot, signed distance in sig_1 units, pivot age, round-major flag, distances to the other levels) whose output multiplies each level's hazard (exp(g), g zero-initialised) on the previous-step network has lower LLS than (i) the previous step evaluated at each level's distance (the row-conditional distance-only model) AND (ii) a linear level model (logistic with the distance-only logit as offset plus type dummies, log age and the round-major flag)."
+    rationale: "Magnetism = touch probability BEYOND distance. Osler (2003, J. Finance 58) finds stop-loss orders cluster just beyond round numbers and take-profits at them (trends accelerate through, reverse at); prior-day extremes and swing points are where resting liquidity and stops sit. In crypto these effects are traded heavily, which can both create and arbitrage them away. Prior low-moderate."
+    test: "LLS over eligible (level, h in {4, 24}) labels. Stage A: purged 5-fold CV, 3 seeds, IUT one-sided (< 0) vs (i) and (ii). Stage B as usual."
+    success: "Per the FPT validity header (fpt_lvl; forward 90 days)."
+    prior: 0.2
+    family: fpt_lvl
+    status: proposed
+
+  H-FPT-10:
+    title: "S4 linear: at least one structural level group has a touch rate different from its distance alone"
+    statement: "In a logistic regression of level touch (within 4 h and 24 h) with offset = logit of GLM-H's row-conditional touch probability at the level's distance, the coefficient of at least one of four groups -- round numbers, prior-day high / low, unbroken 1h pivots, unbroken 4h pivots -- differs from zero (medians excluded: they sit at the price)."
+    rationale: "The linear, interpretable version of H-FPT-9, with GLM-H as the distance model so that the vol-scaled barriers act as placebo levels at the same distances. Two-sided: resting take-profits and limit orders can repel (lower touch), stop clusters and liquidity hunts can attract (higher touch)."
+    test: "Day-clustered (NW lag 5 on daily score contributions) Wald z for each group coefficient, two-sided, Holm across the four groups; GLM-H and the regression fitted on training folds, coefficients averaged over the 5 folds for stage A; stage B refit in-sample, coefficients estimated once on clean_holdout labels with the frozen GLM-H offset."
+    success: "Supports iff some group passes Holm in both segments with the same sign; per the FPT validity header otherwise (fpt_lvl)."
+    prior: 0.45
+    family: fpt_lvl
+    status: proposed
+
+  H-FPT-11:
+    title: "S5: a fine-grained mixture of experts with a shared expert, routed by regime and vol state, beats the previous step and GLM-L"
+    statement: "Replace the trunk's last block with DeepSeekMoE-style experts: 1 always-on shared expert + 8 fine-grained routed experts (each 1/4 of the dense block's width), top-2 routing by a gate that sees ONLY the v0 cell one-hot, the v0 vol state, the desk sigma level and the weekend flag, with auxiliary-loss-free load balancing (DeepSeek-V3 per-expert bias update, rate 1e-3). Lower TLS than the previous step AND GLM-L."
+    rationale: "Regime through the gate rather than as inputs (RG-ResMoE arXiv 2608.12251); fine-grained experts with a shared expert avoid both expert collapse and redundant common knowledge (Dai et al. 2024 DeepSeekMoE; DeepSeek-V3 2024). NNE's regime MoE (H-NNE-7) is still running; the touch targets are more state-dependent than quantiles (vol clustering decides the k-profile). Prior low."
+    test: "Grid (2 configs): routed experts {8, 16} at width 1/4. Stage A: purged 5-fold CV, 3 seeds, IUT one-sided (< 0) vs the previous step and GLM-L; expert-load entropy reported. Stage B as usual."
+    success: "Per the FPT validity header (fpt_arch; forward 90 days)."
+    prior: 0.15
+    family: fpt_arch
+    status: proposed
+
+  H-FPT-12:
+    title: "S6: distilling an ensemble into a pruned student beats the same student trained on labels only (born-again) and GLM-L"
+    statement: "A student with the previous step's architecture at >= 80 % sparsity, trained on 0.5 x label loss + 0.5 x cross-entropy to the teacher's interval-hazard probabilities (teacher = mean of the previous step over 5 seeds, plus the S5 experts if S5 passed stage A), has lower TLS than the identical student trained on labels only AND than GLM-L."
+    rationale: "Soft targets carry the teacher's averaged uncertainty, which matters for heavily overlapping binary labels (Hinton, Vinyals & Dean 2015; Furlanello et al. 2018 born-again networks). Leakage guard: teachers are nested (for each outer fold the teacher is trained without that fold's rows and its purge zone)."
+    test: "Stage A: purged 5-fold CV with nested teachers, 3 student seeds, IUT one-sided (< 0) vs the label-only student and GLM-L. Reported (no verdict): student vs teacher gap. Stage B: teacher and student refitted on all in-sample rows, one holdout read."
+    success: "Per the FPT validity header (fpt_arch)."
+    prior: 0.3
+    family: fpt_arch
+    status: proposed
+
+  H-FPT-13:
+    title: "S7: a top-k sparse autoencoder on the FPT trunk finds selective features that causally move touch probabilities"
+    statement: "A top-k SAE (Gao et al. 2024) on the previous step's last hidden layer, dictionary 16 x the layer width, k = 16, trained on out-of-fold activations of all in-sample rows (decoder unit-norm, dead-feature resampling), meets all three: (a) held-out fraction of variance unexplained <= 0.10 with <= 20 % dead features; (b) >= 3 features whose activation detects one of {v0 vol high, v0 cell R9, jump in the last 24 h, |funding z| > 2, top-decile 24h OI build-up, TradFi weekend} with AUC at least 0.05 above the better of two controls (the same SAE on a random-init trunk of the same architecture, and PCA of the layer with k components); (c) for >= 2 of those features, zero-ablating the feature (decoding reconstruction + error term) moves P(touch, k = 1, h = 24) of the rows where it is active in the direction its probe predicts, with |effect| above the 95th percentile of 200 random-feature ablations."
+    rationale: "H-NN4 / H-NN9 failed with 64 / 128-entry L1 dictionaries on 16 / 64 units trained on a few thousand daily rows: too small a dictionary and too little data, and L1 shrinkage. Top-k SAEs fix the shrinkage and dead-latent problems (Gao et al. 2024, OpenAI), Anthropic's dictionary-learning work (Towards Monosemanticity 2023, Scaling Monosemanticity 2024) needs many more tokens than features; here 838k rows x 16 x width. The controls follow NNX's selectivity lesson (random networks decode vol from the inputs). Crosscoders between ladder steps are descriptive only."
+    test: "Stage A on llm_in_sample out-of-fold activations (criteria a-c). Stage B: the frozen SAE on clean_holdout activations of the stage-B model; (b) and (c) re-measured once, p = max of the one-sided p-values of the features that passed (c) in stage A (IUT)."
+    success: "Per the FPT validity header with stage A = all of (a)-(c); 'contradicts' iff (a) fails (no usable dictionary)."
+    prior: 0.25
+    family: fpt_mi
+    status: proposed
+
+  H-FPT-14:
+    title: "S8: a JEPA-style latent-prediction auxiliary task lowers the touch log score"
+    statement: "The previous step plus an auxiliary loss (weight 0.1): a predictor maps the trunk state and a horizon embedding to the latent of an EMA target encoder (momentum 0.996) of the next 24 hours of the 12 NNE sequence features, with VICReg variance / covariance terms, has lower TLS than the previous step AND GLM-L."
+    rationale: "Predicting an embedded context instead of the raw path is the user's 'later' direction (I-JEPA / V-JEPA, Meta). The future window lies inside the purged 24 h label span, so it never reaches a test block. The latent of the coming day's features is a richer auxiliary target than seven quantiles. NNE's market JEPA (H-NNE-10/11) is not yet evaluated, and stage-A results elsewhere were mostly negative, so the prior is low."
+    test: "Stage A: purged 5-fold CV, 3 seeds, IUT one-sided (< 0) vs the previous step and GLM-L; latent effective rank logged (rank < 4 = collapse = failed trial). Stage B as usual."
+    success: "Per the FPT validity header (fpt_jepa; forward 90 days)."
+    prior: 0.1
+    family: fpt_jepa
+    status: proposed
+
+  H-FPT-15:
+    title: "S9 (paper only): brackets chosen by the network's first-passage probabilities earn positive net R, beyond the analytic baseline"
+    statement: "Each hour, for each symbol where sig_24 x E|z_24| >= 3 x the IX round-trip cost (taker 2 x 5.5 bp + half spread + impact at $400 from the IX slippage function), choose side and bracket (TP at +a sig_24, SL at -b sig_24, a, b in {0.5,1,1.5,2,3}, exit at the 24 h close otherwise) maximising the best model's EV = p_TP a - p_SL b + p_neither E[r_24 | neither] / sig_24 - cost, minus the selection shrinkage sqrt(2 ln 50) x se(EV); trade iff the shrunk EV > 0. Mean realised net R per trade > 0, and > the analytic baseline's (which, being driftless and symmetric, never trades: EV = -cost)."
+    rationale: "The decision use the user described. With no drift, P(TP first) = b / (a + b) and EV = -cost for every bracket (ARCHITECTURE 3.11): brackets create edge only through direction or level structure, which H-FPT-7..10 test. Costs are large relative to 1-4 h ranges in alts (IX). Prior very low; it is the honest end of the ladder."
+    test: "Paper simulation on the best stage-A model's out-of-fold probabilities (stage A) and the stage-B model's holdout probabilities (stage B): exits at the first touch on the hourly tier (same-bar TP and SL = SL, worst case), stops filled at the barrier + the IX thin-state slippage, R per trade in units of b sig_24. Statistic: daily mean net R, NW lag 5, one-sided (> 0); also the slope of realised R on predicted EV (> 0, reported)."
+    success: "Per the FPT validity header (fpt_dec); never live without its own forward record and the desk's approval."
+    prior: 0.05
+    family: fpt_dec
+    status: proposed
