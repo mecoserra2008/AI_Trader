@@ -8884,3 +8884,74 @@ hypotheses:
     prior: 0.35
     family: SRZ_fwd
     status: proposed
+
+
+  # ---------------------------------------------------------------- block PORT (portfolio audit, 2026-12-07)
+  # The user (2026-12-07): are we heading toward a book with high risk-adjusted returns whose edge makes sense, built
+  # from complementary, decorrelated strategies with small positive returns? This block tests the portfolio claim on
+  # the strategies we already have. Registered before any PORT stream was built or any statistic computed (diary
+  # "PORT design registered before results"). Code: src/ai_trader/research/port_study.py. No new strategy is invented.
+  # Shared definitions:
+  #   as_of        2026-12-07T00:00Z (lake read_asof); complete UTC dates only. Common grid 2021-06-01 .. the last date
+  #                present in every candidate stream.
+  #   streams      (a) STRESS trade layer (stress.run_unit, base params, base execution) for every stress unit on
+  #                universe L (23 perps): the 12 bar strategies, geo_struct / geo_pivot_bo / geo_flag_bo, zoo_ensemble
+  #                (= spec A, zoo_ew), the legacy trend_4h bracket, shock_desk, hs2_fade_blackout, hrb2, setup_c_proxy
+  #                (BTC/ETH), plus spec B (trend_spec.walk, Spec tsmom_30d). 1 R per trade, R = stress.r_net (live
+  #                costs: peg 2.0 + 1.3 bp / taker 5.5 + 2.0 bp, funding paid). Trades marked to market at each 00:00
+  #                UTC 1h close: daily R increments per trade sum exactly to r_net (costs and funding booked on the exit
+  #                day; trades open at as_of marked to the last close). A stream's daily return = sum over symbols.
+  #                (b) funding carry (H-C1 rules: Monday rebalance, EW over symbols with trailing-7d mean funding > 0,
+  #                10 bp per leg per unit turnover, spot hedge assumed perfect) re-dated to settlement days.
+  #                (c) XS-MOM (TF retest book "xs": 4h cross-sectional momentum, point-in-time universe, clean costs +
+  #                funding; data/research/tf/out/books.parquet). (d) IX quality short D10 vs EW (2024-01 onward:
+  #                descriptive only, too short for the tests).
+  #   vol-std      z_i,t = r_i,t / s_i,t, s_i,t = sd of r_i over t-90..t-1 (>= 60 obs), floored at 0.1 x its expanding
+  #                median; days before s exists are dropped for that stream.
+  #   candidates C streams with a deterministic rule and >= 2 years of llm_in_sample history, EXCLUDING data-generated
+  #                units (shock_regime, shock_desk, hs2_fade_blackout, hrb2: designed after seeing holdout evidence),
+  #                the BTC-only flow units, the IX stream (history) and carry (its measured vol omits basis risk, so
+  #                vol-standardising would overweight it; carry is reported as a sensitivity only).
+  #   selection S  members of C whose llm_in_sample mean of z is > 0 (selection uses the in-sample segment only).
+  #   mix M        equal-risk: M_t = mean over members of S of z_i,t (equal weights on vol-standardised streams).
+  #   spec A       z of the zoo_ensemble stream.
+  #   Sharpe       mean / sd of the daily series x sqrt(365).
+  #   stress days  dates whose BTC close-to-close (00:00 UTC) log return is in the bottom decile within the segment.
+  #   inference    circular block bootstrap over dates, block 20 days, 5000 draws, one-sided p in the registered
+  #                direction; Holm over H-PORT-1..3 within each segment.
+  #   trials       DSR uses N = 1000 (order of magnitude of strategy configurations evaluated on this data across the
+  #                registry: STRESS units x perturbations, WS16 111, BOS 720, IX 240, TF ~110, PX ~50) and V[SR] = the
+  #                cross-sectional variance of the daily Sharpe ratios of the members of C in-sample; N = 100 and
+  #                10,000 reported as sensitivity.
+  #   holdout      clean_holdout read once, in the same run as the in-sample numbers, no variant selection on it.
+  #   verdicts     supports = registered statistic passes in llm_in_sample AND in clean_holdout keeps its sign with
+  #                one-sided p < 0.05; contradicts = in-sample point estimate on the wrong side (or, in the holdout,
+  #                on the wrong side); else inconclusive. The in-sample row of H-PORT-1 is biased upward by the
+  #                in-sample selection of S (reported, not corrected).
+  H-PORT-1:
+    title: "The equal-risk mix of the in-sample-positive streams has a higher Sharpe than spec A alone"
+    statement: "Sharpe(M) - Sharpe(spec A) > 0, with M and spec A as defined in the PORT block header."
+    rationale: "Diversification across strategies with small positive edges should raise risk-adjusted return if their correlation is low. H-PD1 found the equal-weight book is ~1.2-2.5 effective bets (one trend exposure), which argues against."
+    test: "Paired difference of annualised Sharpe on the common date grid; circular block bootstrap (20-day blocks, 5000 draws) of the difference; one-sided p for > 0. Also reported: the leave-one-out Sharpe change of each member, with and without carry."
+    success: "Supports iff the difference is > 0 with one-sided p < 0.05 in llm_in_sample and in clean_holdout; contradicts iff the point difference is <= 0 in-sample; else inconclusive."
+    prior: 0.25
+    family: PORT
+    status: proposed
+  H-PORT-2:
+    title: "The selected streams are decorrelated, also in stress"
+    statement: "The mean pairwise Pearson correlation of the vol-standardised streams in S is < 0.30 over all dates, and < 0.50 on stress days."
+    rationale: "Alpha from a multi-strategy book needs low correlation; crypto strategies share one market and one trend factor, and correlations rise in sell-offs."
+    test: "Mean of the off-diagonal Pearson correlations; one-sided upper 95% bound from the circular block bootstrap (all dates: 20-day blocks; stress days: resample stress dates in blocks of 3 consecutive stress dates); Spearman, per-v0-cell (BTC start-of-day cell) and ENB reported descriptively."
+    success: "Supports iff the upper bound is < 0.30 (all dates) and < 0.50 (stress days) in llm_in_sample and in clean_holdout; contradicts iff an in-sample point estimate is above its threshold; else inconclusive."
+    prior: 0.35
+    family: PORT
+    status: proposed
+  H-PORT-3:
+    title: "The equal-risk mix earns a positive risk-adjusted return that survives deflation"
+    statement: "M's in-sample deflated Sharpe ratio (N = 1000) is > 0.95, and M's clean_holdout mean daily return is > 0."
+    rationale: "A diversified book is only worth running if its net return is positive after accounting for how many strategies were tried to find its members."
+    test: "In-sample: trend_spec.deflated_sharpe on M with N = 1000 and V[SR] from C. Holdout: circular block bootstrap of the mean (20-day blocks, 5000 draws), one-sided p for > 0."
+    success: "Supports iff DSR > 0.95 in-sample and holdout one-sided p < 0.05; contradicts iff in-sample Sharpe(M) <= 0 or the holdout mean <= 0; else inconclusive."
+    prior: 0.10
+    family: PORT
+    status: proposed
