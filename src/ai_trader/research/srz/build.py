@@ -41,14 +41,15 @@ def sub(name: str):
     return p
 
 
-def lake_1h(sym: str, end, start=None, lake=None) -> pl.DataFrame:
-    """Bybit last 1h bars (OHLCV) with start <= event_ts < end, deduplicated; raises on any bar at/after end."""
+def lake_1h(sym: str, end, start=None, lake=None, known_by=None) -> pl.DataFrame:
+    """Bybit last 1h bars (OHLCV) with start <= event_ts < end, deduplicated; raises on any bar at/after end. Rows known by
+    `known_by` (default end + 10 min; forward streams pass their as_of so nothing known later is read)."""
     from ai_trader.storage.lake import Lake
 
     if lake is None:
         lake = Lake()
         lake.con.execute("SET memory_limit = '350MB'")
-    df = lake.read_asof("bars", end + timedelta(minutes=10), symbols=[sym], start=start, end=end,
+    df = lake.read_asof("bars", known_by or end + timedelta(minutes=10), symbols=[sym], start=start, end=end,
                         filters={"venue": "bybit", "price_type": "last", "freq": "1h"},
                         columns=["event_ts", "open", "high", "low", "close", "volume"])
     if not df.height:

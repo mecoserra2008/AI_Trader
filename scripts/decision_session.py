@@ -31,6 +31,17 @@ def _pairs(xs: list[str] | None, flag: str) -> list[tuple[str, str]]:
     return out
 
 
+def _bias_shadow(session_dir: Path) -> None:
+    """BIAS stage 2: the shadow graded bias gate (research.bias_shadow) reads the finished session and writes only under
+    data/research/biases/shadow/. Read-only for the session; a failure is reported on stderr and never breaks it."""
+    try:
+        from ai_trader.research.bias_shadow import hook
+
+        hook(session_dir)
+    except Exception as e:  # noqa: BLE001
+        print(f"bias shadow skipped: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -53,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
             out = prepare(utc(a.as_of) if a.as_of else None, symbols=a.symbols, pipeline_test=a.pipeline_test)
             print((out / "PACKET.md").read_text(encoding="utf-8"))
             print(f"-> {out}")
+            _bias_shadow(out)
         elif a.cmd == "decide":
             if a.file:
                 doc, raw = load_decisions(a.file)

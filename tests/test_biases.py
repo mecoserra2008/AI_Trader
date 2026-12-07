@@ -208,3 +208,25 @@ def test_wkd_variance_ratio():
     assert W.variance_ratio(np.array([1.0, -1.0, 1.0, -1.0])) == 0.0
     assert W.variance_ratio(np.array([1.0, 1.0, 1.0, 1.0])) == pytest.approx(4.0)
     assert W.holm({"a": 0.01, "b": 0.04, "c": 0.5}) == {"a": 0.03, "b": 0.08, "c": 0.5}
+
+
+# ---------------------------------------------------------------------- BIAS stage 2: forward streams reach linked rules
+def test_forward_items_reach_linked_rules_with_the_link_sign():
+    tg = B.build_targets([_rule("R-PX-90", kind="avoid", ev=("H-X1",))], {"H-W3": {"prior": 0.5}}, ["H-W3"])
+    st = {"as_of": T0.isoformat(), "source": "wkd_forward",
+          "tests": [{"hypothesis": "H-W3", "criterion": "D + 0.10 > 0 (x)", "t": 2.0, "n": 13, "need": 13}]}
+    links = {"R-PX-90": [{"h": "H-W3", "sign": -1}]}
+    its = {i.target: i for i in B.forward_items(st, tg, T0 + timedelta(days=1), links)}
+    assert its["H-W3"].z == pytest.approx(2.0) and its["R-PX-90"].z == pytest.approx(-2.0) and its["R-PX-90"].w == pytest.approx(B.FWD_W)
+    assert "R-PX-90" not in {i.target for i in B.forward_items(st, tg, T0 + timedelta(days=1))}     # without links: as before
+    assert B.forward_items(st, tg, T0 - timedelta(days=1), links) == []                             # status from the future: ignored
+
+
+def test_stream_status_is_point_in_time(tmp_path):
+    p = tmp_path / "data" / "research" / "srz" / "forward" / "status_history.jsonl"
+    p.parent.mkdir(parents=True)
+    p.write_text("".join(json.dumps({"as_of": (T0 + timedelta(hours=h)).isoformat(), "source": "srz.runner", "tests": [], "h": h}) + "\n"
+                         for h in (0, 5, 10)), encoding="utf-8")
+    assert B.status_at(p, T0 - timedelta(hours=1)) is None
+    assert B.status_at(p, T0 + timedelta(hours=7))["h"] == 5
+    assert [s["h"] for s in B.stream_statuses(T0 + timedelta(hours=11), tmp_path)] == [10]

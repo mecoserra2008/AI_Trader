@@ -30,6 +30,11 @@ start live_gates   '.venv/Scripts/python.exe scripts/live_gates.py --loop >> log
 # 2 days of flow_bars from the trade archive, the 08:00 Deribit surface (deribit_svi). 08:20 UTC daily, wall-clock
 # polling every 60 s (suspend-safe), through the governor; atx runs from bin/atx-ops.exe (a copy, like the others).
 start daily_ops 'while true; do now=$(date -u +%s); next=$(( now/86400*86400 + 30000 )); if [ $now -ge $next ]; then next=$(( next + 86400 )); fi; while [ $(date -u +%s) -lt $next ]; do sleep 60; done; echo "### $(date -u +%FT%TZ)" >> logs/daily_ops.log; PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe scripts/ops/governor.py run --mb 2500 --slots heavy --name daily_ops -- .venv/Scripts/python.exe -m ai_trader.storage.daily >> logs/daily_ops.log 2>&1; echo "### exit $?" >> logs/daily_ops.log; done'
+# BIAS stage 2 hourly ledger loop (scripts/ops/biases_hourly.py): ledger update -> SRZ forward pass (flow_1m hold / break) ->
+# shadow graded-gate backfill + forward scoring -> WKD forward (daily) -> research/live/BIASES.md. hh:05 UTC, wall-clock polling
+# every 45 s (suspend-safe: after a sleep it runs once, not once per missed hour), through the governor. Research only: never
+# touches the gate, sessions, the paper book, orders or limits.
+start biases    'while true; do now=$(date -u +%s); next=$(( now/3600*3600 + 300 )); if [ $now -ge $next ]; then next=$(( next + 3600 )); fi; while [ $(date -u +%s) -lt $next ]; do sleep 45; done; L=logs/biases_$(date -u +%Y%m%d).log; echo "### $(date -u +%FT%TZ)" >> $L; PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe scripts/ops/governor.py run --mb 1200 --slots light --threads 2 --name biases -- .venv/Scripts/python.exe scripts/ops/biases_hourly.py >> $L 2>&1; echo "### exit $?" >> $L; done'
 # XT cross-venue recorders (agent XT, 2026-11-28; data only: public Bybit websocket + read-only cTrader MCP get_spot_prices,
 # 20 req/s round robin). Registered forward sample 2026-11-29..12-12 (H-XT-1..8); the loops end 2026-12-14 01:00 UTC.
 start xt_bybit   'while [ $(date -u +%s) -lt 1797638400 ]; do .venv/Scripts/python.exe scripts/xt_bybit_l1.py --until 2026-12-19T00:00:00Z --trades-skip BTCUSDT ETHUSDT >/dev/null 2>>logs/xt_bybit_l1.err; sleep 10; done'

@@ -9,6 +9,8 @@ plus a direction, in place of a binary active / retired flag.
     uv run python -m ai_trader.research.biases update [--as-of ISO] [--no-vetoes]   # idempotent, point in time
     uv run python -m ai_trader.research.biases show [-n 20]                         # strongest / weakest / drifting
     uv run python -m ai_trader.research.biases prompt                               # graded biases for a decision session
+    uv run python -m ai_trader.research.biases shadow-report                        # shadow graded gate vs the veto (bias_shadow)
+    uv run python -m ai_trader.research.biases shadow [--recompute] [--since ISO]   # backfill shadow files + forward scoring
 
 Model (one track on a z scale, one outcome track in R)
 -----------------------------------------------------
@@ -33,6 +35,9 @@ Model (one track on a z scale, one outcome track in R)
               an inconclusive row counts +0.5 for the rule (the edge was again not found).
   - forward   data/research/forward_tests/status.json (interim forward statistics), if its as_of <= ledger as_of: one
               item per hypothesis, z = t oriented by the registered criterion (> 0 / < 0), weight 0.5 x min(1, n / need).
+              BIAS stage 2 (2026-12-07): the same for the forward streams' status_history.jsonl (newest line <= as_of):
+              research.srz.runner (H-SRZ-1..4) and research.wkd_forward (H-WKD-3); these items also reach the rules linked in
+              research/bias_links.yaml, with the link's sign.
   - outcomes  forward counterfactuals of candidates the gate BLOCKED in decision sessions (data/sessions/*/candidates.json,
               session as_of <= ledger as_of): entry at the candidate's price, its stop, exit at the stop or after 24 h on
               Bybit 1h bars read point in time, net of 10.8 bp round trip; R per event. Per UTC day, mean R with an
@@ -321,14 +326,25 @@ def result_items(rows: list[dict[str, Any]], targets: dict[str, Target], links: 
     return out
 
 
-def forward_items(status: dict[str, Any] | None, targets: dict[str, Target], as_of: datetime) -> list[Item]:
+def forward_items(status: dict[str, Any] | None, targets: dict[str, Target], as_of: datetime,
+                  links: dict[str, list[dict[str, Any]]] | None = None) -> list[Item]:
+    """One item per (forward test, target): the hypothesis' own target and every rule citing it (+1), plus the rules linked
+    to it in research/bias_links.yaml with the link's sign (BIAS stage 2: SRZ and WKD forward streams reach R-PX-4,
+    R-GEO-2 and R-PX-9 this way)."""
     if not status or "as_of" not in status or _ts(status["as_of"]) > as_of:
         return []
     ts = _ts(status["as_of"])
-    by_h: dict[str, list[str]] = {}
+    by_h: dict[str, list[tuple[str, float]]] = {}
     for t in targets.values():
         for h in t.links:
-            by_h.setdefault(h, []).append(t.id)
+            by_h.setdefault(h, []).append((t.id, 1.0))
+    for rid, ls in (links or {}).items():
+        if rid not in targets:
+            continue
+        for lk in ls or []:
+            h = lk.get("h")
+            if h and all(tid != rid for tid, _ in by_h.get(h, [])):
+                by_h.setdefault(h, []).append((rid, float(lk.get("sign", 1.0))))
     out: list[Item] = []
     for t in status.get("tests", []):
         h, tv, sgn = t.get("hypothesis"), _num(t.get("t")), criterion_sign(t.get("criterion", ""))
@@ -339,9 +355,34 @@ def forward_items(status: dict[str, Any] | None, targets: dict[str, Target], as_
         if w <= 0:
             continue
         z = max(-Z_CAP, min(Z_CAP, sgn * tv))
-        for tid in by_h[h]:
-            out.append(Item(tid, ts, z, w, "forward", ref=f"{h}:interim n {int(n)}/{int(need)}"))
+        src = status.get("source", "forward_tests")
+        for tid, sg in by_h[h]:
+            out.append(Item(tid, ts, sg * z, w, "forward", ref=f"{h}:{src} interim n {int(n)}/{int(need)}",
+                            note="" if sg > 0 else f"link sign {sg:+.0f}"))
     return out
+
+
+STREAMS = (("data", "research", "srz", "forward", "status_history.jsonl"),   # research.srz.runner (H-SRZ-1..4)
+           ("data", "research", "wkd", "forward", "status_history.jsonl"))   # research.wkd_forward (H-WKD-3)
+
+
+def status_at(path: Path, as_of: datetime) -> dict[str, Any] | None:
+    """The newest line of a forward stream's status_history.jsonl with as_of <= as_of (point in time)."""
+    if not path.exists():
+        return None
+    best = None
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        if not ln.strip():
+            continue
+        r = json.loads(ln)
+        if _ts(r["as_of"]) <= as_of and (best is None or _ts(r["as_of"]) > _ts(best["as_of"])):
+            best = r
+    return best
+
+
+def stream_statuses(as_of: datetime, base: Path | None = None) -> list[dict[str, Any]]:
+    R = base or root()
+    return [st for parts in STREAMS if (st := status_at(R.joinpath(*parts), as_of))]
 
 
 # ---------------------------------------------------------------------- blocked-candidate counterfactuals
@@ -540,8 +581,12 @@ def update(as_of: datetime | None = None, *, vetoes: bool = True, write: bool = 
     links = load_links()
     st_path = R / "data" / "research" / "forward_tests" / "status.json"
     status = json.loads(st_path.read_text(encoding="utf-8")) if st_path.exists() else None
-    targets = build_targets(rules_at(as_of), registry(), tracked_hypotheses(status, links, load_track()))
+    streams = stream_statuses(as_of, R)
+    all_tests = {"tests": [t for st in [status, *streams] if st for t in st.get("tests", [])]}
+    targets = build_targets(rules_at(as_of), registry(), tracked_hypotheses(all_tests, links, load_track()))
     items = result_items(results(), targets, links, as_of, load_orient()) + forward_items(status, targets, as_of)
+    for st in streams:
+        items += forward_items(st, targets, as_of, links)
     scored: list[dict[str, Any]] = []
     outcomes: dict[str, dict[str, Any]] = {}
     ref_items = list(items)
@@ -563,7 +608,7 @@ def update(as_of: datetime | None = None, *, vetoes: bool = True, write: bool = 
     for tid, o in outcomes.items():
         res[tid]["outcome"] = o
     state = {"version": VERSION, "as_of": as_of.isoformat(), "params": _params(), "n_targets": len(res), "n_items": len(items),
-             "n_scored_vetoes": len(scored), "targets": res}
+             "n_scored_vetoes": len(scored), "streams": {st.get("source", "?"): st["as_of"] for st in streams}, "targets": res}
     if write:
         _write(state, scored)
     return state
@@ -694,6 +739,10 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("show")
     s.add_argument("-n", type=int, default=15)
     sub.add_parser("prompt")
+    sub.add_parser("shadow-report")
+    sh = sub.add_parser("shadow")
+    sh.add_argument("--recompute", action="store_true", help="sessions older than the first ledger row: recompute the ledger at their as_of")
+    sh.add_argument("--since", default=None)
     a = ap.parse_args(argv)
     if a.cmd == "update":
         st = update(_ts(a.as_of) if a.as_of else None, vetoes=not a.no_vetoes)
@@ -706,6 +755,18 @@ def main(argv: list[str] | None = None) -> None:
         for k, v in T[: a.n] + [("...", None)] + T[-a.n:]:
             flags = ("DRIFT " if v and v["drift"] else "") + ("STALE" if v and v["stale"] else "")
             print(k if v is None else f"{k:12s} P {v['p_claim']:.2f} mu {v['mu']:+.2f} n_eff {v['n_eff']:.1f} {flags}")
+    elif a.cmd == "shadow-report":
+        from ai_trader.research.bias_shadow import report_lines
+
+        print(chr(10).join(report_lines()))
+    elif a.cmd == "shadow":
+        from ai_trader.core.time import now
+        from ai_trader.research.bias_shadow import backfill, score
+
+        t = now()
+        done = backfill(t, recompute=a.recompute, since=_ts(a.since) if a.since else None)
+        sc = score(t)
+        print(f"shadow: {len(done)} sessions backfilled, {len(sc)} candidates scored")
     else:
         print(for_prompt())
 

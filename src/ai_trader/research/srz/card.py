@@ -100,7 +100,7 @@ def _bars(sym: str, as_of: datetime, days: int = 210, lake=None) -> pl.DataFrame
 
     # bars whose close <= as_of: event_ts < floor(as_of to the hour) (the forming bar is excluded)
     end = as_of.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
-    return lake_1h(sym, end, end - timedelta(days=days), lake)
+    return lake_1h(sym, end, end - timedelta(days=days), lake, known_by=min(as_of.astimezone(UTC), end + timedelta(minutes=10)))
 
 
 def _desk_sigma_and_vol(sym: str, as_of: datetime, lake=None) -> tuple[float | None, float | None, str | None]:
