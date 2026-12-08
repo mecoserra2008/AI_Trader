@@ -9419,6 +9419,108 @@ hypotheses:
     family: fpt_s3
     status: proposed
 
+  # ---- CARRY-F (registered 2026-12-08 BEFORE any hedged-carry book, forecast or stream was computed; agent CARRY) ----
+  # The user (2026-12-08): "Carry de funding com hedge spot real - vamos a isso." Research + a forward PAPER runner only:
+  # live trading is unchanged (USDT perps only, 2 USD worst case per trade, 10 USD/day, 3 open; no spot leg live).
+  # Known before registration (not evidence for anything below): H-C1 supports in both segments in the sign-only era with a
+  # PERFECT spot hedge (no basis P&L, no spot fees, 10 bp per leg); by year it decayed (2021 +57 %/yr -> 2025 +0.5 % ->
+  # 2026 H1 -4.8 %); PORT (research/reports/port_audit_2026-12-07.md): daily Sharpe 4.6 IS funding-only, HO -0.07 (152 d),
+  # corr 0.02-0.09 with the other streams; H-C1b (always-on, 30-day scaled) registered, no runner. A live snapshot of Bybit
+  # spot / perp tickers (2026-12-08 ~14 UTC) was read only to set the spread tiers below (spot alt turnover is 0.3-35 M USD
+  # a day; BTC funding 0 at that moment). Code: src/ai_trader/research/carry/; report research/reports/carry_2026-12-08.md.
+  #
+  # Shared CARRY definitions:
+  #   data         lake Bybit linear 1h bars (price_type last; perp price, high for the margin check, turnover), lake
+  #                funding (realised rate at its real settlement timestamp; interval = hours since the symbol's previous
+  #                settlement, capped to [1, 8]: ENA 8h -> 4h from 2025-01-15, SOL 2h in 2022-11/12 are in the data), lake
+  #                open interest 4h; Bybit PUBLIC spot 1h klines (v5 /market/kline category=spot, no keys, <= 5 req/s,
+  #                cache data/research/carry/raw/spot_1h). as_of 2026-12-08T00:00Z. Never SPYUSDT, no TradFi / gold perps.
+  #   universe     universe L (23 crypto perps) with a Bybit spot USDT pair. A name is eligible at a decision iff its spot
+  #                pair has traded >= 30 days and the perp is past the lake burn-in, the trailing 30-day median daily SPOT
+  #                turnover >= 1 M USD and the perp's >= 5 M USD (point in time, from the 1h bars). Survivorship: L is
+  #                today's survivors (disclosed).
+  #   harvest only long spot + short perp, never the reverse (no spot borrow is needed or modelled).
+  #   clock        decisions at each of the symbol's funding settlements t (the rate settled at t is known at t); trades
+  #                execute at the close of the 1h bar opening at t (t + 1h), both legs at that synchronous close. A
+  #                position earns the settlement at T iff it was opened before T and not closed before T. Exiting at
+  #                t + 1h therefore still collects the funding settled at t.
+  #   signals      a_t = annualised rate = rate x 8760 / interval_h (comparable across 8h / 4h / 1h intervals).
+  #                m_k(t) = mean of a over the settlements in (t - k, t]. Tercile gate: ON iff m_k(t) > 0 and m_k(t) >= the
+  #                2/3 quantile of the symbol's own m_k over the trailing 180 days (>= 90 days of history), held until the
+  #                exit rule. Predicted gate: f_t = forecast of the NEXT settlement's a (models below, fitted pooled over the
+  #                names, expanding window, refit on the 1st of each month on settlements known before it); ON iff
+  #                f_t x 7 / 365 > c_rt (the name's round-trip cost, i.e. the forecast covers costs over a 7-day hold),
+  #                held until the exit rule.
+  #   models       AR1:  a_{t+1} = b0 + b1 a_t.   HAR: a_{t+1} = b0 + b1 a_t + b2 mean(a over last 3 settlements) +
+  #                b3 mean(a over last 21 settlements). HARX adds basis_t = log(perp close / spot close) of the 1h bar
+  #                closing at t and dOI_t = log change of open interest over the last 24 h (4h snapshots <= t).
+  #   book         capital 1 split into 8 slots of 1/8. When more names are ON than free slots, the highest signal wins; a
+  #                held name keeps its slot until its exit (no churn). Per slot: spot notional N = slot / (1 + 1/L), perp
+  #                short of the same quantity q = N / S, isolated perp margin N / L, L = 2 (capital = 1.5 x notional,
+  #                as H-C1b). Not compounded: P&L in units of starting capital.
+  #   costs        Bybit non-VIP: spot taker 10 bp, perp taker 5.5 bp, every leg taker (synchronous legs); plus the
+  #                half-spread + slip tier of each leg from the trailing 30-day median daily turnover: spot {>= 50 M: 1,
+  #                >= 5 M: 3, >= 1 M: 8} bp, perp {>= 100 M: 2, >= 20 M: 6, else 16} bp (the live tiers); plus the IX
+  #                volume-law impact 0.378 x sigma_daily_bps x sqrt(Q / V_daily) at a reference capital of 10,000 USD.
+  #                c_rt = 2 x (spot fee + spot tier) + 2 x (perp fee + perp tier) + impact. Sensitivity (not a verdict
+  #                input): perp leg maker 2 + 1.3 bp.
+  #   hedge drift  marked at every 1h close: perp equity E = margin + funding received - q (P - P_entry). If the perp leverage
+  #                q P / E leaves [L / 2, 2 L] the pair is resized to the target L at that close (total value kept, both
+  #                legs traded by |q - q'| at full costs). Liquidation: if within the hour E at the perp 1h HIGH falls below
+  #                the maintenance margin 1 % x q x HIGH, the perp is closed at that liquidation price, the maintenance
+  #                margin left is lost, the spot is sold at the close (taker + tier), and the name is flat until its next
+  #                entry signal.
+  #   P&L          funding paid at its real timestamps on q x the perp close at T; basis P&L as it moves (spot leg and perp
+  #                leg marked at the same 1h closes); fees, spread, impact, rebalances and liquidations explicit. Daily
+  #                stream = change in book value 00:00 -> 00:00 UTC, net, per unit of capital (return on capital, idle
+  #                slots earn 0; a T-bill comparison is reported, not a verdict input). Signals on the full history, P&L
+  #                split by date (protocol 3b).
+  #   segments     llm_in_sample: P&L dates < 2026-07-01; clean_holdout: 2026-07-01 .. 2026-12-07 (read once per hypothesis).
+  #   selection    each hypothesis declares its grid; the tested cell is the highest llm_in_sample Sharpe (selection on
+  #                llm_in_sample only); DSR with N = the grid size and V[SR] = the variance of the grid's in-sample Sharpes.
+  #   econ gate    econ_gate.strategy_gate (H-CARRY-1, H-CARRY-3: the tested cell's llm_in_sample daily stream; positions =
+  #                daily slot notionals, returns = the per-name daily hedged-pair return; variants = the grid; n_trials = the
+  #                grid size) and econ_gate.predictive_gate (H-CARRY-2: panel, target = a_{t+1} - a_t, feature = the model's
+  #                forecast change f_t - a_t, Driscoll-Kraay by settlement time) BEFORE the holdout is read. Cards in
+  #                data/research/carry/cards/. A gate 'fail' caps the verdict at inconclusive. Holm across H-CARRY-1..3 per
+  #                segment on the one-sided p values.
+  #   spec A       PORT's zoo_ensemble daily stream (data/research/port/build), vol-standardised as PORT (trailing 90-day
+  #                sd, causal); BTC-stress days = the worst decile of BTC's daily log return within the segment.
+  #   reported     the real-cost decomposition (funding, basis, fees, spread, impact, rebalances, liquidations) next to the
+  #                perfect-hedge number (same positions, funding only) and H-C1's own weekly rule run through the same
+  #                real-cost simulator; minimum capital / size at which fixed costs and exchange minimums do not eat the
+  #                carry; the limits a live version would need (proposal only).
+  H-CARRY-1:
+    title: "A regime-gated spot-hedged funding carry earns a positive net return on capital after real hedge costs"
+    statement: "Long spot + short perp on universe L, ON only when funding is high (tercile gate or a predicted-funding gate, CARRY block), with real costs, basis P&L, margin drift, rebalances and liquidations (CARRY block): the mean daily net return on capital is > 0 in both segments."
+    rationale: "PORT ranks carry as the only decorrelated stream with a positive history; its main unknown is the hedge, not the premium. The always-on premium decayed to ~0 (H-C1 2025-26), so only the high-funding regime (leverage mania) can plausibly clear ~35-60 bp of round-trip spot + perp costs."
+    mechanism: "Leveraged long speculators pay shorts to hold perp exposure when demand is one-sided (perp trades above spot); a delta-neutral holder of spot + short perp is paid that premium for warehousing the imbalance and providing the leverage. It is large only in manias, so a gate that is ON only then saves the costs of holding through the flat regime."
+    test: "Grid (8 cells): {tercile gate: k in {24h, 72h} x exit in {m_k < trailing 180-day median, m_k <= 0}} + {predicted gate: model in {AR1, HAR} x exit in {f_t <= 0, f_t x 7 / 365 < c_rt / 2}}. Tested cell = highest llm_in_sample Sharpe. Newey-West (lag 5) one-sided t on the mean daily net return; DSR (N = 8); econ gate card. Reported: Sharpe and annualised return on capital per segment and per year, time in market, mean names held, the cost decomposition, rebalances, liquidations, the maker-perp sensitivity, L in {1, 3} sensitivity."
+    success: "supports iff llm_in_sample: mean > 0 with one-sided NW p < 0.05 and DSR >= 0.95 (gate not fail); AND clean_holdout: mean > 0 with one-sided p < 0.05 after Holm within CARRY. contradicts iff the segment's Sharpe <= 0. Else inconclusive."
+    prior: 0.30
+    family: CARRY
+    status: proposed
+  H-CARRY-2:
+    title: "A HAR forecast of next-interval funding with basis and OI beats persistence by enough to cover costs"
+    statement: "Per settlement, the pooled expanding-window forecast of the next annualised funding rate (CARRY block models) has a lower squared error than persistence (a_{t+1} = a_t), AND a predicted-funding carry book using it (entry f_t x 7 / 365 > c_rt, exit f_t <= 0) earns a higher daily net return on capital than the same book with persistence as the forecast."
+    rationale: "Bybit funding is the interval TWAP of the premium index (perp vs index) plus a clamp, so the basis at t should carry the next settlement; OI build-ups mark crowding. If the forecast only matches persistence, the predicted gate is a tercile gate in disguise and adds nothing."
+    mechanism: "The next settlement is mechanically an average of the premium over the coming interval, which starts from the current basis; mean reversion of crowding (OI unwinds) pulls it back. Persistence ignores both."
+    test: "Grid (3 cells): features in {HAR, HAR + basis, HAR + basis + dOI} (primary HAR + basis + dOI). Tested cell = the largest llm_in_sample mean loss reduction. Loss differential d_t = cross-sectional mean over names at settlement time t of (e_model^2 - e_persist^2); Diebold-Mariano with NW (lag 5) one-sided (d < 0); book difference: paired daily (model book - persistence book), NW (lag 5) one-sided (> 0). econ gate: predictive_gate (panel) on a_{t+1} - a_t vs f_t - a_t. p of the hypothesis = the larger of the two one-sided p's."
+    success: "supports iff in llm_in_sample both one-sided p < 0.05 (gate not fail) AND in clean_holdout both keep the sign with p < 0.05 after Holm within CARRY. contradicts iff the segment's mean loss differential >= 0 (no gain over persistence). Else inconclusive."
+    prior: 0.35
+    family: CARRY
+    status: proposed
+  H-CARRY-3:
+    title: "The gated hedged carry stream is decorrelated from spec A, also on BTC-stress days"
+    statement: "The daily net stream of H-CARRY-1's tested cell, vol-standardised as PORT, has correlation < 0.2 with spec A on all days and on BTC-stress days (worst decile of BTC daily log return within the segment)."
+    rationale: "PORT measured 0.02-0.09 for the perfect-hedge funding-only carry. A real hedge adds basis P&L, which blows out exactly in crashes and squeezes (when trend earns), so the decorrelation may not survive."
+    mechanism: "Funding income does not depend on direction; basis widens in manias (perp rich) and collapses in crashes, when spec A's trend shorts pay. The net link could be zero or negative; it must stay below 0.2 to diversify."
+    test: "Pearson on the vol-standardised daily streams (common dates, all days including idle days at 0; the days with at least one name ON as a sensitivity); one-sided 95 % stationary-bootstrap upper bound (block 20 days, 5000 draws); stress-day correlation and its bootstrap bound (block 3). p = bootstrap share of correlations >= 0.2. The card attached is H-CARRY-1's stream card (same stream)."
+    success: "supports iff llm_in_sample: point < 0.2 and the 95 % upper bound < 0.2 (all days) and point < 0.2 on stress days; AND clean_holdout: point < 0.2 on all days and on stress days, with p < 0.05 after Holm within CARRY. contradicts iff the segment's point correlation >= 0.2 (all days). Else inconclusive."
+    prior: 0.65
+    family: CARRY
+    status: proposed
+
   # ---------------------------------------------------------------- block SENTLLM (LLM headline extraction, forward only)
   # Agent SENTLLM, 2026-12-08 ~14:40 UTC. User decision 2026-12-08: "API de modelo de linguagem para extrair dos headlines
   # 'quem faz o quê a quem' — vamos a isso". Registered BEFORE any scoring: no live extraction has run (ANTHROPIC_API_KEY
