@@ -5,7 +5,7 @@
 
 Forward only. The record starts at forward_from (data/research/sent_llm/forward_from.json: 00:00 UTC of the day after the
 first non-dry-run extraction) and uses only tuples of the pinned extractor (model + prompt version + prompt sha256 in that
-file). Tuples enter a feature by knowledge_ts (first seen by this system), never by extraction time.
+file). Since amendment A1, tuples enter a feature by availability = max(knowledge_ts, extracted_ts) (see below).
 
 Target days and windows (UTC)
   stocks  (H-SENTLLM-1, -3): target day D = a weekday; window W(D) = [previous weekday 00:00, D 00:00) (Monday: Fri-Sun);
@@ -26,6 +26,11 @@ Baselines
 H-SENTLLM-3: AR_i(D) = r_i(D) - beta_i r_QQQ(D), beta from the trailing 60 target days (min 20) before D; pooled OLS slope
   of AR on net over rows with net != 0, Driscoll-Kraay (NW lag 5) t, one-sided (> 0).
 Status entries follow the bias ledger's forward-test format (src/ai_trader/research/biases.py STREAMS).
+
+Amendment A1 (2026-12-08, before any extraction): the extractor is the in-session coordinator (sent.session, prompt
+sent-session-v1). A tuple enters a window by its AVAILABILITY time max(knowledge_ts, extracted_ts), i.e. only from when
+it was extracted (the laptop sleeps and extraction pauses). A feature window with no extraction batch is a coverage gap:
+the feature is NaN (row dropped), never imputed as zero; gaps are counted in the status (uncovered_days).
 """
 
 from __future__ import annotations
@@ -100,27 +105,49 @@ def _w(t: pd.DataFrame) -> np.ndarray:
     return (t["magnitude"] * t["certainty"] * t["novelty"]).to_numpy(float)
 
 
-def stock_features(tup: pd.DataFrame, days: list[pd.Timestamp]) -> pd.DataFrame:
-    """Rows (symbol, date D) with lneg and net from tuples known in W(D) = [prev weekday, D)."""
+def avail(tup: pd.DataFrame) -> pd.Series:
+    """Availability time of each tuple: max(knowledge_ts, extracted_ts) (amendment A1: usable only once extracted)."""
+    if not len(tup):
+        return pd.Series([], dtype="datetime64[us, UTC]")
+    kt = pd.to_datetime(tup["knowledge_ts"], utc=True)
+    if "extracted_ts" in tup:
+        et = pd.to_datetime(tup["extracted_ts"], utc=True)
+        return kt.where(kt >= et, et)
+    return kt
+
+
+def covered(ingests: np.ndarray | None, lo: pd.Timestamp, hi: pd.Timestamp) -> bool:
+    """True if at least one extraction batch ran in [lo, hi). ingests=None: coverage not tracked (tests / synthetic)."""
+    if ingests is None:
+        return True
+    return bool(np.any((ingests >= lo.to_datetime64()) & (ingests < hi.to_datetime64())))
+
+
+def stock_features(tup: pd.DataFrame, days: list[pd.Timestamp], ingests: np.ndarray | None = None) -> pd.DataFrame:
+    """Rows (symbol, date D) with lneg and net from tuples AVAILABLE in W(D) = [prev weekday, D). A window with no
+    extraction batch (laptop asleep) is a coverage gap: features NaN, never imputed as zero."""
     rows = []
-    kt = pd.to_datetime(tup["knowledge_ts"], utc=True) if len(tup) else pd.Series([], dtype="datetime64[us, UTC]")
+    kt = avail(tup)
     for D in days:
         lo = prev_weekday(D)
+        cov = covered(ingests, lo, D)
         win = tup[(kt >= lo) & (kt < D)] if len(tup) else tup
         for sym, tk in STOCKS.items():
             t = win[win["target"] == tk] if len(win) else win
             w = _w(t) if len(t) else np.zeros(0)
             pol = t["polarity"].to_numpy(float) if len(t) else np.zeros(0)
-            rows.append({"symbol": sym, "ticker": tk, "date": D, "lneg": float(np.log1p(np.sum(w * np.maximum(-pol, 0.0)))),
-                         "net": float(np.sum(w * pol)), "n_tup": int(len(t))})
+            rows.append({"symbol": sym, "ticker": tk, "date": D,
+                         "lneg": float(np.log1p(np.sum(w * np.maximum(-pol, 0.0)))) if cov else np.nan,
+                         "net": float(np.sum(w * pol)) if cov else np.nan, "n_tup": int(len(t)), "covered": cov})
     return pd.DataFrame(rows)
 
 
-def crypto_features(tup: pd.DataFrame, days: list[pd.Timestamp]) -> pd.DataFrame:
+def crypto_features(tup: pd.DataFrame, days: list[pd.Timestamp], ingests: np.ndarray | None = None) -> pd.DataFrame:
     rows = []
     hi = tup[tup["event_class"].isin(HI_CLASSES) & (tup["magnitude"] >= HI_MAG)] if len(tup) else tup
-    kt = pd.to_datetime(hi["knowledge_ts"], utc=True) if len(hi) else pd.Series([], dtype="datetime64[us, UTC]")
+    kt = avail(hi)
     for D in days:
+        cov = covered(ingests, D - pd.Timedelta(days=1), D)
         win = hi[(kt >= D - pd.Timedelta(days=1)) & (kt < D)] if len(hi) else hi
         for sym in CRYPTO:
             coin = sym.removesuffix("USDT")
@@ -129,8 +156,25 @@ def crypto_features(tup: pd.DataFrame, days: list[pd.Timestamp]) -> pd.DataFrame
                 t = win[m]
             else:
                 t = win
-            rows.append({"symbol": sym, "date": D, "lhi": float(np.log1p(np.sum(_w(t)))) if len(t) else 0.0, "n_tup": int(len(t))})
+            val = (float(np.log1p(np.sum(_w(t)))) if len(t) else 0.0) if cov else np.nan
+            rows.append({"symbol": sym, "date": D, "lhi": val, "n_tup": int(len(t)), "covered": cov})
     return pd.DataFrame(rows)
+
+
+def ingest_times(store: Path, extractor: str, as_of: datetime) -> np.ndarray:
+    """Distinct extraction-batch times (done ledger) of the pinned extractor, <= as_of, as UTC datetime64."""
+    ts = set()
+    d = store / "done"
+    if d.is_dir():
+        for p in sorted(d.glob("*.jsonl")):
+            for ln in p.read_text(encoding="utf-8").splitlines():
+                if ln.strip():
+                    r = json.loads(ln)
+                    if r.get("extractor") == extractor:
+                        ts.add(r["extracted_ts"])
+    t = pd.to_datetime(sorted(ts), utc=True) if ts else pd.DatetimeIndex([], tz="UTC")
+    t = t[t <= pd.Timestamp(as_of)]
+    return t.tz_convert("UTC").tz_localize(None).to_numpy("datetime64[ns]") if len(t) else np.array([], dtype="datetime64[ns]")
 
 
 def daily_bars(symbols: list[str], start: datetime, as_of: datetime, lake=None) -> pd.DataFrame:
@@ -277,13 +321,15 @@ def panels(as_of: datetime, ff: dict[str, Any], store: Path | None = None, lake=
     tup = load_tuples(store or store_dir(False), (start - pd.Timedelta(days=4)).to_pydatetime(), as_of, ff["extractor"], ff["prompt_sha256"])
     if len(tup):
         tup["knowledge_ts"] = pd.to_datetime(tup["knowledge_ts"], utc=True)
+        tup = tup[pd.to_datetime(tup["extracted_ts"], utc=True) <= pd.Timestamp(as_of)]  # point in time: extracted by as_of
+    ing = ingest_times(store or store_dir(False), ff["extractor"], as_of)
     s_days = weekdays(start, last_day)
     c_days = list(pd.date_range(start, last_day, freq="D", tz="UTC")) if last_day >= start else []
     bars = daily_bars([*STOCKS, MARKET, *CRYPTO], hist.to_pydatetime(), as_of, lake)
     bars["date"] = pd.to_datetime(bars["date"], utc=True)
     sb = bars[bars["symbol"].isin(list(STOCKS))]
     sb = add_har(sb[sb["date"].dt.day_of_week < 5], (5, 22))
-    sp = stock_features(tup, s_days).merge(sb, on=["symbol", "date"], how="left") if s_days else pd.DataFrame()
+    sp = stock_features(tup, s_days, ing).merge(sb, on=["symbol", "date"], how="left") if s_days else pd.DataFrame()
     if len(sp):
         att = gdelt_att(s_days)
         sp = sp.merge(att, on=["ticker", "date"], how="left") if len(att) else sp.assign(att_z=np.nan)
@@ -301,7 +347,7 @@ def panels(as_of: datetime, ff: dict[str, Any], store: Path | None = None, lake=
         sp = sp.merge(pd.DataFrame(betas), on=["symbol", "date"], how="left") if betas else sp
         sp["ar"] = sp["r"] - sp["beta"] * sp["r_m"]
     cb = add_har(bars[bars["symbol"].isin(CRYPTO)], (7, 30))
-    cp = crypto_features(tup, c_days).merge(cb, on=["symbol", "date"], how="left") if c_days else pd.DataFrame()
+    cp = crypto_features(tup, c_days, ing).merge(cb, on=["symbol", "date"], how="left") if c_days else pd.DataFrame()
     if len(cp):
         cp["weekend"] = (cp["date"].dt.day_of_week >= 5).astype(float)
     return {"stocks": sp, "crypto": cp, "tuples": tup}
@@ -317,6 +363,15 @@ def _entry(h: str, ff: dict | None, as_of: datetime, n: int, st: dict[str, Any],
             "t": t, "se": st.get("se"), "p_one_sided": _p(t, sign), "interim_sign": (("+" if t > 0 else "-") if t is not None else None),
             "z_claim": (sign * t if t is not None else None), "verdict": "pending", "status": status, "as_of": as_of.isoformat(),
             "source": "src/ai_trader/research/sent/llm_forward.py", "extractor": (ff or {}).get("extractor", L.EXTRACTOR_VERSION), **extra}
+
+
+def _gaps(p: pd.DataFrame) -> dict[str, Any]:
+    """Coverage gaps (target days whose feature window had no extraction batch): recorded, never imputed."""
+    if not len(p) or "covered" not in p:
+        return {"uncovered_days": 0}
+    g = p.groupby("date")["covered"].first()
+    miss = [d.date().isoformat() for d, c in g.items() if not c]
+    return {"uncovered_days": len(miss), "covered_share": float(g.mean()), "uncovered_recent": miss[-10:]}
 
 
 def tests_at(as_of: datetime, store: Path | None = None, lake=None, note: str = "") -> list[dict[str, Any]]:
@@ -336,23 +391,24 @@ def tests_at(as_of: datetime, store: Path | None = None, lake=None, note: str = 
     n1 = int(sp.dropna(subset=["log_rv"])["date"].nunique()) if len(sp) else 0
     out.append(_entry("H-SENTLLM-1", ff, as_of, d1["n"], d1, -1, "ready" if d1["n"] >= NEED else "collecting",
                       target_days=n1, gdelt_control=bool(have_att), share_issuer_days_with_tuples=(float((sp["n_tup"] > 0).mean()) if len(sp) else None),
-                      rel_qlike=d1.get("rel")))
+                      rel_qlike=d1.get("rel"), **_gaps(sp)))
     # H-SENTLLM-2
     wf2 = walk_forward(cp, ["har1", "har_m", "har_l", "weekend"], ["lhi"]) if len(cp) else pd.DataFrame()
     d2 = dm(wf2)
     out.append(_entry("H-SENTLLM-2", ff, as_of, d2["n"], d2, -1, "ready" if d2["n"] >= NEED else "collecting",
                       target_days=int(cp.dropna(subset=["log_rv"])["date"].nunique()) if len(cp) else 0,
-                      share_days_with_events=(float((cp.groupby("date")["lhi"].max() > 0).mean()) if len(cp) else None), rel_qlike=d2.get("rel")))
+                      share_days_with_events=(float((cp.groupby("date")["lhi"].max() > 0).mean()) if len(cp) else None), rel_qlike=d2.get("rel"),
+                      **_gaps(cp)))
     # H-SENTLLM-3
     if len(sp):
         q = sp.dropna(subset=["ar"])
         n3 = int(q["date"].nunique())
-        e = q[q["net"] != 0]
+        e = q[q["net"].notna() & (q["net"] != 0)]
         st3 = dk_slope(e["ar"].to_numpy(float), e["net"].to_numpy(float), pd.factorize(e["date"], sort=True)[0]) if len(e) else {}
     else:
         n3, st3 = 0, {}
     out.append(_entry("H-SENTLLM-3", ff, as_of, n3, st3, 1, "ready" if n3 >= NEED else "collecting",
-                      event_rows=int(st3.get("n_obs") or 0)))
+                      event_rows=int(st3.get("n_obs") or 0), **(_gaps(sp) if len(sp) else {})))
     return out
 
 
@@ -403,7 +459,7 @@ def final(as_of: datetime | None = None, record: bool = False, store: Path | Non
     specs = {
         "H-SENTLLM-1": (sp, "log_rv", ["lneg"], ["har1", "har_m", "har_l", "att_z"], 1, "vol"),
         "H-SENTLLM-2": (cp, "log_rv", ["lhi"], ["har1", "har_m", "har_l", "weekend"], 1, "vol"),
-        "H-SENTLLM-3": (sp[sp["net"] != 0] if len(sp) else sp, "ar", ["net"], [], 1, "return"),
+        "H-SENTLLM-3": (sp[sp["net"].notna() & (sp["net"] != 0)] if len(sp) else sp, "ar", ["net"], [], 1, "return"),
     }
     for h, (p, y, f, c, sgn, kind) in specs.items():
         q = p.dropna(subset=[y, *f, *c])

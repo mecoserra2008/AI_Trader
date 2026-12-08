@@ -2,7 +2,9 @@
 
     LLMTupleExtractor(transport)            satisfies sent.tuples.TupleExtractor (version = "llm:<model>@<prompt version>")
     ex.extract_batch(headlines)             -> {key: [ExtractedTuple]}; one Messages API call per batch of <= BATCH headlines
-    HTTPTransport.from_env()                the Anthropic Messages API over HTTPS (stdlib urllib; key read at runtime only)
+    HTTPTransport.from_env(allow_api=True)  the Anthropic Messages API over HTTPS (stdlib urllib; key read at runtime only).
+                                            DISABLED by default since 2026-12-08 (user: no API); the live extractor is the
+                                            in-session coordinator (sent.session, prompt sent-session-v1)
     StubTransport()                         deterministic, offline, rule-based stand-in with the same response shape (dry runs,
                                             tests); its tuples are tagged source "stub:<prompt version>" and never enter the
                                             forward record
@@ -366,11 +368,23 @@ class Response:
 Transport = Callable[[dict[str, Any]], Response]
 
 
+class APIDisabled(RuntimeError):
+    pass
+
+
+API_DISABLED_MSG = ("SENT-LLM API path disabled (user decision 2026-12-08: no API; the coordinator extracts in-session via "
+                    "`python -m ai_trader.research.sent.llm_run queue / ingest`). Pass allow_api=True / --api only on an explicit request.")
+
+
 class HTTPTransport:
-    """POST /v1/messages with retry + exponential backoff (honours retry-after). The key is held privately and never logged."""
+    """POST /v1/messages with retry + exponential backoff (honours retry-after). The key is held privately and never logged.
+    Unreachable by default since 2026-12-08: construction requires allow_api=True (the user chose in-session extraction)."""
 
     def __init__(self, api_key: str, *, timeout: float = 120.0, max_retries: int = 5, base_delay: float = 2.0,
-                 max_delay: float = 60.0, sleep: Callable[[float], None] = time.sleep, opener: Callable | None = None):
+                 max_delay: float = 60.0, sleep: Callable[[float], None] = time.sleep, opener: Callable | None = None,
+                 allow_api: bool = False):
+        if not allow_api:
+            raise APIDisabled(API_DISABLED_MSG)
         self.__key = api_key
         self.timeout, self.max_retries, self.base_delay, self.max_delay = timeout, max_retries, base_delay, max_delay
         self._sleep = sleep
@@ -381,12 +395,14 @@ class HTTPTransport:
         return f"HTTPTransport(model={MODEL}, key=<hidden>)"
 
     @classmethod
-    def from_env(cls, **kw) -> HTTPTransport | None:
+    def from_env(cls, *, allow_api: bool = False, **kw) -> HTTPTransport | None:
+        if not allow_api:
+            raise APIDisabled(API_DISABLED_MSG)
         from ai_trader.core.config import load, secret
 
         load()  # loads .env into the process environment (never read or printed here)
         k = secret("ANTHROPIC_API_KEY")
-        return cls(k, **kw) if k else None
+        return cls(k, allow_api=True, **kw) if k else None
 
     def _once(self, data: bytes) -> tuple[dict[str, Any], str]:
         req = urllib.request.Request(API_URL, data=data, method="POST", headers={
@@ -775,6 +791,6 @@ class LLMTupleExtractor:
 
 
 __all__ = ["ACTIONS", "ASSET_SET", "EVENT_CLASSES", "EXTRACTOR_VERSION", "MODEL", "PROMPT_SHA256", "PROMPT_VERSION", "STOCK_PERPS",
-           "STUB_VERSION", "SYSTEM_PROMPT", "TOOL", "APIError", "BudgetExhausted", "DailyBudget", "ExtractedTuple", "HTTPTransport",
+           "STUB_VERSION", "SYSTEM_PROMPT", "TOOL", "APIDisabled", "APIError", "BudgetExhausted", "DailyBudget", "ExtractedTuple", "HTTPTransport",
            "Headline", "LLMTupleExtractor", "StubTransport", "build_request", "est_tokens", "parse_response", "prefix_tokens_est",
            "request_hash", "stub_code", "usd", "validate_tuple"]

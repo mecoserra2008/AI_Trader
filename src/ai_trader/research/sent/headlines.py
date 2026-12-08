@@ -94,7 +94,8 @@ def desk_items(as_of: datetime, lookback_h: int = 48, base: Path = DESK_NEWS) ->
             if not r.get("title") or seen is None or seen > as_of or seen < as_of - timedelta(hours=lookback_h):
                 continue
             out.append({"source_kind": "desk", "doc_id": f"desk:{r.get('feed')}:{r.get('h')}", "title": r["title"], "lang": "en",
-                        "source_seen": seen, "source_ts": _ts(r.get("pub_ts")), "url": r.get("link") or ""})
+                        "source_seen": seen, "source_ts": _ts(r.get("pub_ts")), "url": r.get("link") or "",
+                        "tickers": list(r.get("tickers") or []), "n_sources": 1})
     return out
 
 
@@ -102,7 +103,7 @@ def live_news_items(as_of: datetime, lookback_h: int = 48, base: Path = NORM / "
     import pyarrow.parquet as pq
 
     out = []
-    cols = ["item_id", "source_id", "title", "url", "language", "source_ts", "knowledge_ts"]
+    cols = ["item_id", "source_id", "title", "url", "language", "source_ts", "knowledge_ts", "tickers"]
     for d in _days(as_of, lookback_h):
         for f in sorted(glob.glob(os.path.join(base, f"date={d}", "*.parquet"))):
             try:
@@ -114,7 +115,8 @@ def live_news_items(as_of: datetime, lookback_h: int = 48, base: Path = NORM / "
                 if not r.get("title") or k is None or k > as_of or k < as_of - timedelta(hours=lookback_h):
                     continue
                 out.append({"source_kind": "live_news", "doc_id": f"live_news:{r.get('source_id')}:{r.get('item_id')}", "title": r["title"],
-                            "lang": r.get("language") or "", "source_seen": k, "source_ts": _ts(r.get("source_ts")), "url": r.get("url") or ""})
+                            "lang": r.get("language") or "", "source_seen": k, "source_ts": _ts(r.get("source_ts")), "url": r.get("url") or "",
+                            "tickers": list(r.get("tickers") or []), "n_sources": 1})
     return out
 
 
@@ -151,7 +153,8 @@ def news_story_items(as_of: datetime, lookback_h: int = 48, base: Path = NORM / 
                 seen_ids.add(sid)
                 urls = list(r.urls) if r.urls is not None else []
                 out.append({"source_kind": "news_stories", "doc_id": f"news_stories:{sid}", "title": r.title, "lang": "en",
-                            "source_seen": ft, "source_ts": ft, "url": urls[0] if urls else ""})
+                            "source_seen": ft, "source_ts": ft, "url": urls[0] if urls else "", "n_sources": int(r.n_sources or 1),
+                            "issuer_ids": [int(x) for x in (r.issuer_ids if r.issuer_ids is not None else [])], "tickers": []})
     return out
 
 

@@ -61,3 +61,19 @@ H-SENTLLM-3:
   family: SENTLLM
   status: proposed
   forward_only: true
+# AMENDMENT A1 to block SENTLLM (2026-12-08 ~15:10 UTC, written BEFORE any extraction exists: no tuple, no ingest, no
+# forward row). User decision 2026-12-08: no API ("Eu não quero por API ... basta continuar por aqui e colocar este chat no
+# loop"). Changes, all else in H-SENTLLM-1..3 unchanged (statements, features, baselines, tests, need 60, priors, gate, Holm):
+#   (a) extractor = the in-session coordinator model, recorded as model "claude-opus-5-5 (in-session)", prompt_version
+#       "sent-session-v1", prompt sha256 1d0c25309e23f6f4edac6649c55ca70e52a718f1c78b7e8aaf27df892e320531 = sha256 of
+#       src/ai_trader/research/sent/session_prompt_v1.md (LF endings); extractor id "session:claude-opus-5-5@sent-session-v1". The Haiku API
+#       extractor (sent-llm-v1) is disabled and never scored. Batches: `llm_run queue` (<= 25 salient headlines first seen
+#       within 24 h, ranked by salience minus age / 6 h) -> the coordinator writes tuples -> `llm_run ingest` (validation:
+#       unknown ids and non-verbatim evidence rejected, enums / ranges clamped, fixes logged; submitted JSON logged verbatim).
+#   (b) forward_from = 00:00 UTC after the first ingested batch (data/research/sent_llm/forward_from.json, written once).
+#   (c) availability: a tuple is usable only from its extracted_ts (window membership by max(knowledge_ts, extracted_ts)),
+#       because the laptop sleeps and extraction pauses.
+#   (d) coverage gaps: a feature window with no ingest batch is a gap; its features are NaN (rows dropped), never imputed
+#       as zero; gaps are counted in the forward status (uncovered_days). n counts scored days only.
+#   (e) the extractor is not deterministic across sessions (temperature not controllable in-session); the submitted JSON per
+#       batch is the record. Only salient headlines are coded (selection disclosed; capacity ~25 per 30-min cycle).

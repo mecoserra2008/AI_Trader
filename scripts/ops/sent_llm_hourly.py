@@ -1,6 +1,9 @@
-"""SENT-LLM hourly pass: extract "who does what to whom" tuples from new headlines, then refresh the forward status.
+"""SENT-LLM API pass (DISABLED by default: user decision 2026-12-08, no API). The live extractor is the in-session coordinator:
+`python -m ai_trader.research.sent.llm_run queue` / `ingest <file>` (sent.session). This script now only runs the stub
+(--dry-run) or, on an explicit --api opt-in, the old Haiku path below.
 
-    python scripts/ops/sent_llm_hourly.py                 # real model (needs ANTHROPIC_API_KEY in .env); idempotent
+    python scripts/ops/sent_llm_hourly.py --api           # Haiku API path, explicit opt-in only (needs ANTHROPIC_API_KEY)
+    python scripts/ops/sent_llm_hourly.py                 # refuses (exit 2) and points to the in-session queue / ingest
     python scripts/ops/sent_llm_hourly.py --dry-run       # deterministic stub, writes data/research/sent_llm_dryrun/ only
     python scripts/ops/sent_llm_hourly.py --check-key     # prints {"anthropic_api_key_present": true|false}, nothing else
 
@@ -27,6 +30,7 @@ from ai_trader.research.sent import llm_run as R  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sent_llm_hourly")
     ap.add_argument("--dry-run", action="store_true", help="deterministic stub, separate store, no network")
+    ap.add_argument("--api", action="store_true", help="explicit opt-in to the Anthropic API path (disabled by user decision 2026-12-08)")
     ap.add_argument("--check-key", action="store_true")
     ap.add_argument("--max-headlines", type=int, default=None)
     ap.add_argument("--lookback-h", type=int, default=48)
@@ -49,8 +53,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if a.dry_run:
         transport = L.StubTransport()
+    elif not a.api:
+        print(L.API_DISABLED_MSG, file=sys.stderr)
+        return 2
     else:
-        transport = L.HTTPTransport.from_env()
+        transport = L.HTTPTransport.from_env(allow_api=True)
         if transport is None:
             print("set ANTHROPIC_API_KEY in .env (SENT-LLM idle; --dry-run runs the deterministic stub)")
             if not a.no_score:

@@ -1,6 +1,8 @@
 """SENT-LLM runner: one idempotent pass = observe new headlines -> extract the pending ones newest first -> store tuples.
 
-    summary = run_once(transport=HTTPTransport.from_env())          # real model (data/research/sent_llm/)
+    python -m ai_trader.research.sent.llm_run queue | ingest <file> | status   # LIVE path since 2026-12-08: in-session
+                                                                              # extraction by the coordinator (sent.session)
+    summary = run_once(transport=HTTPTransport.from_env(allow_api=True))   # API path, disabled unless explicitly opted in
     summary = run_once(transport=StubTransport(), dry_run=True)       # deterministic stub (data/research/sent_llm_dryrun/)
 
 Idempotent: a headline key is extracted once (<store>/done/<date>.jsonl); a rerun only picks up keys not yet done. Partial
@@ -77,7 +79,8 @@ def _iso(d: datetime | None) -> str | None:
 
 
 def write_chunk(store: Path, heads: list[L.Headline], res: dict[str, list[L.ExtractedTuple]], extractor: str, now: datetime,
-                run_id: str, n: int) -> int:
+                run_id: str, n: int, *, model: str = L.MODEL, prompt_version: str = L.PROMPT_VERSION,
+                prompt_sha256: str = L.PROMPT_SHA256) -> int:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -94,7 +97,7 @@ def write_chunk(store: Path, heads: list[L.Headline], res: dict[str, list[L.Extr
         for k, t in enumerate(tl):
             rows.append({"key": h.key, "doc_id": h.doc_id, "source_kind": h.source_kind, "title": h.title, "lang": h.lang, "url": h.url,
                          "source_ts": h.source_ts, "observed_ts": h.observed_ts, "knowledge_ts": h.knowledge_ts, "extracted_ts": now,
-                         "extractor": extractor, "model": L.MODEL, "prompt_version": L.PROMPT_VERSION, "prompt_sha256": L.PROMPT_SHA256,
+                         "extractor": extractor, "model": model, "prompt_version": prompt_version, "prompt_sha256": prompt_sha256,
                          "k": k, "actor": t.actor, "actor_type": t.actor_type, "action": t.action, "cameo_root": t.cameo_root,
                          "event_class": t.event_class, "target": t.target, "target_type": t.target_type, "polarity": t.polarity,
                          "magnitude": t.magnitude, "novelty": t.novelty, "certainty": t.certainty, "assets": list(t.assets),
@@ -195,4 +198,36 @@ def run_once(as_of: datetime | None = None, *, transport: L.Transport, dry_run: 
         return summary
 
 
-__all__ = ["CHUNK", "TUPLE_COLS", "done_keys", "load_tuples", "run_once", "store_dir", "write_chunk"]
+def main(argv: list[str] | None = None) -> int:
+    """In-session extraction (user decision 2026-12-08: no API). `queue` lists salient pending headlines for the coordinator,
+    `ingest` stores the tuples it wrote (sent.session)."""
+    import argparse
+
+    from ai_trader.research.sent import session as SS
+
+    ap = argparse.ArgumentParser(prog="sent.llm_run")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    q = sub.add_parser("queue", help="write data/research/sent_llm/queue/<ts>.json and print the batch")
+    q.add_argument("--max", type=int, default=SS.MAX_BATCH)
+    q.add_argument("--max-age-h", type=float, default=SS.MAX_AGE_H)
+    i = sub.add_parser("ingest", help="validate and store the tuples JSON written for a queue batch")
+    i.add_argument("file")
+    sub.add_parser("status", help="pending / done counts and the forward record start")
+    a = ap.parse_args(argv)
+    if a.cmd == "queue":
+        out = SS.queue(max_items=a.max, max_age_h=a.max_age_h)
+        print(out["text"])
+    elif a.cmd == "ingest":
+        r = SS.ingest(Path(a.file))
+        print(json.dumps({k: v for k, v in r.items() if k != "rows"}, indent=1, default=str))
+        return 0 if not r.get("error") else 1
+    else:
+        print(json.dumps(SS.status(), indent=1, default=str))
+    return 0
+
+
+__all__ = ["CHUNK", "TUPLE_COLS", "done_keys", "load_tuples", "main", "run_once", "store_dir", "write_chunk"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

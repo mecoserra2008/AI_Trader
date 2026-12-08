@@ -1,7 +1,9 @@
 """SENT-LLM quality check: a held-out headline sample, hand labels, extractor agreement and the GDELT CAMEO comparison.
 
     uv run python -m ai_trader.research.sent.llm_quality sample          # build the 200-headline sample (once; frozen)
-    uv run python -m ai_trader.research.sent.llm_quality run [--stub]    # extract the sample + score vs hand labels / CAMEO
+    uv run python -m ai_trader.research.sent.llm_quality run --stub      # stub over the sample + score vs hand labels / CAMEO
+    uv run python -m ai_trader.research.sent.llm_quality session-export --batch k     # k = 0..7: 25 sample items to code in-session
+    uv run python -m ai_trader.research.sent.llm_quality session-score <tuples_0.json ...>   # score the in-session coding
 
 Sample (seed 20261208, headlines first seen 2026-12-01 .. 2026-12-08 00:00 UTC): 50 desk RSS, 50 STOCK SCANNER live_news,
 40 news_stories (the runner's filter), 60 STOCK SCANNER gdelt_events rows with a headline and at least one CAMEO actor
@@ -189,24 +191,12 @@ def load_labels() -> dict[str, dict]:
     return {k: v for k, v in (y.get("labels") or {}).items()}
 
 
-def run(stub: bool, store: Path | None = None) -> dict[str, Any]:
+def score(res: dict[str, list[L.ExtractedTuple]], extractor: str, prompt_sha: str, extra: dict | None = None, tag: str = "stub") -> dict[str, Any]:
     sample = load_sample()
-    if stub:
-        tr: Any = L.StubTransport()
-    else:
-        tr = L.HTTPTransport.from_env()
-        if tr is None:
-            return {"error": "set ANTHROPIC_API_KEY in .env (or run with --stub)"}
-    store = store or (QDIR / ("stub" if stub else "live"))
-    ex = L.LLMTupleExtractor(tr, store, L.DailyBudget(store, 300_000, 100_000))
-    now = datetime.now(UTC)
-    heads = [L.Headline(key=r["key"], title=r["title"], knowledge_ts=datetime.fromisoformat(r["source_seen"]), source_kind=r["source_kind"],
-                        doc_id=r["doc_id"], lang=r.get("lang") or "") for r in sample]
-    res = ex.extract_batch(heads)
     pred = {k: first(v) for k, v in res.items()}
     gold = load_labels()
-    out: dict[str, Any] = {"as_of": now.isoformat(), "extractor": ex.version, "prompt_sha256": L.PROMPT_SHA256, "n_sample": len(sample),
-                           "n_coded": len(res), "n_labels": len(gold), "stats": ex.stats, "usage": ex.budget.used(),
+    out: dict[str, Any] = {"as_of": datetime.now(UTC).isoformat(), "extractor": extractor, "prompt_sha256": prompt_sha,
+                           "n_sample": len(sample), "n_coded": len(res), "n_labels": len(gold), **(extra or {}),
                            "tuples_per_headline": float(np.mean([len(v) for v in res.values()])) if res else None,
                            "evidence_verbatim_share": float(np.mean([t.evidence_ok for v in res.values() for t in v])) if any(res.values()) else None,
                            "by_source": {}}
@@ -219,19 +209,89 @@ def run(stub: bool, store: Path | None = None) -> dict[str, Any]:
     out["cameo_vs_hand"] = agree(cam, gd)
     out["extractor_vs_hand_on_gdelt"] = agree({k: v for k, v in pred.items() if k in cam}, gd)
     out["extractor_vs_cameo"] = cameo_compare(sample, pred)
-    (QDIR / f"result_{'stub' if stub else 'live'}.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+    (QDIR / f"result_{tag}.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
     return out
+
+
+def run(stub: bool, store: Path | None = None, api: bool = False) -> dict[str, Any]:
+    """Stub (or, on an explicit api=True opt-in, the disabled Haiku API path) over the sample."""
+    sample = load_sample()
+    if stub:
+        tr: Any = L.StubTransport()
+    else:
+        tr = L.HTTPTransport.from_env(allow_api=api)  # raises APIDisabled unless api=True
+        if tr is None:
+            return {"error": "set ANTHROPIC_API_KEY in .env (or run with --stub)"}
+    store = store or (QDIR / ("stub" if stub else "live"))
+    ex = L.LLMTupleExtractor(tr, store, L.DailyBudget(store, 300_000, 100_000))
+    heads = [L.Headline(key=r["key"], title=r["title"], knowledge_ts=datetime.fromisoformat(r["source_seen"]), source_kind=r["source_kind"],
+                        doc_id=r["doc_id"], lang=r.get("lang") or "") for r in sample]
+    res = ex.extract_batch(heads)
+    return score(res, ex.version, L.PROMPT_SHA256, {"stats": ex.stats, "usage": ex.budget.used()}, "stub" if stub else "live")
+
+
+# ====================================================================== in-session quality run (the live extractor since 2026-12-08)
+
+def session_export(batch: int, size: int = 25) -> str:
+    """Batch `batch` (0..7) of the frozen sample in the queue format, for the coordinator to code under sent-session-v1.
+    Hand labels are never shown. Writes quality/session/batch_<k>.json and returns the text block."""
+    from ai_trader.research.sent import session as SS
+
+    sample = load_sample()[batch * size: (batch + 1) * size]
+    q = {"queue_id": f"quality-{batch}", "as_of": datetime.now(UTC).isoformat(), "prompt_sha256": SS.PROMPT_SHA256,
+         "instructions": "src/ai_trader/research/sent/session_prompt_v1.md", "write_to": f"data/research/sent_llm/quality/session/tuples_{batch}.json",
+         "n_salient": len(sample), "n_pending_fresh": len(sample), "dropped_old": 0,
+         "items": [{"id": r["key"], "headline": r["title"], "source": r["source_kind"], "first_seen": r["source_seen"],
+                    "asset_hints": SS.asset_hints(r["title"]), "lang": r.get("lang") or ""} for r in sample]}
+    d = QDIR / "session"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"batch_{batch}.json").write_text(json.dumps(q, indent=1, ensure_ascii=False), encoding="utf-8")
+    return SS.render(q).replace("llm_run ingest", "llm_quality session-score")
+
+
+def session_score(files: list[Path]) -> dict[str, Any]:
+    """Score the coordinator's in-session tuples for the sample (same validation as session.ingest; nothing is stored live)."""
+    from ai_trader.research.sent import session as SS
+
+    titles = {r["key"]: r["title"] for r in load_sample()}
+    res: dict[str, list[L.ExtractedTuple]] = {}
+    rejected = []
+    for f in files:
+        for e in json.loads(Path(f).read_text(encoding="utf-8-sig")):
+            k = str(e.get("id"))
+            if k not in titles or k in res:
+                rejected.append({"id": k, "reason": "unknown or duplicate id"})
+                continue
+            tl = []
+            for ev in (e.get("events") or [])[:3]:
+                if not isinstance(ev, dict) or any(f_ not in ev for f_ in SS.REQUIRED):
+                    rejected.append({"id": k, "reason": "missing fields"})
+                    continue
+                t = L.validate_tuple(ev, titles[k])
+                if not t.evidence_ok:
+                    rejected.append({"id": k, "reason": "evidence not verbatim"})
+                    continue
+                tl.append(t)
+            res[k] = tl
+    return score(res, SS.EXTRACTOR, SS.PROMPT_SHA256, {"rejected": rejected}, "session")
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="sent.llm_quality")
-    ap.add_argument("cmd", choices=["sample", "run"])
+    ap.add_argument("cmd", choices=["sample", "run", "session-export", "session-score"])
+    ap.add_argument("files", nargs="*")
     ap.add_argument("--stub", action="store_true")
+    ap.add_argument("--api", action="store_true", help="explicit opt-in to the disabled Haiku API path")
+    ap.add_argument("--batch", type=int, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "sample":
         print(build_sample())
+    elif a.cmd == "run":
+        print(json.dumps(run(a.stub, api=a.api), indent=1, default=str))
+    elif a.cmd == "session-export":
+        print(session_export(a.batch))
     else:
-        print(json.dumps(run(a.stub), indent=1, default=str))
+        print(json.dumps(session_score([Path(f) for f in a.files]), indent=1, default=str))
 
 
 if __name__ == "__main__":
