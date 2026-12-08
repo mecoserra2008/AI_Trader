@@ -369,7 +369,8 @@ STREAMS = (("data", "research", "srz", "forward", "status_history.jsonl"),   # r
            ("data", "research", "carry", "forward", "status_history.jsonl"),  # research.carry.forward (H-CARRY-1/2 paper carry)
            ("data", "research", "tsx", "forward2", "status_history.jsonl"),   # research.tsx.forward2 (H-TSX2-1..5, SPCX/TSLA anchor)
            ("data", "research", "tsx", "forward", "status_history.jsonl"),   # research.tsx.forward (H-TSX-7/8, SPCX/TSLA gated book, co-movement)
-           ("data", "research", "pairs", "forward", "status_history.jsonl"))   # research.pairs.forward (H-PAIRS-6..9, LETF / NAV pairs)
+           ("data", "research", "pairs", "forward", "status_history.jsonl"),   # research.pairs.forward (H-PAIRS-6..9, LETF / NAV pairs)
+           ("data", "research", "spreadmm", "forward", "status_history.jsonl"))   # research.spreadmm.shadow (H-SPREADMM-8)
 
 
 def status_at(path: Path, as_of: datetime) -> dict[str, Any] | None:
