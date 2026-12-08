@@ -9157,3 +9157,142 @@ hypotheses:
     prior: 0.45
     family: AUD2
     status: proposed
+
+  # ---- XSD / TRISK (registered 2026-12-08 BEFORE any XSD book or TRISK overlay was computed; agent XSD/TRISK) ----
+  # Why: PORT (research/reports/port_audit_2026-12-07.md) found the book is one bet (crypto 10-30 d trend, pairwise corr
+  # 0.5-0.9). XSD tests a decorrelated, market-neutral defensive cross-section; TRISK tests a book-level risk layer for the
+  # trend sleeves (not alpha). Research only: no orders, nothing in live code, risk limits or the desk contract.
+  #
+  # Shared XSD definitions:
+  #   data         lake Bybit linear 1h bars (price_type last) and lake funding, as_of 2026-12-08T00:00Z; daily bars are
+  #                built from complete 1h groups (00:00 -> 00:00 UTC). H-XSD-3 alone uses the research cache
+  #                data/research/xs_v4/raw (public Bybit 1h klines + funding from 2024-07-01, 84 perps chosen on the
+  #                2026-11-16 turnover snapshot: survivorship and membership look-ahead, disclosed). Never SPYUSDT; no gold
+  #                tokens (PAXG, XAUT), no TradFi perps; flow_3s / flow_1m never used.
+  #   universe U_L the lake's crypto perps with >= 180 days of bars after burn-in (settings: 14 days, 30 for listings from
+  #                2023): in practice universe L (23 perps). Eligible at a rebalance iff the trailing 30-day median daily
+  #                turnover >= 20 M USD (the live 'mid' tier floor). Spread filter: the lake holds no point-in-time spread
+  #                history outside flow (holdout-only, forbidden), so the live tier's turnover proxy stands in for it
+  #                (tier liquid >= 100 M, mid >= 20 M; illiquid / below excluded). A rebalance needs >= 9 eligible names,
+  #                else the book is flat that week.
+  #   calendar     weekly: signal at Monday 00:00 UTC from daily bars through Sunday; execution at the Monday 01:00 UTC 1h
+  #                close (one hour after the signal). Quantities are fixed between rebalances (buy-and-hold within the week).
+  #   ranks        LV(L) = sd of the last L daily log returns (low = long). Q = the IX quality score S
+  #                (src/ai_trader/research/ix/quality.py): equal-weight mean of the cross-sectional percentiles of PERS,
+  #                MOM30, AGE, TURN, ILLIQ, RV, VOV, DD (30-day windows, DD over 180 days; higher = shittier; low = long);
+  #                S6 drops the two factors IX found unstable (PERS, MOM30). AGE from data/research/ix/instruments.json
+  #                launchTime when present, else the first lake bar.
+  #   book         long the bottom bucket of the rank (best), short the top bucket (worst); bucket = floor(f x n), f in
+  #                {1/3, 1/4} (U_L) or {1/5, 1/3} (H-XSD-3), at least 2 names a leg. Equal weight within a leg. Beta: 90-day
+  #                OLS beta of daily log returns on BTC's, known at the signal, shrunk 0.6 x beta + 0.4 (BTC = 1). Legs
+  #                scaled to be beta-neutral at the rebalance: c_L x mean beta_L = c_S x mean beta_S, c_L + c_S = 1 (gross 1).
+  #                Caps: short gross c_S <= 0.50, any short name <= 0.15 of gross, any long name <= 0.25; if a cap binds,
+  #                the remaining beta is hedged with BTC (a BTC short or a smaller BTC long). Stops are not re-hedged.
+  #   squeeze stop every short name has a buy stop at entry x (1 + m x sigma_w), sigma_w = sd(60 daily log returns) x sqrt(7),
+  #                clipped to [10%, 30%], m in {3, 4}; checked on 1h highs from the bar after entry; filled at
+  #                max(stop, bar open) plus the tier stop slip; the name stays flat until the next rebalance.
+  #   costs        the live cost model: increases (entries) as a pegged maker 2.0 + 1.3 bp (H-EXE1); decreases (exits)
+  #                taker 5.5 bp + slip {liquid 2, mid 6, illiquid 16} bp (live 2 bp floor; mid / illiquid add the tier
+  #                half-spread + 1 bp IX impact at our sizes); stop exits add the tier stop slip {10, 25, 60} bp.
+  #                Funding at every lake settlement at the actual rate, both ways (long pays a positive rate). Sensitivity
+  #                (not a verdict input): every leg taker.
+  #   stream       daily P&L (simple returns, fraction of the rebalance gross; day D = 00:00 D -> 00:00 D+1) net of costs
+  #                and funding. Signals are computed on the full history and P&L is split by date (protocol 3b).
+  #   segments     llm_in_sample: P&L dates < 2026-07-01; clean_holdout: 2026-07-01 .. 2026-12-07.
+  #   grid / DSR   each hypothesis declares its own grid (<= 12 cells). The tested cell is the one with the highest
+  #                llm_in_sample Sharpe (selection on llm_in_sample only); its DSR uses N = the grid size and V[SR] = the
+  #                variance of the grid's in-sample daily Sharpe ratios. The clean_holdout is read once, for that cell.
+  #   spec A       PORT's zoo_ensemble daily stream (data/research/port/build, unconstrained 23 perps, 1 R per trade, live
+  #                costs + funding). Correlations on PORT's vol-standardised streams (trailing 90-day sd, causal); BTC-stress
+  #                days = the worst decile of BTC's daily log return within the segment.
+  #   econ gate    econ_gate.strategy_gate (econ-gate-v1) on the tested cell's llm_in_sample stream BEFORE the holdout is
+  #                read (positions = daily weights, returns = next-day name returns, variants = the grid for PBO, n_trials =
+  #                the grid size). Cards in data/research/xsd/cards/. A gate 'fail' caps the verdict at inconclusive.
+  #   verdicts     supports iff in llm_in_sample: mean daily net P&L > 0 with Newey-West (lag 5) one-sided p < 0.05 and
+  #                DSR >= 0.95, and corr with spec A: one-sided 95% bootstrap upper bound < 0.30 (all days) and point < 0.30
+  #                on BTC-stress days; AND in clean_holdout: mean > 0 with one-sided p < 0.05 (Holm within XSD) and corr
+  #                point < 0.30 on all days and on stress days. contradicts iff the in-sample point Sharpe <= 0 or the
+  #                in-sample corr point >= 0.30 (for the holdout row: the holdout Sharpe <= 0 or its corr >= 0.30); else
+  #                inconclusive.
+  #   capacity     reported per hypothesis: the gross notional at which every leg's trade is <= 1% of the name's trailing
+  #                30-day median daily turnover, and the IX volume-law slippage at our size.
+  H-XSD-1:
+    title: "Low-vol beta-neutral long-short on the lake universe earns a positive net Sharpe and is decorrelated from spec A"
+    statement: "Weekly beta-neutral book on U_L: long the lowest-LV bucket, short the highest-LV bucket (shared XSD definitions), net of live costs and funding: mean daily net P&L > 0, and corr with spec A < 0.30 (all days and BTC-stress days)."
+    rationale: "PORT ranks a market-neutral defensive cross-section first (prior 0.20). The low-vol ranking is the one direction-like effect that holds in both segments (H-XS1/2, H-XS4: the xs networks' IC is the low-vol rank; IX RV factor IC -0.07 in every block). It has never been tested as a beta-neutral portfolio with realistic turnover."
+    mechanism: "Betting-against-beta / lottery demand: leverage-constrained and retail traders overpay for high-vol coins (cheap leverage, lottery payoffs), and pay funding to hold them long; the low-vol leg is under-owned. Beta-neutral legs remove the market factor that the trend sleeves own."
+    test: "Grid (12 cells): L in {30, 60, 90} x f in {1/3, 1/4} x m in {3, 4}. Tested cell = highest llm_in_sample Sharpe. Newey-West (lag 5) one-sided t on the mean daily net P&L; DSR (N = 12); stationary-bootstrap (block 20 days, 5000 draws) upper bound of corr with spec A; stress-day corr. Reported: Sharpe per segment and per year, realised beta to BTC, turnover, costs and funding share, the all-taker sensitivity, capacity, the econ gate card."
+    success: "As the XSD block verdict rule."
+    prior: 0.20
+    family: XSD
+    status: proposed
+  H-XSD-2:
+    title: "Quality-score (IX S) beta-neutral long-short on the lake universe earns a positive net Sharpe and is decorrelated from spec A"
+    statement: "Weekly beta-neutral book on U_L: long the best-quality bucket (lowest S), short the worst (highest S), squeeze stop on shorts, net of live costs and funding: mean daily net P&L > 0, and corr with spec A < 0.30 (all days and BTC-stress days)."
+    rationale: "H-IX-1..4 support in both segments (rank IC -0.03 to -0.08), but a naked short of D10 loses to squeezes (H-IX-5, H-IX-7). Pairing it with a long of the best names, beta-neutral, with capped shorts and a squeeze stop is the untested portfolio form. On 23 large caps the junk tail is thin, so the effect may be weaker than on IX's 198 names."
+    mechanism: "Persistent underperformance of young, illiquid, high-vol, drawn-down tokens (unlock supply, dilution, retail lottery demand); the long leg holds the coins with deep two-sided demand. Funding paid by crowded longs in junk accrues to the short leg."
+    test: "Grid (8 cells): score in {S (8 factors), S6} x f in {1/3, 1/4} x m in {3, 4}. Tests as H-XSD-1 (N = 8)."
+    success: "As the XSD block verdict rule."
+    prior: 0.15
+    family: XSD
+    status: proposed
+  H-XSD-3:
+    title: "Breadth check: the defensive long-short on a broader cache universe (84 perps, 2024-07+) earns a positive net Sharpe and is decorrelated from spec A"
+    statement: "Weekly beta-neutral book on the xs_v4 cache universe (eligible: >= 90 days of bars, trailing 30-day median daily turnover >= 20 M USD; crypto only): long the best bucket, short the worst, by LV60 or S, net of live costs and funding: mean daily net P&L > 0 and corr with spec A < 0.30 (all days and BTC-stress days)."
+    rationale: "U_L has ~20 names, so a tercile holds ~6 large caps a leg; IX's quality effect lives in the junk tail. A broader cross-section tests whether breadth helps. The cache is not the lake and its membership was chosen on a 2026-11-16 snapshot (survivorship / look-ahead in membership): weaker evidence, labelled so."
+    mechanism: "As H-XSD-1 / H-XSD-2, with more junk names in the short bucket (more lottery demand to sell, more squeeze risk to stop)."
+    test: "Grid (8 cells): rank in {LV60, S} x f in {1/5, 1/3} x m in {3, 4}. Tests as H-XSD-1 (N = 8). In-sample = 2024-10 .. 2026-06 (after the 90-day history requirement)."
+    success: "As the XSD block verdict rule."
+    prior: 0.12
+    family: XSD
+    status: proposed
+  H-XSD-4:
+    title: "Minimum viable live configuration: a 1 long + 1 short beta-neutral pair under the hard limits earns a positive net Sharpe and is decorrelated from spec A"
+    statement: "On U_L, using the ranking and m of the better in-sample tested cell of H-XSD-1 / H-XSD-2: each Monday hold the single best-ranked eligible long and the single worst-ranked eligible short (no trade if unchanged); both legs carry exchange stops at min(m x sigma_w, 9.5%) from entry (live max stop distance 10%); notionals sized so the worst case per leg (stop distance + fees + the tier stop slip) is <= 2 USD, the short leg scaled to beta-neutral (N_S = N_L x beta_L / beta_S, the larger leg sets the 2 USD bound), tier notional caps, gross <= 400 USD; a stopped leg stays flat until the next rebalance. Mean daily net USD P&L > 0 and corr with spec A < 0.30."
+    rationale: "The hard limits allow 3 open positions: a 2x2 book (4 legs) does not fit; 1x1 (2 legs) leaves one slot for trend. The 10% stop cap and the 2 USD worst case change the payoff (stops at < 1 weekly sigma for alts), so the idealised book's result does not transfer; this tests the configuration that can actually run."
+    mechanism: "As the selected ranking, concentrated in its extremes; the stops convert the squeeze tail into many small capped losses."
+    test: "One configuration (no grid), but its ranking / m are chosen from H-XSD-1/2 on llm_in_sample: DSR with N = 20 (12 + 8). Same tests as H-XSD-1 on the daily USD stream; reported: USD per week, stop rate per leg, worst week, positions and entries per week vs the limits (3 open, 20 entries / day, 400 USD gross, max_same_direction 2), and the 2x2 and 2-long-1-short books descriptively."
+    success: "As the XSD block verdict rule."
+    prior: 0.08
+    family: XSD
+    status: proposed
+  # Shared TRISK definitions:
+  #   stream       spec A's unconstrained 23-perp trade layer (stress unit zoo_ensemble, base params and execution, live costs
+  #                + funding; R = stress.r_net) re-run as of 2026-12-08T00:00Z and marked to market daily at 00:00 UTC 1h
+  #                closes per trade (port_study.mtm; per trade the increments sum to r_net). spec B (tsmom_30d) and the
+  #                legacy trend_4h are re-run the same way for the 'one risk budget' trend book T = A + B + trend_4h.
+  #   overlay      acts on spec A trades only, at entry (what the desk can implement: the engine sizes at entry; open
+  #                positions are not resized). A trade keeps its multiplier until exit; a skipped trade is not re-entered
+  #                later (the same drop rule for every comparator).
+  #   comparison   base = the unconstrained spec A stream (registered); the desk's current judgment rule (at most 2
+  #                concurrent spec A names, first come) is a reported comparator, not a verdict input. Risk metrics on each
+  #                stream scaled by one constant (its own llm_in_sample daily sd), so drawdown and CVaR compare at equal
+  #                in-sample risk: max drawdown of cumulative scaled P&L and CVaR 5% of daily scaled P&L.
+  #   verdicts     supports iff in llm_in_sample: Sharpe(overlay) - Sharpe(base) > 0 with paired stationary-bootstrap
+  #                (block 20 days, 5000 draws) one-sided p < 0.05 AND the overlay's max drawdown and CVaR 5% are both
+  #                smaller; AND in clean_holdout the Sharpe difference keeps its sign with p < 0.05 (Holm within TRISK) and
+  #                max drawdown and CVaR are smaller. contradicts iff the in-sample Sharpe difference <= 0 and neither risk
+  #                metric is smaller (holdout row: the same in the holdout); else inconclusive. Tested cell = highest
+  #                llm_in_sample Sharpe in the grid (DSR of the difference not defined; the grid size is reported, and the
+  #                primary cell is reported next to the selected one).
+  #   econ gate    strategy_gate on the selected overlay stream's llm_in_sample (n_trials = grid size; variants = the grid).
+  H-TRISK-1:
+    title: "Book-level vol targeting at entry (one trend risk budget) raises spec A's Sharpe and cuts its drawdown and CVaR"
+    statement: "Each new spec A trade is sized k_t x 1 R, k_t = clip(sigma* / sigma_hat_t, 0.25, c), sigma_hat_t = the EWMA (half-life h days) sd of the trend book T's daily R P&L known at the start of the entry day, sigma* = the expanding median of sigma_hat over all past days (causal). Sharpe of the scaled spec A stream > base, with smaller max drawdown and CVaR 5%."
+    rationale: "The TF folder's F1 (vol-target overlay) was +0.76 paired in-sample on the champion (p 0.048), inconclusive in the holdout (H-TF-14), and was never tested on spec A. The unconstrained book's risk scales with the number of concurrent same-direction trend trades, which crowd together (WS05: 2-3 same-side positions ~1.3 bets)."
+    mechanism: "Volatility clusters and is forecastable while trend returns per unit of risk are not higher in high-vol states (Moreira-Muir 2017, Harvey et al. 2018); scaling risk inversely to the book's recent vol keeps risk per bet stable and trims the crowded, high-vol episodes that dominate drawdowns."
+    test: "Grid (6 cells): h in {10, 20, 40} x c in {1.0 (de-risk only), 2.0}. Primary (reported regardless): h 20, c 2.0. Reported: the daily-overlay version (all open spec A positions rescaled daily, F1 style) as a sensitivity; k_t distribution; the effect on T as a whole."
+    success: "As the TRISK block verdict rule."
+    prior: 0.35
+    family: TRISK
+    status: proposed
+  H-TRISK-2:
+    title: "A correlation-aware cap on concurrent spec A names raises Sharpe and cuts drawdown and CVaR"
+    statement: "A spec A entry is taken iff, with k positions already open, (k + 1) x (1 + k x rho_plus) <= V_max, where rho_plus = max(0, mean pairwise correlation of the side-signed daily log returns of the open names and the candidate over the trailing W days, known at the entry day's start), i.e. the equal-risk book variance in R^2 stays within V_max. Sharpe of the capped stream > base, with smaller max drawdown and CVaR 5%."
+    rationale: "Today the desk caps spec A at 2 crypto names by judgment. A rule that allows more names when they are decorrelated (or offsetting sides) and fewer when they move as one bet would make that judgment explicit."
+    mechanism: "Crypto trend positions on the same side are near one bet (rho 0.5-0.9); the k-th same-side position adds variance roughly k x rho but little independent expected return, so capping by effective risk should raise return per unit of risk."
+    test: "Grid (8 cells): V_max in {2, 3, 4.5, 6} x W in {30, 60} days. Primary (reported regardless): V_max 3, W 60. Comparators reported: fixed caps K = 2 and K = 3 (first come). Reported: concurrent positions distribution, share of trades skipped, mean R of skipped vs taken trades."
+    success: "As the TRISK block verdict rule."
+    prior: 0.25
+    family: TRISK
+    status: proposed
