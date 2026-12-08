@@ -1,0 +1,120 @@
+# ---- TSX: SpaceX (SPCX) vs Tesla (TSLA) statistical arbitrage (registered 2026-12-08 BEFORE any number from the
+# confirmation segment 2026-11-01 .. 2026-12-07 was computed; agent TSX). Research only: no orders, nothing in live code,
+# risk limits or the desk contract.
+#
+# Shared TSX definitions:
+#   data         Bybit public v5 linear perps SPCXUSDT, TSLAUSDT: 1m / 5m last-price klines, 1m / 5m index-price klines,
+#                funding history (8 h); QQQUSDT 5m as the market factor. Raw files data/research/tsx/raw/ (tsx.data,
+#                scripts/ops/tsx_collect.py). Bars are identified by their open time and known at their close.
+#   spread       s = log(P_SPCX / P_TSLA) on perp last closes (house rule: log ratios). Hedge-ratio version: the Kalman
+#                residual of log P_SPCX = a_t + b_t log P_TSLA (random-walk state, W = delta / (1 - delta) I, causal).
+#   session      US regular session: bars opening 09:30 <= t, t + bar <= 16:00 New York on a US trading day (yfinance
+#                daily calendar). Entries only in session bars; exits any time (perps trade 24/7).
+#   segments     SPCX listed 2026-06-12 (perp 06-15), after research.knowledge_cutoff (2026-07-01) except 2.5 weeks, so
+#                there is NO llm_in_sample. exploratory = 2026-06-15 .. 2026-10-31 (design and description only: the grids,
+#                directions and gate thresholds below were fixed after looking at it); confirmation = 2026-11-01 00:00 ..
+#                2026-12-08 00:00 UTC (read once; recorded as segment clean_holdout with note "confirmation");
+#                forward = from 2026-12-08 00:00 UTC (post-termination regime; H-TSX-7, -8; forward.py). Signals are
+#                computed on the full history from 06-15 and P&L is split by bar date (protocol 3b).
+#   book         z-score mean reversion of the spread signal (tsx.book): signal at the close of bar t, fills at the OPEN of
+#                bar t + 1 (gaps are taken in full: no stop fills at its trigger level). Enter short the spread when
+#                z >= z_in (long when z <= -z_in) and |z| < z_stop; exit when z crosses back to z_out (side-aware), when
+#                |z| >= z_stop = z_in + 2.5, after max_hold bars, or when the gate turns off. Legs: SPCX $1 and TSLA $h
+#                (h = 1 for the log ratio, b_t at entry for the Kalman version), share counts fixed at entry; dollar P&L
+#                from simple returns (labelled dollar P&L) in bp of the SPCX leg's notional.
+#   costs        live cost model per leg and side: entries pegged maker 2.0 + 1.3 bp adverse (H-EXE1) = 3.3 bp; exits taker
+#                5.5 + 2 bp slip = 7.5 bp (the lake flow_1m median quoted spread is 0.7 bp TSLA / 0.9 bp SPCX, so 2 bp
+#                slip is conservative). A round trip on a $1 / $1 pair = 21.6 bp. Funding at every settlement at the
+#                actual rate (a long leg pays a positive rate, a short leg receives it).
+#   stream       hourly net P&L (bp) of the book, confirmation hours only; econ_gate.strategy_gate (econ-gate-v1) with
+#                periods = 8760, variants = the declared grid (PBO / V[SR]), n_trials = 16 (H-TSX-1 grid 12 + H-TSX-2 grid
+#                4, one shared pairs family). Predictive ids use econ_gate.predictive_gate. Cards:
+#                data/research/tsx/out/cards/<id>_confirmation.json. finalize_family (Holm) over H-TSX-1..6.
+#   verdicts     (confirmation row) supports iff the registered-direction estimate is right-signed, its Holm-adjusted
+#                one-sided p < 0.05 (p = the larger of the NW and Hansen-Hodrick p-values, from the card), no econ-gate check
+#                other than multiple_testing / stability / breaks fails, and the economic condition of the id holds;
+#                contradicts iff the estimate has the wrong sign; else inconclusive. Overall support needs the confirmation
+#                row AND (for ids with a forward twin) the forward row. The primary cell of each grid is reported
+#                regardless; the other cells are reported as the honest grid, never substituted for the primary.
+#   live limits  reported, not a verdict input: worst case per leg <= 2 USD with gap-aware stops (worst historical 5m
+#                and overnight gap of each leg), 3 open positions (a pair uses 2), Bybit minimum notional 5 USDT a leg.
+H-TSX-1:
+  title: "5m z-score mean reversion of log(SPCX/TSLA) earns a positive net return in the confirmation segment"
+  statement: "The book on the 5m perp log spread with z = (s - rolling mean) / rolling sd over L bars, primary cell L = 288 (1 day), z_in 2.0, z_out 0.0, max_hold = L, session entries, live costs and funding: mean hourly net P&L over 2026-11-01 .. 2026-12-07 > 0."
+  rationale: "The user's request. Exploratory 06-15..10-31 (design data): the log spread is I(1) at 5m and 1h (ADF p 0.14 / 0.06, KPSS rejects; Engle-Granger p 0.20 on 1h; rolling 5-day EG p < 0.05 on 12 % of days), it moved from -0.76 to -1.09 with Bai-Perron mean breaks at 07-08 (Nasdaq-100 entry), 08-07 (first lockup / first earnings) and 10-12; 5m session returns correlate only 0.29. Within a session day the 5m AR(1) half-life is short (median 6.4 bars, partly last-price bounce), but this very grid LOST in the exploratory segment (primary: 179 trades, gross -10.6, net -33.3 bp per trade; every one of 24 cells net negative, stops hit on 30-60 % of trades). Registered anyway because the user asked for it and the talks regime (Nov) is different; prior is low. PX (2026-12-04) found the same for crypto pairs."
+  mechanism: "Transient single-name flow (index rebalances, retail flow into one Musk name, perp-only leverage) pushes the log ratio away from where pairs traders and the merger-arb community anchor it; they fade it within the day."
+  test: "Grid (12 cells): L in {288, 864} x z_in in {1.5, 2.0, 2.5} x z_out in {0.0, 0.5}. Primary L 288 / z_in 2.0 / z_out 0.0. strategy_gate on the primary's hourly stream (NW one-sided, stationary bootstrap, placebo skipped, CUSUM / Bai-Perron, DSR with N = 16, PBO over the grid). Reported: trades, gross, costs, funding, hit, exit reasons, worst trade, all grid cells, the all-maker sensitivity."
+  success: "As the TSX verdict rule; economic condition = mean hourly net > 0."
+  prior: 0.04
+  family: TSX
+  status: proposed
+H-TSX-2:
+  title: "1h Kalman hedge-ratio residual mean reversion earns a positive net return in the confirmation segment"
+  statement: "The book on 1h perp closes (aggregated from complete 5m hours) with z = Kalman one-step forecast error / sqrt(its predicted variance) of log P_SPCX = a_t + b_t log P_TSLA, primary delta 1e-6 with observation variance r = 3.98e-6, z_in 2.0, z_out 0, z_stop 4.5, max_hold 72 h, hedge b_t at entry, session entries, live costs and funding: mean hourly net P&L over the confirmation segment > 0."
+  rationale: "A time-varying hedge ratio is the textbook fix when the beta-1 log ratio drifts (exploratory: rolling 120 h OLS beta of log SPCX on log TSLA has p10 -0.50 / median 0.46 / p90 2.14). Design on exploratory data: (delta, r) by Gaussian maximum likelihood of the forecast errors; the joint ML is delta 1e-6 (r 3.98e-6); delta 1e-7 (r 3.98e-5) is the second grid row. Chan's delta 1e-5 / 1e-4 are degenerate on log prices (r -> 0, z sd 0.1-0.4, no trades). Exploratory P&L of the ML cell: 68 trades, net -65 bp; the best-looking cell (delta 1e-8, z_in 2: +98 bp on 27 trades) is NOT chosen."
+  mechanism: "As H-TSX-1 at a slower frequency, with the Kalman state absorbing the slow drift of the relative valuation."
+  test: "Grid (4 cells): (delta, r) in {(1e-7, 3.98e-5), (1e-6, 3.98e-6)} x z_in in {1.5, 2.0}, r frozen from the exploratory ML. Primary delta 1e-6 / z_in 2.0. Tests as H-TSX-1."
+  success: "As the TSX verdict rule; economic condition = mean hourly net > 0."
+  prior: 0.04
+  family: TSX
+  status: proposed
+H-TSX-3:
+  title: "At 1m, SPCX's last-minute return predicts TSLA's next 3 minutes, by more than a one-leg round trip in the top decile"
+  statement: "On regular-session 1m perp bars of the confirmation segment, regress the lagger's log return over the next 3 minutes (same session day) on the leader's last 1m log return, controlling for the lagger's own last 1m return: slope > 0; and in the top decile of |leader move| the lagger's sign-aligned follow-through averages > 10.8 bp (maker entry 3.3 + taker exit 7.5 on one leg)."
+  rationale: "Exploratory 1m session cross-correlations (37.7 k bars): corr(SPCX_t, TSLA_t+1) = 0.044, corr(TSLA_t, SPCX_t+1) = 0.014, contemporaneous 0.20; at lag 3 SPCX -> TSLA 0.027. SPCX's Bybit perp trades ~7x TSLA's turnover (median 44.6 M vs 6.3 M USD a day), so SPCX is the leader. PX found crypto lead-lag statistically certain and economically zero (stale last prices)."
+  mechanism: "Price discovery for Musk-related news happens first in the more attended leg; the other perp's quotes update with a lag of seconds to minutes."
+  test: "predictive_gate (horizon 3, step 1: NW / Hansen-Hodrick, block bootstrap, circular-shift placebo, breaks, stability), controls = own last return. Reported at horizons 1, 3, 5 minutes, top-decile follow-through and its t."
+  success: "As the TSX verdict rule; economic condition = top-decile follow-through > 10.8 bp."
+  prior: 0.05
+  family: TSX
+  status: proposed
+H-TSX-4:
+  title: "In the US session the perp premium over the Bybit index decays: premium at a 5m close predicts the perp's next 30 min return negatively, by more than costs in the top decile"
+  statement: "Panel of both legs, regular-session 5m bars of the confirmation segment: perp log return over the next 6 bars (same session day) on the premium log(last / index) in bp at the bar close: slope < 0 (Driscoll-Kraay); and in the top decile of |premium| the sign-aligned reversion averages > 10.8 bp."
+  rationale: "The user asked for basis at the open and close. The Bybit index tracks the cash price in the session (exploratory session premium mean +3.0 bp SPCX / +3.7 bp TSLA, sd 7.5 / 4.7 bp; slope of the next 30 min return on the premium -0.74 / -0.37, i.e. partial decay; at the first bar of the session -1.4 / -2.9) and a multi-venue composite off-hours; yfinance cash bars confirm the index in the session where they overlap."
+  mechanism: "Index-linked funding and mark tie the perp to cash in the session; arbitrageurs sell a perp premium and buy cash, so a premium opened by perp-only flow decays."
+  test: "predictive_gate with time_ids / group_ids (horizon 6, step 1), expected sign -1. Reported: the first-bar-of-session (open) and last-bar (close) subsets descriptively, the top-decile reversion, and the yfinance-cash version of the premium on the overlap."
+  success: "As the TSX verdict rule; economic condition = top-decile reversion > 10.8 bp."
+  prior: 0.05
+  family: TSX
+  status: proposed
+H-TSX-5:
+  title: "A 'relationship broken' gate (rolling ADF + CUSUM stop rule) improves the H-TSX-1 primary book"
+  statement: "Gate on at a 5m close iff the ADF t of the 5m log spread over the trailing 864 bars (3 days, refreshed hourly) < -2.86 AND no two-sided Page-CUSUM alarm in the trailing 24 h, where the CUSUM runs on hourly spread changes standardised by their trailing 120 h sd (k 0.5, h 8; an alarm blocks entries and forces exits for 288 bars). Mean hourly (gated - ungated) net P&L of the H-TSX-1 primary over the confirmation segment > 0."
+  rationale: "The user asked for metrics that detect breaks of structure and switch the pair off. Exploratory: the rolling 3-day ADF passes on 8.6 % of days; PX's similar gate improved a losing book only by switching it off (H-PX-11), which is the likely outcome here too."
+  mechanism: "A pairs rule earns only while the spread mean-reverts; news regimes (deal headlines, termination, lockups) make the spread trend, and a monitored statistic with a stop rule avoids the trending tail."
+  test: "strategy_gate on the difference stream (n_trials 1; one gate design fixed on exploratory data). Reported: on-share by segment, alarm timestamps, the gated book's own P&L (which must also be positive for the gate to make the pair tradeable, reported not tested)."
+  success: "As the TSX verdict rule; economic condition = mean difference > 0."
+  prior: 0.45
+  family: TSX
+  status: proposed
+H-TSX-6:
+  title: "While merger talks were live the two stocks co-moved more: daily 5m-return correlation in the confirmation segment exceeds the pre-talks baseline"
+  statement: "Daily correlation of regular-session 5m log returns (SPCX vs TSLA perps), Fisher-z: mean over confirmation days (2026-11-02 .. 2026-12-07) > mean over baseline days (2026-07-07 .. 2026-10-19, index member, before the committees were confirmed)."
+  rationale: "Merger-arb model: with p(deal) > 0 the target's price embeds p x R x SPCX, so TSLA should load on SPCX (exploratory: mean daily corr 0.30 over 74 pre-talks index days vs 0.38 over the 9 early-talks days 10-20..10-31; TSLA-on-SPCX 5m beta 0.18 -> 0.26). Opposite force: deal headlines push TSLA up and SPCX down at the same time (the acquirer pays the premium)."
+  mechanism: "Merger arbitrageurs long TSLA / short SPCX transmit SPCX moves into TSLA in proportion to p(deal) x R x SPCX / TSLA."
+  test: "predictive_gate: y = daily Fisher-z correlation, x = talks indicator (1 = confirmation day), expected sign +1 (NW, bootstrap, shift placebo). Reported: the daily path and the TSLA-on-SPCX 5m beta by regime."
+  success: "As the TSX verdict rule; economic condition: none (a regime statement)."
+  prior: 0.40
+  family: TSX
+  status: proposed
+H-TSX-7:
+  title: "FORWARD (post-termination, from 2026-12-08): the gated H-TSX-1 primary book earns a positive net return"
+  statement: "The frozen H-TSX-1 primary book with the frozen H-TSX-5 gate, run forward from 2026-12-08 00:00 UTC: mean daily net P&L (bp, New York trading days) over the first 20 US trading days > 0, one-sided Newey-West (lag 3) p < 0.05."
+  rationale: "After termination the deal anchor is gone (p ~ 0 with a small revival tail), so the spread is left with standalone fundamentals, Musk-premium co-movement and SPCX lockup supply (797.6 M shares sellable after the 12-08 close). If anything this is a cleaner regime for a pairs rule than the headline-driven talks; the forward test tells."
+  mechanism: "As H-TSX-1, without deal headlines; the gate guards against lockup-driven drift."
+  test: "tsx.forward (hourly or daily runs on the collector's raw files); status in data/research/tsx/forward/status.json in the bias ledger's forward-test format."
+  success: "supports iff after 20 trading days the mean > 0 with one-sided p < 0.05; contradicts iff the mean <= 0; else inconclusive."
+  prior: 0.12
+  family: TSX
+  status: proposed
+H-TSX-8:
+  title: "FORWARD (post-termination): SPCX-TSLA co-movement falls once the deal link is gone"
+  statement: "Mean Fisher-z of the daily correlation of regular-session 5m perp log returns over the first 20 US trading days from 2026-12-08 is below the confirmation-segment mean (one-sided Welch, 5 %)."
+  rationale: "The forward twin of H-TSX-6: if talks raised co-movement through p(deal) x R x SPCX, termination should lower it. If H-TSX-6 is contradicted (talks lowered co-movement through opposite-sign headline jumps), this test still measures the post-deal regime."
+  mechanism: "Removal of the merger-arb transmission channel."
+  test: "tsx.forward; daily correlations need >= 40 session 5m bars."
+  success: "supports iff after 20 trading days the difference < 0 with one-sided p < 0.05; contradicts iff the difference >= 0; else inconclusive."
+  prior: 0.40
+  family: TSX
+  status: proposed
