@@ -9943,3 +9943,116 @@ hypotheses:
     prior: 0.3
     family: PAIRS
     status: proposed
+
+  # ---- SPREADMM: execution and inventory management for two-leg spread trading (registered 2026-12-08 ~21:45 UTC by agent
+  # SPREADMM, AFTER calibration on 2026-11-07 .. 2026-11-30 and BEFORE any number from the evaluation window
+  # 2026-12-01 00:00 .. 2026-12-08 00:00 UTC was computed). Research only: no orders, no keys, nothing in live code.
+  #
+  # Shared SPREADMM definitions (code: src/ai_trader/research/spreadmm/; diary 2026-12-08 "SPREADMM grid declared"):
+  #   data       lake flow_3s (category linear), joint 3 s grid of the two legs, point in time; gaps (> 9 s) cancel all
+  #              resting orders and mark positions through. Pairs: XAU_XAUT (A XAUUSDT, B XAUTUSDT) and CL_BZ (A CLUSDT,
+  #              B BZUSDT) = the "mechanism pairs"; SPCX_TSLA = the no-mechanism control. Maker leg = the less liquid leg
+  #              by CAL turnover (XAUT, BZ, TSLA).
+  #   spread     s = cumulative hedged log return (= log A - log B at beta = 1); +1 unit = $25 long A / $25 x beta short B.
+  #   signal     EWMA mean / sd with halflife H; z band (z_in, z_out 0, z_stop z_in + 2.5, max hold 4 H).
+  #   variants   (a) taker-taker; (b) maker on the maker leg at its touch + taker hedge; (c) maker-maker with a 60 s
+  #              legging timeout; (d) Avellaneda-Stoikov quotes of the spread on the maker leg (kappa from CAL fill
+  #              intensity, skew c sd per unit, q_max 2, ADF / |z| > 3.5 guard), taker hedge.
+  #   fills      fills.py: maker fill only on a trade-through, or at the touch after the queue ahead (full L1 size at
+  #              join, calibrated from the 11-13 ob200 archive; no cancel credit) is consumed; post-only; orders live
+  #              from the next candle; cancels effective one candle late; takers at the touch + IX impact law. Fees
+  #              config/fees.yaml (TradFi maker 0 / taker 2.75 bp; XAUT maker 2.0 / taker 5.5 bp); funding at every
+  #              settlement. Validated against a tick-level replay (11-13): the 3 s model fills 70-80 % as often, with
+  #              the same 60 s markout.
+  #   configs    the CAL-selected configuration per pair and variant (study.select on trials_cal.jsonl: highest CAL net
+  #              bp/day; frozen in data/research/spreadmm/selected.json at registration). 117 main-grid trials + stage 2.
+  #   segment    every number here is clean_holdout era. CAL (11-07 .. 11-30) was used for selection. EVAL = 12-01 00:00
+  #              .. 12-08 00:00 UTC, read once; recorded as segment clean_holdout with note "eval 12-01..12-07". The
+  #              lake covers about 4.6 of those 7 days (laptop sleep): the sample is SHORT and most verdicts will be
+  #              inconclusive. Forward = from 2026-12-09 00:00 UTC (H-SPREADMM-8).
+  #   streams    hourly net P&L in bp of the $25 unit on covered hours, pooled over the mechanism pairs (mean of the
+  #              pairs present in the hour); econ_gate.strategy_gate (econ-gate-v1, periods 8760, n_trials = the CAL
+  #              grid size of the variant family) for every candidate; Holm across H-SPREADMM-1..7.
+  #   cost60     execution cost of a fill at the 60 s markout = fee - side x (mid 60 s after the fill candle - fill price)
+  #              x qty: fees + spread + impact + 60 s adverse selection. Per unit round trip = 4 x the notional-weighted
+  #              mean in bp.
+  H-SPREADMM-1:
+    title: "Making the less liquid leg and taking the hedge costs less per spread round trip than taking both legs (cost at the 60 s markout)"
+    statement: "Mechanism pairs, EVAL: cost60 per unit round trip of (a) taker-taker minus that of (b) make-one / take-the-hedge > 0."
+    rationale: "Maker fills save the half spread and (TradFi legs) the 2.75 bp taker fee; the question is whether adverse selection at 60 s eats the saving. CAL: (a) 11.6-14.8 bp, (b) 6-11 bp."
+    mechanism: "Liquidity takers pay the maker the spread and the fee difference; the maker pays it back only if informed flow picks the quote off."
+    test: "Hour-block bootstrap (2,000) of the difference of 4 x notional-weighted mean per-fill cost60 (bp), fills of each variant resampled by hour independently; one-sided p = share of draws <= 0."
+    success: "Difference > 0 with one-sided p < 0.05."
+    prior: 0.7
+    family: SPREADMM
+    status: proposed
+  H-SPREADMM-2:
+    title: "Maker-maker legging with a 60 s taker completion costs less per spread round trip than taker-taker (cost at the 60 s markout)"
+    statement: "Mechanism pairs, EVAL: cost60 per unit round trip of (a) minus that of (c) > 0."
+    rationale: "Both legs passive saves two fees and two half spreads; legging risk and the timeout takers give some back. CAL: (c) 6-9 bp vs (a) 11.6-14.8 bp."
+    mechanism: "As H-SPREADMM-1, on both legs, minus the legging exposure."
+    test: "As H-SPREADMM-1."
+    success: "Difference > 0 with one-sided p < 0.05."
+    prior: 0.6
+    family: SPREADMM
+    status: proposed
+  H-SPREADMM-3:
+    title: "The CAL-selected taker-taker z book earns a positive net P&L on the mechanism pairs"
+    statement: "Pooled hourly net P&L (bp of the unit) of (a) on XAU_XAUT (H 1 h, z_in 1.5) and CL_BZ (H 1 h, z_in 1.5) over EVAL > 0."
+    rationale: "CAL: +166 (XAU_XAUT) and +88 bp/day (CL_BZ), 18-28 bp gross per round trip against 14-17 bp of cost; selected as the best of 9 configurations each, and the control SPCX_TSLA does as well (+144), so a fast-reversion / asynchronous-quote artefact is a live alternative."
+    mechanism: "Mechanism pairs share a fundamental, so short-lived dislocations from one-sided flow revert; the taker pays to catch them."
+    test: "econ_gate.strategy_gate on the pooled hourly stream (HAC one-sided p = p_inference)."
+    success: "Mean > 0 with one-sided p < 0.05."
+    prior: 0.3
+    family: SPREADMM
+    status: proposed
+  H-SPREADMM-4:
+    title: "The CAL-selected make-one / take-the-hedge book earns a positive net P&L on the mechanism pairs"
+    statement: "Pooled hourly net P&L of (b) on XAU_XAUT (H 24 h, z_in 2.5) and CL_BZ (H 24 h, z_in 1.5) over EVAL > 0."
+    rationale: "CAL +7.8 / +32.5 bp/day with a 25-30 % maker fill rate."
+    mechanism: "As H-SPREADMM-3 with the entry cost cut by making the less liquid leg."
+    test: "As H-SPREADMM-3."
+    success: "Mean > 0 with one-sided p < 0.05."
+    prior: 0.25
+    family: SPREADMM
+    status: proposed
+  H-SPREADMM-5:
+    title: "Passive Avellaneda-Stoikov quoting of the spread (inventory skew, break guard) earns a positive net P&L on the mechanism pairs"
+    statement: "Pooled hourly net P&L of (d) on XAU_XAUT and CL_BZ (H 24 h, skew 0.25, q_max 2, guard on) over EVAL > 0."
+    rationale: "CAL -66 (XAU_XAUT: the XAUT maker fee 2 bp + the XAU hedge 2.75 bp exceed the captured width) and -1 bp/day (CL_BZ). Registered because it is the user's 'professional' design; the prior is low."
+    mechanism: "A spread market maker is paid the width by impatient spread traders and carries mean-reverting inventory."
+    test: "As H-SPREADMM-3."
+    success: "Mean > 0 with one-sided p < 0.05."
+    prior: 0.15
+    family: SPREADMM
+    status: proposed
+  H-SPREADMM-6:
+    title: "Maker fills on spread legs are adversely selected: the mid moves against the fill within 60 s"
+    statement: "All maker fills of (b), (c) and (d) on the mechanism pairs in EVAL: notional-weighted mean of side x (mid 60 s after the fill candle - the mid the quote was set on) < 0 (bp)."
+    rationale: "audit2 (CLOB maker +1.72 was zero adverse selection by construction) and MMR0 (adverse selection within 1 s exceeds the half spread): measured, not assumed. CAL: -0.2 to -4.3 bp."
+    mechanism: "On one-tick books a passive order fills on a trade-through only when the level is cleared, i.e. when the price is moving through it."
+    test: "Hour-cluster bootstrap (2,000) of the weighted mean; one-sided p = share of draws >= 0."
+    success: "Mean < 0 with one-sided p < 0.05."
+    prior: 0.85
+    family: SPREADMM
+    status: proposed
+  H-SPREADMM-7:
+    title: "The taker-taker z book earns more on the mechanism pairs than on the no-mechanism control SPCX/TSLA (per unit of spread risk)"
+    statement: "Hourly net P&L in spread-risk units (bp / the pair's CAL daily spread sd in bp) of (a), pooled mechanism pairs minus SPCX_TSLA (H 1 h, z_in 2.0), over EVAL hours where both are present: mean > 0."
+    rationale: "If the edge is a mechanism (shared fundamental), it should not appear as strongly in a pair without one. CAL: mechanism +0.8 / +1.9, control +0.8 risk units/day."
+    mechanism: "Convergence needs an arbitrage that binds the legs; SPCX/TSLA has none after the merger termination."
+    test: "NW one-sided t on the hourly difference (econ_gate.inference, lag automatic)."
+    success: "Mean > 0 with one-sided p < 0.05."
+    prior: 0.35
+    family: SPREADMM
+    status: proposed
+  H-SPREADMM-8:
+    title: "Forward: the best maker-based spread execution earns a positive net P&L in a live public-data shadow"
+    statement: "From 2026-12-09 00:00 UTC, the frozen shadow book (spreadmm.shadow: the maker variant among (b), (c), (d) with the highest pooled EVAL net bp/day on the mechanism pairs, each pair at its CAL configuration; run on 1 s public-websocket rows aggregated to 3 s, real L1 queue) has mean daily net P&L > 0 over the first 14 UTC days with >= 20 h of joint coverage (one-sided NW lag 2)."
+    rationale: "The forward test of the user's goal (spread economics at maker cost). The variant-selection rule is declared here, before EVAL; the frozen choice is written to data/research/spreadmm/forward/shadow_config.json before 12-09."
+    mechanism: "As H-SPREADMM-4."
+    test: "spreadmm.shadow score: daily net bp, NW t (lag 2), one-sided; status rows in the bias-ledger forward format."
+    success: "Mean > 0 with one-sided p < 0.05 after 14 days."
+    prior: 0.15
+    family: SPREADMM
+    status: proposed
