@@ -9418,3 +9418,67 @@ hypotheses:
     prior: 0.6
     family: fpt_s3
     status: proposed
+
+  # ---------------------------------------------------------------- block SENTLLM (LLM headline extraction, forward only)
+  # Agent SENTLLM, 2026-12-08 ~14:40 UTC. User decision 2026-12-08: "API de modelo de linguagem para extrair dos headlines
+  # 'quem faz o quê a quem' — vamos a isso". Registered BEFORE any scoring: no live extraction has run (ANTHROPIC_API_KEY
+  # absent at registration), no forward feature, target or statistic exists. Known before registration (not evidence):
+  # SENT stage 0 (H-SENT-1..5): GDELT issuer attention -> next-day stock RV is the only lead (inconclusive / inconclusive,
+  # right sign both segments); GDELT has no actor -> target roles before 2026-10 and links issuers poorly.
+  #   extractor    claude-haiku-4-5-20251001 (pinned), prompt sent-llm-v1, prompt sha256 ab64a6e9faf14182b2a5775fcb7f4e54a4b2e066
+  #                aa686c8c0093ad9430625bab (src/ai_trader/research/sent/llm.py; temperature 0, forced tool output). Any change of
+  #                model, prompt text, tool schema or asset table is a new prompt version and a NEW track record (new ids).
+  #                Never backtested (ARCHITECTURE 3.7): scored forward only.
+  #   sources      own RSS collector (desk), STOCK SCANNER live_news and news_stories (read-only parquet; English issuer-linked,
+  #                crypto / regulation-tagged or >= 3-source stories). No X / Twitter / Facebook / FinancialJuice.
+  #   PIT          tuple knowledge_ts = max(source first-seen stamp, first observation by this system); features use tuples by
+  #                knowledge_ts; extraction time is recorded and always >= knowledge_ts.
+  #   forward      forward_from = 00:00 UTC of the day after the first non-dry-run extraction (data/research/sent_llm/
+  #                forward_from.json, written once; diary entry when it happens). Only tuples of the pinned extractor count.
+  #   weights      w = magnitude x certainty x novelty per tuple.
+  #   targets      stock perps (Bybit, the SENT stage-0 universe that has a perp: TSLA NVDA MSTR COIN CRWV MU GOOGL AAPL INTC IREN
+  #                CORZ HOOD MARA CRCL AMD AVGO META MSFT ORCL; 19): target day D = weekday, log RV_D = log sum of the 24 squared
+  #                1h log returns (last price) over [D, D+1) UTC, r_D = their sum; feature window W(D) = [previous weekday 00:00,
+  #                D 00:00). Crypto: universe L (23 tokens), every calendar day D, window [D-1, D). Complete days only (24 bars).
+  #   tests        src/ai_trader/research/sent/llm_forward.py: walk-forward pooled OLS on log RV refit each target day on rows
+  #                dated before it after a 20-day warm-up, forecast exp(yhat + s2/2), QLIKE, Diebold-Mariano on per-day mean loss
+  #                differences (NW lag 5, one-sided); interim numbers are status only (bias ledger forward stream).
+  #   gate         at the final read every test carries an econ-gate-v1 card (pooled panel regression, Driscoll-Kraay, period-block
+  #                bootstrap, circular-shift placebo, breaks, quarterly IC, mechanism); Holm across H-SENTLLM-1..3 (finalize_family).
+  #                A gate 'fail' caps the verdict at inconclusive.
+  #   decision     after >= 60 scored target days (stocks: weekdays; crypto: calendar days); one read, recorded as clean_holdout
+  #                (all forward data is after research.knowledge_cutoff). supports = registered one-sided p < 0.05 with the gate
+  #                not failing; contradicts = statistic on the wrong side; else inconclusive. Trials = 3 (one spec each).
+  H-SENTLLM-1:
+    title: "LLM issuer-targeted negative-event intensity predicts next-day RV of the TradFi stock perps beyond HAR + GDELT attention"
+    statement: "For the 19 stock perps, lneg_i(D) = log1p(sum over tuples with target == issuer i known in W(D) of w x max(-polarity, 0)) lowers out-of-sample QLIKE of next-day log RV when added to log-HAR (lags 1, mean 1-5, mean 1-22 target days) + GDELT att_z (sent.gdelt features_issuer, max over GDELT days [previous weekday, D-1])."
+    rationale: "SENT stage 0 found issuer attention predicts stock RV beyond HAR (small, right sign in both segments) but cannot tell harmful news from benign coverage; a directed (actor -> target) negative-event intensity should carry the information-arrival part that matters for variance (lawsuits, probes, sanctions, deal collapses)."
+    mechanism: "Information arrival: market makers and option sellers in the TradFi perps quote off trailing realised vol; a fresh negative event aimed at the issuer carries unresolved information that attention counts do not separate from benign coverage, so they under-price the next day's variance and pay it."
+    test: "Walk-forward QLIKE (base = HAR + att_z, x = base + lneg), DM one-sided (< 0) on per-day mean differences, NW lag 5; econ-gate-v1 card on the pooled regression log RV ~ HAR + att_z + lneg (expected sign +, Driscoll-Kraay). GDELT features rebuilt through the final day before the read (sent.gdelt.build). Forward from forward_from, decided at 60 scored weekdays."
+    success: "supports iff DM one-sided p < 0.05 (QLIKE difference < 0) and the gate card is not 'fail' (Holm across SENTLLM); contradicts iff the QLIKE difference >= 0; else inconclusive."
+    prior: 0.30
+    family: SENTLLM
+    status: proposed
+    forward_only: true
+  H-SENTLLM-2:
+    title: "LLM-coded high-magnitude crypto regulatory / enforcement / hack events predict next-day crypto RV beyond HAR"
+    statement: "For universe L (23 tokens), lhi_i(D) = log1p(sum of w over tuples known in [D-1, D) with event_class in {regulatory, enforcement_legal, hack_exploit}, magnitude >= 0.6 and (scope == crypto_wide or perp i in assets or target == coin i)) lowers out-of-sample QLIKE of log RV_D when added to log-HAR (lags 1, mean 1-7, mean 1-30 days) + weekend dummy."
+    rationale: "Generic crypto news attention failed (H-SENT-5, H-NEWS3: attention spikes are followed by LOWER vol than HAR); a targeted class of shocks (regulation, enforcement, exploits) with a size judgement is a different, narrower signal that HAR cannot know about. Jumps (max |1h return| >= 4 HAR sigma) are reported descriptively, not tested."
+    mechanism: "Crypto-wide regulatory or hack shocks force leveraged holders and market makers to reprice and de-lever; HAR, fitted on trailing vol, under-predicts the next day; liquidity providers quoting off trailing vol pay."
+    test: "Walk-forward QLIKE (base = HAR + weekend, x = base + lhi), DM one-sided (< 0), NW lag 5; econ-gate-v1 card on the pooled regression (expected sign +, Driscoll-Kraay). Forward from forward_from, decided at 60 scored days."
+    success: "As H-SENTLLM-1."
+    prior: 0.20
+    family: SENTLLM
+    status: proposed
+    forward_only: true
+  H-SENTLLM-3:
+    title: "Directed LLM polarity on an issuer as target predicts the sign of its next-day abnormal perp return (low prior)"
+    statement: "For the 19 stock perps, on target days with net_i(D) != 0 (net = sum over tuples with target == issuer i known in W(D) of w x polarity), the pooled OLS slope of AR_i(D) = r_i(D) - beta_i r_QQQ(D) (beta from the trailing 60 target days, min 20, QQQUSDT perp) on net_i(D) is > 0."
+    rationale: "Post-news drift under limited attention; SENT stage 0's directed GDELT events gave a negative CAR in-sample that did not hold in the holdout (H-SENT-3), so the prior is low. Kept as the direction counterpart of H-SENTLLM-1; R-NEWS-7 says news-derived direction is no better than the base rate."
+    mechanism: "Limited attention: holders who read news late (or only through price) trade after the headline; early readers of the event's direction are paid by them. Liquid US names usually price headlines within minutes, hence the low prior."
+    test: "Pooled OLS AR ~ net on event rows, Driscoll-Kraay t (NW lag 5), one-sided (> 0); econ-gate-v1 card (expected sign +, target_kind return). Forward from forward_from, decided at 60 target weekdays."
+    success: "supports iff the one-sided p < 0.05 and the gate card is not 'fail' (Holm across SENTLLM); contradicts iff the slope <= 0; else inconclusive."
+    prior: 0.10
+    family: SENTLLM
+    status: proposed
+    forward_only: true

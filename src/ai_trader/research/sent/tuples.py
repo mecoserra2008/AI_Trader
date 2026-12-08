@@ -31,6 +31,13 @@ class EventTuple:
     novelty: float = 1.0  # 0..1 (1 = first report of the story; repeats decay)
     certainty: float = 1.0  # 0..1 (reported fact = 1; rumour, forecast or opinion < 1)
     doc_id: str = ""
+    # Optional richer fields (LLM extractor, sent.llm; empty for the CAMEO adapter)
+    event_class: str = ""  # regulatory, enforcement_legal, hack_exploit, ... (sent.llm.EVENT_CLASSES)
+    actor_type: str = ""
+    target_type: str = ""
+    assets: tuple[str, ...] = ()  # Bybit perp symbols the event maps to
+    scope: str = ""  # issuer | sector | crypto_wide | macro | none
+    evidence: str = ""  # verbatim span of the headline
 
 
 class TupleExtractor(Protocol):

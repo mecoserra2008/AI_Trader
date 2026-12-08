@@ -364,7 +364,8 @@ def forward_items(status: dict[str, Any] | None, targets: dict[str, Target], as_
 
 STREAMS = (("data", "research", "srz", "forward", "status_history.jsonl"),   # research.srz.runner (H-SRZ-1..4)
            ("data", "research", "wkd", "forward", "status_history.jsonl"),   # research.wkd_forward (H-WKD-3)
-           ("data", "research", "fpt", "forward", "status_history.jsonl"))   # research.fpt.forward (H-FPT-21 GLM-L/1h vs t-mixture)
+           ("data", "research", "fpt", "forward", "status_history.jsonl"),   # research.fpt.forward (H-FPT-21 GLM-L/1h vs t-mixture)
+           ("data", "research", "sent_llm", "forward", "status_history.jsonl"))   # research.sent.llm_forward (H-SENTLLM-1..3)
 
 
 def status_at(path: Path, as_of: datetime) -> dict[str, Any] | None:
