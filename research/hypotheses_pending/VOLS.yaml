@@ -1,0 +1,102 @@
+  # ---------------------------------------------------------------- block VOLS + AUD2 (agent AUDIT2, 2026-12-08)
+  # The user (2026-12-08): "what if we sell vol when our model predicts vol will fall, as positions in those regimes;
+  # and go through the trend-following folder again, the backtests cannot have been that good: find the error."
+  # Registered before any VOLS statistic or AUD2 rerun was computed (diary "AUDIT2/VOLS design registered before
+  # results"). Research only: options trading is NOT authorised; no orders. Code: src/ai_trader/research/vols_study.py,
+  # src/ai_trader/research/audit2.py. Report: research/reports/audit2_vols_2026-12-08.md.
+  # Shared definitions (VOLS):
+  #   as_of        2026-12-08T00:00Z (lake read_asof); option prints from data/research/options (Deribit BTC hourly
+  #                per-instrument aggregates, 2020-01 .. 2026-11, block trades excluded).
+  #   assets       BTC, ETH (Bybit linear perps BTCUSDT / ETHUSDT for RV, hedges and funding).
+  #   RV           daily (UTC day) realised variance = sum of squared 1h log returns of the perp (24 complete bars).
+  #                Forward 30-day RV for an 08:00 date d = sum of squared 1h log returns 08:00 d .. 08:00 d+30, x 365/30.
+  #   forecast     desk log-HAR (features.vol_models.har_forecast arithmetic) estimated DIRECTLY at horizon h in {7, 30}:
+  #                y_d = log(mean daily RV over d+1..d+h), X_d = [1, log RV_d, mean_7 log RV, mean_30 log RV]; expanding
+  #                OLS refit every 30 days on pairs whose target window ended on or before the refit day; mean =
+  #                exp(fit + s2/2); annualised x 365. The forecast used at 08:00 of day d is the one made at the end of
+  #                UTC day d-1 (data <= as_of; the 8 h of day d are ignored). Min 180 days of history.
+  #   implied      IV30 = DVOL (lake alt_series deribit dvol_close, the last hourly close known at 08:00); secondary
+  #                iv_atm_30 (deribit_svi, known 08:01). IV7 = iv_atm_7 (deribit_svi).
+  #   VRP          VRP_d = IV30_d^2 - RVfwd30_d^2 (annualised variance, decimals).
+  #   gate G       forecast below implied by a margin: sigma_hat_h <= 0.85 x IV_h (h = 30 for H-VOLS-1, 7 for H-VOLS-2).
+  #   falling F    sigma_hat_30 < RV_trail30 (annualised sqrt of the mean daily RV over the 30 complete days before d).
+  #   segments     by entry date d: llm_in_sample < 2026-07-01 <= clean_holdout; a 30-day window must be complete by
+  #                as_of; a weekly cycle must have expired by as_of. Holdout read once per hypothesis, in the same run.
+  #   inference    Driscoll-Kraay / Newey-West with lag = overlap (30 for daily 30-day windows; 2 for weekly cycles;
+  #                5 for daily grid P&L), one-sided in the registered direction. Holm over H-VOLS-1..4 within each
+  #                segment. Deflated Sharpe for H-VOLS-2 with N = 20 trials (this block's variants plus OPX/OPT/C2h
+  #                relatives), 100 as sensitivity.
+  #   verdicts     supports = success criterion met in llm_in_sample AND in clean_holdout every registered statistic
+  #                keeps its sign with one-sided p < 0.05 (Holm); contradicts = in-sample point estimate on the wrong
+  #                side; else inconclusive.
+  #   sizing       research only. Every trade result also reports the worst cycle, the worst week and the loss of a
+  #                -30% instantaneous gap (IV x 2) at Bybit's 0.01 BTC and Deribit's 0.1 BTC minimum sizes, against the
+  #                $2 worst case per trade of the live authorisation.
+  H-VOLS-1:
+    title: "Conditional VRP: when the log-HAR forecast sits >= 15% below implied vol, the realised variance premium is larger and positive"
+    statement: "Pooled BTC/ETH daily panel at 08:00 UTC: mean VRP on gate days (sigma_hat_30 <= 0.85 x DVOL) minus mean VRP on other days > 0, and mean VRP on gate days > 0."
+    rationale: "TF-15 found the unconditional premium +6 to +8 vol pts in-sample and ~0 in the holdout. If our forecast carries information about forward RV beyond what implied vol prices, selling only when the forecast is well below implied should select the days with the premium."
+    mechanism: "Option sellers are paid for bearing variance risk; implied vol embeds a risk premium plus the market's forecast. When a calibrated statistical forecast is well below implied, more of the implied level is premium (or the market over-reacts to recent shocks)."
+    test: "OLS VRP_{i,d} = a + b G_{i,d} with Driscoll-Kraay SE (lag 30) over dates; b one-sided > 0; a + b one-sided > 0. Secondary (descriptive): iv_atm_30 in place of DVOL; per asset; share of gate days."
+    success: "Supports iff b > 0 and a + b > 0 each with one-sided p < 0.05 in llm_in_sample, and in clean_holdout both keep their sign with one-sided p < 0.05 (Holm); contradicts iff in-sample b <= 0; else inconclusive."
+    prior: 0.55
+    family: VOLS
+    status: proposed
+  H-VOLS-2:
+    title: "A delta-hedged short weekly BTC ATM straddle sold only when the 7-day forecast is >= 15% below IV7 earns positive net P&L at real Deribit prices and beats selling every week"
+    statement: "Weekly cycles: sell 1 ATM straddle (Deribit BTC weekly, Fri 08:00 -> next Fri 08:00) at the bid proxy from real prints (instrument's 08:00-hour last mark minus its median |price - mark|; 09:00 hour if untraded, else skip), Deribit fees (0.03% of index capped at 12.5% of price; delivery 0.015%), hourly-checked Black-76 delta hedge on the Bybit perp at the entry IV with a 0.10 band, taker 5.5 + 2 bp, Bybit funding, settlement at the Bybit perp 08:00 open. P&L in % of notional. (a) mean P&L of gated cycles > 0; (b) mean(gated) - mean(not gated) > 0."
+    rationale: "The tradable form of H-VOLS-1 at the tenor the folder sold (C2h, OPX). OPX: real-mark weekly strangle ~breakeven in the holdout; the folder's candidate #1 ~0.87 Sharpe on modelled marks."
+    mechanism: "As H-VOLS-1; a gate that avoids weeks when realised is likely to exceed implied should cut the losing tail."
+    test: "(a) NW(2) t on gated cycles, one-sided; (b) OLS P&L_w = a + b G_w over all cycles, NW(2), b one-sided. Reported: Sharpe of gated and always-on weekly books (sqrt 52, zero weeks when not gated), DSR (N = 20, 100), worst cycle, worst week, -30% gap stress, Bybit 7%-cap fee sensitivity, model-price (Black-76 at iv_atm_7 minus half-spread) vs print-price entry, ETH model-price version (descriptive)."
+    success: "Supports iff (a) and (b) each have one-sided p < 0.05 in llm_in_sample and both keep their sign with one-sided p < 0.05 in clean_holdout (Holm); contradicts iff the in-sample mean of gated cycles <= 0; else inconclusive."
+    prior: 0.20
+    family: VOLS
+    status: proposed
+  H-VOLS-3:
+    title: "'Vol falling' days (forecast below trailing RV) are followed by lower realised vol AND a positive VRP"
+    statement: "Pooled BTC/ETH daily panel: on F days (sigma_hat_30 < RV_trail30), (i) mean log(RVfwd30 / RV_trail30) < 0 and below its mean on non-F days; (ii) mean VRP > 0."
+    rationale: "The user's idea is to sell vol in the regimes where our model says vol will fall. Mean reversion makes (i) likely; (ii) is the open question, because falling-vol regimes follow high-vol episodes when implied is also high."
+    mechanism: "Volatility mean-reverts after shocks; if implied mean-reverts more slowly than realised (sticky fear), the premium is largest in the decay phase."
+    test: "OLS of log(RVfwd30/RV_trail30) on [1, F], DK lag 30: (a + b) one-sided < 0 and b one-sided < 0; OLS of VRP on [1, F]: a + b one-sided > 0. Descriptive: Mincer-Zarnowitz calibration of log RVfwd on log sigma_hat^2 (slope, intercept, R2) per segment; the same table by the BTC v0 cell (start of day d, 1d frame); NNX scale head and FPT touch probability are NOT tested (no point-in-time 30-day history before 2025-07)."
+    success: "Supports iff the three statistics each have one-sided p < 0.05 in llm_in_sample and keep their sign with one-sided p < 0.05 in clean_holdout (Holm on the VRP statistic); contradicts iff in-sample a + b >= 0 for (i) or the in-sample mean VRP on F days <= 0; else inconclusive."
+    prior: 0.35
+    family: VOLS
+    status: proposed
+  H-VOLS-4:
+    title: "Perp-only proxy: a daily maker grid earns net of adverse selection only on falling-vol days"
+    statement: "Universe L (23 perps), each UTC day: levels P0 exp(k delta), k = +-1..4, P0 = the 00:00 open, delta = 0.25 x the desk log-HAR daily sigma forecast; inventory -k units when the 1h close is beyond level k (fills at the level price, maker 2 bp), flattened at the day's last close (taker 5.5 + 2 bp), funding on inventory at 08:00 / 16:00 settlements; P&L per unit notional / sigma_hat (vol-standardised). F1 = the daily forecast below the trailing 30-day mean daily RV. Mean daily P&L (averaged over symbols per date) on F1 days > 0 and > its mean on other days."
+    rationale: "The user's market-making idea in a falling-vol regime. Prior evidence is negative: MM replay (H-MMR0-2), WMQ, IX short grid all lose after adverse selection; a regime filter is the last thing to try."
+    mechanism: "A grid is short gamma: it earns from intraday oscillation and loses on directional moves; if falling-vol days are range days, the oscillation income could exceed the trend losses."
+    test: "Per-date mean over symbols; OLS P&L_d = a + b F1_d, NW(5): a + b one-sided > 0 and b one-sided > 0."
+    success: "Supports iff both one-sided p < 0.05 in llm_in_sample and keep sign with one-sided p < 0.05 in clean_holdout (Holm); contradicts iff in-sample a + b <= 0; else inconclusive. If negative everywhere, the report says so."
+    prior: 0.08
+    family: VOLS
+    status: proposed
+  # Shared definitions (AUD2, audit reruns):
+  #   AUD2-1 inputs: the folder's deployable-book construction (run_deployable.py: XS_MOM + TREND risk parity + income
+  #                capped at 10x, target 15% vol, block-20 bootstrap) reproduced on a copy; then each sleeve replaced
+  #                by its clean rebuild: TREND = TF retest 'champ' stream (clean costs + funding), XS = TF retest 'xs'
+  #                (point-in-time universe + funding), INCOME = the H-VOLS-2 always-on BTC weekly short straddle stream
+  #                at real prints (daily P&L booked at expiry), and sizing from trailing 365-day vol (ex-ante) instead of
+  #                full-sample vol. Window: the folder's (first common date .. 2026-09-26) split at 2026-07-01.
+  #   AUD2-2 inputs: spec A (zoo_ew, trend_sleeves trade layer: theta 0.30, 4.0 sigma_risk stop, signal exit) walked on
+  #                the folder's 50-coin 4h CSVs (2024-09-26 .. 2026-09-26, stops on 4h bars, live costs, no funding
+  #                for both groups) for the coins in universe L vs the coins not in L; per-trade net R.
+  H-AUD2-1:
+    title: "The folder's deployable book on clean inputs keeps a Sharpe >= 1.0"
+    statement: "Deployable construction with all three clean sleeves and ex-ante sizing has annualised daily Sharpe >= 1.0 over the folder's window before 2026-07-01, and > 0 in the clean holdout."
+    rationale: "Claimed 3.15 frictionless / 1.76 execution-realistic / MC median 0.78. TF retest: TREND + XS ex-ante -0.06; the income sleeve is on a modelled surface. Expectation: it does not hold."
+    test: "Sharpe (sqrt 365) with stationary-bootstrap (block 20 days) one-sided p for > 1.0 (in-sample) and > 0 (holdout). Decomposition reported: reproduce -> each single swap -> all swaps, the change in Sharpe attributed in order (TREND, XS, INCOME, sizing) and in reverse order."
+    success: "Supports iff the in-sample Sharpe >= 1.0 with one-sided p < 0.05 and the holdout Sharpe > 0 with p < 0.05; contradicts iff the in-sample point Sharpe < 1.0; else inconclusive."
+    prior: 0.05
+    family: AUD2
+    status: proposed
+  H-AUD2-2:
+    title: "Universe selection: spec A earns more per trade on the long-history universe L coins than on the folder's other top-50 coins"
+    statement: "Mean net R per closed spec A trade on L coins minus on non-L coins > 0 over 2024-09-26 .. 2026-06-30."
+    rationale: "Universe L is 23 perps chosen today for long history: a survivorship / hindsight selection. The folder's 50-coin turnover universe (also chosen on its fetch day) holds 27 other coins, many listed 2023-25, some collapsed; their spec A trades show what selection is worth. Delisted coins (LUNA, FTT) are absent from every available dataset and cannot be measured."
+    test: "Difference of means with a block bootstrap over entry weeks (2000 draws), one-sided; per-group mean R, trade counts and Sharpe of the daily per-group stream reported; holdout (2026-07-01 .. 09-26) descriptive."
+    success: "Supports iff the difference > 0 with one-sided p < 0.05 in llm_in_sample (the holdout is descriptive: < 3 months); contradicts iff the in-sample difference <= 0; else inconclusive."
+    prior: 0.45
+    family: AUD2
+    status: proposed
