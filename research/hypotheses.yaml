@@ -8955,3 +8955,102 @@ hypotheses:
     prior: 0.10
     family: PORT
     status: proposed
+
+  # ---- SENT stage 0: deterministic GDELT sentiment / attention features (agent SENT/ECON, 2026-12-08 ~00:30 UTC; user
+  # request 2026-12-07 "frontier targeted sentiment, rigorous econometrics, no spurious relations"). Registered BEFORE any
+  # SENT statistic: when this block was written no feature, target or regression had been computed. Known before
+  # registration (data audit only, no outcome): table coverage, row counts per month, missing days, the issuer ids, the
+  # compaction break of the event-level tables at 2026-06 (see header). H-SENT1 (live_desk, Reddit) is a different test.
+  #   data         Read-only, own readers, from the user's STOCK SCANNER project (nothing run, imported or written there):
+  #                features/event_daily_agg (complete daily aggregates of ALL parsed GDELT events + labelled GKG articles,
+  #                issuer x day and country x theme x day, 2024-09-16 ->), normalized/gdelt_event_labels (event level,
+  #                CAMEO root / quad / Goldstein / NumArticles / linked issuers; ONLY rows with salience >= 1000 are used:
+  #                the source keeps full detail for the last 180 days and compacts older months to salient rows, and the
+  #                audit found issuer-linked salience >= 1000 rows at 8-12 per day on both sides of that boundary while
+  #                all rows jump ~4x), normalized/prices_daily (US primary listings, OHLC + adj_factor; QQQ is the market
+  #                proxy; SPY is never used), reference/event_labels (issuer / country / theme dictionaries). BTC / ETH:
+  #                our lake 1h bars. Missing GDELT days (2025-06-15..07-01, 2026-10-16..18) are NaN, never zero.
+  #                No actor / target roles exist in the compact event table (actor names exist only in gdelt_events,
+  #                2026-10 ->): 'directed' below means issuer-linked events split by CAMEO quad class and Goldstein sign.
+  #   PIT          GDELT day d (DATEADDED / GKG UTC date) is used from d+1 00:00 UTC. Stock trading day T uses GDELT days
+  #                [T_prev, T-1] (T_prev = previous trading day; all known before T's 13:30 UTC open): attention = max over
+  #                the window, intensities = sum. Crypto day d+1 (UTC) uses GDELT day d. Baselines are trailing 90 days
+  #                [d-90, d-1], min 30 observations. Issuer links use the source's current issuer dictionary (mild
+  #                look-ahead in linking only, disclosed).
+  #   features     issuer i: att_z = z of log1p(ev_n + art_n)_i - log1p(total ev_n + art_n over all country rows);
+  #                tone_surp = z of the article tone art_tone_i; conf_int = sum over salience>=1000 issuer-linked events
+  #                with quad 3/4 of |Goldstein| x log1p(NumArticles); matconf_int (quad 4 only); coop_int (quad 1/2,
+  #                positive Goldstein); net_dir = sum of Goldstein x log1p(NumArticles); neg_dir = sum over Goldstein < 0 of
+  #                |Goldstein| x log1p(NumArticles); tone_disp = sd of event tone over those events (>= 3, else NaN).
+  #                market: GRI_r (r = GLOBAL = all country rows, US, CN, EU = 27 EU members) = mean of the 90-day z of the
+  #                conflict share (ev_conflict_n / ev_n), the geo-theme share (themes 9 sanctions, 24 armed conflict, 25
+  #                terrorism, 26 geopolitical tension; ev_n share) and minus the mean Goldstein; att_crypto / tone_crypto =
+  #                the issuer definitions applied to theme 37 (crypto) summed over all country rows.
+  #   universe     TradFi perps' underlyings: TSLA NVDA MSTR COIN CRWV MU SNDK GOOGL AAPL INTC IREN CORZ HOOD MARA CRCL AMD
+  #                AVGO TSM META MSFT ORCL (21). Crypto: BTCUSDT, ETHUSDT. Spec A: PORT build trades (zoo_ensemble).
+  #   targets      stocks: log RV_T, RV = (ln(O_T af_T) - ln(C_{T-1} af_{T-1}))^2 + Garman-Klass(T), floor 1e-8; crypto:
+  #                log of the sum of squared 1h log returns over UTC day d+1 (24 bars required).
+  #   baselines    log-HAR: own log RV lag 1, mean of lags 1-5, mean of lags 1-22 (stocks, trading days) / 1, 1-7, 1-30
+  #                (crypto, calendar days) + a weekend dummy for crypto target days. Out of sample: expanding pooled fit
+  #                refit every 21 rows-dates after 120 dates; forecast exp(yhat + s2/2); QLIKE; Diebold-Mariano on the
+  #                per-date mean loss difference (NW lag 5), one-sided.
+  #   segments     llm_in_sample = target dates 2024-09-16..2026-06-30 (effective start after the 90-day baselines);
+  #                clean_holdout = 2026-07-01 -> as_of 2026-12-07 (prices to 2026-12-04). Holdout read once, in the same
+  #                run as the in-sample numbers; no variant is selected on either segment (one registered spec each).
+  #   gate         every test carries an econ-gate-v1 card (src/ai_trader/research/econ_gate.py: ADF/KPSS + balance,
+  #                Driscoll-Kraay NW and Hansen-Hodrick, period-block bootstrap, within-group circular-shift placebo,
+  #                breaks, quarterly IC stability, mechanism). A gate 'fail' caps the verdict at inconclusive.
+  #   multiplicity Holm across H-SENT-1..5 within each segment on the registered primary p (in-sample: the larger of the
+  #                gate's p_inference and the DM p where both are registered). Trials = 5 (one spec each).
+  #   verdicts     supports = success criterion met in llm_in_sample AND the clean_holdout statistic keeps its sign with
+  #                one-sided p < 0.05 (Holm); contradicts = in-sample point estimate on the wrong side; else inconclusive.
+  H-SENT-1:
+    title: "Issuer attention and conflict intensity predict next-day realised vol of the TradFi perps' underlyings beyond HAR"
+    statement: "In the 21-stock panel, att_z (primary) and log1p(conf_int) at T-1 raise log RV_T beyond own log-HAR: the pooled OLS coefficient on att_z is > 0, and HAR + {att_z, log1p(conf_int)} has lower out-of-sample QLIKE than HAR."
+    rationale: "Mixture-of-distributions: volatility scales with the information-arrival rate (Clark 1973, Andersen 1996); abnormal media attention marks unresolved information (Barber-Odean attention, Da-Engelberg-Gao). The cleanest sentiment use is for risk, not direction."
+    mechanism: "Information arrival: liquidity providers and option sellers who price tomorrow's risk off trailing volatility (HAR) under-price days with pending news; they pay the volatility that the attention spike announces."
+    test: "Panel OLS log RV_T ~ HAR(3) + att_z + log1p(conf_int), Driscoll-Kraay SE by date (gate card, one-sided on att_z); walk-forward QLIKE vs HAR, DM t on per-date mean differences (one-sided < 0)."
+    success: "Supports iff in-sample att_z coefficient > 0 with gate p_inference < 0.05 AND DM one-sided p < 0.05, and in clean_holdout the QLIKE difference < 0 with DM one-sided p < 0.05 (Holm); contradicts iff the in-sample coefficient <= 0 or the in-sample QLIKE difference >= 0; else inconclusive."
+    prior: 0.40
+    family: SENT
+    status: proposed
+  H-SENT-2:
+    title: "A GDELT geopolitical risk index predicts next-day BTC / ETH realised vol beyond HAR"
+    statement: "GRI_GLOBAL on day d raises log RV of BTC and ETH on day d+1 beyond log-HAR + weekend dummy (pooled 2-asset panel): coefficient > 0 and lower out-of-sample QLIKE. GRI_US / GRI_CN / GRI_EU are reported as descriptive secondaries."
+    rationale: "Caldara-Iacoviello-style geopolitical risk moves risk assets; crypto trades 24/7 with high leverage, so risk-off news should show up in next-day variance. Prior news-attention tests on BTC vol failed (H-NEWS3 contradicts), hence a low prior."
+    mechanism: "Risk-off de-leveraging: leveraged longs and carry holders are forced to reduce when conflict headlines rise; liquidation cascades and vol sellers who quote off trailing realised vol pay."
+    test: "Panel OLS (BTC, ETH) log RV_{d+1} ~ HAR(3) + weekend + GRI_GLOBAL, Driscoll-Kraay SE (gate card, one-sided); walk-forward QLIKE vs HAR + weekend, DM one-sided."
+    success: "As H-SENT-1 with GRI_GLOBAL in place of att_z."
+    prior: 0.15
+    family: SENT
+    status: proposed
+  H-SENT-3:
+    title: "High-salience negative directed events targeting an issuer are followed by negative abnormal returns (post-knowledge drift)"
+    statement: "For the 21 stocks, after event days (neg_dir_i(d) >= the issuer's trailing 90-day 95th percentile and >= 2 such salience>=1000 events and tone_surp_i(d) < 0; declustered 5 trading days), the mean market-model CAR(0,+5) from the first trading day after the GDELT day is < 0 (CAR(0,+1) reported)."
+    rationale: "Slow diffusion of negative firm-specific news (Tetlock-Saar-Tsechansky-Macskassy 2008; Chan 2003 news drift). Measured strictly after the news is knowable (day 0 = first session after the GDELT day), so the contemporaneous reaction is excluded."
+    mechanism: "Limited attention: inattentive holders sell late after salient negative events; early sellers / short sellers are paid by them. If the market prices the news within the day, there is no drift and the CAR is zero."
+    test: "Market model on QQQ, estimation window trading days [T-250, T-11] (min 120); mean CAR with SE clustered by day 0; placebo: 2000 draws of pseudo-events (same issuers and counts, same segment, day 0 drawn away from +-10 days of real events), one-sided p; gate card: panel regression of the 6-day forward abnormal return on the event dummy (Driscoll-Kraay, horizon 6, within-issuer circular-shift placebo)."
+    success: "Supports iff in-sample mean CAR(0,+5) < 0 with clustered one-sided p < 0.05 AND placebo p < 0.05, and in clean_holdout mean CAR(0,+5) < 0 with clustered one-sided p < 0.05 (Holm); contradicts iff the in-sample mean CAR(0,+5) >= 0; else inconclusive."
+    prior: 0.15
+    family: SENT
+    status: proposed
+  H-SENT-4:
+    title: "Crypto news tone as a meta-label: dropping spec A entries against strong opposite tone raises spec A's net R per trade"
+    statement: "For spec A trades (PORT build, unit zoo_ensemble, net R with live costs and funding), aligned = side x tone_crypto surprise z on the last complete GDELT day before entry; dropping entries with aligned <= -1.5 raises mean net R per trade: delta = mean R(kept) - mean R(all) > 0."
+    rationale: "Trend entries against a strongly opposite news mood may be entering into a news-driven reversal; the meta-label idea (Lopez de Prado) applied with a deterministic, contamination-light feature. Low prior: news tone has not predicted crypto direction anywhere in this registry."
+    mechanism: "If crowd mood leads short-term flows, the trend follower who enters against it pays the reversal; if prices already reflect the news, the filter only removes trades at random."
+    test: "Delta with a 10-day block bootstrap over entry dates (2000 draws), one-sided; gate card: panel regression of trade R on aligned (time = entry date, horizon = median holding days, Driscoll-Kraay)."
+    success: "Supports iff delta > 0 with one-sided p < 0.05 in llm_in_sample and in clean_holdout (Holm); contradicts iff the in-sample delta <= 0; else inconclusive."
+    prior: 0.10
+    family: SENT
+    status: proposed
+  H-SENT-5:
+    title: "Crypto-theme news attention predicts next-day BTC / ETH realised vol beyond HAR"
+    statement: "att_crypto (primary) and |tone_crypto surprise| on day d raise log RV of BTC and ETH on day d+1 beyond log-HAR + weekend dummy: coefficient on att_crypto > 0 and lower out-of-sample QLIKE."
+    rationale: "Crypto-specific information arrival (regulation / SEC, ETF flows, exchange hacks, sanctions on mixers) should drive crypto variance more directly than general geopolitics. Ordered second by prior although numbered 5 (added to cover the crypto-relevant GDELT themes)."
+    mechanism: "As H-SENT-1: market makers and vol sellers quoting off trailing realised vol under-price days with abnormal crypto news flow."
+    test: "As H-SENT-2 with att_crypto as the primary feature and |tone_crypto surprise| as the second."
+    success: "As H-SENT-1 with att_crypto in place of att_z."
+    prior: 0.25
+    family: SENT
+    status: proposed
