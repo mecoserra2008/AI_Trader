@@ -133,5 +133,11 @@ if __name__ == "__main__":
         s = run()
         print(json.dumps({k: s[k] for k in ("as_of", "last_bar", "spread_last", "z_last", "gate_last")}, default=str))
         print(json.dumps(s["tests"], indent=1, default=str))
+        try:   # TSX2 (H-TSX2-1..5) rides the same daily loop; its failure must not hide the TSX result above
+            from ai_trader.research.tsx import forward2
+
+            print(json.dumps(forward2.summary(forward2.run()), indent=1, default=str))
+        except Exception as e:  # noqa: BLE001
+            print(f"tsx forward2 failed: {e!r}")
     elif sys.argv[1:2] == ["status"]:
         print((FDIR / "status.json").read_text(encoding="utf-8"))

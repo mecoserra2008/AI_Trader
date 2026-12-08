@@ -137,3 +137,60 @@ def test_session_mask_new_york_hours():
     m = S.session_mask(idx, 5)
     # EST after 11-01: 09:30 ET = 14:30 UTC; EDT before: 13:30 UTC; Sunday excluded
     assert m.tolist() == [True, False, True, False, True, False]
+
+
+# ---------------------------------------------------------------------------------------------------- TSX2 (anchor angles)
+def test_position_book_costs_and_flip():
+    from ai_trader.research.tsx import anchor as A
+
+    p = _panel(np.full(6, 100.0), np.full(6, 50.0))
+    tg = np.array([1, 1, -1, -1, 0, 0], float)       # decided at closes 0..5, filled at the next open
+    pnl, held = A.position_book(p, tg, c_in=3.3, c_out=7.5)
+    assert list(held[1:5]) == [1, 1, -1, -1]
+    assert pnl[1] == pytest.approx(-6.6)                # open both legs
+    assert pnl[3] == pytest.approx(-15.0 - 6.6)         # flip: close both legs at taker, open both at maker
+    assert pnl[5] == pytest.approx(0.0) and pnl[4] == pytest.approx(0.0)
+
+
+def test_variance_ratio_random_walk_vs_reverting():
+    from ai_trader.research.tsx import anchor as A
+
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=4000)
+    v = A.variance_ratio(x, 5)
+    assert abs(v["vr"] - 1) < 0.1 and abs(v["z_robust"]) < 3
+    y = np.diff(rng.normal(size=4001))                  # increments of white noise: strongly mean-reverting levels
+    w = A.variance_ratio(y, 5)
+    assert w["vr"] < 0.5 and w["z_robust"] < -5
+
+
+def test_online_anchors_are_causal():
+    from ai_trader.research.tsx import anchor as A
+
+    rng = np.random.default_rng(4)
+    idx = pd.date_range("2026-07-01 21:00", periods=80, freq="1D", tz="UTC")
+    y = pd.Series(np.cumsum(rng.normal(0, 0.04, 80)) - 0.9, index=idx)
+    y2 = y.copy()
+    y2.iloc[60:] += 0.5                                  # a future change must not alter earlier anchors
+    for f in (lambda s: A.bp_anchor_daily(s, min_n=30).anchor, lambda s: A.cusum_anchor_daily(s, 4.0).anchor):
+        a1, a2 = f(y).to_numpy(), f(y2).to_numpy()
+        assert np.allclose(a1[:60], a2[:60], equal_nan=True)
+
+
+def test_rw_first_passage_has_zero_mean_gross():
+    from ai_trader.research.tsx import anchor as A
+
+    r = A.rw_first_passage(0.10, 0.04, 120, 21.6, n_sim=20000)
+    assert r["p_return_sim"] == pytest.approx(r["p_return_reflection"], abs=0.06)
+    assert abs(r["gross_mean_bp"]) < 80                  # optional stopping: no exit rule has an edge on a driftless walk
+    assert r["mae_p05_bp"] < -4000
+
+
+def test_forward2_bucket_books_weekend_to_next_close():
+    from ai_trader.research.tsx import forward2 as F
+
+    idx = pd.date_range("2026-12-11 19:00", "2026-12-14 21:00", freq="1h", tz="UTC")   # Fri 19:00 .. Mon 21:00
+    closes = pd.DatetimeIndex([pd.Timestamp("2026-12-11 21:00", tz="UTC"), pd.Timestamp("2026-12-14 21:00", tz="UTC")])
+    d = F.bucket_daily(np.ones(len(idx)), idx, closes)
+    assert d.iloc[0] == 2                                # Fri 19:00 and 20:00 bars close by 21:00
+    assert d.iloc[1] == len(idx) - 3                     # weekend and Monday bars go to Monday; the Mon 21:00 bar is pending
