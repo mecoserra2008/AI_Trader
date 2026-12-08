@@ -1,0 +1,124 @@
+# ---- PAIRS: structural-pair discovery and testing on Bybit perps (registered 2026-12-08 ~17:30 UTC by agent PAIRS, BEFORE
+# any price, kline or funding history of the candidate pairs was downloaded; only the live instrument list, 24 h tickers and
+# Bybit's index-price components were read, to verify each instrument's underlying). Research only: no orders, nothing in
+# live code, risk limits, the desk contract or config/schema.yaml.
+#
+# The lesson from TSX / TSX2 (2026-12-08): a spread reverts only where a MECHANISM ties the legs. Every candidate is graded
+# on mechanism first: A = same underlying / deterministic arithmetic (redemption, NAV, daily-reset leverage, USDT vs USDC
+# quote of the same coin, dated future vs perp); B = physical / economic arbitrage with costs (WTI vs Brent); C = partial or
+# one-sided link (ADR with capped conversion, treasury-company NAV premium, same-sector); D = story only. Only A / B pairs
+# get the full battery; C / D get a stationarity check (reported, not registered).
+#
+# Shared PAIRS definitions:
+#   data      Bybit public v5 linear perps (last-price klines 5m, 1h aggregated from complete 5m hours unless stated; funding
+#             history; order-book snapshots for the quoted spread), fetched <= 5 requests/s (pairs.data). yfinance daily
+#             futures CL=F, BZ=F for the cash Brent-WTI history. Bars identified by open time, known at their close.
+#   spread    house rule: s = log(P_A / P_B) on perp last closes (beta 1), or the declared hedge variant:
+#             LETF (daily-reset leveraged ETF perps): the chained implied-index spread s = log I_A - log I_B with
+#             I_X(t) = I_X(c) * (1 + (P_X(t) / P_X(c) - 1) / k_X), c = the last US regular-session close (bar ending 16:00 New
+#             York, 13:00 on early-close days) at or before t, k_X the fund's daily leverage (+3 SOXL, -3 SOXS, +1 SOXX/QQQ...).
+#             Long the spread = $1 of A and $(-k_A / k_B) of B (e.g. SOXL / SOXS: long both legs $1 each).
+#   book      the BASELINE z-band book (pairs.book): z = (s - rolling mean_L) / rolling sd_L (causal, bars up to t), signal at
+#             the close of bar t, fills at the OPEN of bar t + 1 (gaps taken in full). Enter short the spread at z >= z_in, long
+#             at z <= -z_in (only while |z| < z_stop); exit when z crosses 0 (side-aware), at |z| >= z_stop = z_in + 3, or after
+#             max_hold = L bars. Entries any time (perps trade 24/7). Share counts fixed at entry; dollar P&L from simple
+#             returns (labelled dollar P&L), in bp of the A leg's notional.
+#   costs     TAKER-TAKER baseline (the coordinator's spec): per leg per side 5.5 bp fee + slip, slip = max(1.0 bp, half the
+#             median quoted spread in bp over the 2026-12-08 order-book snapshots of that leg). Funding at every settlement at the
+#             actual rate (a long leg pays a positive rate, a short leg receives it). Reported alongside (not a verdict input):
+#             gross, and an all-maker sensitivity at 2.0 bp per leg-side with no adverse selection (an upper bound, see PX).
+#   stream    daily (UTC) net P&L in bp of the primary cell; econ_gate.strategy_gate (econ-gate-v1, periods 365, variants =
+#             the declared grid for PBO, n_trials = 9 x number of book ids). Predictive ids use econ_gate.predictive_gate.
+#   grid      book ids: L in {96, 288, 864} x z_in in {1.5, 2.0, 3.0} on 5m bars (primary L 288, z_in 2.0); H-PAIRS-4 on 1h
+#             bars with L in {24, 72, 168} (primary 168, z_in 2.0). The primary cell is the verdict; the other cells are reported
+#             as the honest grid and never substituted.
+#   segments  long-history ids: llm_in_sample before 2026-07-01 00:00 UTC (research.knowledge_cutoff), clean_holdout from
+#             2026-07-01 to 2026-12-08 00:00 UTC, read once. Signals on the full history, P&L split by bar date (protocol 3b).
+#             Short-history pairs (LETF, IBIT: listed after or within weeks of the cutoff) are exploratory (description and
+#             design only, not recorded) plus forward from 2026-12-09 00:00 UTC (H-PAIRS-6..8, pairs.forward).
+#   verdicts  per segment: supports iff the registered-direction estimate is right-signed and the one-sided p (the larger of
+#             the NW and Hansen-Hodrick p from the card) < 0.05 and, for the clean_holdout row, its Holm-adjusted p < 0.05 within
+#             family PAIRS; contradicts iff wrong-signed; else inconclusive. Pooled supports needs in-sample support and a
+#             Holm-significant holdout (RESEARCH_PROTOCOL section 1).
+#   limits    reported, not a verdict input: worst case per leg <= 2 USD with gap-aware stops, 3 open positions (a pair uses 2),
+#             Bybit minimum 5 USDT a leg, 20 trades a day.
+H-PAIRS-1:
+  title: "XAUT vs PAXG (two 1-oz gold tokens, USDT perps): the taker-taker z-band book on the 5m log ratio earns a positive net return"
+  statement: "On 5m perp closes of XAUTUSDT and PAXGUSDT, s = log(P_XAUT / P_PAXG); the baseline book (primary L 288, z_in 2.0, taker-taker costs, funding) has mean daily net P&L > 0, in llm_in_sample (2025-04-03 .. 2026-06-30) and in clean_holdout (2026-07-01 .. 2026-12-07)."
+  rationale: "Mechanism A: both tokens are claims on one troy ounce of LBMA gold (Tether Gold, Paxos Gold), minted and redeemed by their issuers; each perp's index is a multi-exchange spot composite of its token. The log ratio is the difference of two token premiums to gold, so it is bounded by mint / redeem arbitrage (with minimums and fees) and by cross-exchange spot arbitrage. Whether the deviation is larger than a 4-leg taker round trip (~24-26 bp) is the open question; prior low."
+  mechanism: "Token premiums move with one-sided flows (crypto-native gold demand into XAUT on CEXs, PAXG on Binance); issuers' mint / redeem and spot arbitrageurs pull the two back to parity with gold; the perp traders who lean on one token pay for the dislocation."
+  test: "Grid L {96, 288, 864} x z_in {1.5, 2.0, 3.0}; primary (288, 2.0). strategy_gate on the primary daily stream per segment. Also reported: ADF / KPSS, Engle-Granger and Johansen, OU half-life with block-bootstrap CI, Bai-Perron mean breaks and CUSUM, deviation quantiles, zero-crossing frequency, funding difference, all-maker sensitivity."
+  success: "As the PAIRS verdict rule; economic condition = mean daily net > 0."
+  prior: 0.12
+  family: PAIRS
+  status: proposed
+H-PAIRS-2:
+  title: "Spot gold perp (XAUUSDT) vs gold-token perp (XAUTUSDT): the taker-taker z-band book on the 5m log ratio earns a positive net return"
+  statement: "s = log(P_XAUT / P_XAU) on 5m perp closes; the baseline book (primary L 288, z_in 2.0) has mean daily net P&L > 0 in llm_in_sample (2026-03-09 .. 2026-06-30) and clean_holdout (2026-07-01 .. 2026-12-07)."
+  rationale: "Mechanism A-: XAUUSDT's index is a gold spot composite (Pyth / Kaiko XAU-USD, Binance XAU perp index, Hyperliquid oracle); XAUT's is the token's spot composite. The ratio is the XAUT token premium to spot gold, quoted in USDT on both sides; it is tied by mint / redeem and by Bybit's own XAUT spot market. On the 12-08 ticker the token traded ~0.6 % below spot gold (a structural discount), so the level is not 0 but the deviation from a slow mean should revert. Off-hours the gold index is stale at weekends (XAU index components stop) while the token trades: a weekly pattern."
+  mechanism: "Crypto-side gold demand / supply moves the token price vs gold spot; arbitrageurs who can mint / redeem or hedge on CME close the gap; the gap reopens on weekends when only the token trades."
+  test: "As H-PAIRS-1. Also reported: weekend vs weekday deviation, the Monday-open convergence."
+  success: "As the PAIRS verdict rule; economic condition = mean daily net > 0."
+  prior: 0.12
+  family: PAIRS
+  status: proposed
+H-PAIRS-3:
+  title: "BTC quoted in USDT vs USDC (BTCUSDT vs BTCPERP): the taker-taker z-band book on the 5m log ratio earns a positive net return"
+  statement: "s = log(P_BTCUSDT / P_BTCPERP) on 5m perp closes; the baseline book (primary L 288, z_in 2.0) has mean daily net P&L > 0 in llm_in_sample (2025-01-01 .. 2026-06-30) and clean_holdout (2026-07-01 .. 2026-12-07). ETHUSDT / ETHPERP reported as the secondary (same rule, not a verdict input)."
+  rationale: "Mechanism A: the same coin on two margin currencies; s = log(USDC / USDT) + the difference of the two perps' premiums to their indices (each index is a multi-exchange BTC spot composite in its quote coin). The USDC / USDT rate and the funding difference are slow; transient premium differences come from flow on the thinner USDC book. HFT arbitrage is likely to keep it inside taker costs; prior low."
+  mechanism: "Flow on the thinner USDC perp opens a premium difference; cross-margin arbitrageurs close it; the stablecoin FX rate sets the level."
+  test: "As H-PAIRS-1."
+  success: "As the PAIRS verdict rule; economic condition = mean daily net > 0."
+  prior: 0.08
+  family: PAIRS
+  status: proposed
+H-PAIRS-4:
+  title: "Brent vs WTI perps (BZUSDT vs CLUSDT): the taker-taker z-band book on the 1h log spread earns a positive net return"
+  statement: "s = log(P_BZ / P_CL) on 1h perp closes (from complete 5m hours); the baseline book on 1h bars (primary L 168, z_in 2.0, max_hold 168, taker-taker, funding) has mean daily net P&L > 0 in llm_in_sample (2026-05-13 .. 2026-06-30, short) and clean_holdout (2026-07-01 .. 2026-12-07)."
+  rationale: "Mechanism B: Brent and WTI are both light sweet crude, linked by US export arbitrage (WTI Houston + freight vs Brent), Cushing storage and quality. Both perps' indices are futures-based (Pyth front / next contracts with a 5-day roll schedule), so the perp spread mixes the Brent-WTI spread with a calendar mismatch (Brent's front month is one month ahead of WTI's) and roll-window jumps. Grid L {24, 72, 168} x z_in {1.5, 2.0, 3.0}. The in-sample segment is only 7 weeks."
+  mechanism: "Export-arbitrage traders ship WTI to Europe / Asia when the Brent premium exceeds pipeline + freight costs, and stop when it does not; Cushing inventories and freight shocks move the band; perp flow overshoots within it."
+  test: "As H-PAIRS-1 on 1h bars. Also reported: the dollar spread P_BZ - P_CL, roll windows, funding drag (both perps paid large negative funding on 12-08)."
+  success: "As the PAIRS verdict rule; economic condition = mean daily net > 0."
+  prior: 0.08
+  family: PAIRS
+  status: proposed
+H-PAIRS-5:
+  title: "Cash Brent-WTI levels: a deviation of log(Brent / WTI) from its trailing one-year mean predicts a reversal over the next 20 trading days"
+  statement: "On yfinance daily settlement closes of the continuous front contracts BZ=F and CL=F (2008-01 .. 2026-12-07), x_t = log(BZ / CL)_t - mean(log(BZ / CL) over the trailing 250 trading days), y_t = log(BZ / CL)_{t+20} - log(BZ / CL)_t; slope of y on x < 0 (rows every 5 days, horizon 20), in llm_in_sample (targets ending before 2026-07-01) and clean_holdout (signal dates 2026-07-01 .. 2026-11-06)."
+  rationale: "The user's 'WTI vs Brent at interesting levels'. History: the Brent premium was ~$27 in 2011 (Cushing glut before the Seaway reversal), ~0 to negative in 2015-16 (export ban lifted 12-2015), $8-11 in 2018-19 (Permian pipeline constraints), $3-5 in 2023-25, $12.6 on 2026-03-19 (Hormuz war, widest since 2014), below 0 in mid-June / early July 2026 (Cushing < 20 Mbbl), ~$12 in late September 2026 and $8.6 on 2026-12-04. Pipeline / export capacity and storage are the slow anchors, so extremes should partly reverse. Continuous front contracts roll on different dates (Brent expires ~1 month earlier); the deviation from a 250-day mean averages the roll steps."
+  mechanism: "When the Brent premium exceeds the US Gulf export cost (pipeline + freight + quality), exporters ship more WTI and Cushing draws; when it is below, exports stop and Cushing builds. That flow arbitrages the spread back toward its cost band."
+  test: "predictive_gate (horizon 20, step 5, expected sign -1: NW / Hansen-Hodrick, block bootstrap, circular-shift placebo, breaks, stability). Reported: the dollar spread history and its quantiles by regime, the 'levels' table (p5 / p25 / p50 / p75 / p95 by era)."
+  success: "As the PAIRS verdict rule (slope < 0)."
+  prior: 0.4
+  family: PAIRS
+  status: proposed
+H-PAIRS-6:
+  title: "Forward: SOXL vs SOXS (3x bull / 3x bear on the ICE Semiconductor Index) chained implied-index spread, taker-taker z-band book earns a positive net return"
+  statement: "From 2026-12-09 00:00 UTC, the baseline book (5m, L 288, z_in 2.0, taker-taker, funding) on the LETF implied-index spread of SOXLUSDT (k +3) vs SOXSUSDT (k -3) has mean daily net P&L > 0 over the first 20 UTC days (one-sided NW lag 3, 5 %)."
+  rationale: "Mechanism A (daily-reset arithmetic): within a US session both funds move exactly +3x / -3x the index from the last close (authorised participants arbitrage NAV), and both perps are indexed to the ETFs' cash prices (Pyth / Massive / Kaiko / Binance index components). Off-hours (nights, weekends) the perps float on overnight venues and their own flow; at the next session the cash prices re-anchor both legs, so a deviation must close. SOXL is Bybit's most traded ETF perp (~$690 M a day on 12-08), SOXS ~$71 M. Listed 05-19 / 07-16: no usable llm_in_sample, so forward only; the history is exploratory."
+  mechanism: "Retail leverage flow piles into one of the two perps (mostly the bull) off-hours; NAV arithmetic at the next open forces convergence; the long-both / short-both pair harvests it with ~zero index delta."
+  test: "pairs.forward: frozen primary book, daily net bp; one-sided NW t (lag 3). Exploratory history reported in the report (not recorded)."
+  success: "Mean daily net > 0 with one-sided p < 0.05 after 20 days."
+  prior: 0.2
+  family: PAIRS
+  status: proposed
+H-PAIRS-7:
+  title: "Forward: IBIT (spot-bitcoin ETF) perp vs BTCUSDT, taker-taker z-band book on the 5m log ratio earns a positive net return"
+  statement: "From 2026-12-09 00:00 UTC, the baseline book (5m, L 288, z_in 2.0, taker-taker, funding) on s = log(P_IBIT / P_BTCUSDT) has mean daily net P&L > 0 over the first 20 UTC days (one-sided NW lag 3, 5 %)."
+  rationale: "Mechanism A (NAV): IBIT holds spot bitcoin (BTC per share falls only by the 0.25 % fee a year); APs create / redeem at NAV in the session. The perp is indexed to IBIT's cash price (Databento / Dxfeed / Pyth / Kaiko / Massive), which is stale when the US market is shut, while BTC trades 24/7. Listed 2026-09-16: forward only."
+  mechanism: "Off-hours the IBIT perp is priced by its own thin flow and stale index components while BTC moves; at the open NAV arbitrage re-anchors it to BTC."
+  test: "As H-PAIRS-6."
+  success: "Mean daily net > 0 with one-sided p < 0.05 after 20 days."
+  prior: 0.15
+  family: PAIRS
+  status: proposed
+H-PAIRS-8:
+  title: "Forward: LETF / NAV pairs converge in the US session: the off-hours drift of the spread is reversed by the session close"
+  statement: "Pooled over SOXL/SOXS, TQQQ/SQQQ, TQQQ/QQQ, KORU/EWY, NVDL/NVDA, MUU/MU, SNXX/SNDK, TSLL/TSLA, MSTU/MSTR, CONL/COIN (LETF implied-index spreads) and IBIT/BTCUSDT (log ratio): for each US trading day from 2026-12-09, d = s(09:25 New York bar close) - s(previous session close) and y = s(session close) - s(09:25); slope of y on d < 0 (pair-day panel, time-clustered SE), over the first 20 US trading days."
+  rationale: "The mechanism claim behind H-PAIRS-6 / -7, stated without costs: cash NAV arithmetic re-anchors both perps in the session, so the overnight drift of the implied spread should be (largely) undone. A slope near -1 is full convergence; 0 means the perps' off-hours moves are information, not noise."
+  mechanism: "As H-PAIRS-6: authorised-participant arbitrage of the cash ETFs fixes the leveraged relation in the session; the perps follow their indices via funding and arbitrage."
+  test: "pairs.forward: OLS slope with time-clustered (by day) SE; one-sided p. Exploratory history reported (not recorded)."
+  success: "Slope < 0 with one-sided p < 0.05 after 20 US trading days."
+  prior: 0.7
+  family: PAIRS
+  status: proposed
