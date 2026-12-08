@@ -10056,3 +10056,110 @@ hypotheses:
     prior: 0.15
     family: SPREADMM
     status: proposed
+  # ---- SPREADS2 (2026-12-08): replication spreads, static vs conditional fair value, alternating IS/OOS sections ----
+  # Registered before any SPREADS2 number was computed. Code: src/ai_trader/research/spreads2/. Data: the stored PAIRS /
+  # TSX 5 m klines and funding (no new fetches).
+  #   pairs      replication (15): same underlying beta 1 = XAUT_PAXG, XAUT_XAU, PAXG_XAU, BTC_USDC, ETH_USDC, XAUT_USDC,
+  #              PAXG_USDC; cost of carry = BTC_CAL (BTCUSDT-26MAR27 vs BTCUSDT), XAUT_CAL (XAUTUSDT-25DEC26 vs XAUTUSDT);
+  #              leveraged-ETF daily reset = SOXL_SOXX, NVDL_NVDA, CONL_COIN, TQQQ_QQQ, SOXL_SOXS; NAV = IBIT_BTC.
+  #              Controls without replication (2): BZ_CL, SPCX_TSLA.
+  #   d(t)       log(actual) - log(replicated), hedge ratio from theory: beta 1 log ratio; calendar d = log(F/P) - c(t) tau(t)
+  #              with c = trailing 7-day perp funding annualised, tau = years to delivery; LETF d = log x_A - log x_B with
+  #              x = 1 + (P / P_close - 1) / k, re-anchored at every US close (0 at the anchor by construction); NAV and
+  #              controls: log ratio.
+  #   models     S = training-set mean of d; C = OLS m(t) = a + b'x(t-1) on 4 declared regressors: (1) funding
+  #              differential A - B, trailing 24 h sum; (2) trend: 24 h log return of leg B; (3) risk: 24 h realised vol of
+  #              leg B; (4) risk: BTC log drawdown from its trailing 30-day high. E = EWMA of d, half-life 1 day (same
+  #              underlying, LETF, NAV) or 3 days (calendar, controls). No other model is tried.
+  #   rule       e = d - m; sigma = 1.4826 x rolling median |d - rolling median d| over 288 bars (1 day), lagged one bar;
+  #              enter when |e| > z_in sigma and both legs printed in the bar; exit when e crosses 0 or at the time stop
+  #              (LETF: also at every US close, where the identity re-anchors); 1 bar (5 min) between signal and fill;
+  #              hedge = -1 (beta 1) or -k_eff,A / k_eff,B at entry (LETF). Grid 3 x 3: z_in {1.5, 2, 3} x time stop
+  #              {1 h, 4 h, 24 h} (same underlying, LETF, NAV) or {4 h, 24 h, 72 h} (calendar, controls). All 9 cells
+  #              are reported; inside each training set the cell with the highest training Sharpe is used out of sample.
+  #   costs      per fill, all-in: taker = taker fee + max(1 bp, half the quoted spread of the 12-08 book snapshots);
+  #              maker = maker fee + 2.0 bp adverse selection (SPREADMM measured +1.9 bp edge and -3.9 bp at 60 s).
+  #              VIP0 fees crypto 2.0 / 5.5, TradFi 0 / 2.75 (config/fees.yaml). Levels: TT taker both legs; MT maker on
+  #              the thinner leg (lower median turnover), taker on the other (= our realistic level); MM maker both legs;
+  #              VIP maker both legs at 0 fee; REB maker both legs at -0.5 bp. Break-even = the all-in per-fill cost at
+  #              which the net P&L is 0. Funding is charged on held positions.
+  #   folds      K = 6 contiguous blocks (4 when the history is under 60 days); blocked K-fold (each block tested once)
+  #              and CPCV (2 test blocks: 15 splits at K = 6); purge / embargo = max time stop + 2 bars each side of a
+  #              test block. Long-history pairs (PAIRS label long: XAUT_PAXG, XAUT_XAU, PAXG_XAU, BTC_USDC, ETH_USDC,
+  #              BZ_CL) use only the history before 2026-07-01 for the folds; their clean_holdout (>= 2026-07-01) is
+  #              read once at the end with models and cell fitted on all of the pre-cutoff history. Every other pair
+  #              is post-cutoff and exploratory. Metrics per test set: net P&L (bp of leg-A notional), Sharpe
+  #              (sqrt 365, daily net), max drawdown, positive or not, round trips / day, mean holding hours. PBO from
+  #              CPCV: share of splits where the training-best cell ranks at or below the median out of sample.
+  #   pass       a pair passes at a cost level when its median K-fold OOS Sharpe > 0 and >= 2/3 of its folds are positive.
+  #   pooled     OOS daily K-fold streams, equal-weighted across the pairs present each day; econ_gate.strategy_gate
+  #              (econ-gate-v1, periods 365, n_trials 27 = 3 models x 9 cells, variants = the 9 fixed cells for PBO).
+  #              Holm across H-S2-1..5.
+  H-S2-1:
+    title: "Replication spreads: the conditional fair value (C) beats the static mean (S) out of sample"
+    statement: "At MM cost, per replication pair, the median over K-fold test blocks of (OOS Sharpe C - OOS Sharpe S) is > 0, pooled over the 15 replication pairs."
+    rationale: "The user's view: the fair value moves with fundamentals (funding, carry), trend and risk; a static mean ignores that. PAIRS saw slow drifts in token premiums and in the LETF off-hours deviation."
+    mechanism: "Funding and carry move the no-arbitrage value of a perp against its replication (funding is paid by one leg only); trend and risk move the inventory and margin cost of the arbitrageurs who close the gap."
+    test: "One-sided Wilcoxon signed-rank on the 15 per-pair median differences."
+    success: "Median difference > 0 with one-sided p < 0.05."
+    prior: 0.35
+    family: SPREADS2
+    status: proposed
+  H-S2-2:
+    title: "At maker/maker cost the replication spreads trade profitably on the static mean, robustly across alternating sections"
+    statement: "Model S, MM cost: at least 8 of the 15 replication pairs pass (median K-fold OOS Sharpe > 0 and >= 2/3 folds positive) AND the pooled OOS daily stream has mean > 0 with one-sided p < 0.05 (econ_gate p_inference) and gate verdict pass."
+    rationale: "No arbitrage makes d a martingale difference around the replication value; if the deviations are larger than a maker round trip they pay. PAIRS: deviations 2-6 bp (1 sd), all-maker round trip 8-16 bp, so the prior is low."
+    mechanism: "Arbitrageurs (mint / redeem, cross-margin, AP creation, cash-and-carry) bound d; the liquidity provider who leans against d is paid for warehousing it until they act."
+    test: "Per-pair fold counts; econ_gate.strategy_gate on the pooled stream."
+    success: "Both conditions hold."
+    prior: 0.2
+    family: SPREADS2
+    status: proposed
+  H-S2-3:
+    title: "The controls without a replication identity do not pass"
+    statement: "Model S, MM cost: neither BZ_CL nor SPCX_TSLA passes (median K-fold OOS Sharpe > 0 and >= 2/3 folds positive)."
+    rationale: "If the identity is what makes a spread tradeable, pairs without one should fail the same test; SPREADMM saw SPCX/TSLA look fine for a week."
+    mechanism: "No arbitrage binds CL/BZ intraday (export arbitrage works over weeks) or SPCX/TSLA (merger terminated)."
+    test: "Per-pair fold counts."
+    success: "Neither control passes (supports); one or both pass = contradicts."
+    prior: 0.7
+    family: SPREADS2
+    status: proposed
+  H-S2-4:
+    title: "At our realistic cost (MT: make the thin leg, take the other, VIP0) the pooled replication stream is positive"
+    statement: "Model S, MT cost: the pooled OOS daily K-fold stream over the 15 replication pairs has mean > 0 with one-sided p < 0.05 and econ_gate verdict pass."
+    rationale: "The level at which the desk could trade today; SPREADMM measured MT round trips at 6-11 bp on mechanism pairs."
+    mechanism: "As H-S2-2."
+    test: "econ_gate.strategy_gate on the pooled stream."
+    success: "Mean > 0 with one-sided p < 0.05 and gate pass."
+    prior: 0.1
+    family: SPREADS2
+    status: proposed
+  H-S2-5:
+    title: "clean_holdout: the long-history replication pairs keep a positive net P&L after the knowledge cutoff at MM cost"
+    statement: "XAUT_PAXG, XAUT_XAU, PAXG_XAU, BTC_USDC, ETH_USDC; model S and grid cell fitted / chosen on all pre-2026-07-01 history at MM cost; pooled daily net P&L from 2026-07-01 has mean > 0 (one-sided NW p < 0.05)."
+    rationale: "The holdout read once; it tells us whether an in-sample (llm_in_sample) result survives into the period the model cannot know."
+    mechanism: "As H-S2-2."
+    test: "econ_gate.strategy_gate on the pooled holdout stream."
+    success: "Mean > 0 with one-sided p < 0.05."
+    prior: 0.15
+    family: SPREADS2
+    status: proposed
+  # ---- SPREADS2 forward (registered 2026-12-08 after the SPREADS2 study, before any forward data) ----
+  #   selection  replication pairs whose model S passes at MT cost in blocked K-fold (median OOS Sharpe > 0, >= 2/3 folds
+  #              positive) AND in CPCV (median > 0, >= 2/3 splits positive) with CPCV PBO < 0.5: PAXG_USDC, BTC_CAL,
+  #              NVDL_NVDA, CONL_COIN (SOXL_SOXX fails PBO 0.60; XAUT_CAL fails PBO 0.83 and expires 12-25). All four are
+  #              post-cutoff, exploratory, selected on the same history; three were on the PAIRS shortlist.
+  #   frozen     data/research/spreads2/forward/freeze.json: per pair the static mean of d over all history to
+  #              2026-12-09 00:00 UTC and the 3x3 cell with the highest full-history Sharpe at MT. sigma stays the
+  #              trailing robust 1-day sd. Data: the PAIRS daily public-kline fetch (no new fetcher).
+  H-S2-6:
+    title: "Forward: the frozen SPREADS2 replication book (PAXG_USDC, BTC_CAL, NVDL_NVDA, CONL_COIN; static mean) earns a positive net P&L at MT cost"
+    statement: "From 2026-12-09 00:00 UTC, the equal-weight daily net P&L (bp of leg-A notional, MT cost: maker fee + 2 bp adverse selection on the thinner leg, taker fee + half spread on the other, fills assumed) of the frozen book has mean > 0 over the first 20 complete UTC days (one-sided NW lag 2)."
+    rationale: "SPREADS2 K-fold MT medians: PAXG_USDC Sharpe 9.2, BTC_CAL 2.6, NVDL_NVDA 6.1, CONL_COIN 11.8 (83 % folds positive each); every other replication pair and the pooled stream lose. Selected after seeing results, so only the forward window counts."
+    mechanism: "No-arbitrage replication (USDC/USDT quote, cash and carry to a dated future, daily-reset LETF arithmetic); the liquidity provider leaning against d on the thin leg is paid until arbitrageurs act."
+    test: "spreads2.forward score: pooled daily net at MT, NW t (lag 2), one-sided; per-pair and TT / MM monitoring rows carry an X- prefix."
+    success: "Mean > 0 with one-sided p < 0.05 after 20 days."
+    prior: 0.15
+    family: SPREADS2
+    status: proposed
