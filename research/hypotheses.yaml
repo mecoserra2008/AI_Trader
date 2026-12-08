@@ -9296,3 +9296,125 @@ hypotheses:
     prior: 0.25
     family: TRISK
     status: proposed
+
+  # FPT stage 3 (agent FPT, 2026-12-07 ~23:10 UTC; user "vamos continuar"; incremental, linear first). Registered BEFORE any S3
+  # statistic: when this block was written no 1m first-passage label, no range-based vol feature, no S2b / student / GLM-L/1h
+  # fit and no forward row existed. Known before registration (not evidence for anything below): H-FPT-1/2 support in both
+  # segments (t mixture > Gaussian; GLM-L > t mixture, ECE 0.002-0.013); H-FPT-4/6 inconclusive, H-FPT-5 contradicts in-sample
+  # (the quantile head hurts); the touch-only S2 ablation had pooled CV TLS 0.39844 vs GLM-L 0.39896 (daily statistic not
+  # significant); 3-seed averaging gained 0.4 % over one seed; S2 nets were 3-5x worse calibrated than GLM-L; label audit
+  # (research/reports/fpt_label_audit_2026-12-06.md, a descriptive look at 2026-11-07..12-04): hourly bars leave <= 20.5 % of
+  # first-touch orders ambiguous at k 0.5 / 1h, 1m resolves them; Parkinson / Garman-Klass are ~unbiased vs 3s RV and ~3x the
+  # next-hour R^2 of hourly close-to-close. The 1m backfill (23 tokens, 2020-03..2026-06-30) is complete and has no gaps.
+  # Design / results note: research/reports/fpt_s3_2026-12-07.md; code src/ai_trader/research/fpt/s3.py, forward.py.
+  #
+  # AMENDMENT A1 to the FPT validity header (2026-12-07, before any S3 test; applies to H-FPT-16 onward, recorded rows of
+  # H-FPT-1..6 are unchanged):
+  #   (a) Deflation is PER HYPOTHESIS over that hypothesis' own pre-declared grid: N = the number of configurations that
+  #       compete for selection inside the hypothesis (seeds that are averaged are not trials), the trial t-statistics are those
+  #       of that grid only, t* = max(1, sd of those t) x E[max z over N] (nne.validity.deflated_t with that list), and
+  #       E[max z over 1] = 0, so with N = 1 the deflated p equals the raw one-sided p. Deflation is NOT pooled across ladder
+  #       steps (the pooled rule pushed t* to 14 for S2 because it mixed the very large S0/S1 effects with small ones).
+  #       Declared grid sizes: H-FPT-16 N = 1, H-FPT-17 N = 1, H-FPT-18 N = 1, H-FPT-19 N = 1, H-FPT-20 N = 1, H-FPT-21 N = 1,
+  #       H-FPT-22 N = 1 (every config below is fixed in advance; penalties chosen inside a model by the registered inner-block
+  #       rule are part of the model, as for GLM-L).
+  #   (b) The LORD++ stream continues from its current state (data/research/fpt/sealed/fdr_stream.jsonl: H-FPT-1..6 tested,
+  #       H-FPT-7..15 registered and untested). H-FPT-16..22 are appended to it as generation 2 and tested in the order
+  #       16, 17, 18, 19, 20, 21, 22, before any of H-FPT-7..15. Each test's alpha_t is computed by nne.validity.lord_pp over the
+  #       stream's tested p-values in CHRONOLOGICAL test order (fpt.common.ChronoStream). For every test made so far this equals
+  #       the registration order the generation-1 FDRStream used. A hypothesis that fails stage A (or is not run) enters with
+  #       p = 1 and its holdout is not read.
+  #   (c) Holm within the new family fpt_s3 (H-FPT-16..22), per segment; hypotheses not run enter with p = 1.
+  #   Everything else (stage A / stage B / verdict rules, one holdout read per hypothesis after stage A passes) is the FPT header.
+  #
+  # Shared S3 definitions.
+  #   RV inputs (12): for w in {1, 4, 24} h ending at the origin t (bars <= t-1 only), the per-hour Parkinson variance
+  #     PK = (ln H/L)^2 / (4 ln 2) and Garman-Klass variance GK = 0.5 (ln H/L)^2 - (2 ln 2 - 1)(ln C/O)^2, averaged per hour over
+  #     the window, from (i) Bybit last 1h bars (lake) and (ii) Bybit 1m bars summed per hour (in-sample: fpt.kline1m backfill;
+  #     clean_holdout: the IX public 1m files, read only at stage B), each entered as clip(log(var_per_hour / s_t^2), -8, 8)
+  #     (s_t = desk sigma), NaN if < 90 % of the window's bars exist (standardised, NaN -> 0 like every input).
+  #   1m first-passage labels: for the 15 symmetric pairs +-k sig_h (k in {0.5, 1, 1.5, 2, 3}, h in {1, 4, 24}), c0 = log close
+  #     of the 1m bar ending at t, the first minute whose high >= c0 + k sig_h (up) / low <= c0 - k sig_h (down) within
+  #     (t, t + h]. Classes (7): neither; up first with the first exit in (0, h/4], (h/4, h/2], (h/2, h]; down first, same
+  #     sub-intervals. Same-minute first touches of both sides are interval-censored (likelihood p_up,j + p_dn,j of that
+  #     sub-interval). A pair-row is dropped if a minute is missing before the first exit (or anywhere in the window when there is
+  #     no exit). FPS-1m = mean over known pairs of the class negative log-likelihood (nats; lower is better).
+  #   GLM-FP (the linear first-passage benchmark): per pair, a 7-class multinomial logistic on the standardised row inputs with
+  #     the analytic t-mixture class log-probabilities as offset (driftless, exit split 1/2 : 1/2, variance linear in time inside
+  #     the window), the censored likelihood in the loss, L2 fixed at 1e-3 on the weights (no penalty grid), fitted on the 1/3
+  #     subsample of fit + inner rows. GLM-FP+RV: the same with the 12 RV inputs added.
+  #   Rows, folds, subsample, statistics: as FPT S1-S2 (fpt.s12: 898,436 in-sample origins, nne.validity.blocked_kfold 5 folds,
+  #     24 h purge / embargo, inner block 15 % of training days; 1/3 fit subsample seed 20261112; per-UTC-day mean of row score
+  #     differences, NW lag 5, one-sided). Stage B: all in-sample rows train, the last 15 % of in-sample days the inner block,
+  #     frozen, one read of clean_holdout origins 2026-07-01 .. t + 24 h <= 2026-12-06 (86,618 rows; 1m-based quantities from
+  #     the IX 1m files, which end 2026-12-05 16:59 UTC, so late pair-rows are dropped by the missing-minute rule).
+
+  H-FPT-16:
+    title: "S3a: range-based vol inputs (Parkinson / Garman-Klass from 1h and 1m bars) lower GLM-L's touch log score"
+    statement: "GLM-L+RV (GLM-L with the 12 RV inputs added; same offset, same per-target L2 choice from {1e-4, 1e-3, 1e-2} on the inner block) has lower TLS than GLM-L."
+    rationale: "The label audit found hourly close-to-close vol (the lu_* / har_* inputs of GLM-L) biased and ~3x noisier as a next-hour vol predictor than range estimators on the same bars; 1m Parkinson adds another ~25 %. Touch probabilities are mostly a scale question, so a better scale input should lower TLS. GLM-L already has 18 vol inputs, so the gain may be small."
+    test: "Stage A: purged 5-fold CV; daily paired TLS difference (GLM-L+RV - GLM-L), NW lag 5, one-sided (< 0). The previous step and the linear benchmark are both GLM-L, so the IUT is the single p. Grid N = 1 (amendment A1). Stage B: frozen in-sample refit, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.6
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-17:
+    title: "S3a: range-based vol inputs lower the linear model's first-passage score (order and timing, 1m labels)"
+    statement: "GLM-FP+RV has lower FPS-1m than GLM-FP over the 15 symmetric pairs."
+    rationale: "Exit timing is a scale question (a larger realised scale exits sooner), so the RV inputs should sharpen the timing classes; order (up vs down first) has no known linear predictor (H-NNX-3, IX), so the gain, if any, comes from timing and the neither class."
+    test: "Stage A: purged 5-fold CV; daily paired FPS-1m difference (GLM-FP+RV - GLM-FP) over rows with at least one known pair, NW lag 5, one-sided (< 0). Grid N = 1. Stage B: frozen in-sample refit, one clean_holdout read (1m labels from the IX 1m files). Reported, no verdict: FPS-1m of the analytic t mixture; order-only and timing-only parts; censored share."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.5
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-18:
+    title: "S2b: a calibrated 5-seed touch-only pruned network beats the best linear touch model by >= 0.05 % TLS"
+    statement: "S2b has TLS < 0.9995 x the TLS of the reference AND < 0.9995 x the TLS of GLM-L, where the reference (previous step) = GLM-L+RV if H-FPT-16 passes stage A, else GLM-L. S2b = NNX-Q-style ReLU trunk 128-64 on the reference's inputs, the monotone hazard head (both sides, intervals 1,2,4,8,12,24 h), trained on the interval-censored first-passage NLL of the 15 barrier distances per side on the hourly grid (touch-only: no quantile head), AdamW lr 1e-3 wd 1e-2, batch 1024, early stopping on inner-block TLS (patience 2, <= 8 epochs), IMP 30 % per round with rewinding to step 200, round 5 (83.2 % sparse); seeds 0-4, probabilities averaged; then per-target isotonic regression fitted on the inner block's ensemble predictions, clipped to [1e-4, 1 - 1e-4]."
+    rationale: "S2 showed (i) the quantile head hurts, (ii) seed averaging is worth more than architecture (0.4 %), (iii) the network is 3-5x worse calibrated than GLM-L. S2b removes the first, takes more of the second and fixes the third. The interval-censored loss gives a coherent time profile. Prior stays low: the touch-only ablation led GLM-L by only 0.13 % pooled and was not significant on the daily statistic."
+    test: "Stage A: purged 5-fold CV, identical rows; IUT p = max of the one-sided NW p of daily (S2b - 0.9995 ref) and of daily (S2b - 0.9995 GLM-L) (a single p when the reference is GLM-L). Grid N = 1. Reported: ECE (10 equal-count bins, pooled k and side) per horizon, monotonicity violations in k. Stage B: 5 seeds and the isotonic maps refitted on all in-sample rows (inner block = last 15 % of in-sample days), frozen, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.25
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-19:
+    title: "S2b ablation: post-hoc isotonic calibration lowers the TLS of the seed ensemble"
+    statement: "The isotonic-calibrated S2b ensemble has lower TLS than the same ensemble uncalibrated."
+    rationale: "Isolates the calibration step (ARCHITECTURE 1.5). Isotonic maps fitted on ~15 % of training days can overfit at the extremes (k = 3, 1h has ~2 % positives), so a gain is likely but not certain."
+    test: "Stage A: daily paired TLS (calibrated - raw), NW lag 5, one-sided (< 0); single comparison, N = 1. Stage B: one clean_holdout read of the same difference with the frozen stage-B ensemble and maps."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.55
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-20:
+    title: "S6 (moved forward): one small pruned student distilled from the S2b ensemble is non-inferior to the ensemble (margin 0.1 % TLS)"
+    statement: "A single 64-32 student (same hazard head, same IMP schedule, round 5, seed 0) trained on 0.5 x the interval-censored label NLL + 0.5 x the Bernoulli cross-entropy to the teacher's 30 calibrated touch probabilities, then isotonic-calibrated on the inner block like S2b, has TLS < 1.001 x the S2b ensemble's TLS. Teacher = the S2b ensemble of the same fold (nested: trained on that fold's fit rows; no test-block row or purge-zone row reaches teacher or student)."
+    rationale: "Seed averaging gained 0.4 %. Running 5 nets is fine for research but the desk tool should be one small net; soft targets carry the averaged uncertainty (Hinton et al. 2015). Differs from H-FPT-12 (which asks for a gain over a born-again student and GLM-L): this is the deployment question."
+    test: "Run ONLY if H-FPT-18 passes stage A; otherwise recorded as not run (inconclusive in both segments, p = 1 in LORD++ and Holm). Stage A: daily paired (student - 1.001 x ensemble), NW lag 5, one-sided (< 0); N = 1. Stage B: student distilled from the stage-B ensemble on all in-sample rows, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 and the single non-inferiority p; 'contradicts' iff the student is worse by more than 0.1 % at one-sided 5 % (Holm)."
+    prior: 0.5
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-21:
+    title: "GLM-L/1h (bar-only inputs) beats the t mixture; forward-scored from 2026-12-07 for 90 days"
+    statement: "GLM-L/1h has lower TLS than ANALYTIC-T in llm_in_sample, in clean_holdout and forward. GLM-L/1h = GLM-L (offset logit of the t mixture, per-target L2 from {1e-4, 1e-3, 1e-2} on the inner block) on the 51 row inputs computable from Bybit 1h bars of the 23 tokens alone: the 59 GLM-L inputs minus fund_bp, fund_z90, oi4, oi24, oi_ok, basis_1, basis_24m, ls_z."
+    rationale: "The forward scorer must run every hour on lake 1h bars only (point in time, light), so it cannot rebuild the NNX funding / OI / basis / long-short inputs. GLM-L's confirmed gain comes mostly from vol mean reversion and intraday seasonality (S1-S2 report), which are bar-derived, so the bar-only model should keep most of it. H-FPT-2's own forward gate (the 59-input GLM-L) is not scored by this scorer."
+    test: "Stage A: purged 5-fold CV, daily paired TLS (GLM-L/1h - ANALYTIC-T), NW lag 5, one-sided (< 0); N = 1. Stage B: frozen in-sample refit, one clean_holdout read. Forward: the frozen stage-B GLM-L/1h vs the frozen stage-B ANALYTIC-T, scored by fpt.forward (inputs rebuilt each hour from lake 1h bars with the NNX feature code; labels from lake 1h bars once t + 24 h has closed); row = (origin hour, token) with all 30 labels known; per-UTC-day mean of the TLS difference, NW lag 5, one-sided (< 0); origins from 2026-12-07 00:00 UTC; decided after 90 forward origin dates."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3); forward: supports iff the one-sided NW p < 0.05 after 90 forward days (interim numbers are status only)."
+    prior: 0.8
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-22:
+    title: "GLM-L/1h is non-inferior to GLM-L (margin 0.25 % TLS): the funding / OI / basis / long-short inputs are not needed for touch odds"
+    statement: "GLM-L/1h has TLS < 1.0025 x GLM-L's TLS."
+    rationale: "Decides whether the desk's touch-probability tool can run on bars alone. Funding and OI carry positioning information that may move vol (liquidation cascades), so a small loss is plausible."
+    test: "Stage A: purged 5-fold CV, daily paired (GLM-L/1h - 1.0025 x GLM-L), NW lag 5, one-sided (< 0); N = 1. Stage B: frozen refits, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 and the single non-inferiority p; 'contradicts' iff GLM-L/1h is worse by more than 0.25 % at one-sided 5 % (Holm)."
+    prior: 0.6
+    family: fpt_s3
+    status: proposed

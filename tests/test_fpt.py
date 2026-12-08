@@ -271,3 +271,140 @@ def test_s12_quantile_head_non_crossing():
     net = S.net_class()(6, {"w": (8, 4), "loss": "nll", "head": "hazard", "aux": True})
     q = net.quantiles(torch.randn(20, 4) * 5)
     assert torch.all(q[..., 1:] >= q[..., :-1])
+
+
+# ------------------------------------------------------------------ FPT S3 (2026-12-07)
+
+
+def test_s3_first_passage_1m_order_censoring_and_missing():
+    from ai_trader.research.fpt import s3
+
+    n = 3000
+    base = 100 + np.arange(n) * 0.01  # a steady up-drift of 1 cent per minute
+    lh, ll = np.log(base + 0.005), np.log(base - 0.005)
+    i0 = np.array([100])
+    c0 = np.log(np.array([base[99]]))
+    sig = {1: np.array([0.0002]), 4: np.array([0.0004]), 24: np.array([0.001])}
+    fu, fd, fm = s3.first_passage_1m(lh, ll, i0, c0, sig)
+    assert fm[0] == 9999 and (fd == 0).all() and (fu > 0).all()
+    # the first up touch only uses minutes after the origin: k 0.5 sig_1 = 1e-4 log ~ 0.01 -> minute 1 or 2
+    assert 1 <= fu[0, 0] <= 2
+    cls = s3.fp_classes(fu, fd, fm)
+    assert (cls == 1).all()  # up first, first sub-interval, every pair
+    # a missing minute before the exit makes the pair unknown; exits before it stay known
+    lh2 = lh.copy()
+    lh2[105] = np.nan  # minute 6 of the window
+    fu2, fd2, fm2 = s3.first_passage_1m(lh2, ll, i0, c0, sig)
+    c2 = s3.fp_classes(fu2, fd2, fm2)
+    assert fm2[0] == 6
+    assert np.all((c2[0] == -1) == (np.where(fu2[0] > 0, fu2[0].astype(int), 10**6) >= 6))
+    # same-minute double touch -> censored class 7 + j
+    lh3, ll3 = np.full(n, np.log(100.0)), np.full(n, np.log(100.0))
+    lh3[100], ll3[100] = np.log(101.0), np.log(99.0)
+    fu3, fd3, fm3 = s3.first_passage_1m(lh3, ll3, i0, np.log(np.array([100.0])), sig)
+    c3 = s3.fp_classes(fu3, fd3, fm3)
+    assert c3[0, 0] == 7
+
+
+def test_s3_rv_features_point_in_time():
+    from ai_trader.research.fpt import s3
+
+    nh = 60
+    rng = np.random.default_rng(1)
+    m = {c: np.exp(rng.normal(0, 1e-3, nh * 60)) * 100 for c in ("open", "close")}
+    m["high"] = np.maximum(m["open"], m["close"]) * 1.0005
+    m["low"] = np.minimum(m["open"], m["close"]) * 0.9995
+    h = {c: m[c].reshape(nh, 60)[:, 0 if c == "open" else -1].copy() for c in ("open", "close")}
+    h["high"], h["low"] = m["high"].reshape(nh, 60).max(1), m["low"].reshape(nh, 60).min(1)
+    oh = np.array([30, 40])
+    f1 = s3.rv_features(h, m, 0, nh, oh, np.full(2, 0.005))
+    # changing bars at or after the origin hour does not change the inputs
+    m2 = {k: v.copy() for k, v in m.items()}
+    h2 = {k: v.copy() for k, v in h.items()}
+    m2["high"][30 * 60:] *= 1.05
+    h2["high"][30:] *= 1.05
+    f2 = s3.rv_features(h2, m2, 0, nh, oh, np.full(2, 0.005))
+    assert np.allclose(f1[0], f2[0]) and not np.allclose(f1[1], f2[1])
+    assert f1.shape == (2, 12) and np.isfinite(f1).all()
+    # Parkinson per hour of 1m bars ~ 60 x the per-minute value
+    pk_m = (np.log(m["high"] / m["low"]) ** 2 / (4 * np.log(2)))[29 * 60:30 * 60].sum()
+    assert np.isclose(f1[0, 6], np.clip(np.log(pk_m / 0.005 ** 2), -8, 8), atol=1e-4)
+
+
+def test_s3_multinomial_censored_fit_recovers_signal():
+    from ai_trader.research.fpt import s3
+
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((6000, 2)).astype(np.float32)
+    z = np.zeros((6000, 7))
+    z[:, 1:4] = 1.2 * X[:, :1]
+    P = np.exp(z) / np.exp(z).sum(1, keepdims=True)
+    y = (P.cumsum(1) > rng.random((6000, 1))).argmax(1).astype(np.int8)
+    y[:200] = 7  # censored rows: up or down in the first sub-interval
+    T = s3.allowed(y)
+    assert T[0, 1] == 1 and T[0, 4] == 1 and T[0].sum() == 2
+    th = s3.fit_mnl(X, T, np.zeros((6000, 7)))
+    up = th[0, 1:4].mean() - th[0, [0, 4, 5, 6]].mean()
+    assert up > 0.8
+    nll = s3.nll_mnl(th, X, T, np.zeros((6000, 7)))
+    assert np.isfinite(nll).all() and nll.mean() < np.log(7)
+    tf = {1: {"nu": 3.8, "c": 0.73}, 4: {"nu": 3.5, "c": 0.72}, 24: {"nu": 3.6, "c": 0.8}}
+    off = s3.fp_offsets(tf)
+    pr = np.exp(off)
+    assert np.allclose(pr.sum(1), 1) and np.allclose(pr[:, 1:4], pr[:, 4:7])
+    assert pr[0, 0] < pr[-1, 0]  # a 0.5 sigma band is left more often than a 3 sigma band
+
+
+def test_s3_isotonic_maps_and_ece():
+    from ai_trader.research.fpt import s3
+
+    rng = np.random.default_rng(2)
+    p = rng.uniform(0.05, 0.6, (20000, 30)).astype(np.float32)
+    y = (rng.random((20000, 30)) < np.clip(1.5 * p, 0, 1)).astype(np.float32)
+    maps = s3.isotonic_maps(p, y)
+    q = s3.apply_maps(p, maps)
+    e_raw, e_cal = s3.ece_by_h(p, y), s3.ece_by_h(q, y)
+    assert all(e_cal[k] < e_raw[k] for k in e_raw)
+    assert (q >= 1e-4).all() and (q <= 1 - 1e-4).all()
+
+
+def test_chrono_stream_amendment_order(tmp_path):
+    s = C.ChronoStream(tmp_path / "s.jsonl")
+    s.register(["a", "b", "c"], generation=1)
+    s.test("a", 0.001)
+    s.register(["d", "e"], generation=2)
+    with pytest.raises(ValueError):
+        s.test("e", 0.1)  # generation 2 keeps its own order
+    ev = s.test("d", 0.002)  # may precede the untested generation-1 ids
+    assert ev["order"] == "chrono-A1"
+    from ai_trader.research.nne.validity import lord_pp
+
+    a, _ = lord_pp([0.001, 0.002, 0.5])
+    assert np.isclose(s.test("b", 0.5)["alpha_t"], a[-1])
+
+
+def test_forward_labels_and_extend():
+    from datetime import UTC, datetime
+
+    from ai_trader.research.fpt import forward as F
+
+    o = datetime(2026, 12, 8, 0, tzinfo=UTC)
+    o_us = int(o.timestamp() * 1e6)
+    t = o_us + np.arange(24, dtype=np.int64) * C.HOUR
+    hi = np.full(24, 100.0)
+    lo = np.full(24, 99.9)
+    hi[2] = 101.0  # +1 % in hour 3
+    bars = {"BTCUSDT": pl.DataFrame({"t": t, "high": hi, "low": lo})}
+    names = [f"{k:g}_{s}_{h}" for h in C.H_HOURS for k in C.K for s in C.SIDES]
+    row = {"origin_ts": o.isoformat(), "day": "2026-12-08", "symbol": "BTCUSDT", "late": False, "c0": float(np.log(100.0)),
+           "s": 0.004, "lf1": 0.0, "lf4": 0.0, "lf24": 0.0, **{f"pg_{n}": 0.3 for n in names}, **{f"pa_{n}": 0.3 for n in names}}
+    out = F.labels_for(pl.DataFrame([row]), bars)
+    r = out.row(0, named=True)
+    assert r["y_1_up_1"] == 0.0 and r["y_1_up_4"] == 1.0 and r["y_1.5_up_4"] == 0.0  # log 1.01 = 1.24 sig_4
+    assert r["y_0.5_up_24"] == 1.0 and r["y_1_up_24"] == 0.0  # sig_24 = 0.0196
+    assert r["y_0.5_dn_1"] == 0.0 and abs(r["d_tls"]) < 1e-12
+    # an incomplete window is not scored
+    assert F.labels_for(pl.DataFrame([row]), {"BTCUSDT": bars["BTCUSDT"].head(20)}).height == 0
+    base = pl.DataFrame({"event_ts": pl.Series([datetime(2026, 12, 7, 22, tzinfo=UTC)]).cast(pl.Datetime("us", "UTC")), "ret": [0.0]})
+    ext = F.extend_to(base, o_us)
+    assert ext.height == 3 and ext["ret"].null_count() == 2

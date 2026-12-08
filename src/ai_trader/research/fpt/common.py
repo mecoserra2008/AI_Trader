@@ -196,3 +196,39 @@ def _js(o):
     if isinstance(o, np.ndarray):
         return o.tolist()
     return str(o)
+
+
+# ------------------------------------------------------------------ LORD++ after amendment A1 (2026-12-07)
+
+
+def _validity():
+    from ai_trader.research.nne import validity as V
+
+    return V
+
+
+class ChronoStream(_validity().FDRStream):
+    """The FPT LORD++ stream after amendment A1b: a later generation's ids are tested in their own registration order (they
+    may precede untested ids of an earlier generation), and alpha_t is computed over the tested p-values in CHRONOLOGICAL
+    test order (the order of the test events in the file). For every test made before the amendment this equals the
+    registration order the plain FDRStream used."""
+
+    def test(self, hid: str, p: float) -> dict:
+        if not (0.0 <= p <= 1.0):
+            raise ValueError("p must be in [0, 1]")
+        rows = self._rows()
+        reg = [r for r in rows if r["ev"] == "register"]
+        ids = [r["id"] for r in reg]
+        tested = [r for r in rows if r["ev"] == "test"]
+        done = {r["id"] for r in tested}
+        if hid not in ids or hid in done:
+            raise ValueError(f"{hid}: not registered or already tested")
+        gen = {r["id"]: int(r.get("generation", 1)) for r in reg}
+        before = [i for i in ids[: ids.index(hid)] if gen[i] == gen[hid]]
+        missing = [i for i in before if i not in done]
+        if missing:
+            raise ValueError(f"stream order: {missing[0]} (generation {gen[hid]}) must be tested before {hid}")
+        alphas, rej = _validity().lord_pp([r["p"] for r in tested] + [float(p)], self.q)
+        ev = {"ev": "test", "id": hid, "p": float(p), "alpha_t": alphas[-1], "reject": rej[-1], "ts": utc_now(), "order": "chrono-A1"}
+        self._append(ev)
+        return ev
