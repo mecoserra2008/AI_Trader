@@ -10546,3 +10546,81 @@ hypotheses:
     prior: 0.15
     family: SPRFX
     status: proposed
+
+  # LQ3 (agent LQ3, 2026-12-09): liquidation map refit and re-tests on the recorded liquidations after 2026-11-29. Registered
+  # before any model output on the new data was compared with recorded liquidations (diary "LQ3 design frozen before results").
+  # Seen before registering: per-day recorded event counts and flow_3s coverage only (no model output, no outcome vs model).
+  # Research only: Bybit public REST and the lake; no orders, no keys.
+  # Split (fixed now, before looking): FIT2 = 2026-11-08 00:00 .. 2026-11-29 00:00 UTC; TEST2 = 2026-11-29 00:00 .. the build's
+  #   latest complete hour (2026-12-09). Everything is fitted on FIT2 only; TEST2 is read once per hypothesis. All clean_holdout.
+  # Coverage, universes, map model, count model, calibrated-symbol rule (>= 150 events and >= 25 covered hours with a recorded
+  #   liquidation, now counted inside FIT2) and seeds as in H-LQ2-1..5, unless stated. Registered test universe for the re-tests
+  #   (H-LQ2-1b..5b): Bybit linear USDT crypto perps with 24h turnover >= USD 20M at the run (SPYUSDT excluded). The collector
+  #   set grew from 104 to about 238 symbols on 2026-12-05; a symbol counts in a test only where it passes the FIT2 rule.
+  # Refit (the leverage-mix fit the live page has used since 2026-12-08, now in src/ai_trader/research/lq2.py):
+  #   - unit = (symbol, covered hour c >= 0.9, side, 0.25% log-price bin); cells = every bin across the hour's range on that side
+  #     (long: [low (1 - mmr) e^-0.0025, high]; short: [low, high (1 + mmr) e^0.0025]) plus any bin holding modelled or recorded mass;
+  #   - recorded y = sum price x size of the stream's events in the bin (the stream reports the bankruptcy price);
+  #   - modelled X_L = notional of bucket-L lots liquidated in that hour, placed at their bankruptcy price (trigger moved by the
+  #     maintenance margin: long E (1 - 1/L), short E (1 + 1/L));
+  #   - mu = c (k_s sum_L w_L X_L + b_s), y and X divided by the symbol's mean recorded notional per covered hour in the fit period;
+  #     Poisson (quasi-likelihood) deviance; mix = softmax on the grid, fitted jointly with per-symbol k_s, b_s (L-BFGS-B, starts:
+  #     assumed and uniform mix).
+  #   - Display: the full-sample refit (all covered hours up to the build) with per-symbol k_s ("calibrated" = passes the event rule
+  #     over the full sample), others use the median k_s ("pooled"). Symbol bootstrap 5-95% range of the mix (B = 200, seed 20261209).
+  # Page decision rule (registered now): the page keeps the refit mix and k (the live choice since 2026-12-08) unless H-LQ2-6
+  #   contradicts, in which case it shows the assumed mix rescaled by the assumed-mix k_s and says so.
+  H-LQ2-1b:
+    title: "Re-test of H-LQ2-1 on December data: the Tweedie-fitted leverage mix predicts recorded liquidations better than the assumed mix"
+    statement: "H-LQ2-1 (same specification: hour-side level, Tweedie p = 1.5, per-symbol k_s, b_s, pooled mix) with FIT2 = 2026-11-08 .. 11-29 and TEST2 = 11-29 .. build: lower mean TEST2 deviance AND higher pooled Spearman for the fitted mix than for the assumed mix."
+    rationale: "H-LQ2-1 was inconclusive on 86 test hours (better on sizes, not on ranks). TEST2 holds about twice the covered hours and the 2026-12-04 cascade."
+    test: "As H-LQ2-1 (DM NW lag 24 + HLN, one-sided; Spearman difference with day-block bootstrap B = 2000, seed 20261129). Sensitivity coverage >= 0.5."
+    success: "As H-LQ2-1."
+    prior: 0.45
+    family: lq2_calibration
+    status: proposed
+  H-LQ2-2b:
+    title: "Re-test of H-LQ2-2 on December data: the calibrated map beats the size of the move"
+    statement: "H-LQ2-2 (fitted mix vs move-only mu = c (a_s e + b_s), Tweedie p = 1.5) with the FIT2 / TEST2 split."
+    rationale: "H-LQ2-2 was underpowered on 86 test hours (move-only ranked better, map better on deviance, DM p = 0.12)."
+    test: "As H-LQ2-2."
+    success: "As H-LQ2-2."
+    prior: 0.35
+    family: lq2_calibration
+    status: proposed
+  H-LQ2-3b:
+    title: "Re-test of H-LQ2-3 on December data: the account-ratio asymmetry improves the calibrated map"
+    statement: "H-LQ2-3 (g chosen on FIT2 from {0, 0.5, 1, 2}, mix refitted per g) lowers TEST2 Tweedie deviance relative to g = 0."
+    rationale: "H-LQ2-3 supported at p = 0.042 on 86 test hours with 4 trials (Bonferroni 0.17): a candidate, not a fact."
+    test: "As H-LQ2-3; the Bonferroni-adjusted p (x 4) is reported."
+    success: "As H-LQ2-3."
+    prior: 0.25
+    family: lq2_calibration
+    status: proposed
+  H-LQ2-4b:
+    title: "Re-validation of H-LQ2-4 on the new holdout hours: trading into a modelled cluster liquidates more than the same move elsewhere"
+    statement: "H-LQ2-4 (assumed mix, T_s = 95th percentile of the symbol's positive bins over the sample hours, map only; matched placebo by ln excursion, caliper 0.25) restricted to event hours in TEST2."
+    rationale: "H-LQ2-4 supported at p = 0.032 at the edge of its power (MDE 0.77 ln units); new hours either confirm or weaken it."
+    test: "As H-LQ2-4 on TEST2 hours. Secondary (not the verdict): the same with the FIT2 refit mix."
+    success: "As H-LQ2-4 (needs >= 30 matched events)."
+    prior: 0.55
+    family: lq2_validation
+    status: proposed
+  H-LQ2-5b:
+    title: "Re-validation of H-LQ2-5 on the new holdout origins: modelled clusters attract price (expected null)"
+    statement: "H-LQ2-5 (z-matched touch-rate difference D, cluster vs non-cluster levels of the assumed-mix map) at 8-hourly origins from 2026-11-29 00:00 to build - 24 h."
+    rationale: "Checks that the null of H-LQ2-5 holds on the newest data, the period the page is read in."
+    test: "As H-LQ2-5, clean_holdout only (day-block bootstrap B = 2000, seed 20261129)."
+    success: "Supports iff D > 0 with one-sided p < 0.05; contradicts iff the bootstrap 95% upper bound of D < 0; else inconclusive. Registered expectation: inconclusive."
+    prior: 0.15
+    family: lq2_validation
+    status: proposed
+  H-LQ2-6:
+    title: "The level-matched refit (Poisson, bankruptcy-shifted) beats the assumed mix out of sample"
+    statement: "On TEST2, over the display universe (7-day rule, USD 20M) symbols calibrated in FIT2, the refit mix fitted on FIT2 (k_s, b_s fitted on FIT2 for each mix) has a lower Poisson deviance than the assumed mix, AND the mean per-symbol Spearman correlation between predicted and recorded notional across (hour, side, level) cells is higher."
+    rationale: "The live page adopted this refit on 2026-12-08 after an unregistered split test (85 test hours: deviance -9%, ranks not better). This registers the test on new hours."
+    test: "Per TEST2 hour, the deviance difference (assumed minus refit) summed over symbols, sides and cells: DM with NW HAC lag 24 + HLN, one-sided. Mean per-symbol Spearman difference with a day-block bootstrap 95% CI (B = 2000, seed 20261209); number of symbols where the refit ranks better reported."
+    success: "Supports iff DM one-sided p < 0.05 AND the mean per-symbol Spearman difference > 0; contradicts iff the DM statistic is significant at 5% in the opposite direction; else inconclusive."
+    prior: 0.45
+    family: lq2_calibration
+    status: proposed

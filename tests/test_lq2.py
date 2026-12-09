@@ -64,3 +64,34 @@ def test_tweedie_and_dm():
     rng = np.random.default_rng(3)
     r = lq2.dm_test(rng.normal(0.5, 1, 300))
     assert r["p_one_sided"] < 0.01
+
+
+def test_refit_cells_match_at_the_bankruptcy_price():
+    # 10 coins open at ~100 in hour 1; hour 3 falls to 70: each long bucket liquidates; the recorder reports the
+    # bankruptcy price E (1 - 1/L), so the modelled 10x lot must land in the same 0.25% bin as a print at 90.
+    d = _series([100, 100, 100, 70, 70], [100, 110, 110, 110, 110])
+    liq: list = []
+    lq2.simulate(d, mmr=0.005, max_lev=100, liq_out=liq)
+    assert [x[:2] for x in liq] == [(3, 0)]
+    fl, fs = lq2.bankrupt_factor(100, 0.005)
+    i10 = int(np.flatnonzero(lq2.GRID == 10)[0])
+    assert np.isclose(100 * (1 - 1 / 10 + 0.005) * fl[i10], 90.0) and fs[i10] > 1
+    ev = [(3 * lq2.HOUR + 5, 0, 90.0, 900.0)]
+    cov = {int(t): 1.0 for t in d["ts"]}
+    cl = lq2.build_cells("X", d, 0.005, 100, liq, ev, cov, 0, 5 * lq2.HOUR)
+    assert cl is not None and cl.n_hours == 5
+    sd = cl.sd
+    k90 = int(np.floor(np.log(90.0) / lq2.LOGBIN))
+    row = np.flatnonzero((cl.kbin == k90) & (cl.side == 0) & (sd.hour == 3 * lq2.HOUR))
+    assert row.size == 1 and sd.y[row[0], 0] == 900.0 and sd.X[row[0], i10, 0] > 0
+    assert np.isclose(sd.y.sum(), 900.0) and np.isclose(sd.X.sum(), sum(float(x[4].sum()) for x in liq))
+
+
+def test_poisson_scale_fit_recovers_k():
+    rng = np.random.default_rng(4)
+    m = rng.gamma(0.3, 2.0, (4000, 1))
+    c = np.ones(4000)
+    y = rng.poisson(0.4 * m + 0.05).astype(float)
+    k, b = lq2.fit_symbol_ab(m, y, c, "poisson")
+    assert abs(k - 0.4) < 0.05 and abs(b - 0.05) < 0.02
+    assert np.isclose(lq2.poisson_dev(np.array([0.0, 2.0]), np.array([1.0, 2.0])), [2.0, 0.0]).all()

@@ -1,13 +1,15 @@
 """LQ2 builder: liquidation heatmap v2 for every liquid Bybit USDT crypto perp (public REST only, research; no orders).
 
-    # refresh the site (uses the frozen calibration in data/research/lq2/calib.json if present)
-    .venv/Scripts/python.exe scripts/ops/governor.py run --mb 2500 --slots heavy --name LQ2 -- \
+    # refresh the site (uses the frozen refit in data/research/lq2/lq3_results.json, else calib.json, if present)
+    .venv/Scripts/python.exe scripts/ops/governor.py run --mb 1100 --slots heavy --name LQ2 -- \
         .venv/Scripts/python.exe scripts/lq2_build.py
     # calibration + registered tests H-LQ2-1..5 (one-off; writes calib.json and results.json), then the site
     ... scripts/lq2_build.py --calibrate
+    # LQ3: level-matched Poisson refit of the mix + per-symbol k (H-LQ2-6) and the re-tests H-LQ2-1b..5b, then the site
+    ... scripts/lq2_build.py --refit --retest --split 2026-11-29 [--site-dir DIR]
 
 Outputs (data/research/lq2/): cache/<SYM>.npz (hourly klines, OI, account ratio), universe.json, calib.json,
-results.json, site/index.html, site/index.json, site/data/<SYM>.json.
+results.json, lq3_results.json, site/index.html, site/index.json, site/data/<SYM>.json.
 """
 
 from __future__ import annotations
@@ -22,7 +24,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
-import duckdb
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,26 +52,46 @@ def log(*a):
 
 # ---------------------------------------------------------------- recorded liquidations and coverage
 
-def recorded(start_ms: int) -> tuple[dict, dict, dict]:
-    """Hourly recorded notional per (sym, hour, side), event counts, raw events (for dots) and coverage per (sym, hour)."""
-    con = duckdb.connect()
-    con.sql("SET threads TO 2")
-    con.sql("SET memory_limit = '450MB'")
-    liq = f"read_parquet('{(LAKE / 'liquidations').as_posix()}/**/*.parquet', hive_partitioning=true, union_by_name=true)"
-    rows = con.sql(f"SELECT symbol, epoch_ms(event_ts) AS ms, side, price, size FROM {liq} WHERE epoch_ms(event_ts) >= {start_ms}").fetchall()
+def recorded(start_ms: int, end_ms: int | None = None, as_of_ms: int | None = None) -> tuple[dict, dict, dict]:
+    """Hourly recorded notional per (sym, hour, side), event counts, raw events (for dots) and coverage per (sym, hour).
+    Point in time: liquidations through Lake.read_asof (known_ts <= as_of, latest revision per key, event_ts in
+    [start, end)); coverage = distinct 3 s candles per symbol-hour of flow_3s with known_ts <= as_of, / 1200 (an aggregate
+    query on the same files: a row-level read_asof of flow_3s would not fit the memory budget)."""
+    from ai_trader.storage.lake import Lake
+    as_of_ms = int(as_of_ms or time.time() * 1000)
+    as_of = datetime.fromtimestamp(as_of_ms / 1000, UTC)
+    lake = Lake()
+    lake.con.execute("SET threads TO 2")
+    lake.con.execute("SET memory_limit = '350MB'")
+    df = lake.read_asof("liquidations", as_of, start=datetime.fromtimestamp(start_ms / 1000, UTC),
+                        end=datetime.fromtimestamp(end_ms / 1000, UTC) if end_ms else None,
+                        columns=["symbol", "event_ts", "side", "price", "size"])
     ev: dict[str, list] = {}
-    for s, ms, side, p, q in rows:
-        ev.setdefault(s, []).append((int(ms), 0 if side == "long" else 1, float(p), float(p) * float(q)))
+    if df.height:
+        ms_col = df["event_ts"].dt.epoch("ms").to_list()
+        for s, ms, side, p, q in zip(df["symbol"].to_list(), ms_col, df["side"].to_list(), df["price"].to_list(),
+                                     df["size"].to_list(), strict=True):
+            if s in lq2.EXCLUDE:
+                continue
+            ev.setdefault(s, []).append((int(ms), 0 if side == "long" else 1, float(p), float(p) * float(q)))
     dirs = sorted((LAKE / "flow_3s" / "venue=bybit" / "category=linear").glob("date=*"))
     d0 = datetime.fromtimestamp(start_ms / 1000, UTC).strftime("%Y-%m-%d")
-    files = [f.as_posix() for d in dirs if d.name[5:] >= d0 for f in d.glob("*.parquet")]
     cov: dict[str, dict[int, float]] = {}
-    if files:
+    con = lake.con
+    hi_ms = end_ms or as_of_ms
+    for dd in dirs:                                                   # one day at a time keeps DuckDB's memory small
+        if dd.name[5:] < d0:
+            continue
+        files = [f.as_posix() for f in dd.glob("*.parquet")]
+        if not files:
+            continue
         flist = "[" + ",".join("'" + f + "'" for f in files) + "]"
-        q = (f"SELECT symbol, (epoch_ms(event_ts) // {H}) * {H} AS h, count(*) AS n "
-             f"FROM read_parquet({flist}, union_by_name=true) GROUP BY 1, 2")
+        q = (f"SELECT symbol, (epoch_ms(event_ts) // {H}) * {H} AS h, count(DISTINCT event_ts) AS n "
+             f"FROM read_parquet({flist}, union_by_name=true) WHERE epoch_ms(known_ts) <= {as_of_ms} "
+             f"AND epoch_ms(event_ts) >= {start_ms} AND epoch_ms(event_ts) < {hi_ms} GROUP BY 1, 2")
         for s, h, n in con.sql(q).fetchall():
             cov.setdefault(s, {})[int(h)] = min(1.0, n / 1200.0)
+    con.close()
     return ev, cov, {s: len(v) for s, v in ev.items()}
 
 
@@ -94,8 +115,10 @@ def loghist(state: tuple, w: np.ndarray, price: float) -> tuple[np.ndarray, np.n
     return lq2.hist_state(state, w, edges), np.sqrt(edges[:-1] * edges[1:])
 
 
-def run_symbol(sym: str, d: dict, meta: dict, disp: dict, research: dict | None, ev: list, cov: dict) -> dict:
-    """One γ=disp['gamma'] simulation with hooks for the display grid and, in research mode, H-LQ2-4 / H-LQ2-5 rows."""
+def run_symbol(sym: str, d: dict, meta: dict, disp: dict, research: dict | None, ev: list, cov: dict,
+               c_start: int = 0) -> dict:
+    """One γ=disp['gamma'] simulation with hooks for the display grid and, in research mode, H-LQ2-4 / H-LQ2-5 rows
+    (H-LQ2-5 origins only from c_start on)."""
     ts, n = d["ts"], d["ts"].size
     last = float(d["close"][-1])
     binw = lq2.nice_bin(last, BAND)
@@ -112,7 +135,7 @@ def run_symbol(sym: str, d: dict, meta: dict, disp: dict, research: dict | None,
     if research is not None:
         b_from = int(np.searchsorted(ts, FIT_START))
         hooks |= set(range(b_from, n))
-        c_from = int(np.searchsorted(ts, ts[0] + WARM_DAYS * lq2.DAY))
+        c_from = int(np.searchsorted(ts, max(ts[0] + WARM_DAYS * lq2.DAY, c_start)))
         hooks |= {i for i in range(max(c_from, 169), n - 24) if (ts[i] // H) % 8 == 0}
     lr = np.diff(np.log(d["close"]), prepend=np.nan)
     hi_f = np.full(n, np.nan)
@@ -483,11 +506,228 @@ def verdicts(calib: dict | None, results: dict | None) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- LQ3: level-matched refit (H-LQ2-6) and re-tests
+
+REFIT_1208 = [0.0184, 0.284, 0.2907, 0.1571, 0.0993, 0.0642, 0.0503, 0.036]     # refit on the live page since 2026-12-08
+LQ2_TWEEDIE_FIT = [0.6396, 0.164, 0.0784, 0.046, 0.0255, 0.0356, 0.0051, 0.0059]  # H-LQ2-1 fitted mix (2026-11-29)
+REFIT_SEED, REFIT_BOOT = 20261209, 200
+
+
+def _calibrated(ev: list, cov: dict, t0: int, t1: int) -> tuple[bool, int, int]:
+    e = [x for x in ev if t0 <= x[0] < t1]
+    hrs = {x[0] // H * H for x in e if cov.get(x[0] // H * H, 0.0) >= COV_MIN}
+    return len(e) >= MIN_EVENTS and len(hrs) >= MIN_LIQ_HOURS, len(e), len(hrs)
+
+
+def _norm(cl: lq2.Cells, mask: np.ndarray) -> float:
+    hrs = np.unique(cl.sd.hour[mask]).size
+    v = float(cl.sd.y[mask].sum()) / max(hrs, 1)
+    return v if v > 0 else 1.0
+
+
+def _best_pooled(data: list[lq2.SymData], starts: list, iters: int = 400) -> tuple[np.ndarray, dict, float]:
+    best = None
+    for w0 in starts:
+        r = lq2.fit_pooled(data, lq2.weights_on_grid(np.asarray(w0, float) + 1e-3), iters=iters, loss="poisson")
+        if best is None or r[2] < best[2]:
+            best = r
+    return best
+
+
+def _spearman(a: np.ndarray, b: np.ndarray) -> float | None:
+    from scipy.stats import spearmanr
+    if a.size < 10 or not (b > 0).any() or np.all(a == a[0]):
+        return None
+    r = spearmanr(a, b)[0]
+    return float(r) if np.isfinite(r) else None
+
+
+def refit(hist: dict, uni: dict, ev: dict, cov: dict, end: int, split: int) -> dict:
+    """Level-matched Poisson refit of the leverage mix: full sample (display: mix, k_s, symbol bootstrap) and the FIT2 / TEST2
+    split test H-LQ2-6 (refit vs assumed mix). Display universe symbols in the collector set."""
+    t_run = time.time()
+    cells: dict[str, lq2.Cells] = {}
+    for s in sorted(hist):
+        if s not in cov:
+            continue
+        liq: list = []
+        lq2.simulate(hist[s], uni[s]["mmr"], uni[s]["max_lev"], 0.0, liq_out=liq)
+        cl = lq2.build_cells(s, hist[s], uni[s]["mmr"], uni[s]["max_lev"], liq, ev.get(s, []), cov[s], FIT_START, end, COV_MIN)
+        if cl is not None:
+            cells[s] = cl
+    log("refit cells", sum(c.sd.y.size for c in cells.values()), "symbols", len(cells))
+    out: dict = {"shift": "bankruptcy", "cov_min": COV_MIN, "fit_start": FIT_START, "split": split, "full_sample_end": end,
+                 "seed": REFIT_SEED}
+    # ---- full sample (display)
+    full_syms = [s for s in cells if _calibrated(ev.get(s, []), cov[s], FIT_START, end)[0]]
+    full = [lq2.cells_subset(cells[s], np.ones(cells[s].sd.y.shape[0], bool), _norm(cells[s], np.ones(cells[s].sd.y.shape[0], bool)))
+            for s in full_syms]
+    w_full, p_full, loss_full = _best_pooled(full, [lq2.ASSUMED, np.full(lq2.GRID.size, 1 / lq2.GRID.size), REFIT_1208])
+    ks = {s: p_full[s][0] for s in full_syms}
+    kv = np.array(list(ks.values()))
+    out.update({"mix": w_full.round(4).tolist(), "k": {s: round(v, 4) for s, v in ks.items()},
+                "b": {s: round(p_full[s][1], 6) for s in full_syms}, "calibrated": full_syms, "loss_full": loss_full,
+                "k_median": round(float(np.median(kv)), 4), "k_min": round(float(kv.min()), 4), "k_max": round(float(kv.max()), 4),
+                "n_cells_full": int(sum(sd.y.size for sd in full)),
+                "n_hours_full": len({int(h) for sd in full for h in np.unique(sd.hour)})})
+    log("full refit mix", np.round(w_full, 3).tolist(), "k median", out["k_median"], "symbols", len(full_syms))
+    # likelihood of other mixes on the full sample (k_s, b_s refitted per symbol for each)
+    comp, k_ass = {}, {}
+    for name, w in (("refit_new", w_full), ("refit_2026_12_08", np.array(REFIT_1208)), ("assumed", lq2.ASSUMED),
+                    ("lq2_tweedie_fit", np.array(LQ2_TWEEDIE_FIT))):
+        w = lq2.weights_on_grid(w)
+        tot = 0.0
+        for sd in full:
+            k, b = lq2.fit_symbol_ab(np.einsum("hls,l->hs", sd.X, w), sd.y, sd.c, "poisson")
+            tot += float(lq2.poisson_dev(sd.y, lq2.predict(sd, w, k, b)).sum())
+            if name == "assumed":
+                k_ass[sd.sym] = round(k, 4)
+        comp[name] = tot
+    out["k_assumed"] = k_ass
+    out["full_deviance"] = comp
+    out["mix_l1_shift_vs_1208"] = float(np.abs(w_full - np.array(REFIT_1208)).sum())
+    log("full-sample deviance", {k: round(v, 1) for k, v in comp.items()})
+    # symbol bootstrap of the mix
+    rng = np.random.default_rng(REFIT_SEED)
+    ab_full = [p_full[sd.sym] for sd in full]
+    ws = []
+    for _b in range(REFIT_BOOT):
+        pick = rng.integers(0, len(full), len(full))
+        w_b, _, _ = lq2.fit_pooled([full[j] for j in pick], w_full, iters=200, loss="poisson", ab_init=[ab_full[j] for j in pick])
+        ws.append(w_b)
+    ws = np.array(ws)
+    out["boot_lo"] = np.quantile(ws, 0.05, axis=0).round(3).tolist()
+    out["boot_hi"] = np.quantile(ws, 0.95, axis=0).round(3).tolist()
+    log("bootstrap done", round(time.time() - t_run), "s")
+    # ---- H-LQ2-6: FIT2 / TEST2 split
+    fit_syms = [s for s in cells if _calibrated(ev.get(s, []), cov[s], FIT_START, split)[0]]
+    F, T = [], []
+    for s in fit_syms:
+        cl = cells[s]
+        fm, tm = cl.sd.hour < split, cl.sd.hour >= split
+        nm = _norm(cl, fm)
+        F.append(lq2.cells_subset(cl, fm, nm))
+        T.append(lq2.cells_subset(cl, tm, nm))
+    w_split, p_split, _ = _best_pooled(F, [lq2.ASSUMED, np.full(lq2.GRID.size, 1 / lq2.GRID.size)])
+    ab_ass = {sd.sym: lq2.fit_symbol_ab(np.einsum("hls,l->hs", sd.X, lq2.ASSUMED), sd.y, sd.c, "poisson") for sd in F}
+    acc_a: dict[int, float] = {}
+    acc_f: dict[int, float] = {}
+    per: dict = {}
+    pa_all, pf_all = {}, {}
+    for sd in T:
+        if sd.y.size == 0:
+            per[sd.sym] = {"test_cells": 0}
+            continue
+        ya = lq2.predict(sd, lq2.ASSUMED, *ab_ass[sd.sym])[:, 0]
+        yf = lq2.predict(sd, w_split, *p_split[sd.sym])[:, 0]
+        da, df = lq2.poisson_dev(sd.y[:, 0], ya), lq2.poisson_dev(sd.y[:, 0], yf)
+        for h, x, z in zip(sd.hour.tolist(), da.tolist(), df.tolist(), strict=True):
+            acc_a[h] = acc_a.get(h, 0.0) + x
+            acc_f[h] = acc_f.get(h, 0.0) + z
+        pa_all[sd.sym], pf_all[sd.sym] = ya, yf
+        ra, rf = _spearman(ya, sd.y[:, 0]), _spearman(yf, sd.y[:, 0])
+        per[sd.sym] = {"test_cells": int(sd.y.size), "test_hours": int(np.unique(sd.hour).size), "rho_assumed": ra, "rho_fitted": rf,
+                       "dev_assumed": float(da.sum()), "dev_fitted": float(df.sum()), "k_fit2": p_split[sd.sym][0]}
+    hrs = sorted(acc_a)
+    dm = lq2.dm_test(np.array([acc_a[h] - acc_f[h] for h in hrs]))
+    valid = [s for s, v in per.items() if v.get("rho_assumed") is not None and v.get("rho_fitted") is not None]
+    rho_a = float(np.mean([per[s]["rho_assumed"] for s in valid])) if valid else None
+    rho_f = float(np.mean([per[s]["rho_fitted"] for s in valid])) if valid else None
+    # day-block bootstrap of the mean per-symbol Spearman difference
+    tb = {sd.sym: sd for sd in T if sd.sym in valid}
+    days = np.unique(np.concatenate([tb[s].hour // lq2.DAY for s in valid])) if valid else np.zeros(0)
+    idx = {s: {int(d): np.flatnonzero(tb[s].hour // lq2.DAY == d) for d in days} for s in valid}
+    rng = np.random.default_rng(REFIT_SEED)
+    diffs = []
+    for _b in range(2000 if valid else 0):
+        pick = rng.integers(0, days.size, days.size)
+        dd = []
+        for s in valid:
+            ii = np.concatenate([idx[s][int(days[j])] for j in pick])
+            ra = _spearman(pa_all[s][ii], tb[s].y[ii, 0])
+            rf = _spearman(pf_all[s][ii], tb[s].y[ii, 0])
+            if ra is not None and rf is not None:
+                dd.append(rf - ra)
+        if dd:
+            diffs.append(float(np.mean(dd)))
+    diffs = np.array(diffs)
+    out["split_test"] = {
+        "symbols": fit_syms, "split_mix": w_split.round(4).tolist(), "test_hours": len(hrs),
+        "test_dev_assumed": float(sum(acc_a.values())), "test_dev_fitted": float(sum(acc_f.values())), "dm": dm,
+        "rho_mean": {"assumed": rho_a, "fitted": rho_f}, "rho_n_symbols": len(valid),
+        "rho_better": int(sum(1 for s in valid if per[s]["rho_fitted"] > per[s]["rho_assumed"])),
+        "rho_diff_ci95": [float(np.quantile(diffs, 0.025)), float(np.quantile(diffs, 0.975))] if diffs.size else None,
+        "per_symbol": per}
+    log("H-LQ2-6", json.dumps({k: v for k, v in out["split_test"].items() if k != "per_symbol"}, default=float)[:900])
+    out["runtime_s"] = round(time.time() - t_run)
+    return out
+
+
+def verdict_h6(st: dict) -> str:
+    dm = st["dm"]
+    if not np.isfinite(dm.get("p_one_sided", np.nan)):
+        return "inconclusive"
+    r = st["rho_mean"]
+    if dm["p_one_sided"] < 0.05 and r["fitted"] is not None and r["assumed"] is not None and r["fitted"] > r["assumed"]:
+        return "supports"
+    return "contradicts" if dm["p_opposite"] < 0.05 else "inconclusive"
+
+
+def verdicts_lq3(rt: dict) -> dict:
+    """Registered rules of H-LQ2-1b..5b and H-LQ2-6 applied to the LQ3 results."""
+    out = {}
+    if "calib" in rt:
+        v = verdicts(rt["calib"], None)
+        out.update({"H-LQ2-1b": v["H-LQ2-1"], "H-LQ2-2b": v["H-LQ2-2"], "H-LQ2-3b": v["H-LQ2-3"]})
+    if "H-LQ2-4b" in rt:
+        out["H-LQ2-4b"] = verdicts(None, {"H-LQ2-4": rt["H-LQ2-4b"], "H-LQ2-5": {}})["H-LQ2-4"]
+    ch = (rt.get("H-LQ2-5b") or {}).get("clean_holdout", {})
+    if "D" in ch:
+        out["H-LQ2-5b"] = ("supports" if ch["D"] > 0 and ch["p_one_sided"] < 0.05 else "contradicts" if ch["ci95"][1] < 0
+                           else "inconclusive")
+    elif "H-LQ2-5b" in rt:
+        out["H-LQ2-5b"] = "inconclusive"
+    if "refit" in rt and "split_test" in rt["refit"]:
+        out["H-LQ2-6"] = verdict_h6(rt["refit"]["split_test"])
+    return out
+
+
 # ---------------------------------------------------------------- main
 
+def _ms(day: str) -> int:
+    return int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=UTC).timestamp() * 1000)
+
+
+def _retest_summary(rt: dict) -> dict:
+    """Compact numbers of the LQ3 re-tests for index.json (the page's method note)."""
+    out: dict = {"verdicts": rt.get("verdicts", {}), "split": rt.get("split"), "as_of": rt.get("as_of")}
+    cal = rt.get("calib")
+    if cal:
+        t = cal["test"]
+        out["h1b"] = {"dm_p": t["H1_dm"]["p_one_sided"], "rho": t["rho"], "n_hours": t["n_hours"], "n_symbols": len(cal.get("calibrated", []))}
+        out["h2b"] = {"dm_p": t["H2_dm"]["p_one_sided"], "p_opposite": t["H2_dm"]["p_opposite"]}
+        out["h3b"] = {"gamma": cal.get("gamma_selected"), "dm_p": (t.get("H3_dm") or {}).get("p_one_sided")}
+    b = rt.get("H-LQ2-4b") or {}
+    if b:
+        out["h4b"] = {k: b.get(k) for k in ("n", "days", "mean", "p_one_sided", "usd_ratio_event_over_placebo", "share_positive")}
+    c = (rt.get("H-LQ2-5b") or {}).get("clean_holdout") or {}
+    if c:
+        out["h5b"] = {k: c.get(k) for k in ("D", "p_one_sided", "ci95", "touch_rate_cluster", "touch_rate_other", "n_days")}
+    return out
+
+
 def main() -> int:
+    global SITE, SPLIT
     ap = argparse.ArgumentParser()
     ap.add_argument("--calibrate", action="store_true", help="fit the mix and run the registered tests H-LQ2-1..5")
+    ap.add_argument("--refit", action="store_true",
+                    help="LQ3: level-matched Poisson refit of the leverage mix on every covered recorded hour (display mix and "
+                         "per-symbol k, symbol bootstrap) plus the split test H-LQ2-6; saved to lq3_results.json")
+    ap.add_argument("--retest", action="store_true", help="LQ3: re-run H-LQ2-1..5 on the --split as H-LQ2-1b..5b (with --refit)")
+    ap.add_argument("--split", default="2026-11-29", help="FIT2 / TEST2 split date (UTC) for --refit / --retest")
+    ap.add_argument("--hist-start", default="", help="history start (UTC date); default 2026-05-01 with --calibrate, "
+                                                       "2026-09-01 with --refit / --retest, else the last 75 days")
+    ap.add_argument("--site-dir", default="", help="write the site here instead of data/research/lq2/site")
     ap.add_argument("--symbols", default="", help="comma list to restrict (debug)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--min-turnover", type=float, default=20e6, help="display universe turnover floor in USD (tests: 20e6)")
@@ -495,21 +735,37 @@ def main() -> int:
                     help="liquidity rule: '24h' = registered test universe (24h turnover >= $20M); '7d' = display universe "
                          "(max of 24h and 7-day mean daily turnover >= $20M). --calibrate always uses '24h'.")
     a = ap.parse_args()
+    if a.retest and not a.refit:
+        ap.error("--retest needs --refit")
     t_start = time.time()
+    if a.site_dir:
+        SITE = Path(a.site_dir)
     OUT.mkdir(parents=True, exist_ok=True)
     (SITE / "data").mkdir(parents=True, exist_ok=True)
     now = int(time.time() * 1000)
     end = now // H * H
+    split = _ms(a.split)
+    lq3_mode = a.refit or a.retest
+    if lq3_mode:
+        SPLIT = split                                                  # calibrate() reads the module split
     log("universe")
     rule = "24h" if a.calibrate else a.universe
     uni_l = lq2.universe(min_turnover=20e6 if a.calibrate else a.min_turnover, rule=rule)
+    uni_l = [u for u in uni_l if u["symbol"] not in lq2.EXCLUDE]       # never SPYUSDT, not even as data
     if a.symbols:
         keep = set(a.symbols.split(","))
         uni_l = [u for u in uni_l if u["symbol"] in keep]
     uni = {u["symbol"]: u for u in uni_l}
     (OUT / "universe.json").write_text(json.dumps({"as_of": end, "rule": rule, "n": len(uni_l), "symbols": uni_l}, indent=1), encoding="utf-8")
     log("universe size", len(uni_l))
-    start = HIST_START if a.calibrate else end - (SHOW_DAYS + REFRESH_WARM_DAYS) * lq2.DAY
+    if a.hist_start:
+        start = _ms(a.hist_start)
+    elif a.calibrate:
+        start = HIST_START
+    elif lq3_mode:
+        start = _ms("2026-09-01")
+    else:
+        start = end - (SHOW_DAYS + REFRESH_WARM_DAYS) * lq2.DAY
     hist: dict = {}
 
     def fetch(s):
@@ -524,38 +780,65 @@ def main() -> int:
             if d and d["ts"].size >= 72 and np.isfinite(d["oi"]).sum() >= 48:
                 hist[s] = d
     log("history ok for", len(hist), "of", len(uni))
-    ev, cov, nev = recorded(FIT_START if a.calibrate else end - SHOW_DAYS * lq2.DAY)
+    ev, cov, nev = recorded(FIT_START if (a.calibrate or lq3_mode) else end - SHOW_DAYS * lq2.DAY, end, now)
     log("recorded events", sum(nev.values()), "symbols", len(nev), "coverage symbols", len(cov))
     calib_p = OUT / "calib.json"
     calib = json.loads(calib_p.read_text(encoding="utf-8")) if calib_p.is_file() else None
-    results: dict = {}
-    if a.calibrate:
-        cands = []
-        for s in hist:
-            e = [x for x in ev.get(s, []) if FIT_START <= x[0] < SPLIT]
-            hrs = {x[0] // H * H for x in e if cov.get(s, {}).get(x[0] // H * H, 0) >= COV_MIN}
-            if s in cov and len(e) >= MIN_EVENTS and len(hrs) >= MIN_LIQ_HOURS:
-                cands.append(s)
-        log("calibration symbols", len(cands))
+    lq3_p = OUT / "lq3_results.json"
+    lq3: dict | None = None
+    if a.refit:
+        lq3 = {"as_of": end, "built": now, "split": split, "fit_start": FIT_START, "universe_rule": rule,
+               "refit": refit(hist, uni, ev, cov, end, split)}
+    elif lq3_p.is_file() and not a.calibrate:
+        lq3 = json.loads(lq3_p.read_text(encoding="utf-8"))            # frozen refit for plain refreshes
+    sub24: list[str] = []
+    if a.retest:
+        sub24 = [s for s in hist if uni[s]["turnover24h"] >= 20e6]
+        cands = [s for s in sub24 if s in cov and _calibrated(ev.get(s, []), cov[s], FIT_START, split)[0]]
+        log("re-test universe (24h)", len(sub24), "calibration symbols", len(cands))
         base = base_sims(cands, hist, uni, ev, cov)
-        log("base simulations done")
-        calib = calibrate(cands, base)
+        cal = calibrate(cands, base)
         sens = calibrate(cands, base, cov_min=0.5)
-        calib["sensitivity_cov05"] = {"test": sens["test"], "w_fit": sens["w_fit"], "gamma_selected": sens["gamma_selected"]}
-        calib["calibrated"] = cands
-        calib["as_of"] = end
-        h1 = calib["test"]["H1_dm"]
-        calib["h1_supports"] = bool(h1["p_one_sided"] < 0.05 and calib["test"]["rho"]["fitted"] > calib["test"]["rho"]["assumed"])
-        calib_p.write_text(json.dumps(calib, indent=1, default=float), encoding="utf-8")
-        log("H1", json.dumps(calib["test"], default=float)[:900])
+        cal["sensitivity_cov05"] = {"test": sens["test"], "w_fit": sens["w_fit"], "gamma_selected": sens["gamma_selected"]}
+        cal["calibrated"] = cands
+        lq3["calib"] = cal
+        lq3["universe24"] = sub24
+        log("H1b", json.dumps(cal["test"], default=float)[:900])
+    refit_on = bool(lq3 and "refit" in lq3 and verdict_h6(lq3["refit"]["split_test"]) != "contradicts")
     use_fit = bool(calib and calib.get("h1_supports"))
     w_fit = np.array(calib["w_fit"]) if calib else lq2.ASSUMED
     calibrated = set(calib.get("calibrated", [])) if calib else set()
-    research = {"w_fit": w_fit} if a.calibrate else None
-    index_rows, b_rows, c_rows, b_rows_fit = [], {}, {}, {}
+    if a.retest:
+        research = {"w_fit": np.array(lq3["refit"]["split_test"]["split_mix"])}
+    elif a.calibrate:
+        research = {"w_fit": w_fit}
+    else:
+        research = None
+    index_rows, b_rows, c_rows = [], {}, {}
     for s in sorted(hist, key=lambda s: -uni[s]["turnover24h"]):
         d = hist[s]
-        if s in calibrated and use_fit:
+        if lq3 and "refit" in lq3:
+            R = lq3["refit"]
+            if refit_on:
+                w_disp, kk = np.array(R["mix"]), R["k"]
+            else:                                                      # H-LQ2-6 contradicts: assumed mix, assumed-mix k
+                w_disp, kk = lq2.ASSUMED, R.get("k_assumed", {})
+            k_med = float(np.median(list(kk.values()))) if kk else 1.0
+            pq = R["split_test"]["per_symbol"].get(s, {})
+            if s in kk:
+                k = float(kk[s])
+                fitq = {"status": "calibrated" if refit_on else "assumed", "k": round(k, 4), "rho_test": _r3(pq.get("rho_fitted")),
+                        "rho_assumed": _r3(pq.get("rho_assumed")),
+                        **({} if refit_on else {"reason": "the refit lost to the assumed mix out of sample (H-LQ2-6)"})}
+            else:
+                k = k_med
+                _ok, n_e, n_h = _calibrated(ev.get(s, []), cov.get(s, {}), FIT_START, end)
+                reason = (f"too few recorded liquidations for its own scale ({n_e} events, {n_h} covered hours with one; needs "
+                          f"{MIN_EVENTS} and {MIN_LIQ_HOURS}); uses the median scale" if s in cov else
+                          "not in the recorder's symbol set; uses the median scale")
+                fitq = {"status": "pooled" if refit_on else "assumed", "k": round(k, 4), "reason": reason}
+            disp = {"w": w_disp, "k": k, "gamma": 0.0}
+        elif s in calibrated and use_fit:
             k = float(calib["params_fit"][s][0])
             disp = {"w": w_fit, "k": k, "gamma": 0.0}
             pq = calib["per_symbol"].get(s, {})
@@ -568,40 +851,109 @@ def main() -> int:
                                                     "uncalibrated: too few recorded liquidations" if (calib and s in cov) else "not calibrated yet" if not calib else
                                                     "uncalibrated: not in the collector set"),
                     "rho_test": pq.get("rho_assumed")}
-        r = run_symbol(s, d, uni[s], disp, research, ev.get(s, []), cov.get(s, {}))
-        if research is not None:
-            b_rows[s] = r["b_rows"]
+        res_s = research if (research is not None and (not a.retest or s in sub24)) else None
+        r = run_symbol(s, d, uni[s], disp, res_s, ev.get(s, []), cov.get(s, {}), c_start=split if a.retest else 0)
+        if res_s is not None:
             if s in cov:
-                b_rows_fit[s] = r["b_rows"]
+                b_rows[s] = r["b_rows"]
             c_rows[s] = r["c_rows"]
         evs = [x for x in ev.get(s, []) if x[0] >= int(d["ts"][r["show0"]])]
         index_rows.append(write_symbol(s, d, r, uni[s], disp, evs, cov.get(s, {}), fitq))
+    results: dict = {}
     if a.calibrate:
         log("tests b / c")
-        in_cov = {s: v for s, v in b_rows.items() if s in cov}
-        results["H-LQ2-4"] = test_b(in_cov, hist, ev, cov, which=0, period=(FIT_START, end))
-        results["H-LQ2-4_secondary_fitted_TEST"] = test_b(in_cov, hist, ev, cov, which=1, period=(SPLIT, end))
+        results["H-LQ2-4"] = test_b(b_rows, hist, ev, cov, which=0, period=(FIT_START, end))
+        results["H-LQ2-4_secondary_fitted_TEST"] = test_b(b_rows, hist, ev, cov, which=1, period=(SPLIT, end))
         results["H-LQ2-5"] = test_c(c_rows)
         results["calib_test"] = calib["test"]
         results["sensitivity_cov05"] = calib["sensitivity_cov05"]
         (OUT / "results.json").write_text(json.dumps(results, indent=1, default=float), encoding="utf-8")
         log("H4", json.dumps(results["H-LQ2-4"], default=float))
         log("H5", json.dumps(results["H-LQ2-5"], default=float))
+    if a.retest:
+        log("re-tests 4b / 5b")
+        lq3["H-LQ2-4b"] = test_b(b_rows, hist, ev, cov, which=0, period=(split, end))
+        lq3["H-LQ2-4b_secondary_refit"] = test_b(b_rows, hist, ev, cov, which=1, period=(split, end))
+        lq3["H-LQ2-5b"] = test_c(c_rows)
+        log("H4b", json.dumps(lq3["H-LQ2-4b"], default=float))
+        log("H5b", json.dumps(lq3["H-LQ2-5b"], default=float))
+    if a.refit:
+        lq3["verdicts"] = verdicts_lq3(lq3)
+        lq3["coverage_by_day"] = coverage_by_day(ev, cov, FIT_START, end)
+        lq3_p.write_text(json.dumps(lq3, indent=1, default=float), encoding="utf-8")
+        log("LQ3 verdicts", lq3["verdicts"])
+    old_results = results or (json.loads((OUT / "results.json").read_text(encoding="utf-8")) if (OUT / "results.json").is_file() else None)
     idx = {"as_of": end, "built": now, "n": len(index_rows), "universe_n": len(uni), "universe_rule": rule,
            "min_turnover": 20e6 if a.calibrate else a.min_turnover, "assumed_mix": lq2.ASSUMED.tolist(),
            "grid": lq2.GRID.astype(int).tolist(), "fitted_mix": (w_fit.round(4).tolist() if calib else None), "use_fitted": use_fit,
            "calib": ({"h1_supports": calib.get("h1_supports"), "rho": calib["test"]["rho"], "dm_p": calib["test"]["H1_dm"]["p_one_sided"],
                       "n_calibrated": len(calibrated), "split": SPLIT, "fit_start": FIT_START} if calib else None),
-           "verdicts": verdicts(calib, results or (json.loads((OUT / "results.json").read_text(encoding="utf-8")) if (OUT / "results.json").is_file() else None)),
-           "validation": _validation_summary(results or (json.loads((OUT / "results.json").read_text(encoding="utf-8")) if (OUT / "results.json").is_file() else None)),
+           "verdicts": verdicts(calib, old_results),
+           "validation": _validation_summary(old_results),
            "symbols": index_rows}
+    if lq3 and "refit" in lq3:
+        R, st = lq3["refit"], lq3["refit"]["split_test"]
+        v3 = lq3.get("verdicts") or verdicts_lq3(lq3)
+        n_cal = sum(1 for r_ in index_rows if r_["fit"] == "calibrated")
+        idx.update({"fitted_mix": R["mix"] if refit_on else None, "use_fitted": refit_on, "old_fitted_mix": LQ2_TWEEDIE_FIT,
+                    "prev_refit_mix": REFIT_1208})
+        idx["calib"] = {
+            "h1_supports": v3.get("H-LQ2-1b") == "supports" if "H-LQ2-1b" in v3 else None,
+            "rho": {"assumed": _r3(st["rho_mean"]["assumed"]), "fitted": _r3(st["rho_mean"]["fitted"])},
+            "dm_p": st["dm"]["p_one_sided"], "n_calibrated": n_cal, "split": lq3["split"], "fit_start": FIT_START,
+            "refit": {"full_sample_end": R["full_sample_end"], "split_mix": st["split_mix"], "boot_lo": R["boot_lo"], "boot_hi": R["boot_hi"],
+                      "test_dev_assumed": round(st["test_dev_assumed"]), "test_dev_fitted": round(st["test_dev_fitted"]),
+                      "rho_better": st["rho_better"], "n_sym": st["rho_n_symbols"], "k_median": R["k_median"], "k_min": R["k_min"],
+                      "k_max": R["k_max"], "shift": R["shift"], "test_hours": st["test_hours"], "n_fit_symbols": len(R["calibrated"]),
+                      "n_hours_full": R.get("n_hours_full"), "full_deviance": {k_: round(v_) for k_, v_ in R["full_deviance"].items()},
+                      "mix_l1_shift_vs_prev": round(R["mix_l1_shift_vs_1208"], 3)}}
+        idx["verdicts"] = {**idx["verdicts"], **v3}
+        idx["retest"] = _retest_summary(lq3)
+        if idx.get("validation") is not None and "h4b" in idx["retest"]:
+            idx["validation"]["b2"] = idx["retest"]["h4b"]
+            idx["validation"]["c2"] = idx["retest"].get("h5b")
     (SITE / "index.json").write_text(json.dumps(idx, separators=(",", ":"), default=float), encoding="utf-8")
     if PAGE_SRC.is_file():
         shutil.copyfile(PAGE_SRC, SITE / "index.html")
     sizes = [r["bytes"] for r in index_rows]
+    big = [r["s"] for r in index_rows if r["bytes"] > 200 * 1024]
     log("site symbols", len(index_rows), "max KB", round(max(sizes) / 1024, 1) if sizes else 0, "total KB", round(sum(sizes) / 1024),
-        "runtime s", round(time.time() - t_start))
+        "over 200 KB", big, "runtime s", round(time.time() - t_start))
     return 0
+
+
+def _r3(x):
+    return None if x is None or not np.isfinite(x) else round(float(x), 3)
+
+
+def coverage_by_day(ev: dict, cov: dict, t0: int, t1: int) -> list[dict]:
+    """Per UTC day: recorded events, symbols with events, symbols recording, mean coverage over the recording symbols and
+    BTCUSDT hours with coverage >= COV_MIN (the recorder's uptime; gaps are no data, not no liquidations)."""
+    days: dict[int, dict] = {}
+    for s, rows in ev.items():
+        for ms, *_ in rows:
+            if t0 <= ms < t1:
+                dd = days.setdefault(ms // lq2.DAY, {"events": 0, "sym_ev": set()})
+                dd["events"] += 1
+                dd["sym_ev"].add(s)
+    cv: dict[int, dict] = {}
+    for s, hh in cov.items():
+        for h, c in hh.items():
+            if t0 <= h < t1:
+                x = cv.setdefault(h // lq2.DAY, {"syms": set(), "sum": 0.0, "n": 0, "btc": 0})
+                x["syms"].add(s)
+                x["sum"] += c
+                x["n"] += 1
+                if s == "BTCUSDT" and c >= COV_MIN:
+                    x["btc"] += 1
+    out = []
+    for d_ in sorted(set(days) | set(cv)):
+        e, c = days.get(d_, {"events": 0, "sym_ev": set()}), cv.get(d_, {"syms": set(), "sum": 0.0, "n": 0, "btc": 0})
+        nsym = len(c["syms"])
+        out.append({"day": datetime.fromtimestamp(d_ * 86400, UTC).strftime("%Y-%m-%d"), "events": e["events"],
+                    "symbols_with_events": len(e["sym_ev"]), "symbols_recording": nsym,
+                    "mean_cov": round(c["sum"] / (nsym * 24), 3) if nsym else 0.0, "btc_hours_cov09": c["btc"]})
+    return out
 
 
 if __name__ == "__main__":

@@ -1,8 +1,3 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Liquidation Map</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -98,8 +93,8 @@ td.l { color: var(--long); } td.s { color: var(--short); } td.d { color: var(--d
   th, td { padding: 6px 9px; }
 }
 </style>
-</head>
-<body>
+
+
 <div class="wrap">
   <header>
     <div>
@@ -487,7 +482,7 @@ function drawOverview() {
     tr.append(td(short(r.s)), td(fmtK(r.turnover / 1000)),
       td(nb ? pctS(nb.dist) : "-", nb ? "l" : "d"), td(nb ? fmtK(nb.usd_k) : "-"),
       td(na ? pctS(na.dist) : "-", na ? "s" : "d"), td(na ? fmtK(na.usd_k) : "-"),
-      td(fmtK(r.sum5_long_k)), td(fmtK(r.sum5_short_k)), td(r.fit === "calibrated" ? "calibrated" : "assumed", r.fit === "calibrated" ? "" : "d"));
+      td(fmtK(r.sum5_long_k)), td(fmtK(r.sum5_short_k)), td(r.fit === "calibrated" ? "calibrated" : r.fit === "pooled" ? "pooled scale" : "assumed", r.fit === "calibrated" ? "" : "d"));
     body.append(tr);
   }
   $("ov-count").textContent = `${rows.length} of ${INDEX.symbols.length} symbols`;
@@ -515,7 +510,7 @@ function fillList() {
   pickRows.forEach((r, i) => {
     const li = document.createElement("li"); li.setAttribute("role", "option"); li.id = "opt-" + i; li.dataset.s = r.s;
     li.setAttribute("aria-selected", String(i === pickIdx));
-    const n = document.createElement("span"); n.textContent = r.fit === "calibrated" ? "calibrated" : "assumed";
+    const n = document.createElement("span"); n.textContent = r.fit === "calibrated" ? "calibrated" : r.fit === "pooled" ? "pooled scale" : "assumed";
     li.append(document.createTextNode(short(r.s)), n);
     list.append(li);
   });
@@ -572,6 +567,8 @@ function onBadge(ev) {
   const lines = f.status === "calibrated"
     ? [`Leverage mix fitted on recorded liquidations (${esc(fitWindow())}).`, `Out of sample rank correlation: ${esc(fmtR(f.rho_test))} (assumed mix ${esc(fmtR(f.rho_assumed))}).`,
        `Levels rescaled by ${esc((+f.k).toFixed(3))} to match recorded liquidation sizes.`]
+    : f.status === "pooled"
+    ? [`Refit leverage mix (pooled over calibrated symbols).`, esc(f.reason || ""), `Levels rescaled by ${esc((+f.k).toFixed(3))}.`]
     : [`Assumed leverage mix.`, esc(f.reason || ""), f.rho_test != null ? `Out of sample rank correlation of the assumed mix: ${esc(fmtR(f.rho_test))}.` : ""];
   tipAt(ev, lines.filter(Boolean).map(l => `<div>${l}</div>`).join(""));
 }
@@ -579,7 +576,7 @@ const fmtPv = (x) => x == null || !Number.isFinite(+x) ? "n/a" : (+x < 0.001 ? "
 const fmtR = (x) => x == null || !Number.isFinite(+x) ? "n/a" : (+x).toFixed(2);
 function fitWindow() {
   const c = INDEX && INDEX.calib; if (!c) return "not run";
-  return `fit ${dateLbl(c.fit_start)} to ${dateLbl(c.split)}, tested after`;
+  return c.refit ? `tested on ${dateLbl(c.split)} onward, final fit ${dateLbl(c.fit_start)} to ${dateLbl(c.refit.full_sample_end)}` : `fit ${dateLbl(c.fit_start)} to ${dateLbl(c.split)}, tested after`;
 }
 
 function render() {
@@ -594,9 +591,9 @@ function render() {
   inp.value = document.activeElement === inp ? inp.value : short(A.symbol);
   const f = A.fit || {}, bd = $("fit-badge");
   bd.hidden = false; bd.className = "badge " + (f.status === "calibrated" ? "cal" : "ass");
-  bd.textContent = f.status === "calibrated" ? "calibrated" : "assumed mix";
-  bd.setAttribute("aria-label", f.status === "calibrated" ? "calibrated leverage mix" : "assumed leverage mix: " + (f.reason || ""));
-  $("sub").textContent = `Bybit ${A.symbol} perpetual · estimated forced-close notional by price · as of ${timeLbl(A.as_of)} · level ${fmtP(A.bin, A)} wide`;
+  bd.textContent = f.status === "calibrated" ? "refit · calibrated" : f.status === "pooled" ? "refit · pooled scale" : "assumed mix";
+  bd.setAttribute("aria-label", f.status === "calibrated" ? "refit leverage mix, symbol-level scale" : f.status === "pooled" ? "refit leverage mix, pooled scale: " + (f.reason || "") : "assumed leverage mix: " + (f.reason || ""));
+  $("sub").textContent = `Bybit ${A.symbol} perpetual · expected forced-close notional by price (refit leverage mix, scaled to recorded liquidations ×${(+A.scale || 1).toFixed(2)}) · as of ${timeLbl(A.as_of)} · level ${fmtP(A.bin, A)} wide`;
   methodNote();
 }
 $("seg-win").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { state.win = +b.dataset.win; render(); } });
@@ -620,7 +617,32 @@ function validationText(I) {
   const tail = h5 === "supports" ? `Cluster levels were touched more often than matched levels; this is still a description, not a tested trading signal.`
     : h5 === "contradicts" ? `Cluster levels were touched less often than matched levels at the same distance, so do not read a cluster as a target.`
     : `There is no evidence that price is drawn to clusters, so do not read a cluster as a target.`;
-  return `${part1} As price targets: since July, price touched cluster levels within 24 hours ${esc(f1p(ch.touch_rate_cluster))} of the time against ${esc(f1p(ch.touch_rate_other))} for other levels, and at the same volatility-scaled distance the difference is ${esc(((+ch.D) * 100).toFixed(1))} points (one-sided p = ${esc(f2(ch.p_one_sided))}; verdict: ${esc(h5 || "n/a")}). ${tail}`;
+  const b2 = V.b2, c2 = V.c2, sp = I.retest && I.retest.split ? dateLbl(I.retest.split) : null;
+  const part2 = b2 && b2.n ? ` Re-run on the hours after ${esc(sp)}: ${esc(f2(b2.usd_ratio_event_over_placebo))}× in ${esc(b2.n)} pairs over ${esc(b2.days ?? "n/a")} days (one-sided p = ${esc(f2(b2.p_one_sided))}; verdict: ${esc(VD["H-LQ2-4b"] || "n/a")}).`
+    : sp ? ` Re-run on the hours after ${esc(sp)}: too few matched pairs (verdict: ${esc(VD["H-LQ2-4b"] || "n/a")}).` : "";
+  const part3 = c2 && c2.D != null ? ` On origins since ${esc(sp)} the difference is ${esc(((+c2.D) * 100).toFixed(1))} points (95% interval ${esc(((+c2.ci95[0]) * 100).toFixed(1))} to ${esc(((+c2.ci95[1]) * 100).toFixed(1))}; verdict: ${esc(VD["H-LQ2-5b"] || "n/a")}).` : "";
+  return `${I.use_fitted && I.calib && I.calib.refit ? "These two checks use the assumed-mix map, as registered. " : ""}${part1}${part2} As price targets: since July, price touched cluster levels within 24 hours ${esc(f1p(ch.touch_rate_cluster))} of the time against ${esc(f1p(ch.touch_rate_other))} for other levels, and at the same volatility-scaled distance the difference is ${esc(((+ch.D) * 100).toFixed(1))} points (one-sided p = ${esc(f2(ch.p_one_sided))}; verdict: ${esc(h5 || "n/a")}).${part3} ${tail}`;
+}
+const vword = (v) => v === "supports" ? "passed" : v === "contradicts" ? "failed (the opposite was significant)" : "inconclusive";
+function refitText(I, c) {
+  const R = c.refit, fd = R.full_deviance || {};
+  const pctLower = (a, b) => (a != null && b != null && b > 0) ? Math.round((1 - a / b) * 1000) / 10 : null;
+  const vsPrev = pctLower(fd.refit_new, fd.refit_2026_12_08), vsAss = pctLower(fd.refit_new, fd.assumed), vsOld = pctLower(fd.refit_new, fd.lq2_tweedie_fit);
+  const range = I.grid.map((L, i) => `${L}x ${Math.round(R.boot_lo[i] * 100)}–${Math.round(R.boot_hi[i] * 100)}%`).filter((x, i) => R.boot_hi[i] >= 0.005).join(", ");
+  const devCut = Math.round((1 - R.test_dev_fitted / R.test_dev_assumed) * 100);
+  const w2 = I.grid[0] === 2 ? I.fitted_mix[0] : 0, rest = I.fitted_mix.map((x, i) => i === 0 && I.grid[0] === 2 ? 0 : x / Math.max(1e-9, 1 - w2));
+  const v6 = (I.verdicts || {})["H-LQ2-6"];
+  const ranks = c.rho.fitted != null && c.rho.assumed != null && c.rho.fitted > c.rho.assumed ? "ranked levels slightly better" : "did not rank levels better";
+  const prev = I.prev_refit_mix
+    ? ` Against the refit published on 8 December (recordings to 29 November, mix <code>${esc(mixText(I.prev_refit_mix, I.grid))}</code>) the weights moved by ${esc(Math.round((R.mix_l1_shift_vs_prev || 0) * 50))} percentage points in all, and on the full sample the new mix has ${vsPrev != null ? esc(Math.abs(vsPrev)) + "% " + (vsPrev >= 0 ? "lower" : "higher") : "n/a"} deviance than that mix${vsAss != null ? `, ${esc(vsAss)}% lower than the assumed mix` : ""}${vsOld != null ? ` and ${esc(vsOld)}% lower than the November hour-total fit, which put 64% at 2x` : ""}.`
+    : "";
+  return `Refit: the leverage mix is estimated on every liquidation our recorder captured from Bybit's public stream (${esc(dateLbl(c.fit_start))} to ${esc(timeLbl(R.full_sample_end))}, ${esc(R.n_hours_full ?? "n/a")} full-coverage hours, ${esc(R.n_fit_symbols ?? c.n_calibrated)} symbols), by Poisson likelihood with one size scale and one background rate per symbol, matching modelled and recorded liquidations level by level in 0.25% bins. The stream reports the bankruptcy price, so each modelled trigger level is moved by the maintenance margin before matching. Refit mix: <code>${esc(mixText(I.fitted_mix, I.grid))}</code> (5 to 95% symbol-bootstrap range: ${esc(range)}).${w2 >= 0.05 ? ` Positions at 2x sit about 50% from entry and almost never liquidate inside the sample, so the 2x share mostly trades off against the scale k and is not a measured share of open interest; among 5x to 100x the refit shape is <code>${esc(mixText(rest, I.grid))}</code>.` : ""}${prev} Registered out-of-sample test (H-LQ2-6): fitted only on hours before ${esc(dateLbl(c.split))} and tested on ${esc(R.test_hours)} recorded hours after, the refit cut deviance by ${esc(devCut)}% against the assumed mix (Diebold–Mariano p ${esc(fmtPv(c.dm_p))}) and ${esc(ranks)} (mean rank correlation ${esc(fmtR(c.rho.fitted))} refit vs ${esc(fmtR(c.rho.assumed))} assumed; higher in ${esc(R.rho_better)} of ${esc(R.n_sym)} symbols); verdict: ${esc(vword(v6))}. Model notional overstates recorded liquidations, so every level is multiplied by a scale k (calibrated symbols: ${esc(R.k_min)} to ${esc(R.k_max)}); the ${esc(I.symbols.length - c.n_calibrated)} symbols with too few recordings use the median, ${esc(R.k_median)}. Sizes are therefore expected recorded liquidations, not open position notional. Hourly prices and open interest come from Bybit's public API; history starts on 1 September, so positions opened before the 30-day window are included.`;
+}
+function retestText(I) {
+  const T = I.retest; if (!T || !T.verdicts) return "";
+  const V = T.verdicts, f2 = (x) => x == null ? "n/a" : (+x).toFixed(2);
+  const h1 = T.h1b || {}, h2 = T.h2b || {}, h3 = T.h3b || {};
+  return `Re-tests on the hours after ${esc(dateLbl(T.split))}, registered before they were run (the November tests had only 86 test hours): a mix fitted on hourly totals versus the assumed mix ${esc(vword(V["H-LQ2-1b"]))} (deviance p ${esc(fmtPv(h1.dm_p))}, rank correlation ${esc(fmtR(h1.rho && h1.rho.fitted))} vs ${esc(fmtR(h1.rho && h1.rho.assumed))}, ${esc(h1.n_hours ?? "n/a")} hours); the map versus the size of the move alone ${esc(vword(V["H-LQ2-2b"]))} (p ${esc(fmtPv(h2.dm_p))}); a long/short tilt from the account ratio ${esc(vword(V["H-LQ2-3b"]))} (${h3.gamma ? `g = ${esc(h3.gamma)}, p ${esc(fmtPv(h3.dm_p))}` : "the fit chose no tilt"}). The badge shows each symbol's out-of-sample rank correlation where one exists.`;
 }
 function methodNote() {
   const a = A, I = INDEX || {}, c = I.calib;
@@ -628,18 +650,21 @@ function methodNote() {
     `Every hourly rise in Bybit's one-sided open interest is treated as a new long and a new short of that size, opened at the hour's typical price (high + low + close) / 3. Real positions, entry prices and leverage are not published, so every level here is an estimate from a model, not exchange data.`,
     `Each new position is spread over a leverage mix. This symbol uses <code>${esc(mixText(a.mix, a.grid))}</code>, capped at its maximum leverage of ${esc(a.max_lev)}x, with Bybit's lowest-tier maintenance margin for ${esc(short(a.symbol))} (${esc((a.mmr * 100).toFixed(2))}%). A long liquidates at entry × (1 − 1/L + mmr), a short at entry × (1 + 1/L − mmr).`,
     `A position is removed once price trades through its liquidation price, and every open position shrinks pro rata when open interest falls. Closes without an OI fall, margin top-ups, cross margin and hedged accounts are invisible to the model.`,
-    c ? (I.use_fitted
+    c ? (I.use_fitted && c.refit
+        ? refitText(I, c)
+        : I.use_fitted
         ? `Calibration: the leverage mix was fitted to liquidations our recorder captured from Bybit's public stream between ${esc(dateLbl(c.fit_start))} and ${esc(dateLbl(c.split))}, then tested on the days after. Out of sample it beat the assumed mix (rank correlation ${esc(fmtR(c.rho.fitted))} vs ${esc(fmtR(c.rho.assumed))}). ${esc(c.n_calibrated)} symbols with enough recorded liquidations are "calibrated" and rescaled to recorded sizes; the rest use the assumed mix.`
         : `Calibration: a mix fitted to recorded liquidations (${esc(dateLbl(c.fit_start))} to ${esc(dateLbl(c.split))}) predicted the sizes of later liquidations better (deviance test p ${esc(fmtPv(c.dm_p))}) but did not rank them better (rank correlation ${esc(fmtR(c.rho.fitted))} fitted vs ${esc(fmtR(c.rho.assumed))} assumed). The pre-registered rule needed both, so every symbol uses the assumed mix <code>${esc(mixText(I.assumed_mix, I.grid))}</code>. The fit put most leverage at 5x to 10x, well below the assumed mix, which suggests the levels close to price are overstated. The fit badge shows each symbol's out-of-sample rank correlation where one exists.`)
       : `The leverage mix has not been calibrated in this build.`,
+    retestText(I),
     `Cell colour is the USD notional that would be force-closed if price reached that level at that hour (log scale, capped at the 99.5th percentile of the window). Past hours are rounded to two significant figures; the "now" profile is exact.`,
     `The minimum cluster size slider hides every level below the chosen amount, in the map and in the profile. The cluster table merges neighbouring levels above it. In the all-symbols table a "large" cluster is a run of levels each at least a quarter of the symbol's biggest level.`,
-    `Dots are liquidations our recorder actually captured from Bybit's public liquidation stream (${esc((a.n_obs || 0).toLocaleString("en-US"))} events for ${esc(short(a.symbol))} in this window). The strip under the map shows when it was recording; no dots in a dark stretch means no data, not no liquidations.`,
+    `Dots are liquidations our recorder actually captured from Bybit's public liquidation stream (${esc((a.n_obs || 0).toLocaleString("en-US"))} events for ${esc(short(a.symbol))} in this window). They sit at the price the stream reports, the bankruptcy price, which lies about one maintenance margin (${esc((a.mmr * 100).toFixed(2))}%) beyond the trigger level the map shows. The strip under the map shows when it was recording; no dots in a dark stretch means no data, not no liquidations.`,
     validationText(I),
   ];
   const ul = $("method-list"); ul.textContent = "";
-  for (const t of items) { const li = document.createElement("li"); li.innerHTML = t; ul.append(li); }
-  $("ov-note").textContent = INDEX ? `Bybit USDT crypto perps with at least ${fmtK((INDEX.min_turnover || 20e6) / 1000)} turnover ${INDEX.universe_rule === "7d" ? "in the last 24 hours or on an average day of the last week" : "in the last 24 hours"} (${INDEX.symbols.length} symbols, built ${timeLbl(INDEX.as_of)}). Distances run from the last price to the peak level of the nearest large cluster. Sizes are model estimates; calibrated symbols are rescaled to recorded liquidation sizes. Click a row to open it.` : "";
+  for (const t of items) { if (!t) continue; const li = document.createElement("li"); li.innerHTML = t; ul.append(li); }
+  $("ov-note").textContent = INDEX ? `Bybit USDT crypto perps with at least ${fmtK((INDEX.min_turnover || 20e6) / 1000)} turnover ${INDEX.universe_rule === "7d" ? "in the last 24 hours or on an average day of the last week" : "in the last 24 hours"} (${INDEX.symbols.length} symbols, built ${timeLbl(INDEX.as_of)}). Distances run from the last price to the peak level of the nearest large cluster. Refit leverage mix; sizes are expected recorded liquidations (calibrated symbols use their own scale, the rest the median). Click a row to open it.` : "";
 }
 
 (async function init() {
@@ -653,5 +678,3 @@ function methodNote() {
   await select(state.sym);
 })();
 </script>
-</body>
-</html>

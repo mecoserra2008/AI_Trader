@@ -190,9 +190,10 @@ def lev_eff(max_lev: float) -> np.ndarray:
 
 def simulate(d: dict[str, np.ndarray], mmr: float, max_lev: float, gamma: float = 0.0,
              hook: Callable[[int, tuple, tuple], None] | None = None, hook_at: np.ndarray | None = None,
-             prune: float = 1e-7) -> SimResult:
+             prune: float = 1e-7, liq_out: list | None = None) -> SimResult:
     """Run the lot model hour by hour. hook(i, long_state, short_state) is called at the START of hour i for i in hook_at
-    (state = (coins, liq_price, bucket)) and once at the end with i = n (state after the last hour)."""
+    (state = (coins, liq_price, bucket)) and once at the end with i = n (state after the last hour). If liq_out is a list,
+    every liquidated batch is appended as (hour index, side, buckets, liq prices, notional USD) for level matching."""
     n, nb = d["ts"].size, GRID.size
     lev = lev_eff(max_lev)
     X = np.zeros((n, nb, 2))
@@ -212,11 +213,15 @@ def simulate(d: dict[str, np.ndarray], mmr: float, max_lev: float, gamma: float 
             hit = lp >= lo[i]
             if hit.any():
                 X[i, :, 0] = np.bincount(lb[hit], weights=lc[hit] * lp[hit], minlength=nb)
+                if liq_out is not None:
+                    liq_out.append((i, 0, lb[hit], lp[hit], lc[hit] * lp[hit]))
                 lc, lp, lb = lc[~hit], lp[~hit], lb[~hit]
         if sc.size:
             hit = sp <= hi[i]
             if hit.any():
                 X[i, :, 1] = np.bincount(sb[hit], weights=sc[hit] * sp[hit], minlength=nb)
+                if liq_out is not None:
+                    liq_out.append((i, 1, sb[hit], sp[hit], sc[hit] * sp[hit]))
                 sc, sp, sb = sc[~hit], sp[~hit], sb[~hit]
         cur = oi[i]
         if np.isfinite(cur) and np.isfinite(prev):
@@ -272,6 +277,21 @@ def _dmu(y, mu):
     return 2.0 * mu ** -1.5 * (mu - y)
 
 
+def poisson_dev(y: np.ndarray, mu: np.ndarray) -> np.ndarray:
+    """Unit Poisson (quasi-likelihood) deviance 2 (y ln(y / mu) - (y - mu)); y may be non-integer (normalised notional)."""
+    mu = np.maximum(mu, 1e-12)
+    yl = np.where(y > 0, y * np.log(np.where(y > 0, y, 1.0) / mu), 0.0)
+    return 2.0 * (yl - (y - mu))
+
+
+def _dmu_pois(y, mu):
+    mu = np.maximum(mu, 1e-12)
+    return 2.0 * (1.0 - y / mu)
+
+
+LOSSES = {"tweedie": (tweedie_dev, _dmu), "poisson": (poisson_dev, _dmu_pois)}
+
+
 @dataclass
 class SymData:
     sym: str
@@ -283,16 +303,18 @@ class SymData:
     norm: float
 
 
-def fit_symbol_ab(m: np.ndarray, y: np.ndarray, c: np.ndarray) -> tuple[float, float]:
-    """Per-symbol k, b for mu = c (k m + b) on fixed m (Tweedie p = 1.5), via L-BFGS-B in logs."""
+def fit_symbol_ab(m: np.ndarray, y: np.ndarray, c: np.ndarray, loss: str = "tweedie") -> tuple[float, float]:
+    """Per-symbol k, b for mu = c (k m + b) on fixed m (Tweedie p = 1.5 or Poisson deviance), via L-BFGS-B in logs."""
     from scipy.optimize import minimize
-    m, y, cc = m.ravel(), y.ravel(), np.repeat(c, 2) if m.ndim == 2 else c
+    dev, dmu = LOSSES[loss]
+    cc = np.repeat(c, m.shape[1]) if m.ndim == 2 else c
+    m, y = m.ravel(), y.ravel()
 
     def f(th):
         k, b = np.exp(th)
         mu = cc * (k * m + b)
-        g = _dmu(y, mu) * cc
-        return tweedie_dev(y, mu).sum(), np.array([(g * m).sum() * k, g.sum() * b])
+        g = dmu(y, mu) * cc
+        return dev(y, mu).sum(), np.array([(g * m).sum() * k, g.sum() * b])
 
     best = None
     for th0 in ([0.0, math.log(0.1)], [math.log(0.1), math.log(0.5)], [math.log(3.0), math.log(0.05)]):
@@ -302,11 +324,15 @@ def fit_symbol_ab(m: np.ndarray, y: np.ndarray, c: np.ndarray) -> tuple[float, f
     return float(np.exp(best.x[0])), float(np.exp(best.x[1]))
 
 
-def fit_pooled(data: list[SymData], w0: np.ndarray, iters: int = 400) -> tuple[np.ndarray, dict[str, tuple[float, float]], float]:
-    """Joint fit of the pooled mix (softmax on GRID) and per-symbol (k_s, b_s). Returns w, params, FIT loss."""
+def fit_pooled(data: list[SymData], w0: np.ndarray, iters: int = 400, loss: str = "tweedie",
+               ab_init: list[tuple[float, float]] | None = None) -> tuple[np.ndarray, dict[str, tuple[float, float]], float]:
+    """Joint fit of the pooled mix (softmax on GRID) and per-symbol (k_s, b_s). Returns w, params, FIT loss.
+    loss 'tweedie' (hour-side units, H-LQ2-1..3) or 'poisson' (level-matched refit cells, H-LQ2-6). Params are keyed by
+    symbol (a symbol repeated in a bootstrap sample keeps its last entry)."""
     from scipy.optimize import minimize
+    dev, dmu = LOSSES[loss]
     nb, S = GRID.size, len(data)
-    ab0 = [fit_symbol_ab(np.einsum("hls,l->hs", sd.X, w0), sd.y, sd.c) for sd in data]
+    ab0 = ab_init or [fit_symbol_ab(np.einsum("hls,l->hs", sd.X, w0), sd.y, sd.c, loss) for sd in data]
     th0 = np.concatenate([np.log(np.maximum(w0, 1e-4)), np.log([a for a, _ in ab0]), np.log([b for _, b in ab0])])
 
     def f(th):
@@ -319,8 +345,8 @@ def fit_pooled(data: list[SymData], w0: np.ndarray, iters: int = 400) -> tuple[n
             m = np.einsum("hls,l->hs", sd.X, w)
             cc = sd.c[:, None]
             mu = cc * (k * m + b)
-            tot += tweedie_dev(sd.y, mu).sum()
-            g = _dmu(sd.y, mu) * cc                                 # d loss / d (k m + b)
+            tot += dev(sd.y, mu).sum()
+            g = dmu(sd.y, mu) * cc                                  # d loss / d (k m + b)
             ga[j] = (g * m).sum() * k
             gb[j] = g.sum() * b
             gw = k * np.einsum("hs,hls->l", g, sd.X)                # d loss / d w
@@ -338,6 +364,97 @@ def fit_pooled(data: list[SymData], w0: np.ndarray, iters: int = 400) -> tuple[n
 
 def predict(sd: SymData, w: np.ndarray, k: float, b: float) -> np.ndarray:
     return sd.c[:, None] * (k * np.einsum("hls,l->hs", sd.X, w) + b)
+
+
+# ---------------------------------------------------------------- level-matched refit (bankruptcy-price shift)
+
+def bankrupt_factor(max_lev: float, mmr: float) -> tuple[np.ndarray, np.ndarray]:
+    """Per grid bucket, bankruptcy price / liquidation (trigger) price for longs and shorts: the trigger E (1 -+ 1/L +- mmr)
+    moved by the maintenance margin to E (1 -+ 1/L), the price Bybit's allLiquidation stream reports."""
+    lev = lev_eff(max_lev)
+    return (1 - 1 / lev) / (1 - 1 / lev + mmr), (1 + 1 / lev) / (1 + 1 / lev - mmr)
+
+
+@dataclass
+class Cells:
+    """Level-matched refit cells of one symbol: (covered hour, side, 0.25% log-price bin) held in a SymData with a single
+    'side' column (so fit_pooled / predict apply unchanged), plus the side and bin of every cell."""
+    sd: SymData
+    side: np.ndarray
+    kbin: np.ndarray
+    n_hours: int
+
+
+def build_cells(sym: str, d: dict[str, np.ndarray], mmr: float, max_lev: float, liq: list, ev: list, cov: dict,
+                t_from: int, t_to: int, cov_min: float = 0.9, max_bins: int = 2000) -> Cells | None:
+    """Cells for hours in [t_from, t_to) with coverage >= cov_min. Each hour-side spans the bins of the hour's range
+    (long: [low (1 - mmr) e^-LOGBIN, high]; short: [low, high (1 + mmr) e^LOGBIN]) widened to any bin holding modelled
+    (lots liquidated in that hour, at their bankruptcy price) or recorded (stream price) mass. X [m, nb, 1] model USD per
+    bucket, y [m, 1] recorded USD (both unnormalised)."""
+    ts = d["ts"]
+    nb = GRID.size
+    fl, fs = bankrupt_factor(max_lev, mmr)
+    i0, i1 = int(np.searchsorted(ts, t_from)), int(np.searchsorted(ts, t_to))
+    mod: dict[tuple[int, int], tuple] = {}
+    for i, side, b, lp, usd in liq:
+        if not (i0 <= i < i1):
+            continue
+        pb = lp * (fl if side == 0 else fs)[b]
+        ok = pb > 0
+        mod[(i, side)] = (np.floor(np.log(pb[ok]) / LOGBIN).astype(np.int64), b[ok], usd[ok])
+    pos = {int(t): j for j, t in enumerate(ts)}
+    rec: dict[tuple[int, int], list] = {}
+    for ms, side, p, usd in ev:
+        j = pos.get(ms // HOUR * HOUR)
+        if j is None or not (i0 <= j < i1) or p <= 0:
+            continue
+        rec.setdefault((j, side), []).append((math.floor(math.log(p) / LOGBIN), usd))
+    Xs, ys, cs, hs, ss, ks = [], [], [], [], [], []
+    nh = 0
+    for j in range(i0, i1):
+        c = cov.get(int(ts[j]), 0.0)
+        if c < cov_min:
+            continue
+        nh += 1
+        lo, hi = float(d["low"][j]), float(d["high"][j])
+        for side in (0, 1):
+            if side == 0:
+                k0, k1 = math.floor(math.log(lo * (1 - mmr)) / LOGBIN) - 1, math.floor(math.log(hi) / LOGBIN)
+            else:
+                k0, k1 = math.floor(math.log(lo) / LOGBIN), math.floor(math.log(hi * (1 + mmr)) / LOGBIN) + 1
+            m = mod.get((j, side))
+            r = rec.get((j, side), [])
+            if m is not None and m[0].size:
+                k0, k1 = min(k0, int(m[0].min())), max(k1, int(m[0].max()))
+            if r:
+                k0, k1 = min(k0, min(x[0] for x in r)), max(k1, max(x[0] for x in r))
+            K = k1 - k0 + 1
+            if K > max_bins:
+                continue
+            X = np.zeros((K, nb))
+            if m is not None and m[0].size:
+                np.add.at(X, (m[0] - k0, m[1]), m[2])
+            y = np.zeros(K)
+            for kk, u in r:
+                y[kk - k0] += u
+            Xs.append(X)
+            ys.append(y)
+            cs.append(np.full(K, c))
+            hs.append(np.full(K, int(ts[j]), dtype=np.int64))
+            ss.append(np.full(K, side, dtype=np.int8))
+            ks.append(np.arange(k0, k1 + 1, dtype=np.int64))
+    if not Xs:
+        return None
+    y = np.concatenate(ys)[:, None]
+    sd = SymData(sym=sym, y=y, X=np.concatenate(Xs)[:, :, None], c=np.concatenate(cs), e=np.zeros_like(y),
+                 hour=np.concatenate(hs), norm=1.0)
+    return Cells(sd=sd, side=np.concatenate(ss), kbin=np.concatenate(ks), n_hours=nh)
+
+
+def cells_subset(cl: Cells, mask: np.ndarray, norm: float) -> SymData:
+    sd = cl.sd
+    return SymData(sym=sd.sym, y=sd.y[mask] / norm, X=sd.X[mask] / norm, c=sd.c[mask], e=sd.e[mask], hour=sd.hour[mask],
+                   norm=norm)
 
 
 # ---------------------------------------------------------------- tests
