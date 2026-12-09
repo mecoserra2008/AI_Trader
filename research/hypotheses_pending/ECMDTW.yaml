@@ -1,0 +1,78 @@
+  # ---- ECMDTW (2026-12-09): error-correction model in log space + causal DTW lead-lag, vs the SPREADS2 z-band ----
+  # Registered before any ECMDTW number was computed. Code: src/ai_trader/research/ecmdtw/. Data: the stored PAIRS / TSX
+  # 5 m klines and funding (no new fetches). Folds, purge, cost levels, pass rule and pooling are exactly SPREADS2's
+  # (research/hypotheses_pending/SPREADS2.yaml); the baseline "S" (static-mean z-band) is read from the SPREADS2 output.
+  #   pairs      13: the 4 SPREADS2 MT passers PAXG_USDC, BTC_CAL, NVDL_NVDA, CONL_COIN; the long replication pairs
+  #              XAUT_PAXG, XAUT_XAU, PAXG_XAU, BTC_USDC, ETH_USDC; SOXL_SOXX; IBIT_BTC; controls BZ_CL, SPCX_TSLA.
+  #              "Replication pairs" below = the 11 non-controls.
+  #   legs       log-space legs u: log P (same underlying, NAV, controls); calendar u_A = log F - c(t) tau(t), u_B = log P;
+  #              LETF u = log implied index (daily-reset arithmetic, pairs.spread.implied_log_index).
+  #   ECM        z = u_A - beta u_B - mu. beta = 1 from replication theory (all 11 replication pairs; LETF/cal in u-space);
+  #              controls: Johansen beta on the training window. mu = training mean of z (LETF: z = the re-anchored d - mu).
+  #              VECM per leg: du_X,t = c_X + alpha_X z_{t-1} + sum_{i=1..p} (gamma_Xi du_A,t-i + delta_Xi du_B,t-i) + e,
+  #              OLS on training bars where both legs printed in t and t-1; p in {0..6} by system BIC. HAC (Newey-West,
+  #              auto lag) SEs on alpha. Speed kappa = alpha_A - beta alpha_B per bar; half-life = ln 2 / |kappa|.
+  #   forecast   companion-form h-step expectation of du_A and du_B over the next h bars; converted to price space with
+  #              exp(): edge_bp = 1e4 [g_A (exp(E sum du_A) - 1) + hedge g_B (exp(E sum du_B) - 1)] (g = LETF gearing, else 1;
+  #              hedge = SPREADS2 hedge, controls -beta). Limit target for each leg = P exp(E sum du).
+  #   rule       enter long/short spread when |edge_bp| > m x RT_MT (round-trip MT cost in bp of leg-A notional, both legs);
+  #              exit when the forecast edge changes sign, at the time stop h, or (LETF) at the US close; fills one bar
+  #              after the signal, both legs printed (SPREADS2 find_trades). Grid 3 x 3: margin m in {1.0, 1.5, 2.0} x
+  #              horizon h = time stop = the family's 3 SPREADS2 stops. Training-best cell per cost level, as SPREADS2.
+  #              The entry threshold is MT-cost based at every level (trades do not change with the cost level).
+  #   DTW        causal: z-normalised du of each leg in consecutive 72-bar (6 h) windows; Sakoe-Chiba band 30 bars;
+  #              per window: normalised DTW cost, median local lag (i - j over the warping path; > 0 = B leads), plus
+  #              Euclidean distance (band 0) and correlation. A window is used only after it closes: its values apply
+  #              to the bars of the NEXT window. Windows with < 80 % bars printed in both legs are NaN.
+  #              ECM+DTWlag: the training-median DTW lag L (bars) adds the cross-leg lag |L| to the follower's equation
+  #              (B leads -> du_B,t-|L| in the A equation; A leads -> du_A,t-|L| in the B equation) when |L| > p; else
+  #              it equals ECM. ECM+gate: ECM entries only when the DTW lag is stable = the last 3 closed windows all
+  #              valid with range of lags <= 2 bars.
+  #   similarity DTW distance between the two legs (mean over windows) vs Euclidean vs 1 - correlation; reliability of
+  #              error correction = median over K-fold test blocks of corr(forecast 1 h, realised dz over 1 h). Spearman
+  #              across the 13 pairs. DTW distance is not a metric (no triangle inequality).
+  #   point-in-time  besides K-fold / CPCV (training blocks on both sides, as SPREADS2), an expanding walk-forward (WF):
+  #              for blocks 2..K, train on all history before the block minus the embargo; long pairs: clean_holdout read
+  #              once with the model fitted on pre-cutoff history.
+  #   gate       econ_gate.strategy_gate on each method's K-fold OOS MT daily stream (per pair and pooled), n_trials 36
+  #              (4 methods x 9 cells), variants = the 9 fixed cells. Holm across H-ED-1..4.
+  H-ED-1:
+    title: "ECM beats the SPREADS2 static-mean z-band out of sample at MT cost"
+    statement: "Over the 11 replication pairs, the per-pair median over K-fold test blocks of (OOS Sharpe ECM - OOS Sharpe S) at MT cost has median > 0, one-sided Wilcoxon p < 0.05. Declared secondary: the same restricted to pairs where ECM trades in >= 2/3 of the folds (cost-aware abstention alone cannot win it)."
+    rationale: "User request 2026-12-09: model the correction in log space with an ECM instead of a band on the raw deviation; the ECM knows which leg corrects, how fast, and the cost."
+    mechanism: "No-arbitrage replication bounds z; the speed and the correcting leg set the expected correction over the hold; trading only when it exceeds the round trip filters the cost-dominated signals that sank SPREADS2."
+    test: "Wilcoxon signed-rank on the 11 per-pair median differences (and on the restricted subset)."
+    success: "Median difference > 0, one-sided p < 0.05."
+    prior: 0.3
+    family: ECMDTW
+    status: proposed
+  H-ED-2:
+    title: "Adding the causal DTW lead-lag to the ECM improves it"
+    statement: "Over the 11 replication pairs, the per-pair median over K-fold folds of (OOS Sharpe ECM+DTWlag - OOS Sharpe ECM) at MT has median > 0, one-sided Wilcoxon p < 0.05 (pairs where the two are identical count as 0 and are dropped by Wilcoxon)."
+    rationale: "If one leg prints the common move later, the leader's lagged return at the DTW lag forecasts the follower beyond the BIC lags."
+    mechanism: "Stale quoting on the thin leg: its market makers update after the deep leg, with a lag DTW can find without a linear lag search."
+    test: "Wilcoxon signed-rank on the per-pair median differences."
+    success: "Median difference > 0, one-sided p < 0.05."
+    prior: 0.15
+    family: ECMDTW
+    status: proposed
+  H-ED-3:
+    title: "The DTW-stability gate raises the hit rate without cutting P&L"
+    statement: "Over the 11 replication pairs (K-fold OOS, MT cost, training-best cell), the per-pair change in the share of trades with positive net P&L (ECM+gate - ECM) has median > 0, one-sided Wilcoxon p < 0.05, AND the pooled OOS MT P&L of ECM+gate (sum of per-pair median bp/day) is >= that of ECM."
+    rationale: "Stable lead-lag = a calm, orderly regime in which corrections complete; unstable alignment = news or stale books."
+    mechanism: "Arbitrage capital acts predictably when the lead-lag between the venues is steady; jumps and one-sided flows break both the alignment and the reversion."
+    test: "Wilcoxon on per-pair hit-rate differences; pooled P&L comparison."
+    success: "Both conditions hold."
+    prior: 0.2
+    family: ECMDTW
+    status: proposed
+  H-ED-4:
+    title: "Price discovery is in the deep leg: the thin / derivative leg does the correcting"
+    statement: "In the full fold-history VECM (pre-cutoff history for long pairs), |alpha_thin| > |alpha_deep| (beta-scaled; thin = lower median turnover, as SPREADS2) in a one-sided sign-test-significant share of the 11 replication pairs (>= 9 of 11, p < 0.05)."
+    rationale: "The deep leg carries the information flow; the thin leg's market makers quote off it, so the thin leg moves to close the gap."
+    mechanism: "Liquidity providers on the thin venue hedge on the deep venue and re-quote to it (Hasbrouck / Gonzalo-Granger price discovery)."
+    test: "Sign test over the 11 pairs; Gonzalo-Granger share reported alongside."
+    success: ">= 9 of 11 pairs, one-sided binomial p < 0.05."
+    prior: 0.6
+    family: ECMDTW
+    status: proposed
