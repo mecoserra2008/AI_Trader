@@ -10298,3 +10298,102 @@ hypotheses:
     prior: 0.15
     family: SPRGB
     status: proposed
+
+  # ---- BLEND (agent BLEND, 2026-12-09; user: "a curva dá para melhorar? modelar em conjunto com B&H em índices, BTC, ETH e bonds") ----
+  # Registered BEFORE any blend was computed. Known before registration (not evidence for anything below): the daily panel
+  # data/research/blend/panel.parquet was built and only reproduced the PAIRMETRICS / PAIRSTRESS headline Sharpes (PAXG ECM
+  # ii_taker 3.57, IBIT ECM 1.26, printed-only -2.77 / 0.89, book 3.53); PAIRMETRICS / PAIRSTRESS / PORT reports were read
+  # (spread sleeves ~0 correlated with spec A; spec A Sharpe 0.9 IS / 1.35 HO). No blend, B&H metric or correlation with a
+  # B&H asset had been computed. Code: src/ai_trader/research/blend/ (panel, core, study). Report research/reports/blend_2026-12-09.md.
+  #
+  # Panel: UTC calendar days, LOG returns on equity. Spread sleeves = PAIRMETRICS K-fold OOS trades, MT cost, ii_taker fills,
+  # median-final-equity simulation of 100, L = 1 (leg-A notional E / (1 + |h|)); printed-only (PO) = PAIRSTRESS rule "skip
+  # entries whose thin-leg signal bar did not trade"; book = PAIRSTRESS ivol30 PAXG + IBIT. spec A = PORT zoo_ensemble scaled
+  # to 10 % IS vol. B&H: Bybit BTCUSDT / ETHUSDT daily (lake); yfinance ^GSPC, ^NDX, IEF, TLT, GC=F (0 return on non-trading
+  # days); rf = ^IRX. Segments split at 2026-07-01. NOTE: for the spread sleeves the split is nominal: their K-fold cells were
+  # fitted on all history and the pairs were chosen after seeing it, so their "clean_holdout" is not clean.
+  #
+  # Universes. U_spread: 2026-01-21 .. 2026-12-07; B&H core {BTC, ETH, S&P 500, NDX, IEF, TLT, gold} + strategy sleeves
+  # {PAXG ECM, IBIT ECM, BTC_CAL S, CONL S, NVDL S, SOXL S, spec A} (UB variant, or PO for PAXG / IBIT / book). U_long:
+  # 2021-06-01 .. 2026-12-06; B&H core + spec A (drops every short series).
+  # Mechanics (fixed now): monthly rebalance on the first UTC day of the month with weights from data up to the previous day
+  # only; a sleeve is eligible once it has >= 30 past days; weights drift with sleeve simple returns between rebalances;
+  # covariance = Ledoit-Wolf (shrink to scaled identity) on the last 90 days (min 30); costs on turnover |w_new - w_drift|
+  # (incl. the first allocation): 5.5 bp per side for crypto B&H and every strategy sleeve (all Bybit), 2 bp for TradFi
+  # B&H. Schemes: EW; IV (inverse 90 d vol); ERC (equal risk contribution, long-only, sum 1); MV (long-only LW minimum
+  # variance, sum 1); VT (ERC scaled to 10 % predicted vol, gross <= 2, remainder in / borrowed at the T-bill);
+  # CORE+OVL (core at 100 % + unfunded overlays of spec A and the spread book, each scaled to 5 % predicted vol, scale <= 3,
+  # overlay scale changes cost 5.5 bp). Benchmarks: 60/40 S&P / IEF, BTC B&H, EW of the B&H core (monthly).
+  # Statistic: annualised Sharpe (365, rf = T-bill) of daily simple returns; paired difference by circular block bootstrap
+  # (10-day blocks, 5000 draws, seed 20261209). Deflated Sharpe over every blend config run (N reported), PBO by CSCV
+  # (16 blocks) per universe. Econ gate: n/a (portfolio construction on existing streams; no new signal).
+  H-BLEND-1:
+    title: "Adding the strategy sleeves (upper-bound spread returns) to a risk-parity B&H book raises its Sharpe"
+    statement: "In U_spread, Sharpe(ERC over B&H core + strategies, UB) - Sharpe(ERC over B&H core only) > 0."
+    rationale: "The spread sleeves and spec A are ~uncorrelated with each other and (by construction) market-neutral or trend; a low-correlation positive-mean sleeve raises a risk-parity book's Sharpe."
+    mechanism: "Diversification: the spread P&L comes from microstructure (thin-leg reversion), not from equity / rates / crypto beta, so it adds return without adding common risk."
+    test: "Paired circular block bootstrap of the Sharpe difference per segment (10-day blocks, 5000 draws), one-sided p for > 0."
+    success: "Supports iff the difference is > 0 with p < 0.05 in clean_holdout and the point difference is > 0 in llm_in_sample; contradicts iff the clean_holdout point difference is <= 0; else inconclusive."
+    prior: 0.5
+    family: BLEND
+    status: proposed
+  H-BLEND-2:
+    title: "The H-BLEND-1 improvement survives the printed-only haircut"
+    statement: "As H-BLEND-1, with PAXG ECM, IBIT ECM and the book replaced by their printed-only versions."
+    rationale: "STRESS found both survivors earn on stale thin-leg prints; if the blend gain is the stale-price artefact it vanishes here."
+    mechanism: "Only trades signalled on a bar where the thin leg actually printed are kept, so the P&L is not booked at a stale last price."
+    test: "As H-BLEND-1."
+    success: "As H-BLEND-1."
+    prior: 0.2
+    family: BLEND
+    status: proposed
+  H-BLEND-3:
+    title: "60/40 plus spec A and spread-book overlays beats 60/40 (decided on the printed-only haircut)"
+    statement: "In U_spread, Sharpe(60/40 core + overlays of spec A and the PO spread book, 5 % vol each) - Sharpe(60/40) > 0 and its MaxDD is no more than 2 percentage points deeper; the UB-overlay result is reported alongside."
+    rationale: "A portable-alpha overlay of two ~zero-beta sleeves should lift a 60/40 Sharpe if either sleeve has a positive mean."
+    mechanism: "Spec A earns from crypto trend persistence, the spread book from thin-leg reversion; neither loads on the 60/40's equity or duration risk."
+    test: "Paired circular block bootstrap of the Sharpe difference per segment; MaxDD compared per segment."
+    success: "Supports iff the PO difference is > 0 with p < 0.05 in clean_holdout, > 0 in llm_in_sample, and the MaxDD condition holds in both; contradicts iff the PO clean_holdout point difference is <= 0; else inconclusive."
+    prior: 0.3
+    family: BLEND
+    status: proposed
+  H-BLEND-4:
+    title: "Long history: 60/40 plus a spec A overlay beats 60/40"
+    statement: "In U_long, Sharpe(60/40 core + spec A overlay at 5 % predicted vol) - Sharpe(60/40) > 0."
+    rationale: "Spec A had Sharpe ~0.9 IS with low correlation to equities; a 5 % vol overlay should add ~0.1-0.3 Sharpe."
+    mechanism: "Crypto trend following earns a premium for bearing crash / reversal risk that is not equity or duration risk; its positive returns on BTC stress days (PORT) hedge the core."
+    test: "Paired circular block bootstrap per segment."
+    success: "Supports iff the difference is > 0 with p < 0.05 in llm_in_sample and the point difference is > 0 in clean_holdout; contradicts iff the llm_in_sample point difference is <= 0; else inconclusive."
+    prior: 0.4
+    family: BLEND
+    status: proposed
+  H-BLEND-5:
+    title: "Long history: adding spec A to a risk-parity B&H book raises its Sharpe"
+    statement: "In U_long, Sharpe(ERC over B&H core + spec A) - Sharpe(ERC over B&H core) > 0."
+    rationale: "As H-BLEND-4 under risk parity instead of an overlay."
+    mechanism: "As H-BLEND-4."
+    test: "Paired circular block bootstrap per segment."
+    success: "As H-BLEND-4."
+    prior: 0.4
+    family: BLEND
+    status: proposed
+  H-BLEND-6:
+    title: "A strategies-only risk-parity book survives deflation on the haircut returns"
+    statement: "In U_spread, the ERC over the strategy sleeves (PO variant) has a deflated Sharpe > 0.95 with N = all BLEND configs run, and a positive clean_holdout mean."
+    rationale: "Only two sleeves survive costs and both are suspect; a pure strategy book is unlikely to clear deflation."
+    mechanism: "The pooled edge of reversion (spreads) and trend (spec A) sleeves, if any survives realistic fills."
+    test: "econ_gate.deflated_sharpe on the full-window daily returns, N = number of configs, V[SR] across configs; circular block bootstrap of the clean_holdout mean."
+    success: "Supports iff DSR > 0.95 and the clean_holdout mean > 0 with p < 0.05; contradicts iff DSR < 0.5; else inconclusive."
+    prior: 0.1
+    family: BLEND
+    status: proposed
+  H-BLEND-7:
+    title: "The surviving spread sleeves are market-neutral, also in the tails"
+    statement: "For PAXG ECM, IBIT ECM and the book (UB and PO), |Pearson corr| with S&P 500 and BTC daily returns is < 0.2 on the full overlap, and the sleeve's mean return on BTC worst-decile days and on S&P worst-decile days is not negative at p < 0.05."
+    rationale: "Pair spreads hedge the common leg; the residual should not load on the market or lose in sell-offs."
+    mechanism: "Hedged two-leg positions cancel the shared price factor; only basis / staleness remains."
+    test: "Pearson with a 95 % circular block bootstrap CI; tail days = the worst 10 % of the market's daily returns on the overlap; one-sided Newey-West t-test (lag 5) of the sleeve mean on those days."
+    success: "Supports iff, for every sleeve and market, the point |corr| < 0.2 (and, for samples >= 120 days, the 95 % CI of |corr| stays below 0.3) and no tail mean is negative at p < 0.05; contradicts iff any point |corr| >= 0.3 or any tail mean is negative at p < 0.05; else inconclusive. Segment: pooled (the spread sleeves have no clean holdout)."
+    prior: 0.6
+    family: BLEND
+    status: proposed
