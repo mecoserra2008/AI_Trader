@@ -190,7 +190,11 @@ def test_point_in_time_appending_future_bars_does_not_change_past_intents(bars, 
 def test_stop_distance_respects_min_max_sigma(full_run, monkeypatch, bars):
     intents, _, end = full_run
     rk = load().risk
-    lo, hi = rk["placement"]["min_stop_distance_sigma"], rk["placement"]["max_stop_distance_sigma"]
+    # the gate places against the applied cap (the H-STOP1 posterior in data/models/risk/stop_cap.json when present,
+    # else the yaml prior), so the upper bound is that cap, not the yaml value
+    from ai_trader.risk.stop_posterior import applied_cap
+
+    lo, hi = rk["placement"]["min_stop_distance_sigma"], applied_cap()[0]
     ents = [d for d in intents if d["side"] != "flat"]
     assert ents
     for d in ents:
