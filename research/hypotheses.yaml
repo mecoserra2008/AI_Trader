@@ -10659,3 +10659,93 @@ hypotheses:
     family: fomc_live
     segment: "clean_holdout (all pressers after research.knowledge_cutoff; n = 1 on 2026-12-09)"
     status: proposed
+
+  # SPREADS3 (2026-12-09, phase A of the spread program; docs/SPREADS_PROGRAM.md). Registered BEFORE any SPREADS3 data was
+  # fetched or any number computed. Not to be confused with H-SP3 (the 2026-11 sparsity study): ids here are H-SP3-<n>.
+  #   universe     40 NEW relations in src/ai_trader/research/spreads3/universe.py (39 with a mechanism + 1 control GC_SI),
+  #                families ETFW NAV LETF SC DLC ADR IDX CRYPTO5 CRYPTOD FUT; pre-registered rank = mechanism M (0-3) x
+  #                tradability T (0.5-3), fixed before results.
+  #   spreads      s = log P_A - beta log P_B in USD (ADR ratio, FX, pence; LETF implied index; triangles), beta 1 from the
+  #                replication identity except families flagged 'johansen' (training-window Johansen); expense-ratio drift
+  #                (er_a - er_b) t added back ex ante; total-return (dividend-adjusted) prices for cash legs.
+  #   data         yfinance daily (inception / 2015 -> 2026-12-08), yfinance 1h cash legs vs Bybit 5m closes sampled at the
+  #                cash bar close (h1), Bybit public 5m klines + funding (bybit5, from listing / 2025-01-01).
+  #   rules        the program's existing rules, unchanged: S (static training-mean z-band, robust MAD sigma), E (EWMA mean,
+  #                SPREADS2 model E), ECM (ECMDTW log-space VECM, enter when the exp()-converted forecast edge > m x the MT
+  #                round trip). Grids 3 x 3 per rule (z or m x time stop); per frequency: daily sigma 60 bars, stops 5/10/20
+  #                bars; h1 sigma 70, stops 7/21/70; bybit5 SPREADS2 family stops. One bar between signal and fill.
+  #   costs/fills  PAIRMETRICS engine (pairmetrics.engine.evaluate) unchanged: levels TT / MT, fills i / ii_taker / ii_miss
+  #                (f 6 %, markout 4 bp, 8 bp LETF, 1-bar taker timeout). Cash legs: commission / tax per fill from the
+  #                universe (stamp duty, Taiwan sell tax), half-spread from Abdi-Ranaldo (2017) on daily OHLC (IS median,
+  #                floor 0.5 bp), short borrow per leg, stETH staking carry. Bybit legs: VIP0 fees + book-snapshot half spread.
+  #                Realistic level = TT for cash legs (daily / h1), MT ii_taker for bybit5. L = 1 (gross notional = equity).
+  #   stale        stale share = bars where the thin leg did not print (volume 0); printed-only variant keeps trades whose
+  #                thin-leg signal bar printed (BLEND / PAIRSTRESS definition).
+  #   protocol     long (>= 250 IS bars and >= 60 holdout bars): blocked K = 6 purged folds on llm_in_sample only (embargo =
+  #                max stop + 2 bars) choose the rule (best concatenated OOS Sharpe at the realistic level) and the cell;
+  #                refit on all llm_in_sample; clean_holdout (>= 2026-07-01) read once. Short / post-cutoff: K-fold over all
+  #                data, recorded as exploratory (selection touched the holdout). Signals on the full history, P&L split.
+  #   battery      ADF/KPSS (econ_gate.adf_kpss), Engle-Granger, Johansen trace, AR(1) half-life with HAC 95 % CI, rolling
+  #                250-bar stationarity share, CUSUM / Bai-Perron on the spread mean; econ-gate-v1 strategy card per stream.
+  #   multiplicity trials = 40 candidates x 3 rules x 9 cells = 1,080 (deflated Sharpe with the cross-candidate V[SR]); Holm
+  #                within each hypothesis across candidates.
+  H-SP3-1:
+    title: "Mechanism strength predicts stationarity: M = 3 spreads are I(0) more often than M <= 2 spreads"
+    statement: "The share of M = 3 candidates whose theory spread is stationary (ADF rejects at 5 % on the level; KPSS reported) exceeds the share among M <= 2 candidates (control included), in llm_in_sample (candidates with >= 250 IS bars) and in clean_holdout (>= 60 bars)."
+    rationale: "A conversion / creation-redemption arbitrage forces a linear combination of logs back to a band; share classes, DLCs and physical margins only bound it softly; the control has nothing."
+    mechanism: "Dealers who can convert one leg into the other (APs, depositaries, minters, the exchange's own funding) sell the rich leg and buy the cheap one whenever the gap exceeds their conversion cost; without conversion only slow capital (buybacks, index flows, capacity) pulls it back."
+    test: "Fisher exact test, one-sided, on the 2 x 2 table (M = 3 vs M <= 2) x (ADF p < 0.05 or not), per segment. Medians of the AR(1) half-life by grade reported."
+    success: "Supports iff one-sided Fisher p < 0.05 in llm_in_sample AND the clean_holdout share difference > 0 with p < 0.05; contradicts iff the in-sample share of M = 3 <= the share of M <= 2; else inconclusive."
+    prior: 0.6
+    family: spreads3
+    status: proposed
+  H-SP3-2:
+    title: "Long-history daily candidates: the IS-selected rule earns positive net P&L at taker costs in the clean holdout"
+    statement: "Across the long-protocol daily / hourly cash candidates (>= 250 IS bars, >= 60 holdout bars), the purged K-fold OOS net Sharpe at TT is > 0 on average in llm_in_sample, and the clean_holdout TT net Sharpe of the rule + cell selected and refitted on llm_in_sample is > 0 on average."
+    rationale: "Long histories (up to 11 years) are the 'more data' the program lacked: SPREADS2 / ECMDTW had 83-322 days and no holdout for most pairs."
+    mechanism: "As H-SP3-1: the liquidity provider who absorbs a one-sided flow in one wrapper (ETF creations lagging, ADR conversion queues, index rebalances into one class) is paid back when the convertor arbitrages; the trader is paid only if the deviation exceeds the round-trip cost."
+    test: "Cross-candidate one-sided t-test of the mean per-candidate net Sharpe (IS: concatenated K-fold OOS; holdout: frozen selection), plus per-candidate NW one-sided t on daily net with Holm across candidates."
+    success: "Supports iff the IS cross-candidate mean Sharpe > 0 with p < 0.05 AND the holdout mean > 0 with p < 0.05 AND >= 1 candidate with Holm-adjusted holdout p < 0.05; contradicts iff the IS mean <= 0; else inconclusive."
+    prior: 0.25
+    family: spreads3
+    status: proposed
+  H-SP3-3:
+    title: "Bybit 5m candidates (both legs on Bybit) survive realistic fills: pooled MT ii_taker net > 0"
+    statement: "The equal-weight pooled stream of the bybit5 candidates' K-fold OOS books (rule chosen by OOS Sharpe at MT ii_taker on the folds, cell by training Sharpe) has a net daily mean > 0 at MT ii_taker."
+    rationale: "These are the only candidates tradeable today with both legs on our venue; PAIRMETRICS showed that ii_taker kills most i-level edges."
+    mechanism: "Thin perps lag the cash funds / the deep perps; the market maker of the thin leg is paid by takers who cross it, and we are paid only if the convergence exceeds the taker completion cost."
+    test: "NW one-sided t (lag 5) on the pooled daily net; DSR with N = 1,080 trials; segment = clean_holdout but EXPLORATORY (the folds' selection uses the same post-cutoff data)."
+    success: "Supports iff pooled mean > 0 with NW one-sided p < 0.05 AND DSR > 0.95; contradicts iff pooled mean <= 0; else inconclusive. Recorded as exploratory evidence only."
+    prior: 0.15
+    family: spreads3
+    status: proposed
+  H-SP3-4:
+    title: "Stale thin-leg prices inflate the backtests: the printed-only variant has a lower Sharpe"
+    statement: "Across candidates whose thin leg has no print in >= 10 % of bars, the realistic-level Sharpe of the printed-only variant (trades whose thin-leg signal bar printed) is lower than the full variant's."
+    rationale: "PAIRSTRESS: PAXG ECM 3.65 -> -2.79 and IBIT 1.31 -> 0.87 when only printed signal bars are kept."
+    mechanism: "A stale last price is not a quote: the backtest buys the thin leg at a price nobody would have filled; when it next prints it jumps to the true level and the 'convergence' is booked as profit."
+    test: "Wilcoxon signed-rank, one-sided (full - printed-only > 0), over eligible candidates; IS-CV streams (all segments pooled) and holdout separately."
+    success: "Supports iff one-sided p < 0.05 with >= 6 eligible candidates; contradicts iff the median difference <= 0; else inconclusive."
+    prior: 0.65
+    family: spreads3
+    status: proposed
+  H-SP3-5:
+    title: "The pre-registered mechanism x tradability rank predicts the realistic out-of-sample Sharpe"
+    statement: "Spearman correlation between the pre-registered score M x T and each candidate's realistic-level OOS net Sharpe (holdout for long-protocol candidates, K-fold OOS for exploratory ones) is > 0."
+    rationale: "If the mechanism is what pays, ranking before looking should beat chance; if mining, the rank is noise."
+    mechanism: "As H-SP3-1."
+    test: "Spearman rho over all 40 candidates (control included), permutation one-sided p (10,000 permutations, seed 20261209)."
+    success: "Supports iff rho > 0 with permutation one-sided p < 0.05; contradicts iff rho <= 0; else inconclusive."
+    prior: 0.35
+    family: spreads3
+    status: proposed
+  H-SP3-6:
+    title: "ECM beats the static z-band on the new candidates (replication of H-ED-1 out of family)"
+    statement: "The per-candidate difference ECM minus S in the realistic-level K-fold OOS net Sharpe is > 0 across candidates (llm_in_sample folds for long-protocol candidates, all data for exploratory ones); the holdout difference for long-protocol candidates is reported as the second segment."
+    rationale: "ECMDTW found +4.0 Sharpe (p 0.042, Holm 0.12) driven by abstention on 13 pairs; a new universe is an independent replication."
+    mechanism: "ECM trades only when the forecast correction exceeds the round trip, so it abstains on noise; the static band trades every z crossing and pays the cost."
+    test: "Wilcoxon signed-rank one-sided over candidates with both rules evaluated; abstentions (zero trades) count as Sharpe 0."
+    success: "Supports iff one-sided p < 0.05 in llm_in_sample AND the holdout median difference > 0 with p < 0.05; contradicts iff the in-sample median difference <= 0; else inconclusive."
+    prior: 0.4
+    family: spreads3
+    status: proposed
