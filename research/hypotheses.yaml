@@ -10624,3 +10624,38 @@ hypotheses:
     prior: 0.45
     family: lq2_calibration
     status: proposed
+
+  # FOMCBASE (2026-12-09, registered before the 19:30 UTC press conference): live Chair-speech features vs the Warsh
+  # baseline (data/research/fomc_live/baseline.json, built from the 2026-06-17 / 07-29 / 09-16 / 10-28 pressers).
+  # Forward-only: every presser tested is after research.knowledge_cutoff (clean_holdout). n = 1 today: no verdicts
+  # before the evaluation point stated in each entry. Instruments: Bybit linear BTCUSDT, ETHUSDT, XAUTUSDT (log returns).
+  H-FOMC-1:
+    title: "Hawkish drift in the Chair's live words predicts the sign of the next 5-15 min BTC / ETH / gold move"
+    statement: "Within a press conference, the change in the live hawkishness score over the last 5 Chair windows (2.5 min; dH = mean hawk z of windows t-4..t minus windows t-9..t-5, z against the Warsh baseline, ensemble score if the live pipeline logs one, else hawk_text) is negatively related to the next 5 and 15 min log return of BTCUSDT, ETHUSDT and XAUTUSDT."
+    mechanism: "Hawkish surprises raise the expected real-rate path: holders of zero-yield, long-duration assets (BTC, ETH, gold) reprice down; fast traders reading the presser (headline algos, macro desks) take the other side of slower holders, who are paid back only if the move is not information."
+    test: "Pool non-overlapping 15 min blocks (and 5 min blocks as secondary) from the start of the Q&A to the end of the presser, across pressers. Spearman rho(dH at block start, next-block log return) per asset, then the mean over the 3 assets; presser-clustered block bootstrap (resample pressers, B = 2000, seed 20261209), one-sided. Hit rate of sign(-dH) vs sign(return) on blocks with |dH| > 0.5 reported. Text-model and lexicon variants both reported; the verdict uses the score the live pipeline logged at the time."
+    success: "Evaluated once >= 8 pressers are logged (first look possible after 2027-03; no verdict before). Supports iff the mean rho < 0 with bootstrap one-sided p < 0.05 for the 15 min horizon AND the 5 min rho has the same sign; contradicts iff the 15 min mean rho > 0 with p < 0.05 the other way; else inconclusive."
+    prior: 0.25
+    family: fomc_live
+    segment: "clean_holdout (all pressers after research.knowledge_cutoff; n = 1 on 2026-12-09)"
+    status: proposed
+  H-FOMC-2:
+    title: "A nervous Chair (above his own baseline) is followed by higher 1-min realised volatility"
+    statement: "The presser-level nervousness index NI (mean over Q&A windows of the mean z-score, against the Warsh Q&A baseline, of f0_mean, f0_sd, jitter, shimmer, -hnr, pause_ratio, disfluency_rate) predicts log(RV_post / RV_matched), where RV_post = sum of squared 1-min log returns over the 30 min after the presser's end and RV_matched = the same clock window 7 days earlier (non-FOMC day), for BTCUSDT, ETHUSDT and XAUTUSDT."
+    mechanism: "Vocal stress signals uncertainty about the policy path that the words do not state; market makers who quote off the scripted statement under-price the dispersion of views it reveals and widen later, so realised vol rises after a nervous presser."
+    test: "Cross-presser OLS of the 3-asset mean log RV ratio on NI (HC3 SEs); also within-presser: NI over each 10 min Q&A block vs log RV of the next 30 min relative to the matched window (presser-clustered bootstrap). Windows of the Chair's speech only (ASR / diarisation segmented)."
+    success: "Evaluated once >= 8 pressers are logged. Supports iff the cross-presser slope > 0 with one-sided p < 0.05 AND the within-presser slope > 0; contradicts iff the cross-presser slope < 0 with p < 0.05; else inconclusive."
+    prior: 0.2
+    family: fomc_live
+    segment: "clean_holdout (all pressers after research.knowledge_cutoff; n = 1 on 2026-12-09)"
+    status: proposed
+  H-FOMC-3:
+    title: "Diff-in-diff: a larger Q&A-minus-opening shift in speech rate and pitch than usual goes with a larger post-presser move"
+    statement: "D = [(Q&A mean - opening mean) of z(wpm) + z(f0_mean)]/2 for the presser minus the same difference in the Warsh baseline (previous pressers). |D| is positively related to the absolute vol-standardised log return from presser start to 60 min after its end (BTCUSDT, ETHUSDT, XAUTUSDT; standardised by the matched-window 1-min RV of 7 days earlier); sign(D) is not predicted."
+    mechanism: "The opening statement is scripted and Committee-agreed; deviations under questioning reveal the Chair's own reaction to pressure, which is news about the reaction function. A Chair who departs from his usual Q&A delivery is more likely to add information the statement did not price."
+    test: "Spearman rho(|D|, |r|/sigma_matched) over pressers, pooled across assets by presser mean; permutation p (all permutations of presser labels), one-sided. Opening vs Q&A features taken from the same audio pipeline as the baseline (fomcbase.acoustic.window_features)."
+    success: "Evaluated once >= 8 pressers are logged. Supports iff rho > 0 with permutation one-sided p < 0.05; contradicts iff rho < 0 with p < 0.05 the other way; else inconclusive. Small n: report the per-presser table regardless."
+    prior: 0.2
+    family: fomc_live
+    segment: "clean_holdout (all pressers after research.knowledge_cutoff; n = 1 on 2026-12-09)"
+    status: proposed
