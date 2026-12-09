@@ -53,6 +53,69 @@ _Catalogue (machine-readable): [config/datasources.yaml](../config/datasources.y
 | Santiment / LunarCrush | social volume, dev activity | revisable; validate a free proxy first |
 | Kaiko / Amberdata | institutional market data | redundant at our frequency |
 
+## IBKR historical data (TWS API, read-only)
+
+_Added 2026-12-09 (agent IBKRDATA). Code: `src/ai_trader/data/ibkr/`; tests: `tests/test_ibkr_adapter.py`. Library: `ib_async` (maintained fork of ib_insync), installed into `.venv` with `uv pip install ib_async`; it is not in `pyproject.toml` yet._
+
+**What it is for.** Longer, intraday and **bid/ask** history for the spread program (SPREADS3): MIDPOINT and BID_ASK bars let thin-leg trades (gold ETFs, BTC ETFs) be re-priced at quotes instead of stale last prices. The PAXG/IBIT edge measured on last prices is only an upper bound.
+
+**Read-only guarantees.**
+- Connects only to `127.0.0.1` with clientId **77**, `readonly=True` and `fetchFields=StartupFetchNONE`. No positions, orders, executions or account updates are requested at startup or later.
+- `ReadOnlyIB` is an allowlist facade. Only `qualifyContracts`, `reqContractDetails`, `reqMatchingSymbols`, `reqHeadTimeStamp`, `reqHistoricalData`, `reqHistoricalSchedule`, `reqCurrentTime`, `isConnected`, `disconnect` and `sleep` pass. Everything else raises `ReadOnlyViolation`.
+- After connecting, every order, account, position, PnL, execution, exercise or FA method on the `IB` object and on its low-level `Client` is replaced with a stub that raises. Tests cover this on a real `ib_async.IB` object.
+- ib_async logs are kept at WARNING and pass through a filter that redacts account-like ids and non-loopback IPs. The same redaction runs on everything written to `data/ibkr/`.
+- The SPY family is refused at the contract-builder level.
+- Second, independent lock: turn on TWS **Read-Only API**.
+
+**Enabling it in TWS.** File (or Edit) → Global Configuration → API → Settings:
+- "Enable ActiveX and Socket Clients" ON
+- "Read-Only API" ON
+- Socket port: 7497 for paper, 7496 for live
+- "Allow connections from localhost only" ON
+
+IB Gateway uses 4002 (paper) and 4001 (live). `uv run python -m ai_trader.data.ibkr ports` shows which ports are open.
+
+**Pacing** (`pacer.py`). IBKR's rules are kept with a margin:
+- at most 55 weighted requests per 10 minutes, where BID_ASK counts double;
+- no identical request within 15.5 s;
+- at most 5 requests per contract and tick type in 2 s;
+- a pacing-violation error blocks all requests for 10 minutes and then retries once.
+
+**Cache and point in time** (`cache.py`).
+- Raw chunks are stored as `data/ibkr/raw/<sid>/<WHAT>/<bar>/<end>_<duration>.parquet`. `<sid>` is the conid, or `CONTFUT_<sym>_<exch>` for continuous futures. Grid-aligned chunk ends (Monday 00:00 UTC for 5-min bars) keep older chunks stable, so re-runs only re-request the open window.
+- `data/ibkr/contracts.json` maps keys to conids.
+- `data/ibkr/permissions.json` holds the probe matrix.
+- `data/ibkr/runs.jsonl` logs adapter, ib_async and server versions per session, never account data.
+- Requests use UTC (`formatDate=2`, end `yyyymmdd-hh:mm:ss`).
+- Bars are indexed by UTC start. `available_at` is the start plus the bar length for intraday bars, and the bar date + 1 day at 00:00 UTC for daily bars, which is conservative for every venue here.
+- `read(key, what, bar, as_of=T)` returns only bars completed by T, drops bars that were still forming when fetched, and de-duplicates overlapping chunks (the newest fetch wins).
+- **ADJUSTED_LAST is not point-in-time**: it is back-adjusted with factors known at fetch time (`df.attrs["pit"] = False`). Use TRADES for PIT work.
+- BID_ASK columns are renamed to IBKR's semantics: `bid_avg` (time-averaged bid), `ask_avg`, `bid_min`, `ask_max`, plus the derived `mid_avg` and `spread_avg`.
+
+**Request limits.**
+- ADJUSTED_LAST and continuous futures can only be requested ending "now". They are fetched as one covering request.
+- Continuous futures are IBKR-rolled and unadjusted, so roll gaps stay in the series.
+
+```python
+from ai_trader.data.ibkr import read
+q = read("IBIT", "BID_ASK", "5 mins", as_of="2026-12-09T21:00:00Z")   # bid_avg, ask_avg, mid_avg, spread_avg
+m = read("GLD", "MIDPOINT", "5 mins", as_of="2026-12-09T21:00:00Z", start="2026-11-01")
+d = read("GLD", "TRADES", "1 day", as_of="2026-12-09")
+```
+
+```
+uv run python -m ai_trader.data.ibkr probe            # permission matrix -> data/ibkr/permissions.json (resumable)
+uv run python -m ai_trader.data.ibkr summary          # matrix as Markdown
+uv run python -m ai_trader.data.ibkr pull --months 6  # SPREADS3 plan, only what the probe marked OK, < 3 GB
+uv run python -m ai_trader.data.ibkr fetch IBIT BID_ASK "5 mins" --start 2026-06-01
+uv run python -m ai_trader.data.ibkr wait --hours 3 --then probe,pull
+```
+
+### Permissions without market-data subscriptions
+
+<!-- IBKR_MATRIX -->
+_Probe not run yet: no TWS/Gateway API port was open on 2026-12-09 22:10–01:10 UTC. Run `probe` once the API is enabled._
+
 ## Known traps
 
 1. **Survivorship.** `atx universe` uses *today's* listings and turnover. A historical universe must be rebuilt as of each date from our instrument snapshots plus historical turnover from bars. It must never come from today's list.
