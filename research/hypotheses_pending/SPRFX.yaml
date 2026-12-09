@@ -1,0 +1,148 @@
+  # ---- SPRFX (2026-12-09): long CL / short BZ, the "premium", distributed lags on oil, risk factors, time variation, rules.
+  # User: "go long CL and short BZ ... CLUSDT.P is 7 USD lower than BZUSDT.P ... a premium we can capture ... the relationship
+  # between the spread of log prices and the distributed lags of the log price of one of the proxies of oil ... momentum, mean
+  # reversion? positive correlation with shocks in oil? how does it behave throughout time?"
+  # Registered before any SPRFX number was computed. Seen beforehand: SPRGB / PAIRS reports, the 2026-12-08 Bybit index
+  # constituent snapshot (CL index = Pyth CLF7 0.4 + CLG7 0.1 + HL / Binance; BZ index = Pyth BRENTG7 0.4 + BRENTH7 0.1 + ...)
+  # and the last three 8 h funding prints of each perp (both negative, BZ more negative). Code: src/ai_trader/research/sprfx/.
+  #   spread     s = log(P_CL / P_BZ) everywhere (dollar differences only for labelled P&L). Long spread = long CL / short BZ.
+  #   cash       yfinance CL=F / BZ=F daily closes 2007-07..; roll days from the SPRGB exchange-rule calendar (first day a new
+  #              delivery month is front, per leg). Roll-day leg returns are excluded from every regression (Δs = NaN when
+  #              either leg rolls) and set to 0 in P&L (a rolled holder never earns a roll gap). r_oil = mean of the two
+  #              roll-clean leg log returns; r_CL, r_BZ separately where stated.
+  #   perps      Bybit CLUSDT / BZUSDT 5 m last + index klines and 8 h funding (PAIRS raw store); hourly closes in CME
+  #              session hours (weekends and the 21-22 UTC break dropped); funding paid to long CL / short BZ = f_BZ - f_CL.
+  #   factors    shock_up / shock_dn = 1{r_oil > +2 sigma} / 1{r_oil < -2 sigma}, sigma = expanding sd of r_oil through t-1
+  #              (min 250 days); momentum sgn_L = sign of the sum of roll-clean Δs over t-L..t-1 (L 5 / 20 / 60); mean
+  #              reversion z60 = (s_{t-1} - rolling 60 d mean) / rolling 60 d sd (raw front level, lagged); WTI curve slope =
+  #              log(C1 / C2) from EIA RCLC1 / RCLC2 (ends 2024-04; skipped after); DXY (DX-Y.NYB), S&P 500 (^GSPC) and
+  #              OVX (^OVX) daily log changes. Never the SPY ticker or SPYUSDT.
+  #   segments   llm_in_sample < 2026-07-01, clean_holdout >= 2026-07-01, read once in the same run. Bybit BZUSDT lists
+  #              2026-05-13, so perps in-sample is 7 weeks: perps results are labelled exploratory.
+  #   inference  OLS with Newey-West (Bartlett, auto lag; lag >= h-1 for h-day targets); econ_gate.predictive_gate cards on
+  #              the predictive tests (H-SPRFX-7/8), strategy_gate on the best rule stream (H-SPRFX-11). Holm across
+  #              H-SPRFX-3..10 in-sample p's.
+  #   costs      Bybit-equivalent per leg per fill: MT and TT from SPREADS2 leg costs for CLUSDT / BZUSDT (about 2.0 / 3.75 bp),
+  #              checked against the recorded 1 s book spreads (spreadmm recorder, read-only).
+  #   verdicts   supports = success criterion in llm_in_sample AND the holdout statistic keeps its sign (p < 0.05 one-sided
+  #              unless stated); contradicts = in-sample estimate on the wrong side; else inconclusive.
+  H-SPRFX-1:
+    title: "The level gap is not earnable: funding to long CL / short BZ on Bybit is negative since BZ listed"
+    statement: "Mean daily funding paid to long CLUSDT / short BZUSDT (f_BZ - f_CL summed per UTC day, equal notional) from 2026-05-13 is < 0, NW t < -2."
+    rationale: "A level gap between two different crude grades / delivery months is an equilibrium price, not a carry. What a holder earns is E[ds] + funding - costs. Perp discounts to index (negative funding) are larger on the less liquid BZ perp."
+    mechanism: "Shorts of the thinner Brent perp (hedgers of Brent-linked exposure, basis sellers) pay longs to keep the perp at the index; a short BZ leg pays that."
+    test: "Daily funding series, NW t (lag 5); split May-Jun (exploratory in-sample) vs Jul-Dec."
+    success: "Supports iff mean < 0 with NW t < -2 over Jul-Dec 2026 and the May-Jun mean is also < 0; contradicts iff the Jul-Dec mean > 0."
+    prior: 0.55
+    family: SPRFX
+    status: proposed
+  H-SPRFX-2:
+    title: "Rolled long CL / short BZ has negative carry (Brent backwardation premium)"
+    statement: "The roll-clean daily return of long CL / short BZ (rolled front futures) has mean < 0 in llm_in_sample and in 2016+, and the roll-yield differential (-(gap_CL - gap_BZ) summed over roll days) is negative."
+    rationale: "WTI at Cushing carries storage contango more often than waterborne Brent; Brent's steeper backwardation pays the rolled Brent long."
+    mechanism: "Storage owners at Cushing earn the WTI contango; the rolled WTI long pays it. Brent's backwardation pays rolled longs for bearing the prompt-supply risk."
+    test: "Mean of roll-clean Δs (NW t), sum of roll gaps by leg and era."
+    success: "Supports iff mean < 0 (NW t < -2) in llm_in_sample and the holdout mean < 0; contradicts iff the in-sample mean > 0."
+    prior: 0.5
+    family: SPRFX
+    status: proposed
+  H-SPRFX-3:
+    title: "Lagged oil returns Granger-cause the spread (daily, cash)"
+    statement: "In ADL(p, k) of roll-clean Δs on its lags 1..p and r_oil lags 0..k (p, k by BIC on llm_in_sample, separately for r_CL and r_BZ), lags 1..k of r_oil are jointly significant (HAC Wald p < 0.05), and the lag-only model has out-of-sample R^2 > 0 in clean_holdout."
+    rationale: "Brent and WTI price news at different speeds (Brent waterborne / global, WTI inland / Cushing inventories)."
+    mechanism: "Slow cargo and pipeline arbitrage: the relative price adjusts over days as physical flows re-route."
+    test: "BIC over p 0..5, k 0..10 on IS; HAC Wald on the lagged block; OOS R^2 of the lag-only model on the holdout vs the IS mean."
+    success: "Supports iff Wald p < 0.05 for at least one leg in IS and OOS R^2 > 0 in holdout; contradicts iff Wald p > 0.2 for both legs."
+    prior: 0.2
+    family: SPRFX
+    status: proposed
+  H-SPRFX-4:
+    title: "On the Bybit perps one leg leads the other at the hourly horizon"
+    statement: "Hourly (session hours), r_BZ lags 1..3 predict r_CL with HAC Wald p < 0.05 while r_CL lags do not predict r_BZ (or vice versa), and the same direction holds in clean_holdout."
+    rationale: "Liquidity differs: CLUSDT listed earlier and is deeper; price discovery should run from the deeper market or from the index constituent that updates first."
+    mechanism: "Market makers in the thinner perp requote after the deeper perp moves; the lag is the requote delay."
+    test: "Pairwise Granger regressions with HAC SE, lags 1..3 hours, IS (2026-05-13..06-30) and holdout separately."
+    success: "Supports iff exactly one direction is significant in IS and the same direction in holdout; contradicts iff neither direction is significant in holdout."
+    prior: 0.3
+    family: SPRFX
+    status: proposed
+  H-SPRFX-5:
+    title: "The spread falls when oil rises: WTI has a lower oil beta than Brent"
+    statement: "Contemporaneous OLS of roll-clean Δs on r_oil (+ constant) has beta < 0 with NW t < -2 in llm_in_sample and beta < 0 in clean_holdout."
+    rationale: "Global supply shocks (Middle East, OPEC) price first into waterborne Brent; WTI is anchored by US inventories."
+    mechanism: "Geopolitical risk premium accrues to the seaborne benchmark; US export capacity caps how far WTI follows."
+    test: "OLS, NW SE; rolling 1 y betas reported."
+    success: "As statement; contradicts iff the in-sample beta > 0."
+    prior: 0.5
+    family: SPRFX
+    status: proposed
+  H-SPRFX-6:
+    title: "Oil shocks move the spread asymmetrically: up-shocks widen Brent's premium"
+    statement: "In Δs = a + b r_oil + c_up shock_up + c_dn shock_dn + e, c_up < 0 (NW t < -2) in llm_in_sample, and c_up != c_dn (Wald p < 0.05)."
+    rationale: "Up-shocks are supply events priced in Brent; down-shocks are demand events that hit both grades."
+    mechanism: "As H-SPRFX-5, but non-linear: the risk premium is paid only in supply scares."
+    test: "OLS, NW SE, Wald on c_up - c_dn; holdout sign of c_up."
+    success: "Supports iff both conditions in IS and c_up < 0 in holdout; contradicts iff c_up > 0 in IS."
+    prior: 0.3
+    family: SPRFX
+    status: proposed
+  H-SPRFX-7:
+    title: "Time-series momentum in the spread: the 60-day sign predicts the next day"
+    statement: "Vol-standardised roll-clean Δs_{t+1} on sgn60_t has a positive slope (econ_gate.predictive_gate p_inference < 0.05 one-sided) in llm_in_sample and a positive slope in clean_holdout; sgn5 and sgn20 reported."
+    rationale: "Slow-moving fundamentals (export capacity, Cushing stocks, sanctions) trend the relative price."
+    mechanism: "Physical arbitrage is capacity-limited, so dislocations persist and extend before capacity responds; under-reacting relative-value traders pay the trend."
+    test: "predictive_gate, horizon 1, expected_sign +1."
+    success: "As statement; contradicts iff the IS slope < 0."
+    prior: 0.2
+    family: SPRFX
+    status: proposed
+  H-SPRFX-8:
+    title: "Mean reversion: a stretched spread level predicts the next 5 days negatively"
+    statement: "Vol-standardised sum of roll-clean Δs over t+1..t+5 on z60_t has a negative slope (predictive_gate p_inference < 0.05 one-sided, overlap-corrected) in llm_in_sample and a negative slope in clean_holdout."
+    rationale: "SPRGB: the raw front level reverts with a half-life of 13-28 days (around shifting means)."
+    mechanism: "Transport arbitrage pulls the relative price back once a cargo can be fixed (weeks)."
+    test: "predictive_gate, horizon 5, step 1, expected_sign -1."
+    success: "As statement; contradicts iff the IS slope > 0."
+    prior: 0.3
+    family: SPRFX
+    status: proposed
+  H-SPRFX-9:
+    title: "A stronger dollar lowers WTI relative to Brent"
+    statement: "Conditional on r_oil, the coefficient of r_DXY in the contemporaneous Δs regression is < 0 (NW t < -2) in llm_in_sample and < 0 in clean_holdout. S&P 500 and OVX loadings are reported, not tested."
+    rationale: "A strong dollar makes US crude exports less competitive; WTI must discount to clear."
+    mechanism: "Foreign refiners buying US barrels pay in dollars; the export arbitrage that ties WTI to Brent tightens when USD rises."
+    test: "OLS with r_oil, r_DXY, r_GSPC, dlog OVX; NW SE."
+    success: "As statement; contradicts iff the IS coefficient > 0."
+    prior: 0.3
+    family: SPRFX
+    status: proposed
+  H-SPRFX-10:
+    title: "The spread's oil beta is unstable: it breaks with the 2016 export opening"
+    statement: "In Δs on r_oil (llm_in_sample), Bai-Perron UDmax is significant at 5 % OR CUSUM / CUSUMSQ break, AND a Chow test on the oil beta 2007-2015 vs 2016-2026H1 has p < 0.05."
+    rationale: "The export ban (to Dec 2015) disconnected WTI from global prices; after it, arbitrage ties them."
+    mechanism: "Regime change in who sets the marginal barrel's price (Cushing vs seaborne)."
+    test: "econ_gate.breaks on (Δs, [1, r_oil]); Chow with NW SE via an interaction dummy."
+    success: "Supports iff both conditions; contradicts iff neither."
+    prior: 0.6
+    family: SPRFX
+    status: proposed
+  H-SPRFX-11:
+    title: "A simple rule on cash history makes money at Bybit-equivalent cost"
+    statement: "Of the six registered rules (R0 static long CL / short BZ; R1 momentum sign of past 20 / 60 d roll-clean Δs; R2 oil-shock conditional: after a 2-sigma oil day, take sign of the expanding past mean of the next-H-day Δs after same-sign shocks (H 1 / 5; only shocks whose outcomes are complete by t); R3 carry-aware: long CL / short BZ only when the trailing 3-roll roll-gap differential favours it, else flat), the one with the best llm_in_sample K = 6 blocked-fold training Sharpe at Bybit MT has median OOS fold Sharpe > 0, deflated Sharpe > 0.5 (N = 6 at both cost levels = 12 trials) and positive net P&L in clean_holdout."
+    rationale: "If any of the factor findings is economically real, a minimal rule should capture it after costs."
+    mechanism: "As the corresponding factor hypothesis (carry, trend, shock under-reaction)."
+    test: "Daily, signal at close t, position held t -> t+1, cost on |Δ position| per leg; roll days earn 0; folds on llm_in_sample, holdout once; strategy_gate on the best rule's stream."
+    success: "All three conditions; contradicts iff the best rule's median OOS fold Sharpe <= 0."
+    prior: 0.15
+    family: SPRFX
+    status: proposed
+  H-SPRFX-12:
+    title: "On the perps, long CL / short BZ (static or funding-aware) earns positive net P&L"
+    statement: "Since 2026-05-13, static long CLUSDT / short BZUSDT (equal notional, hourly marks, funding charged, one round trip at MT) has positive total net P&L, and the funding-aware rule (long the spread only when the trailing 3-print funding differential f_BZ - f_CL >= 0, else flat; daily decisions) beats static."
+    rationale: "The user's idea; the funding filter avoids paying carry."
+    mechanism: "The level gap is not paid out; only convergence (Δs) and funding are. Paying negative funding destroys the trade unless the spread converges."
+    test: "P&L decomposition (Δs, funding, costs); exploratory (almost all post-cutoff)."
+    success: "Supports iff static > 0 and funding-aware > static over Jul-Dec 2026; contradicts iff static < 0 and funding-aware < 0."
+    prior: 0.15
+    family: SPRFX
+    status: proposed
