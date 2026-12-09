@@ -1,0 +1,64 @@
+
+  # ---- SPRGB (2026-12-09): spread stationarity, then GARCH-scaled Bollinger bands (user: "os spreads como WTI/Brent sao
+  # estacionarios, teste a estacionaridade das diff do log ... GARCH ... Bollinger band ancorada a media passada, condicional e
+  # nao condicional"). Registered before any SPRGB number was computed. Code: src/ai_trader/research/sprgb/.
+  #   series     level s(t) = log P_A - log P_B and its change ds(t). Pairs: the 17 SPREADS2 pairs (Bybit, hourly closes from the
+  #              stored 5 m klines; SPREADS2 deviation d for cal / letf kinds); WTI-Brent as (a) Bybit BZUSDT / CLUSDT,
+  #              (b) yfinance BZ=F / CL=F raw front (daily), (c) roll-adjusted front (each leg's return on its roll day, the
+  #              first day a new delivery month is front by the exchange expiry rules, is set to 0, then cumulated),
+  #              (d) same-delivery-month (only days where both fronts are the same month; last such day per month), plus
+  #              the dollar spread BZ - CL on (b) and (d). SPCX_TSLA is the control.
+  #   battery    ADF + KPSS (econ_gate.adf_kpss), Phillips-Perron, variance ratio (Lo-MacKinlay, robust z), Zivot-Andrews,
+  #              OU half-life from ds = a + b s(-1) with a HAC 95 % CI; by segment (llm_in_sample < 2026-07-01,
+  #              clean_holdout) and on rolling windows (2 y daily, 30 d hourly).
+  #   bands      anchor m: U = expanding past mean of s; C = EWMA of s (half-life 20 days daily, 1 or 3 days hourly as the
+  #              SPREADS2 family). Width: G = AR(1)-GARCH(1,1) Student-t on s, refit point in time on an expanding window
+  #              (every 63 days daily, every 250 bars hourly), half-width = k sigma(t+1|t) / sqrt(1 - phi^2), phi capped at
+  #              0.995; R = rolling sd of s (20 days daily, 120 bars hourly), lagged. Enter at |s - m| > half-width (k units),
+  #              exit when s - m crosses 0 or at the time stop; 1 bar between signal and fill. Grid k {1.5, 2, 2.5} x time
+  #              stop {5, 10, 20} days (daily) or family stops (hourly). 4 variants (U/C x G/R) x 9 cells.
+  #   harness    SPREADS2: blocked K = 6 folds and CPCV (2 of 6) on llm_in_sample history when >= 120 days exist (clean_holdout
+  #              read once with the cell chosen on all of llm_in_sample), else exploratory folds on all history; cell chosen by
+  #              training Sharpe; PBO from CPCV; five cost levels TT / MT / MM / VIP / REB (SPREADS2 leg costs for Bybit;
+  #              futures-like for the cash WTI-Brent: 1.5 / 1.25 / 1.0 / 0.5 / 0.0 bp per leg per fill); Bybit funding charged.
+  #              P&L in bp of leg-A notional with simple returns from exp() of the log legs; dollar figures per $10k leg.
+  H-SG-1:
+    title: "GARCH-scaled bands beat rolling-sd Bollinger bands on median out-of-sample Sharpe"
+    statement: "At MT, over the pairs whose level is stationary or has a bounded half-life CI, the per-pair median K-fold OOS Sharpe of G exceeds that of R (same anchor), for both anchors."
+    rationale: "Spread variance clusters; a GARCH width widens before the rolling sd does and narrows faster after a shock."
+    mechanism: "Bands that adapt to volatility clustering avoid entering into a regime shift and re-enter sooner once it ends."
+    test: "One-sided Wilcoxon signed-rank on the per-pair median differences (G - R), anchors pooled."
+    success: "Median difference > 0 with one-sided p < 0.05."
+    prior: 0.3
+    family: SPRGB
+    status: proposed
+  H-SG-2:
+    title: "The conditional (EWMA) anchor beats the unconditional (expanding mean) anchor"
+    statement: "At MT, over the qualifying pairs, the per-pair median K-fold OOS Sharpe of C exceeds U (same width), both widths."
+    rationale: "Spread means drift with fundamentals (export capacity, Cushing, token premia); an expanding mean anchors to a stale level."
+    mechanism: "Slow fundamental shifts move the equilibrium; reversion is to the local, not the historical, mean."
+    test: "One-sided Wilcoxon signed-rank on per-pair median differences (C - U)."
+    success: "Median difference > 0 with one-sided p < 0.05."
+    prior: 0.45
+    family: SPRGB
+    status: proposed
+  H-SG-3:
+    title: "Cash WTI-Brent (roll-adjusted) is profitable at futures-like cost in both segments; the Bybit BZ/CL perps are not"
+    statement: "For construction (c) the best-anchor GARCH band (cell chosen in training) at MT has median K-fold OOS Sharpe > 0 with >= 2/3 folds positive in llm_in_sample and positive net P&L in clean_holdout; Bybit BZ_CL at MT has median OOS Sharpe <= 0."
+    rationale: "H-PAIRS-5 found cash Brent-WTI levels revert over 20 days in-sample; the perps carry a one-month calendar mismatch and heavy funding."
+    mechanism: "Export arbitrage (US Gulf capacity, freight) bounds the spread over weeks; the band trader warehouses the dislocation."
+    test: "Fold counts and holdout P&L; econ_gate.strategy_gate on the llm_in_sample K-fold daily stream (periods 252, n_trials 36)."
+    success: "All three conditions hold."
+    prior: 0.25
+    family: SPRGB
+    status: proposed
+  H-SG-4:
+    title: "The level of the WTI-Brent log spread is stationary under the same-delivery-month construction"
+    statement: "For construction (d) (monthly same-month log spread), ADF rejects (p < 0.05) and KPSS does not reject in llm_in_sample, and the OU half-life 95 % CI is bounded; the raw-front daily series is reported alongside."
+    rationale: "The user's view: WTI / Brent is stationary. Theory: the spread is bounded by transport arbitrage only when exports are open (2016 on)."
+    mechanism: "Export and pipeline arbitrage pull the spread back to the cost of moving a barrel; quality and freight shocks are transient."
+    test: "Battery on (d) full llm_in_sample and post-2016; Zivot-Andrews for one break."
+    success: "ADF / KPSS verdict stationary and a bounded half-life CI on the full llm_in_sample; otherwise contradicts (post-2016 result reported)."
+    prior: 0.4
+    family: SPRGB
+    status: proposed

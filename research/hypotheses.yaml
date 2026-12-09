@@ -10163,3 +10163,138 @@ hypotheses:
     prior: 0.15
     family: SPREADS2
     status: proposed
+
+  # ---- VVX (2026-12-09): VVIX / VIX as an S&P 500 signal (user: "revisitar a ideia de usar o VVIX/VIX como um sinal para o S&P500") ----
+  # Registered before any VVX number was computed. Earlier related work: H-MAC1/2 (curve regimes for BTC, VIXCLS only as an input);
+  # no earlier VVIX hypothesis exists. Code: src/ai_trader/research/vvx/. Data: yfinance daily ^VIX, ^VVIX, ^VIX3M, ^GSPC, ES=F
+  # from 2007-01 (VVIX starts 2007). Never SPY / SPYUSDT. The only S&P vehicle on Bybit is SPXLUSDT (3x daily-reset ETF perp).
+  #   timing     signal from the closes of day t (VIX / VVIX settle 16:15 ET, after the 16:00 cash close); it acts on the S&P
+  #              return from close t+1 to close t+1+h (one full day skipped: conservative, no same-close execution).
+  #   features   ratio = log(VVIX / VIX); z = (ratio - trailing 252-day mean) / trailing 252-day sd (window ends at t).
+  #              Benchmarks: log VIX (level) and log(VIX / VIX3M) (term structure, > 0 = backwardation).
+  #   targets    y_h = sum of ^GSPC log returns over (t+1, t+1+h] divided by sigma_t sqrt(h), sigma_t = trailing 20-day sd of
+  #              daily log returns (vol-standardised); h in {5, 20}; 20 is primary.
+  #   inference  econ_gate.predictive_gate (HH / NW for the h-1 overlap, stationary bootstrap, circular-shift and sign placebos,
+  #              breaks, stability by quarter); segments llm_in_sample (< 2026-07-01) and clean_holdout (>= 2026-07-01).
+  #              Holm across H-VVX-1..4 in llm_in_sample.
+  H-VVX-1:
+    title: "High VVIX/VIX (vol-of-vol rich relative to vol) predicts lower vol-scaled S&P returns over the next 20 days"
+    statement: "The slope of y_20 on z (ratio z-score) is < 0 in llm_in_sample, with and without the controls log VIX and log(VIX/VIX3M)."
+    rationale: "VVIX rich vs VIX means option buyers pay up for convexity on vol while spot vol is still low: hedging demand ahead of a vol event."
+    mechanism: "Dealers short vol-of-vol hedge by buying VIX calls / selling S&P; when the event arrives spot vol re-prices and equities fall."
+    test: "predictive_gate, h 20 (overlap 19), expected sign -1; secondary h 5; controls run as a second card."
+    success: "Gate verdict pass (p < 0.05 one-sided, bootstrap excludes 0, placebos pass) in llm_in_sample without controls AND slope < 0 with controls; clean_holdout same sign."
+    prior: 0.2
+    family: VVX
+    status: proposed
+  H-VVX-2:
+    title: "Low VVIX/VIX at an elevated VIX (complacent vol-of-vol in stress) predicts a positive 20-day S&P return (capitulation)"
+    statement: "On days with VIX above its trailing 252-day 80th percentile AND z < -1, mean y_20 > 0 and larger than on other elevated-VIX days."
+    rationale: "In a sell-off VVIX lagging VIX means the market stopped paying for more convexity: the panic is priced, not growing."
+    mechanism: "Vol sellers return once vol-of-vol peaks; the variance risk premium is harvested as spot vol mean-reverts."
+    test: "predictive_gate with the indicator as the feature, sample restricted to elevated-VIX days, h 20, expected sign +1."
+    success: "Gate verdict pass in llm_in_sample; clean_holdout same sign if any events."
+    prior: 0.25
+    family: VVX
+    status: proposed
+  H-VVX-3:
+    title: "VVIX/VIX predicts next-day S&P realised variance beyond HAR and VIX"
+    statement: "In log RV(t+1) = a + HAR(log RV_d, log RV_w, log RV_m) + c log VIX^2 + b ratio, b != 0 (two-sided) with HAC inference; RV = Parkinson range variance of ^GSPC."
+    rationale: "Vol of vol is the market's price of variance uncertainty; it may carry information about the next day's variance that VIX alone does not."
+    mechanism: "Option dealers' gamma and vega hedging flows respond to VVIX; their hedging amplifies or dampens next-day ranges."
+    test: "predictive_gate, target_kind vol, h 1, controls HAR + log VIX^2, expected sign 0; out-of-sample R^2 gain (expanding, refit yearly) reported."
+    success: "Gate verdict pass in llm_in_sample and OOS R^2 gain > 0; clean_holdout gain > 0."
+    prior: 0.3
+    family: VVX
+    status: proposed
+  H-VVX-4:
+    title: "A long/flat S&P rule that goes flat when VVIX/VIX is rich beats buy-and-hold on Sharpe and max drawdown after costs"
+    statement: "Rule: hold ^GSPC from close t+1 when z(t) <= 1, flat when z(t) > 1 (no other parameter); 1 bp per switch (ES-like). Sharpe(rule) > Sharpe(buy-and-hold) and MaxDD(rule) < MaxDD(B&H)."
+    rationale: "If H-VVX-1 holds, sitting out the rich-ratio days removes the worst returns at a small cost in exposure."
+    mechanism: "As H-VVX-1."
+    test: "Daily log returns, Sharpe sqrt(252); stationary block bootstrap (mean block 20) of the Sharpe difference; benchmarks flat-when-VIX-z>1 and flat-when-VIX>VIX3M reported, not tested."
+    success: "Sharpe difference > 0 with one-sided bootstrap p < 0.05 and lower MaxDD in llm_in_sample; same signs in clean_holdout."
+    prior: 0.15
+    family: VVX
+    status: proposed
+
+  # ---- SPRGB (2026-12-09): spread stationarity, then GARCH-scaled Bollinger bands (user: "os spreads como WTI/Brent sao
+  # estacionarios, teste a estacionaridade das diff do log ... GARCH ... Bollinger band ancorada a media passada, condicional e
+  # nao condicional"). Registered before any SPRGB number was computed. Code: src/ai_trader/research/sprgb/.
+  #   series     level s(t) = log P_A - log P_B and its change ds(t). Pairs: the 17 SPREADS2 pairs (Bybit, hourly closes from the
+  #              stored 5 m klines; SPREADS2 deviation d for cal / letf kinds); WTI-Brent as (a) Bybit BZUSDT / CLUSDT,
+  #              (b) yfinance BZ=F / CL=F raw front (daily), (c) roll-adjusted front (each leg's return on its roll day, the
+  #              first day a new delivery month is front by the exchange expiry rules, is set to 0, then cumulated),
+  #              (d) same-delivery-month (only days where both fronts are the same month; last such day per month), plus
+  #              the dollar spread BZ - CL on (b) and (d). SPCX_TSLA is the control.
+  #   battery    ADF + KPSS (econ_gate.adf_kpss), Phillips-Perron, variance ratio (Lo-MacKinlay, robust z), Zivot-Andrews,
+  #              OU half-life from ds = a + b s(-1) with a HAC 95 % CI; by segment (llm_in_sample < 2026-07-01,
+  #              clean_holdout) and on rolling windows (2 y daily, 30 d hourly).
+  #   bands      anchor m: U = expanding past mean of s; C = EWMA of s (half-life 20 days daily, 1 or 3 days hourly as the
+  #              SPREADS2 family). Width: G = AR(1)-GARCH(1,1) Student-t on s, refit point in time on an expanding window
+  #              (every 63 days daily, every 250 bars hourly), half-width = k sigma(t+1|t) / sqrt(1 - phi^2), phi capped at
+  #              0.995; R = rolling sd of s (20 days daily, 120 bars hourly), lagged. Enter at |s - m| > half-width (k units),
+  #              exit when s - m crosses 0 or at the time stop; 1 bar between signal and fill. Grid k {1.5, 2, 2.5} x time
+  #              stop {5, 10, 20} days (daily) or family stops (hourly). 4 variants (U/C x G/R) x 9 cells.
+  #   harness    SPREADS2: blocked K = 6 folds and CPCV (2 of 6) on llm_in_sample history when >= 120 days exist (clean_holdout
+  #              read once with the cell chosen on all of llm_in_sample), else exploratory folds on all history; cell chosen by
+  #              training Sharpe; PBO from CPCV; five cost levels TT / MT / MM / VIP / REB (SPREADS2 leg costs for Bybit;
+  #              futures-like for the cash WTI-Brent: 1.5 / 1.25 / 1.0 / 0.5 / 0.0 bp per leg per fill); Bybit funding charged.
+  #              P&L in bp of leg-A notional with simple returns from exp() of the log legs; dollar figures per $10k leg.
+  H-SG-1:
+    title: "GARCH-scaled bands beat rolling-sd Bollinger bands on median out-of-sample Sharpe"
+    statement: "At MT, over the pairs whose level is stationary or has a bounded half-life CI, the per-pair median K-fold OOS Sharpe of G exceeds that of R (same anchor), for both anchors."
+    rationale: "Spread variance clusters; a GARCH width widens before the rolling sd does and narrows faster after a shock."
+    mechanism: "Bands that adapt to volatility clustering avoid entering into a regime shift and re-enter sooner once it ends."
+    test: "One-sided Wilcoxon signed-rank on the per-pair median differences (G - R), anchors pooled."
+    success: "Median difference > 0 with one-sided p < 0.05."
+    prior: 0.3
+    family: SPRGB
+    status: proposed
+  H-SG-2:
+    title: "The conditional (EWMA) anchor beats the unconditional (expanding mean) anchor"
+    statement: "At MT, over the qualifying pairs, the per-pair median K-fold OOS Sharpe of C exceeds U (same width), both widths."
+    rationale: "Spread means drift with fundamentals (export capacity, Cushing, token premia); an expanding mean anchors to a stale level."
+    mechanism: "Slow fundamental shifts move the equilibrium; reversion is to the local, not the historical, mean."
+    test: "One-sided Wilcoxon signed-rank on per-pair median differences (C - U)."
+    success: "Median difference > 0 with one-sided p < 0.05."
+    prior: 0.45
+    family: SPRGB
+    status: proposed
+  H-SG-3:
+    title: "Cash WTI-Brent (roll-adjusted) is profitable at futures-like cost in both segments; the Bybit BZ/CL perps are not"
+    statement: "For construction (c) the best-anchor GARCH band (cell chosen in training) at MT has median K-fold OOS Sharpe > 0 with >= 2/3 folds positive in llm_in_sample and positive net P&L in clean_holdout; Bybit BZ_CL at MT has median OOS Sharpe <= 0."
+    rationale: "H-PAIRS-5 found cash Brent-WTI levels revert over 20 days in-sample; the perps carry a one-month calendar mismatch and heavy funding."
+    mechanism: "Export arbitrage (US Gulf capacity, freight) bounds the spread over weeks; the band trader warehouses the dislocation."
+    test: "Fold counts and holdout P&L; econ_gate.strategy_gate on the llm_in_sample K-fold daily stream (periods 252, n_trials 36)."
+    success: "All three conditions hold."
+    prior: 0.25
+    family: SPRGB
+    status: proposed
+  H-SG-4:
+    title: "The level of the WTI-Brent log spread is stationary under the same-delivery-month construction"
+    statement: "For construction (d) (monthly same-month log spread), ADF rejects (p < 0.05) and KPSS does not reject in llm_in_sample, and the OU half-life 95 % CI is bounded; the raw-front daily series is reported alongside."
+    rationale: "The user's view: WTI / Brent is stationary. Theory: the spread is bounded by transport arbitrage only when exports are open (2016 on)."
+    mechanism: "Export and pipeline arbitrage pull the spread back to the cost of moving a barrel; quality and freight shocks are transient."
+    test: "Battery on (d) full llm_in_sample and post-2016; Zivot-Andrews for one break."
+    success: "ADF / KPSS verdict stationary and a bounded half-life CI on the full llm_in_sample; otherwise contradicts (post-2016 result reported)."
+    prior: 0.4
+    family: SPRGB
+    status: proposed
+
+  # ---- SPRGB forward shadow (2026-12-09, registered after the SPRGB study and before any forward data) ----
+  # The only SPRGB variants that passed at MT (median K-fold OOS Sharpe > 0, >= 2/3 folds positive, PBO <= 0.1) on pairs whose
+  # level is stationary: SOXL_SOXX with the EWMA anchor and GARCH width (CG), IBIT_BTC with the expanding-mean anchor and
+  # rolling-sd width (UR). Both histories are post-cutoff (exploratory folds only) and the SPCX_TSLA control also "passed",
+  # so the prior is low. Cell (k, time stop) frozen on all history to 2026-12-10 00:00 UTC; signals recomputed point in time
+  # each day from the stored PAIRS 5 m klines (no fetches, no orders). Code: src/ai_trader/research/sprgb/forward.py.
+  H-SG-5:
+    title: "Forward: the two SPRGB band books (SOXL_SOXX CG, IBIT_BTC UR) earn a positive pooled net P&L at MT"
+    statement: "From 2026-12-10, the equal-weight pooled daily net P&L (bp of leg-A notional, MT cost) has mean > 0."
+    rationale: "Both passed the exploratory K-fold harness at MT with PBO <= 0.07; forward data is the only clean test."
+    mechanism: "Leveraged-ETF daily-reset arithmetic (SOXL vs SOXX) and NAV creation (IBIT vs BTC) pull the deviation back; the band trader warehouses the gap until APs and rebalancing close it."
+    test: "sprgb.forward run daily: pooled daily net at MT, NW t (lag 2), one-sided; per-pair and TT / MM rows are X- monitoring rows."
+    success: "Mean > 0 with one-sided p < 0.05 after 20 days."
+    prior: 0.15
+    family: SPRGB
+    status: proposed

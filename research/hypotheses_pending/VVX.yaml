@@ -1,0 +1,54 @@
+
+  # ---- VVX (2026-12-09): VVIX / VIX as an S&P 500 signal (user: "revisitar a ideia de usar o VVIX/VIX como um sinal para o S&P500") ----
+  # Registered before any VVX number was computed. Earlier related work: H-MAC1/2 (curve regimes for BTC, VIXCLS only as an input);
+  # no earlier VVIX hypothesis exists. Code: src/ai_trader/research/vvx/. Data: yfinance daily ^VIX, ^VVIX, ^VIX3M, ^GSPC, ES=F
+  # from 2007-01 (VVIX starts 2007). Never SPY / SPYUSDT. The only S&P vehicle on Bybit is SPXLUSDT (3x daily-reset ETF perp).
+  #   timing     signal from the closes of day t (VIX / VVIX settle 16:15 ET, after the 16:00 cash close); it acts on the S&P
+  #              return from close t+1 to close t+1+h (one full day skipped: conservative, no same-close execution).
+  #   features   ratio = log(VVIX / VIX); z = (ratio - trailing 252-day mean) / trailing 252-day sd (window ends at t).
+  #              Benchmarks: log VIX (level) and log(VIX / VIX3M) (term structure, > 0 = backwardation).
+  #   targets    y_h = sum of ^GSPC log returns over (t+1, t+1+h] divided by sigma_t sqrt(h), sigma_t = trailing 20-day sd of
+  #              daily log returns (vol-standardised); h in {5, 20}; 20 is primary.
+  #   inference  econ_gate.predictive_gate (HH / NW for the h-1 overlap, stationary bootstrap, circular-shift and sign placebos,
+  #              breaks, stability by quarter); segments llm_in_sample (< 2026-07-01) and clean_holdout (>= 2026-07-01).
+  #              Holm across H-VVX-1..4 in llm_in_sample.
+  H-VVX-1:
+    title: "High VVIX/VIX (vol-of-vol rich relative to vol) predicts lower vol-scaled S&P returns over the next 20 days"
+    statement: "The slope of y_20 on z (ratio z-score) is < 0 in llm_in_sample, with and without the controls log VIX and log(VIX/VIX3M)."
+    rationale: "VVIX rich vs VIX means option buyers pay up for convexity on vol while spot vol is still low: hedging demand ahead of a vol event."
+    mechanism: "Dealers short vol-of-vol hedge by buying VIX calls / selling S&P; when the event arrives spot vol re-prices and equities fall."
+    test: "predictive_gate, h 20 (overlap 19), expected sign -1; secondary h 5; controls run as a second card."
+    success: "Gate verdict pass (p < 0.05 one-sided, bootstrap excludes 0, placebos pass) in llm_in_sample without controls AND slope < 0 with controls; clean_holdout same sign."
+    prior: 0.2
+    family: VVX
+    status: proposed
+  H-VVX-2:
+    title: "Low VVIX/VIX at an elevated VIX (complacent vol-of-vol in stress) predicts a positive 20-day S&P return (capitulation)"
+    statement: "On days with VIX above its trailing 252-day 80th percentile AND z < -1, mean y_20 > 0 and larger than on other elevated-VIX days."
+    rationale: "In a sell-off VVIX lagging VIX means the market stopped paying for more convexity: the panic is priced, not growing."
+    mechanism: "Vol sellers return once vol-of-vol peaks; the variance risk premium is harvested as spot vol mean-reverts."
+    test: "predictive_gate with the indicator as the feature, sample restricted to elevated-VIX days, h 20, expected sign +1."
+    success: "Gate verdict pass in llm_in_sample; clean_holdout same sign if any events."
+    prior: 0.25
+    family: VVX
+    status: proposed
+  H-VVX-3:
+    title: "VVIX/VIX predicts next-day S&P realised variance beyond HAR and VIX"
+    statement: "In log RV(t+1) = a + HAR(log RV_d, log RV_w, log RV_m) + c log VIX^2 + b ratio, b != 0 (two-sided) with HAC inference; RV = Parkinson range variance of ^GSPC."
+    rationale: "Vol of vol is the market's price of variance uncertainty; it may carry information about the next day's variance that VIX alone does not."
+    mechanism: "Option dealers' gamma and vega hedging flows respond to VVIX; their hedging amplifies or dampens next-day ranges."
+    test: "predictive_gate, target_kind vol, h 1, controls HAR + log VIX^2, expected sign 0; out-of-sample R^2 gain (expanding, refit yearly) reported."
+    success: "Gate verdict pass in llm_in_sample and OOS R^2 gain > 0; clean_holdout gain > 0."
+    prior: 0.3
+    family: VVX
+    status: proposed
+  H-VVX-4:
+    title: "A long/flat S&P rule that goes flat when VVIX/VIX is rich beats buy-and-hold on Sharpe and max drawdown after costs"
+    statement: "Rule: hold ^GSPC from close t+1 when z(t) <= 1, flat when z(t) > 1 (no other parameter); 1 bp per switch (ES-like). Sharpe(rule) > Sharpe(buy-and-hold) and MaxDD(rule) < MaxDD(B&H)."
+    rationale: "If H-VVX-1 holds, sitting out the rich-ratio days removes the worst returns at a small cost in exposure."
+    mechanism: "As H-VVX-1."
+    test: "Daily log returns, Sharpe sqrt(252); stationary block bootstrap (mean block 20) of the Sharpe difference; benchmarks flat-when-VIX-z>1 and flat-when-VIX>VIX3M reported, not tested."
+    success: "Sharpe difference > 0 with one-sided bootstrap p < 0.05 and lower MaxDD in llm_in_sample; same signs in clean_holdout."
+    prior: 0.15
+    family: VVX
+    status: proposed
