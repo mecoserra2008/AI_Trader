@@ -156,6 +156,45 @@ pub struct MmCfg {
     /// target are switched off for that tick, so the quoter stops leaning into a falling (rising) market.
     #[serde(default)]
     pub trend_guard_sigma: f64,
+    /// Weekly UTC windows in which no symbol adds inventory (reducing quotes keep working), e.g. "Fri 21:55-Sun 23:05"
+    /// (an underlying venue closed, so the perp's index is stale) or "Wed 15:20-Wed 15:50" (a scheduled release).
+    /// Validated at start; an unparsable window refuses the run.
+    #[serde(default)]
+    pub pause_windows_utc: Vec<String>,
+}
+
+const WEEK_MIN: u32 = 7 * 24 * 60;
+
+/// "Wed 15:20" -> minutes since Monday 00:00 UTC.
+fn week_minute(s: &str) -> anyhow::Result<u32> {
+    let (d, hm) = s.trim().split_once(' ').with_context(|| format!("pause window point {s:?}: expected 'Day HH:MM'"))?;
+    let day = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].iter().position(|x| d.trim().to_lowercase().starts_with(x)).with_context(|| format!("pause window day {d:?}"))? as u32;
+    let (h, m) = hm.trim().split_once(':').with_context(|| format!("pause window time {hm:?}"))?;
+    let (h, m): (u32, u32) = (h.parse()?, m.parse()?);
+    anyhow::ensure!(h < 24 && m < 60, "pause window time {hm:?} out of range");
+    Ok(day * 1440 + h * 60 + m)
+}
+
+/// "Fri 21:55-Sun 23:05" -> (start, end) in minutes since Monday 00:00 UTC; the window may wrap past Sunday.
+pub fn parse_pause_window(s: &str) -> anyhow::Result<(u32, u32)> {
+    let (a, b) = s.split_once('-').with_context(|| format!("pause window {s:?}: expected 'Day HH:MM-Day HH:MM'"))?;
+    let (a, b) = (week_minute(a)?, week_minute(b)?);
+    anyhow::ensure!(a != b, "pause window {s:?} is empty");
+    Ok((a, b))
+}
+
+/// True when `now_ms` falls inside any of the weekly UTC windows (start inclusive, end exclusive). Bad windows are
+/// ignored here; `run` refuses to start with one.
+pub fn in_pause_window(windows: &[String], now_ms: i64) -> bool {
+    // 1970-01-01 was a Thursday: shift so that minute 0 is a Monday 00:00 UTC.
+    let wm = ((now_ms.div_euclid(60_000) + 3 * 1440) as u64 % WEEK_MIN as u64) as u32;
+    windows.iter().filter_map(|w| parse_pause_window(w).ok()).any(|(a, b)| if a < b { wm >= a && wm < b } else { wm >= a || wm < b })
+}
+
+/// Hard price stop of a symbol's view (`Bias::stop_above` / `stop_below`): when the mid reaches it, the symbol is
+/// cancelled, flattened and no longer quoted (as the per-symbol loss stop).
+pub fn price_stop_hit(cfg: &MmCfg, sym: &str, mid: f64) -> bool {
+    cfg.bias.get(sym).is_some_and(|b| mid > 0.0 && (b.stop_above.is_some_and(|h| mid >= h) || b.stop_below.is_some_and(|l| mid <= l)))
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -177,6 +216,20 @@ pub struct Bias {
     /// proportion to the shortfall; take-profit only sells the excess above it. 0 / absent = steer to flat.
     #[serde(default)]
     pub target_usd: Option<f64>,
+    /// Net short only (OILMM, user 2026-12-10): the position is never above zero. The bid exists only while short, is
+    /// always reduce-only and never larger than the short; there is no bid while flat (the one-lot-from-flat exception
+    /// does not apply to buying). With a negative `target_usd` the core short is kept: inside the target the bid covers one
+    /// lot and take-profit at the touch only buys back the excess beyond the target (mirror of the long-target rule).
+    #[serde(default)]
+    pub short_only: bool,
+    /// Hard price stop: at or beyond these mids the symbol is cancelled, flattened and no longer quoted.
+    #[serde(default)]
+    pub stop_above: Option<f64>,
+    #[serde(default)]
+    pub stop_below: Option<f64>,
+    /// Take-profit stage (scripts/oilmm_stage.py): add no inventory on this symbol; reducing quotes keep working.
+    #[serde(default)]
+    pub no_add: bool,
     #[serde(default)]
     pub note: String,
 }
@@ -368,6 +421,8 @@ pub struct Inputs {
     pub target_usd: f64,
     /// Pivot-level tilt in [-1, 1] (+ = nearer support than resistance), from `level_tilt`.
     pub level_tilt: f64,
+    /// Net short only (Bias::short_only): bids only ever reduce a short.
+    pub short_only: bool,
 }
 
 /// Trend guard: true when the recent move `ret` (log return over `window_s`) runs against the view by more than `k`
@@ -397,7 +452,8 @@ pub fn target_quotes(cfg: &MmCfg, rule: &InstrumentRules, x: &Inputs, lv: &Level
     let inv_usd = x.inv_qty * mid;
     let cap_s = if x.cap_short_usd > 0.0 { x.cap_short_usd } else { cfg.max_short_usd };
     let cap_l = if x.cap_long_usd > 0.0 { x.cap_long_usd } else { cfg.max_long_usd };
-    let inv_frac = if inv_usd < 0.0 { inv_usd / cap_s } else { inv_usd / cap_l }.clamp(-1.0, 1.0);
+    // (a zero cap, e.g. max_long_usd 0 on a net-short-only run, must not turn a flat book into 0 / 0)
+    let inv_frac = if inv_usd < 0.0 { inv_usd / cap_s.max(1e-9) } else { inv_usd / cap_l.max(1e-9) }.clamp(-1.0, 1.0);
     // Skew on the distance from the inventory target: -1 at the short cap, 0 at the target, +1 at the long cap.
     let target = x.target_usd.clamp(-cap_s, cap_l);
     let dev = inv_usd - target;
@@ -411,7 +467,10 @@ pub fn target_quotes(cfg: &MmCfg, rule: &InstrumentRules, x: &Inputs, lv: &Level
         snap_beyond(r * (1.0 + cfg.ask_offset_sigma * sig * widen), r * (1.0 - cfg.bid_offset_sigma * sig * widen), mid, sig, lv, cfg.level_snap_sigma, cfg.level_buffer_sigma);
     // Clear inventory passively at the touch when it is in profit, or during the wind-down.
     let tp = cfg.take_profit_sigma * sig;
-    if x.inv_qty < 0.0 && (x.exit_only || (x.avg_entry > 0.0 && mid <= x.avg_entry * (1.0 - tp))) {
+    // Net-short-only with a short target: the core short is the position we want, so take-profit at the touch only
+    // buys back the excess beyond the target (mirror of the long-target rule below).
+    let core_short = x.short_only && target < 0.0 && inv_usd >= target;
+    if x.inv_qty < 0.0 && (x.exit_only || (!core_short && x.avg_entry > 0.0 && mid <= x.avg_entry * (1.0 - tp))) {
         bid = bid.max(x.bid1);
     }
     // A long below its target is the position we want: no take-profit at the touch until it exceeds the target.
@@ -478,7 +537,20 @@ pub fn target_quotes(cfg: &MmCfg, rule: &InstrumentRules, x: &Inputs, lv: &Level
         None
     };
     let bid = if x.inv_qty < 0.0 && !flat {
-        Some(Quote { price: bid_px, qty: reduce_qty(x.inv_qty), reduce_only: true })
+        // Covering a short. Net-short-only with a short target: beyond the target the excess scales up; inside it, one lot.
+        let q = if !x.short_only || x.exit_only || target >= 0.0 {
+            reduce_qty(x.inv_qty)
+        } else if inv_usd < target {
+            reduce_qty(x.inv_qty).min(round_to_step((target - inv_usd) / mid, rule.qty_step, Round::Up).max(lot))
+        } else {
+            lot
+        };
+        // never more than the short itself (reduce-only on the venue too)
+        let q = round_to_step(q.min(x.inv_qty.abs()), rule.qty_step, Round::Down);
+        Some(Quote { price: bid_px, qty: q, reduce_only: true })
+    } else if x.short_only {
+        // net short only: no bid while flat or long (a buy here could only open or add to a long)
+        None
     } else if !pause_adding && adds_ok(inv_usd + lot * mid) {
         Some(Quote { price: bid_px, qty: add_qty(score_bid, false), reduce_only: false })
     } else {
@@ -711,7 +783,7 @@ pub fn symbol_inputs(cfg: &MmCfg, sym: &str, e: &SymState, bid1: f64, ask1: f64,
         flow: e.flow,
         tox: e.tox,
         exit_only,
-        paused,
+        paused: paused || cfg.bias.get(sym).is_some_and(|b| b.no_add),
         bias_sigma: if guard { 0.0 } else { cfg.bias.get(sym).map(|b| b.active_sigma(mid)).unwrap_or(0.0) + anchor_sigma(cfg, e, mid) },
         cap_short_usd: cfg.bias.get(sym).and_then(|b| b.max_short_usd).unwrap_or(0.0),
         cap_long_usd: cfg.bias.get(sym).and_then(|b| b.max_long_usd).unwrap_or(0.0),
@@ -719,6 +791,7 @@ pub fn symbol_inputs(cfg: &MmCfg, sym: &str, e: &SymState, bid1: f64, ask1: f64,
         net_others_usd: others.net_usd,
         pend_sell_others_usd: others.pend_sell_usd,
         pend_buy_others_usd: others.pend_buy_usd,
+        short_only: cfg.bias.get(sym).is_some_and(|b| b.short_only),
     }
 }
 
@@ -997,6 +1070,9 @@ pub async fn run(ctx: &Ctx, until: &str, config: Option<&str>, skip_busy: bool, 
     if !dry_run {
         ctx.s.ensure_execution_allowed()?;
     }
+    for w in &cfg.pause_windows_utc {
+        parse_pause_window(w)?;
+    }
     let mut symbols: Vec<String> = cfg.symbols.iter().map(|s| s.trim().to_uppercase()).collect();
     let venue = Venue::new(ctx)?;
     let t = venue.trading();
@@ -1270,6 +1346,17 @@ pub async fn run(ctx: &Ctx, until: &str, config: Option<&str>, skip_busy: bool, 
                     println!("{s}: symbol loss stop at {:+.3} USD; flattened", ledger.pnl_of(s, mid));
                     continue;
                 }
+                // hard price stop of the symbol's view (Bias::stop_above / stop_below): cancel + flatten, then leave it alone
+                if !st[s].stopped && price_stop_hit(&cfg, s, mid) {
+                    st.get_mut(s).expect("state").stopped = true;
+                    if let Some(b) = broker.as_mut() {
+                        let _ = t.cancel_all(s).await;
+                        let _ = b.close(s).await;
+                    }
+                    journal.write("position_update", json!({"source": "atx mm", "symbol": s, "action": "price_stop", "mid": mid, "pnl": ledger.pnl_of(s, mid)}))?;
+                    println!("{s}: price stop at mid {mid}; flattened");
+                    continue;
+                }
                 if st[s].stopped {
                     continue;
                 }
@@ -1306,7 +1393,8 @@ pub async fn run(ctx: &Ctx, until: &str, config: Option<&str>, skip_busy: bool, 
                     pend_sell_usd: pend_sell_all - pend.get(s).map(|v| v.0).unwrap_or(0.0),
                     pend_buy_usd: pend_buy_all - pend.get(s).map(|v| v.1).unwrap_or(0.0),
                 };
-                let x = symbol_inputs(&cfg, s, &e, bid1, ask1, inv[s], others, exit_only, now_ms() < e.paused_until_ms || stale || ctl.paused(s), guard);
+                let windowed = in_pause_window(&cfg.pause_windows_utc, now_ms());
+                let x = symbol_inputs(&cfg, s, &e, bid1, ask1, inv[s], others, exit_only, now_ms() < e.paused_until_ms || stale || ctl.paused(s) || windowed, guard);
                 let (bid, ask) = target_quotes(&cfg, rule, &x, &e.levels);
                 // running totals: later symbols in this tick see the adding quotes just decided here
                 {
@@ -2014,5 +2102,155 @@ mod tests {
             assert!(!s.on_print(i, 100 + i, 10.0, false));
             assert!(!z.on_print(i, 100 + i, 10.0, false));
         }
+    }
+    fn oil_cfg() -> MmCfg {
+        serde_yaml::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/mm_oil_short.yaml")).unwrap()).unwrap()
+    }
+
+    fn cl_rule() -> InstrumentRules {
+        InstrumentRules { symbol: "CLUSDT".into(), tick_size: 0.01, qty_step: 0.01, min_qty: 0.01, max_qty: 1e6, max_mkt_qty: 1e5, min_notional: 5.0, max_leverage: 50.0 }
+    }
+
+    fn cl_inputs(c: &MmCfg, inv: f64, avg: f64, bid1: f64, ask1: f64) -> Inputs {
+        let e = SymState { sigma: 0.004, micro: 0.0003, ..Default::default() };
+        symbol_inputs(c, "CLUSDT", &e, bid1, ask1, (inv, avg), Others::default(), false, false, false)
+    }
+
+    #[test]
+    fn oil_short_config_parses_and_is_net_short_only() {
+        let c = oil_cfg();
+        assert_eq!(c.symbols, vec!["CLUSDT".to_string(), "BZUSDT".to_string()]);
+        let mut caps = 0.0;
+        for s in &c.symbols {
+            let b = &c.bias[s];
+            assert!(b.short_only && b.max_long_usd == Some(0.0) && b.target_usd.unwrap() < 0.0, "{s}: net short only with a core short");
+            assert!(b.stop_above.is_some() && b.off_below.is_some(), "{s}: hard stop and bias-off level");
+            caps += b.max_short_usd.unwrap();
+        }
+        // total exposure always < 400 USD: both caps plus one 2-lot add (~12 USD) each stay inside the gross cap
+        assert!(caps <= c.max_gross_usd && c.max_gross_usd < 400.0 && c.max_net_usd < 400.0);
+        assert!(c.max_long_usd == 0.0 && c.symbol_loss_limit_usd > 0.0 && c.loss_limit_usd <= 10.0);
+        assert!(c.micro_floor_bps >= 4.0 && c.reduce_min_edge_bps >= 4.0, "cost-aware floors");
+        for w in &c.pause_windows_utc {
+            parse_pause_window(w).unwrap();
+        }
+        assert!(!c.symbols.iter().any(|s| s == "SPYUSDT"));
+    }
+
+    #[test]
+    fn short_only_never_bids_while_flat_or_long() {
+        let c = oil_cfg();
+        let r = cl_rule();
+        // flat: an ask that opens a short, no bid at all (the one-lot-from-flat exception does not apply to buying)
+        let (b, a) = target_quotes(&c, &r, &cl_inputs(&c, 0.0, 0.0, 81.99, 82.00), &Levels::default());
+        assert!(b.is_none(), "no bid while flat: {b:?}");
+        assert!(a.is_some_and(|q| !q.reduce_only && q.qty > 0.0));
+        // long (adopted or a venue glitch): no bid; the ask only reduces
+        let (b, a) = target_quotes(&c, &r, &cl_inputs(&c, 0.2, 82.0, 81.99, 82.00), &Levels::default());
+        assert!(b.is_none());
+        assert!(a.is_some_and(|q| q.reduce_only && q.qty <= 0.2 + 1e-12));
+        // paused / exit-only while flat: nothing
+        let mut x = cl_inputs(&c, 0.0, 0.0, 81.99, 82.00);
+        x.paused = true;
+        assert_eq!(target_quotes(&c, &r, &x, &Levels::default()), (None, None));
+        // without short_only the same flat book quotes a buying bid (the flag is what removes it)
+        let mut c2 = c.clone();
+        c2.bias.get_mut("CLUSDT").unwrap().short_only = false;
+        c2.bias.get_mut("CLUSDT").unwrap().max_long_usd = Some(20.0);
+        let (b2, _) = target_quotes(&c2, &r, &cl_inputs(&c2, 0.0, 0.0, 81.99, 82.00), &Levels::default());
+        assert!(b2.is_some_and(|q| !q.reduce_only));
+    }
+
+    #[test]
+    fn short_only_bid_is_reduce_only_and_never_exceeds_the_short() {
+        let c = oil_cfg();
+        let r = cl_rule();
+        for inv in [-0.01, -0.07, -0.13, -0.36, -0.6] {
+            for (b1, a1, avg) in [(81.99, 82.00, 82.5), (80.0, 80.01, 82.5), (83.0, 83.01, 82.0)] {
+                let x = cl_inputs(&c, inv, avg, b1, a1);
+                let (b, _) = target_quotes(&c, &r, &x, &Levels::default());
+                if let Some(q) = b {
+                    assert!(q.reduce_only, "inv {inv}: bid must be reduce-only");
+                    assert!(q.qty <= -inv + 1e-12, "inv {inv}: bid {} larger than the short", q.qty);
+                    assert!(q.price < a1, "never crosses");
+                }
+                let mut w = x.clone();
+                w.exit_only = true;
+                if let (Some(q), _) = target_quotes(&c, &r, &w, &Levels::default()) {
+                    assert!(q.reduce_only && q.qty <= -inv + 1e-12);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_target_keeps_the_core_short_and_rebuilds_it() {
+        let c = oil_cfg();
+        let r = cl_rule();
+        let b0 = &c.bias["CLUSDT"];
+        let (target, cap) = (b0.target_usd.unwrap(), b0.max_short_usd.unwrap());
+        let mid = 81.995;
+        // inside the target and in profit: no take-profit at the touch, one lot covers
+        let core = cl_inputs(&c, 0.5 * target / mid, 83.0, 81.99, 82.00);
+        let (b, _) = target_quotes(&c, &r, &core, &Levels::default());
+        let b = b.unwrap();
+        assert!(b.price < 81.99, "core short is not bought back at the touch: {b:?}");
+        assert!((b.qty - min_lot(&r, b.price.min(mid))).abs() < 1e-9, "one lot inside the target: {b:?}");
+        // beyond the target and in profit: the excess is bought back at the touch
+        let big = cl_inputs(&c, -(cap - 2.0) / mid, 83.0, 81.99, 82.00);
+        let (bb, _) = target_quotes(&c, &r, &big, &Levels::default());
+        let bb = bb.unwrap();
+        assert!((bb.price - 81.99).abs() < 1e-9 && bb.reduce_only && bb.qty <= (cap - 2.0) / mid);
+        // flat vs at the target: flat leans the ask closer (the short is rebuilt quickly) and adds more lots
+        let (_, a_flat) = target_quotes(&c, &r, &cl_inputs(&c, 0.0, 0.0, 81.99, 82.00), &Levels::default());
+        let (_, a_core) = target_quotes(&c, &r, &cl_inputs(&c, target / mid, 82.0, 81.99, 82.00), &Levels::default());
+        assert!(a_flat.unwrap().price <= a_core.unwrap().price && a_flat.unwrap().qty >= a_core.unwrap().qty);
+        // at the cap: no more shorting
+        let (_, a_cap) = target_quotes(&c, &r, &cl_inputs(&c, -cap / mid, 82.0, 81.99, 82.00), &Levels::default());
+        assert!(a_cap.is_none());
+    }
+
+    #[test]
+    fn pause_windows_and_price_stop() {
+        // 2026-12-09 is a Wednesday
+        let wed_1530 = parse_ts("2026-12-09T15:30:00Z").unwrap();
+        let wed_1600 = parse_ts("2026-12-09T15:50:00Z").unwrap();
+        let sat = parse_ts("2026-12-12T12:00:00Z").unwrap();
+        let sun_2310 = parse_ts("2026-12-13T23:10:00Z").unwrap();
+        let fri_2200 = parse_ts("2026-12-11T22:00:00Z").unwrap();
+        let w: Vec<String> = vec!["Fri 21:55-Sun 23:05".into(), "Wed 15:20-Wed 15:50".into()];
+        assert!(in_pause_window(&w, wed_1530));
+        assert!(!in_pause_window(&w, wed_1600), "end is exclusive");
+        assert!(in_pause_window(&w, sat) && in_pause_window(&w, fri_2200));
+        assert!(!in_pause_window(&w, sun_2310));
+        // a window that wraps past Sunday midnight
+        let wrap: Vec<String> = vec!["Sun 22:00-Mon 01:00".into()];
+        assert!(in_pause_window(&wrap, parse_ts("2026-12-14T00:30:00Z").unwrap()));
+        assert!(in_pause_window(&wrap, parse_ts("2026-12-13T22:30:00Z").unwrap()));
+        assert!(!in_pause_window(&wrap, parse_ts("2026-12-14T01:00:00Z").unwrap()));
+        assert!(parse_pause_window("Xyz 10:00-Mon 11:00").is_err() && parse_pause_window("Mon 25:00-Mon 26:00").is_err() && parse_pause_window("Mon 10:00").is_err());
+        let c = oil_cfg();
+        let st = c.bias["CLUSDT"].stop_above.unwrap();
+        assert!(price_stop_hit(&c, "CLUSDT", st) && price_stop_hit(&c, "CLUSDT", st + 5.0));
+        assert!(!price_stop_hit(&c, "CLUSDT", st - 0.01) && !price_stop_hit(&c, "ETHUSDT", 1e5) && !price_stop_hit(&c, "CLUSDT", 0.0));
+    }
+
+    #[test]
+    fn no_add_stage_only_reduces() {
+        let mut c = oil_cfg();
+        c.bias.get_mut("CLUSDT").unwrap().no_add = true;
+        let r = cl_rule();
+        assert_eq!(target_quotes(&c, &r, &cl_inputs(&c, 0.0, 0.0, 81.99, 82.00), &Levels::default()), (None, None), "flat: nothing to do");
+        let (b, a) = target_quotes(&c, &r, &cl_inputs(&c, -0.5, 82.5, 81.99, 82.00), &Levels::default());
+        assert!(a.is_none(), "no new shorts");
+        assert!(b.is_some_and(|q| q.reduce_only && q.qty <= 0.5 + 1e-12), "covering continues");
+    }
+
+    #[test]
+    fn zero_long_cap_does_not_poison_a_flat_book() {
+        let mut c = cfg();
+        c.max_long_usd = 0.0;
+        let (_, a) = target_quotes(&c, &rule(), &inp(0.0, 0.0), &Levels::default());
+        assert!(a.is_some_and(|q| q.price.is_finite() && q.qty > 0.0));
     }
 }

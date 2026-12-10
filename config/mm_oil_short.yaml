@@ -1,0 +1,91 @@
+# NOT ACTIVATED BY THE AGENT. Net-short-only, short-biased market making on CLUSDT + BZUSDT (agent OILMM, 2026-12-10;
+# research/reports/oilmm_2026-12-10.md; H-OILMM-5 / -6). The coordinator launches it on the user's word.
+# User 2026-12-10 ~14:00 UTC: market make CLUSDT and BZUSDT, always net short (bids only reduce shorts), cost-aware quotes,
+# total exposure always < 400 USD notional, spreads = f(volatility, drift), drift bias from past oil declines (~ -15 USD per
+# 40 days: slow, then fast, then decelerating near 77 on CL; BZ ~ -6 USD); around 77 take profits and cut exposure limits.
+# Stages: scripts/oilmm_stage.py rewrites the stage keys below (bias sigma, target_usd, max_short_usd, no_add) for the next
+# restart (restart + --adopt); it never sends orders. Current stage: S1 (CL > 80).
+# Launch (sub-account, as the weekend MM; keys are read by the binary at runtime only):
+#   AI_TRADER_ENVIRONMENT=mainnet AI_TRADER_KEY_PROFILE=SUBACC scripts/mm_run.sh <UNTIL_UTC> --config config/mm_oil_short.yaml --yes
+# Engine keys added for this run (crates/atx/src/mm.rs): bias.<SYM>.short_only (no bid while flat or long; the bid is
+# reduce-only and <= the short), stop_above / stop_below (hard price stop: cancel + flatten that symbol, stop quoting it),
+# no_add (take-profit stage), pause_windows_utc (weekly UTC windows with no adding; reducing quotes keep working).
+# Fees: config/fees.yaml says TradFi maker 0 / taker 2.75 bp (not re-read from the account: a private call); the floors below
+# assume a maker fee of up to 2 bp so they stay cost-aware if the tier differs.
+# Changing any value starts a new track record (log it in the diary). NEVER add SPYUSDT.
+symbols: [CLUSDT, BZUSDT]
+refresh_s: 5
+sigma_lookback_min: 240        # slow sigma window (1m klines)
+sigma_fast_min: 30             # fast sigma window; sigma used = max(slow, fast)
+sigma_floor_bps: 20.0
+
+ask_offset_sigma: 0.60         # quote-sigma units (micro sigma: expected move over 60 s): the shorting side sits closer
+bid_offset_sigma: 1.20         # covers only on a dip (covers were adversely selected in the replay: -0.6 bp at 60 s)
+requote_sigma: 0.50
+min_rest_s: 20
+
+inventory_shift_sigma: 1.00
+take_profit_sigma: 0.60
+max_short_usd: 180.0           # per symbol (bias caps below take precedence)
+max_long_usd: 0.0              # never long (short_only also removes the bid while flat)
+max_gross_usd: 380.0           # both symbols: total exposure < 400 USD (adds are one minimum lot, ~6 USD, at a time)
+reduce_lots_max: 3             # covering side: 1 lot near the target -> 3 lots at the cap
+add_lots_max: 2                # shorting side: up to 2 lots when far below the target (rebuilds the core faster)
+add_inventory_weight: 1.0
+
+flow_window_s: 300
+flow_depth_bps: 25
+flow_shift_sigma: 0.30
+flow_batch: 2
+
+tox_horizon_s: 60
+tox_alpha: 0.30
+tox_widen: 1.0
+tox_pause_sigma: 0.75
+
+shock_pause_sigma: 3.0         # |mid move| between ticks > 3 x sigma scaled to the tick -> no adding for the cooldown
+shock_cooldown_s: 120
+
+level_lookback_h: 48
+level_pivot_bars: 3
+level_snap_sigma: 0.5
+level_buffer_sigma: 0.05
+
+loss_limit_usd: 10.0           # global hard limit (unchanged): fill-ledger P&L incl. funding -> cancel all, flatten all, stop
+symbol_loss_limit_usd: 6.0     # per symbol: cancel + flatten that symbol, stop quoting it
+exit_window_min: 30
+leverage: 10
+order_pause_ms: 80
+
+max_net_usd: 380.0             # signed sum of both symbols
+portfolio_shift_sigma: 0.0     # both legs are meant to be short together
+
+per_symbol_tickers_max: 5
+flow_trades_limit: 200
+max_quote_age_s: 4.0           # a book top older than this adds no inventory that tick
+
+trend_guard_sigma: 1.5         # a rally beyond 1.5 sd over the recent-trade window switches the bias and the target off
+
+micro_interval_s: 15
+micro_lookback: 40
+micro_horizon_s: 60            # spreads = f(volatility): distances scale with the 60 s expected move
+micro_floor_bps: 4.0           # >= 2 x a 2 bp maker fee; ~4 bp 60 s adverse selection on CL (SPREADMM)
+reduce_min_edge_bps: 4.0       # never cover above entry - 4 bp (a maker round trip at 2 bp a side), except wind-down / stops
+
+pause_windows_utc:             # winter (EST / GMT); shift NYMEX / EIA / API windows 1 h earlier from 2027-03-14
+  - "Fri 21:55-Mon 01:05"      # NYMEX weekend close (Fri 22:00 -> Sun 23:00) + ICE Brent until Mon 01:00
+  - "Mon 21:55-Tue 01:05"      # NYMEX daily break 22:00-23:00 + ICE Brent 23:00-01:00: CL / BZ indices lose their futures legs
+  - "Tue 21:20-Wed 01:05"      # + API weekly crude inventories 21:30
+  - "Wed 21:55-Thu 01:05"
+  - "Thu 21:55-Fri 01:05"
+  - "Wed 15:20-Wed 15:50"      # EIA Weekly Petroleum Status Report 15:30
+# Manual pauses (data/mm/control/PAUSE_CLUSDT / PAUSE_BZUSDT / PAUSE): 12-24 early close, 12-25, 01-01, OPEC+ meetings and
+# headlines (the news guard covers CPI / NFP / FOMC and Bybit announcements only). STOP winds the run down.
+
+bias:
+  CLUSDT: {sigma: -0.15, off_below: 77.5, max_short_usd: 180, max_long_usd: 0, target_usd: -80, short_only: true,
+           stop_above: 85.0, no_add: false,
+           note: "stage S1; user 2026-12-10 drift view -15 USD / 40 days toward ~77; bias off below 77.5; hard stop 85.0 (~+4 %)"}
+  BZUSDT: {sigma: -0.15, off_below: 83.5, max_short_usd: 180, max_long_usd: 0, target_usd: -80, short_only: true,
+           stop_above: 92.5, no_add: false,
+           note: "stage S1; BZ ~ CL + 6-7, expected to fall ~6 USD; bias off below 83.5; hard stop 92.5 (~+4 %)"}

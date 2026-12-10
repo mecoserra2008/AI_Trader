@@ -11173,3 +11173,79 @@ hypotheses:
     prior: 0.05
     family: spreadsc
     status: proposed
+
+  # ---------------------------------------------------------------- block OILMM (agent OILMM, 2026-12-10 ~13:10 UTC)
+  # User 2026-12-10 13:00 UTC: WTI CFD (BlackBull USOIL / cTrader "WTI") vs Bybit CLUSDT basis and lead-lag ("arbitrage
+  # historically possible"), and a short-biased, net-short-only market maker on CLUSDT. Registered BEFORE any OILMM statistic.
+  # Known before registration (not evidence): the user's TradingView USOIL - CLUSDT.P reads +0.58, "-3 to +14 in spikes, mostly
+  # 0-1"; SPRFX 12-08 snapshot: CL index = rolling blend of the front two NYMEX months (+ HL / Binance), perp - index -23 bp,
+  # funding negative; SPREADMM: maker fills 0-6 %, 60 s adverse selection -3.9 bp on CL legs; CLUSDT spread one tick (1.2 bp).
+  # Data: cTrader m1 BID bars WTI / USOIL.F / BRENT 2026-11-16..11-28 (the FIX QUOTE env vars are not set and the cTrader app's
+  # MCP is down, so no CFD ticks: labelled deviation from the request); Bybit CLUSDT L1 ticks + trades 11-16..11-27 (xt), ob200 +
+  # trades 12-01..12-09 (quote-saver / public.bybit.com); a forward tick recording from 2026-12-10 ~13:30 UTC of Pyth Lazer-fed
+  # Hermes WTI futures (CLLF7 = Jan-27, CLLG7 = Feb-27, WTI1M constant-maturity; 50 ms channel; CME-derived, the CFD's own
+  # underlying) and Bybit CLUSDT orderbook.1 / publicTrade / tickers (index price) on one local clock; CL=F hourly (yfinance)
+  # and CLUSDT 1h last / index klines since listing (2026-03-24) for the long basis history. All data are after the model's
+  # knowledge cutoff except CLUSDT 03-24..06-30 (before research.knowledge_cutoff), which
+  # is reported as llm_in_sample; the tick and m1 windows are clean_holdout). Costs: TradFi maker 0.0 / taker 2.75 bp
+  # (config/fees.yaml), sensitivity maker 2.0 / taker 5.5 bp. Families: OILMM-A (1-4), OILMM-B (5-6); Holm within family.
+  H-OILMM-1:
+    title: "The WTI CFD - CLUSDT log basis mean-reverts within an hour while both venues are open"
+    statement: "b = ln(CFD mid) - ln(CLUSDT mid) at 1 m (cTrader WTI cash bid + half the median CFD spread; CLUSDT L1 mid at the same minute end), minutes when NYMEX and the CFD are both open, 11-16..11-27: AR(1) half-life < 60 min and ADF rejects a unit root."
+    rationale: "Both prices track the same NYMEX front contracts; the basis is a month-mix level plus perp premium plus noise, so deviations should die quickly while arbitrageurs and the index anchor work."
+    mechanism: "Bybit's mark / funding anchors the perp to its index (front-two NYMEX blend); the broker CFD is quoted off the front future; both are arbitraged by multi-venue market makers."
+    test: "Per-day demeaned b (removes the day's month-mix level), pooled AR(1) on 1 m with HAC (NW, 30 lags) SE; ADF (constant, BIC lags) and KPSS on the pooled demeaned series; half-life = -ln2 / ln(phi) with a delta-method 95 % CI."
+    success: "Supports iff half-life < 60 min with CI upper < 120 min AND ADF p < 0.05; contradicts iff ADF p > 0.10 or half-life > 240 min; else inconclusive. Segment clean_holdout."
+    prior: 0.8
+    family: OILMM-A
+    status: proposed
+  H-OILMM-2:
+    title: "CME-derived WTI prices lead CLUSDT at sub-second to second horizons"
+    statement: "On the forward tick recording (NYMEX open hours), the information share (Hasbrouck, mid-point of the bounds, 1 s sampling) of the Pyth WTI front-month price exceeds 0.5 AND the Hayashi-Yoshida cross-correlation of tick returns peaks at a lag where the reference leads CLUSDT by >= 200 ms."
+    rationale: "Price discovery in WTI is on CME; a crypto perp on an index of CME prices should follow; the question is by how much and whether the lag is tradeable."
+    mechanism: "The perp's market makers hedge with CME futures / take the index as fair value; index updates arrive with publisher latency."
+    test: "HY cross-correlation on a 100 ms lag grid -5..+5 s (both directions); VECM(1 s, BIC lags <= 10) information share bounds; also 1 m lead-lag on the cTrader m1 window (OLS r_perp,t on r_cfd,t-1, HAC SE) reported descriptively."
+    success: "Supports iff IS_ref (midpoint) > 0.5 AND argmax |HY| at reference-leads lag >= 200 ms; contradicts iff IS_ref < 0.4 or argmax at a perp-leads lag; else inconclusive. Segment clean_holdout. Fewer than 2 h of jointly-open recording -> inconclusive."
+    prior: 0.65
+    family: OILMM-A
+    status: proposed
+  H-OILMM-3:
+    title: "A one-leg taker rule on CLUSDT that follows the CME reference makes money after costs"
+    statement: "Rule (fixed in advance): every 100 ms, gap = ln(ref_t / ref_t-1s) - ln(perp_mid_t / perp_mid_t-1s); if gap > k take the CLUSDT ask (buy), if gap < -k hit the bid (sell); exit at the mid + half spread (taker) after h = 5 s; one position at a time; k = 4 bp (= 2 x taker fee + 1.2 bp spread / 2 rounded). Net P&L per trade at taker 2.75 bp per side, entering at the touch observed 150 ms after the signal."
+    rationale: "If the perp lags the reference by >= 200 ms and the move is larger than the round-trip cost, the lag is a one-leg latency arbitrage we can trade (the CFD account's TRADE session is off-limits, so only the Bybit leg)."
+    mechanism: "Stale perp quotes are picked off by faster takers; we are only paid if our latency (150 ms) beats the perp's catch-up."
+    test: "Event study on the forward recording; mean net bp per trade with a HAC (NW, 5 lags) t over trades; also a grid k in {2, 4, 6, 8} x h in {1, 5, 30} s reported with the count of positive cells (not used for the verdict)."
+    success: "Supports iff >= 30 trades AND mean net bp > 0 with t > 2; contradicts iff mean net bp <= 0; else inconclusive. Segment clean_holdout."
+    prior: 0.1
+    family: OILMM-A
+    status: proposed
+  H-OILMM-4:
+    title: "The large CFD - CLUSDT gaps are closed-market artefacts, and CLUSDT's closed-market move is not reverted at the reopen"
+    statement: "(a) Over 2026-03-24..12-09 (1 h, CL=F continuous vs CLUSDT last, front-month roll days marked), > 50 % of hours with |gap - rolling 5-day median| > 3 MAD fall in NYMEX-closed hours or on roll days, against their < 35 % share of hours. (b) The CLUSDT move during the NYMEX weekend close (Fri 22:00 -> Sun 22:55 UTC) predicts the CL=F reopen gap with slope > 0 and does not mean-revert: the slope of CLUSDT's Sun 22:55 -> Mon 01:00 return on its weekend move is >= 0."
+    rationale: "The user's -3..+14 spikes. A chart of two continuous series diverges when one is stale (CFD / futures closed, perp still trading) or when the continuous futures series rolls while the perp index blends months."
+    mechanism: "Stale quotes and roll conventions, not tradeable mispricing; the perp's weekend price is discovery, so no reversion."
+    test: "(a) counts and shares with a binomial test vs the closed-hour share; (b) OLS over weekends with HC3 SE, n reported; listing of the 10 largest gaps with their cause class (closed, roll, listing, event)."
+    success: "Supports iff (a) share > 50 % with binomial p < 0.05 AND (b) reopen-gap slope > 0 with p < 0.05 and reversion slope >= 0 (or its p > 0.10); contradicts iff (a) share < 35 %; else inconclusive. Segments: llm_in_sample (03-24..06-30) and clean_holdout (07-01..12-09) reported separately; verdict on clean_holdout."
+    prior: 0.7
+    family: OILMM-A
+    status: proposed
+  H-OILMM-5:
+    title: "The net-short-only CLUSDT quoter earns a positive spread after 60 s adverse selection and fees"
+    statement: "Registered config config/mm_oil_short.yaml (variant P, as committed with this block's results), atx mm-replay on CLUSDT ob200 + trades 2026-12-01..12-09, pro-rata queue, 150 ms latency, TradFi fees: per-fill (spread captured vs the mid at fill - 60 s adverse selection - fee) > 0."
+    rationale: "CLUSDT is a one-tick book with $33 M/24 h turnover; a maker at the touch earns the half spread (0.6 bp) with no maker fee, minus what informed flow takes."
+    mechanism: "Liquidity provision paid by impatient takers; lost to informed flow that follows CME."
+    test: "Mean of the per-fill 60 s markout-adjusted edge in bp (fills.jsonl), hour-block bootstrap (2,000) one-sided p; fill rate per day and per side, 1 / 10 / 60 s markouts reported."
+    success: "Supports iff >= 50 fills AND mean edge > 0 with p < 0.05; contradicts iff mean edge <= 0; else inconclusive (also inconclusive with < 50 fills). Segment clean_holdout."
+    prior: 0.2
+    family: OILMM-B
+    status: proposed
+  H-OILMM-6:
+    title: "Short-only market making beats simply holding the same short"
+    statement: "Same replay: total P&L of variant P minus the P&L of a passive benchmark that holds the time-average short inventory of variant P from the first fill to the end of each day (same funding) is > 0 summed over the days."
+    rationale: "The user's thesis is two strategies in one: the directional short (paid by the drift to ~77) and the spread. The MM part only adds value if its round trips earn more than the drift it gives up by covering on dips."
+    mechanism: "Covering on dips and re-shorting on rallies earns the bounce in a mean-reverting intraday market and loses in a trending one."
+    test: "Daily differences, sum and a paired sign / t test over days; scenario table (oil -6 %, flat, +6 %, +10 % spike) computed from the replay's inventory profile and the caps (descriptive)."
+    success: "Supports iff the summed difference > 0 AND > 50 % of days positive; contradicts iff the summed difference <= 0; else inconclusive. Segment clean_holdout."
+    prior: 0.35
+    family: OILMM-B
+    status: proposed

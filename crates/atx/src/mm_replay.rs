@@ -1850,6 +1850,11 @@ impl Quoter {
             self.tick_n += 1;
             return;
         }
+        if mm::price_stop_hit(&cfg, &self.symbol, mid) {
+            self.stop(now, "price_stop");
+            self.tick_n += 1;
+            return;
+        }
         if let Some(_jump) = mm::shock_jump(&cfg, &self.st, mid, now) {
             self.st.paused_until_ms = now + cfg.shock_cooldown_s * 1000;
             self.funnel.shock_pauses += 1;
@@ -1892,7 +1897,8 @@ impl Quoter {
             return;
         }
         let pos = (self.position_qty(), if self.pos == 0 { 0.0 } else { self.avg });
-        let mut x = mm::symbol_inputs(&cfg, &self.symbol, &e, bid1, ask1, pos, Others::default(), exit_only, now < e.paused_until_ms || liq_paused, guard);
+        let windowed = mm::in_pause_window(&cfg.pause_windows_utc, now);
+        let mut x = mm::symbol_inputs(&cfg, &self.symbol, &e, bid1, ask1, pos, Others::default(), exit_only, now < e.paused_until_ms || liq_paused || windowed, guard);
         match self.spec.sigma_mode {
             SigmaMode::Config => {}
             SigmaMode::Fixed => x.sigma = self.spec.fixed_bps / 1e4,
