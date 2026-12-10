@@ -11052,3 +11052,124 @@ hypotheses:
     prior: 0.5
     family: spreadsb
     status: proposed
+
+  # ---------------------------------------------------------------- block SPREADSC (spread program phase C, 2026-12-10)
+  # The user: "Combine these different strategies with different weights and construct a portfolio of uncorrelated returns
+  # so we get a better risk-adjusted return without compromising on the return." Agent SPREADSC, research only (no orders,
+  # no live code, limits or schema). Registered BEFORE any phase-C number: when this block was written no portfolio, no
+  # correlation matrix of the phase-C streams, no effective-bets figure and no spec-B or 60/40 sleeve metric of this phase had
+  # been computed. Known before registration (not evidence here): every phase-A/B tear-sheet (SPREADSB report), BLEND's
+  # series metrics, correlations and blends (H-BLEND-1..7), PORT's audit (spec A IS Sharpe ~0.65-0.90, 2.5-2.7 effective bets
+  # among the trend sleeves).
+  # Shared definitions (all hypotheses below).
+  #   sleeves      CORE = 60/40 ^GSPC / IEF (BLEND panel, monthly rebalance, 2 bp per side); SPECA = BLEND spec_a (PORT
+  #                zoo_ensemble x k, 10 % IS vol); SPECB = PORT spec_b_tsmom30 x k_B (10 % IS vol, same rule); CRACK321,
+  #                CRUSH, GLD_XAU (cash legs, TT, phase-B primary V0, cv folds < 2026-07-01 + ho one read); PAXG_USDC,
+  #                IBIT_BTC (< 120 days, inference-unsafe), EWY_KODEX200 (< 120 days, inference-unsafe): Bybit 5m, primary
+  #                rule (V0 / V0 / E), K-fold OOS, post-cutoff and exploratory. Controls (BZ_CL, SPCX_TSLA) are excluded.
+  #                Not used (no forward/shadow status): funding carry, XS-MOM, IX quality (PORT ext streams).
+  #   cases        R (primary, "realistic"): phaseC kind `realistic` (MT ii_taker for Bybit, TT for cash legs), except
+  #                PAXG = `quote_haircut`. UB (upper bound, labelled sensitivity): `MT_i` for the three Bybit pairs (PAXG
+  #                included), cash legs unchanged. S (stricter stale-price sensitivity): PAXG `quote_haircut`, IBIT / EWY
+  #                `printed_only`. Every portfolio runs in every case.
+  #   universes    U_long 2021-06-01..2026-12-06 (CORE, SPECA, SPECB, CRACK321, CRUSH; IS 1,856 days, HO 159);
+  #                U_spread 2026-01-21..2026-12-06 (all 9 sleeves, each enters when eligible). Calendar = UTC days, TradFi
+  #                non-trading days 0 (BLEND), annualisation 365, Sharpe in excess of the ^IRX T-bill (BLEND).
+  #   methods      monthly rebalance on the first UTC day; weights from returns up to the previous day only (90-day window,
+  #                >= 30 obs, Ledoit-Wolf covariance); a sleeve is eligible with >= 30 past live days and live yesterday;
+  #                weights drift between rebalances; long-only, sum 1, cap 40 % per sleeve (infeasible remainder in
+  #                T-bills); costs on turnover 5.5 bp per side (strategy sleeves) / 2 bp (CORE), first allocation included.
+  #                M1 EW; M2 inverse vol; M3 ERC (coordinate descent) then cap; M4 HRP (Lopez de Prado 2016: single linkage on
+  #                sqrt(0.5 (1 - rho)), quasi-diagonal order, recursive bisection with inverse-variance cluster weights) then
+  #                cap; M5 long-only minimum variance (LW) with the cap inside the optimiser; M6 maximum diversification ratio
+  #                (Choueifaty-Coignard) with the cap inside; M7 = the method among M1-M6 with the highest llm_in_sample
+  #                Sharpe in case R of that universe, scaled monthly to 10 % predicted annual vol (LW covariance), gross <= 2,
+  #                remainder in T-bills / borrowing at the T-bill rate. Benchmark BENCH = BLEND's 60/40 + spec A overlay
+  #                (5 % predicted vol, <= 3x, blend.core.backtest unchanged).
+  #   trials       every backtest configuration run in this phase counts (method x universe x case + sensitivities, leave-
+  #                one-out and stress runs); deflated Sharpe with N = 2,097 (phases A + B) + N_C and V[SR] across the phase-C
+  #                configurations of that universe; PBO by CSCV (16 blocks) over M1-M7 per universe x case.
+  #   tests        paired circular block bootstrap of the daily Sharpe difference (10-day blocks, 5,000 draws, one-sided),
+  #                as BLEND. U_spread results are recorded under `pooled` (the Bybit sleeves' split is nominal).
+  #   effective bets  participation ratio (sum lambda)^2 / sum lambda^2 of the correlation-matrix eigenvalues (and the
+  #                eigenvalue-entropy version, reported); portfolio-level: diversification ratio DR = w'sigma / sqrt(w'Sigma w).
+  H-SPC-1:
+    title: "The non-spread sleeves with long history are close to independent bets, also in market tails"
+    statement: "On U_long (CORE, SPECA, SPECB, CRACK321, CRUSH; case R) the participation-ratio effective number of bets of the daily correlation matrix is >= 3.0 (of 5), and on the worst 10 % of BTC days and the worst 10 % of S&P sessions it stays >= 2.5."
+    rationale: "Trend, commodity processing margins and the equity / term premium are paid by different counterparties; only the two trend sleeves should be close substitutes (PORT: 0.5-0.9)."
+    mechanism: "Independent payers: hedging-pressure / slow-capital trend premium (SPECA, SPECB), refiners' and crushers' margin arbitrage (CRACK, CRUSH), equity and term premia (CORE). Tails are where common funding liquidations could merge them."
+    test: "Eigenvalues of the Pearson correlation matrix on the common days of each segment; tail days = worst decile of BTC (UTC day) and of ^GSPC (NYSE sessions, 24/7 sleeves summed onto the next session) within the segment."
+    success: "Supports iff the full-matrix ENB >= 3.0 in llm_in_sample AND in clean_holdout AND both tail ENBs >= 2.5 in llm_in_sample; contradicts iff the llm_in_sample ENB < 2.5; else inconclusive."
+    prior: 0.5
+    family: spreadsc
+    status: proposed
+  H-SPC-2:
+    title: "The vol-targeted best allocation beats BLEND's 60/40 + spec A overlay on Sharpe without a lower CAGR"
+    statement: "On U_long, case R, M7 (10 % vol target of the IS-best method) has a higher Sharpe than BENCH and a CAGR not below BENCH's."
+    rationale: "Adding the commodity spread sleeves and spec B to a risk-budgeted mix of 60/40 and spec A should add independent return at equal vol; at equal vol a higher Sharpe is a higher return."
+    mechanism: "As H-SPC-1: more independent payers at the same total risk."
+    test: "Paired circular block bootstrap of Sharpe(M7) - Sharpe(BENCH), one-sided, per segment; CAGR compared per segment."
+    success: "Supports iff llm_in_sample diff > 0 with p < 0.05 AND CAGR(M7) >= CAGR(BENCH) in llm_in_sample AND clean_holdout diff > 0 with p < 0.05; contradicts iff llm_in_sample diff <= 0; else inconclusive."
+    prior: 0.3
+    family: spreadsc
+    status: proposed
+  H-SPC-3:
+    title: "Combining beats the best single sleeve at the same 10 % vol"
+    statement: "On U_long, case R, M7 has a higher Sharpe than the single sleeve with the highest llm_in_sample Sharpe, run through the same 10 % vol-target rule (so the return comparison is at equal risk)."
+    rationale: "The user's 'without compromising on the return': at matched vol, a higher Sharpe is a higher return, so the right comparator is the best sleeve levered to the same vol, not the raw sleeve."
+    mechanism: "As H-SPC-1."
+    test: "Paired circular block bootstrap, one-sided, per segment."
+    success: "Supports iff llm_in_sample diff > 0 with p < 0.05 AND clean_holdout diff > 0 with p < 0.05; contradicts iff llm_in_sample diff <= 0; else inconclusive."
+    prior: 0.35
+    family: spreadsc
+    status: proposed
+  H-SPC-4:
+    title: "The spread sleeves add risk-adjusted return to the non-spread mix in the spread era, also without the stale-price edge"
+    statement: "On U_spread, M7 over all 9 sleeves has a higher Sharpe than M7 over CORE, SPECA and SPECB only, in case R and in case S."
+    rationale: "If the surviving spread sleeves carry any real edge it should show up as a Sharpe gain of the combined book, since their correlation with the rest is ~0 (BLEND)."
+    mechanism: "Liquidity provision to slow-to-correct thin legs (arbitrage capital constrained) and processing-margin mean reversion; neither is paid by the trend or 60/40 counterparties."
+    test: "Paired circular block bootstrap, one-sided, on the full U_spread window (pooled: the Bybit sleeves were selected and evaluated on the same post-cutoff folds)."
+    success: "Supports iff case R diff > 0 with p < 0.05 AND case S diff > 0; contradicts iff case R diff <= 0; else inconclusive. Segment pooled."
+    prior: 0.25
+    family: spreadsc
+    status: proposed
+  H-SPC-5:
+    title: "Most of the spread-era portfolio edge depends on the fill / stale-price assumption"
+    statement: "On U_spread, Sharpe(M7, case UB) - Sharpe(M7, case R) > 1.0."
+    rationale: "Phase B: PAXG's edge is a stale-print artefact and every Bybit thin-leg stream is an upper bound; an optimiser loads low-vol artefact sleeves."
+    mechanism: "Last prices of no-print bars on thin perps are not quotes (85 % outside the L1 half-spread for PAXGPERP); maker fills at 100 % are not available (SPREADMM 0-6 %)."
+    test: "Point difference of the full-window Sharpe; paired circular block bootstrap p reported."
+    success: "Supports iff the difference > 1.0 with paired p < 0.05; contradicts iff the difference <= 0.25; else inconclusive. Segment pooled."
+    prior: 0.75
+    family: spreadsc
+    status: proposed
+  H-SPC-6:
+    title: "A risk-based allocation beats equal weight"
+    statement: "On U_long, case R, the IS-best method among M2-M6 has a higher Sharpe than M1 (EW)."
+    rationale: "Sleeve vols differ by 3-5x (spreads 3-16 %, trend 10 %, 60/40 10 %), so EW is dominated by the most volatile sleeve; DeMiguel-Garlappi-Uppal (2009) say 1/N is hard to beat, which is the prior's discount."
+    mechanism: "Risk budgeting equalises the contribution of independent payers; it adds nothing if the sleeves' Sharpe ratios differ more than their risks."
+    test: "Paired circular block bootstrap, one-sided, per segment (selection on llm_in_sample only)."
+    success: "Supports iff llm_in_sample diff > 0 with p < 0.05 AND clean_holdout diff > 0 with p < 0.05; contradicts iff llm_in_sample diff <= 0; else inconclusive."
+    prior: 0.35
+    family: spreadsc
+    status: proposed
+  H-SPC-7:
+    title: "The combined portfolio depends on spec A"
+    statement: "On U_long, case R, dropping SPECA from M7 lowers the Sharpe (M7 with SPECA - M7 without SPECA > 0)."
+    rationale: "Spec A is the one long-history sleeve with a tested positive edge (H-BLEND-4) that earns on bad S&P days; spec B is a close substitute, so the drop may be small."
+    mechanism: "Trend is paid in market stress (convex), which is when the other payers fail."
+    test: "Paired circular block bootstrap, one-sided, per segment; the leave-one-out of every other sleeve is reported alongside (stress section)."
+    success: "Supports iff llm_in_sample diff > 0 with p < 0.05 AND clean_holdout diff > 0 with p < 0.05; contradicts iff llm_in_sample diff <= 0; else inconclusive."
+    prior: 0.6
+    family: spreadsc
+    status: proposed
+  H-SPC-8:
+    title: "The best phase-C portfolio survives the program's trial count"
+    statement: "M7 on U_long, case R, has a deflated Sharpe > 0.95 at N = 2,097 + N_C, and PBO (CSCV over M1-M7, case R, U_long) < 0.5."
+    rationale: "Every phase-A/B DSR was < 0.35 and BLEND's best was 0.71 at N = 34; a portfolio of the same streams is unlikely to clear the bar, but the record needs the number."
+    mechanism: "As H-SPC-1."
+    test: "econ_gate.deflated_sharpe on the daily excess returns of llm_in_sample (V[SR] across the phase-C U_long configurations); econ_gate.pbo_cscv with 16 blocks; an econ-gate-v1 strategy card is written for M7 (U_long and U_spread)."
+    success: "Supports iff DSR > 0.95 AND PBO < 0.5; contradicts iff DSR < 0.5; else inconclusive. Segment llm_in_sample."
+    prior: 0.05
+    family: spreadsc
+    status: proposed

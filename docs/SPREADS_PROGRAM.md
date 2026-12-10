@@ -363,6 +363,64 @@ It is a lead, not a strategy, until about 20 days of quote-marked shadow fills e
 **Streams for phase C:** `data/research/spreadsb/streams/phaseC_streams.parquet` (+ README): primary and chosen variant per
 strategy; realistic / MT_i / ii_miss / printed-only / quote-haircut; cv and ho segments.
 
+### 5c. SPREADSC (phase C, 2026-12-10)
+
+Report: [research/reports/spreadsc_2026-12-10.md](../research/reports/spreadsc_2026-12-10.md). Code:
+`src/ai_trader/research/spreadsc/` (core: capped EW / IV / ERC / HRP / min-var / max-diversification weights, past-only
+walk-forward backtest, effective bets). Tests: `tests/test_spreadsc.py`. Data: `data/research/spreadsc/`. Hypotheses: H-SPC-1..8
+(registered before any number).
+
+**Design.**
+- Sleeves:
+  - long history: 60/40 core (^GSPC / IEF), spec A, spec B, CRACK321, CRUSH;
+  - spread era: + GLD_XAU, PAXG_USDC, IBIT_BTC ⚠, EWY_KODEX200 ⚠.
+- Cases:
+  - R: realistic, with PAXG at its quote haircut;
+  - UB: MT_i, labelled upper bound;
+  - S: IBIT / EWY printed-only.
+- Allocation: monthly, past-only 90-day Ledoit-Wolf, long-only, cap 40 %, 5.5 / 2 bp costs. M7 = the IS-best method at a 10 %
+  vol target (gross ≤ 2). Benchmark: BLEND's 60/40 + spec A overlay.
+- Trials: N = 2,097 + 60 = 2,157.
+
+**Results.**
+- **Uncorrelated: yes.**
+  - The long-history sleeves hold 3.8 effective bets of 5 (mean |ρ| 0.12), and 3.7-4.0 on the worst BTC / S&P days.
+  - Only spec A and spec B are one bet (ρ 0.89).
+  - No excess co-loss days (450 observed vs 493 expected under independence). H-SPC-1 supports.
+- **Better risk-adjusted return without cutting return: no, only shallower drawdowns.**
+
+  | | CAGR | Sharpe | MaxDD | Calmar |
+  |---|---|---|---|---|
+  | M7 (max diversification at 10 % vol) | 10.2 % | 0.69 | 9.5 % | 1.07 |
+  | benchmark | 11.9 % | 0.64 | 21.2 % | 0.56 |
+
+  - In-sample Sharpe difference −0.06: H-SPC-2 contradicts.
+  - Against the best single sleeve at 10 % vol: +0.26 IS (p 0.29), −0.54 HO (H-SPC-3 inconclusive).
+  - Risk-based methods vs EW: +0.13 IS (p 0.19; H-SPC-6 inconclusive).
+  - The six methods sit within 0.11 Sharpe of each other.
+- **The spread sleeves subtract at realistic fills.**
+  - Spread-era M7: R −1.07, S −1.31, UB +3.41. UB − R = +4.48, p < 0.001 (H-SPC-5 supports).
+  - All 9 sleeves vs the 3 non-spread ones: −1.55 (H-SPC-4 contradicts).
+  - PAXG at its haircut alone costs −7.7 pp.
+- **The long-history gain rests on CRACK321 and on trend.**
+  - Leave-one-out: −0.23 Sharpe each for CRACK321 and for spec A + spec B together; spec A alone −0.07 (H-SPC-7 inconclusive).
+  - CRACK321 is the roll-artefact suspect.
+  - Without the commodity spreads (post hoc) M7 has Sharpe 0.49.
+- **Multiple testing.** DSR 0.69 (IS), PBO 0.54 (H-SPC-8 inconclusive). The econ-gate cards fail (NW t 1.53).
+
+**Desk.**
+- No new sleeve or allocation is ready. Spec A stays on paper as it is.
+- Use ERC or max diversification with a 40 % cap as the research allocation. Inverse vol, min-var and HRP over-load low-vol
+  sleeves that earn below the T-bill.
+- Under the live limits a pair can take at most $16.7 a leg ($33 gross) and 2 of the 3 open slots.
+- The diversifying sleeves (60/40, CRACK, CRUSH, GLD) have no venue under the live delegate.
+- Forward data first:
+  1. EWY quote-marked fills (20 days);
+  2. the IBIT stale-bar re-mark;
+  3. IBKR contract-level crack / crush futures.
+
+  Then re-run `python -m ai_trader.research.spreadsc.study` unchanged.
+
 ---
 
 ## 6. Open issues
@@ -409,7 +467,7 @@ The SPREADS3 cost inputs decision has three parts:
 |---|---|---|
 | **A (this)** | SPREADS3 | Consolidate (this document). At least 20 new mechanism-backed candidates (40 here). Battery + cost-aware first pass with the existing rules and fills (TT/MT × i/ii_taker/ii_miss), stale-price haircut, deflated Sharpe over 1,080 trials. Keep every failure. |
 | **B** (done 12-10, SPREADSB, §5b) | SPREADSB | **Stress-test the survivors**: PAIRSTRESS-style loss drivers, scenarios, kill rules, Monte Carlo. **Small feature iterations**, one variable at a time, each registered as a new id and counted as a trial: band width, time stop, hedge refresh, session filters. **Regime- and factor-augmented VECM**: add lagged PCA factors (lagged principal components of the cross-section of leg returns, fitted on the training window) as exogenous terms to the ECM equations, and let α and the band depend on the v0 regime cell (TVTP / Markov-switching VECM, reusing `research/msr` and `tvtp`). Quote-marked re-runs once IBKR / recorder data exist. |
-| **C** | next agents | **Portfolio of uncorrelated spread returns**: the survivors' daily streams (`data/research/spreads3/streams/*.parquet`; PAIRMETRICS / BLEND sleeves), correlation and drawdown clustering, inverse-vol or risk-parity weights shifted one day, the combined book's DSR, correlation with spec A, and capacity at our size. |
+| **C** (done 12-10, SPREADSC, §5c) | SPREADSC | **Portfolio of uncorrelated spread returns**: the survivors' daily streams (`data/research/spreads3/streams/*.parquet`; PAIRMETRICS / BLEND sleeves), correlation and drawdown clustering, inverse-vol or risk-parity weights shifted one day, the combined book's DSR, correlation with spec A, and capacity at our size. |
 
 ---
 
@@ -428,6 +486,8 @@ The SPREADS3 cost inputs decision has three parts:
 - `vvx_2026-12-09.md` (no spread content; SPXLUSDT is mechanically usable)
 - `tsx_2026-12-08.md`, `tsx2_2026-12-08.md`
 - `spreads3_2026-12-09.md`
+- `spreadsb_2026-12-10.md` (phase B)
+- `spreadsc_2026-12-10.md` (phase C)
 
 **Code** (`src/ai_trader/research/`):
 
@@ -442,4 +502,6 @@ The SPREADS3 cost inputs decision has three parts:
 | `pairstress` | stale split, scenarios, kill rules |
 | `sprfx` | WTI-Brent carry |
 | `blend` | sleeves, panel |
-| `spreads3` | this phase |
+| `spreads3` | phase A |
+| `spreadsb` | phase B: model ladder, stress map, quote re-mark, phase-C streams |
+| `spreadsc` | phase C: allocation methods, walk-forward portfolio, effective bets |
