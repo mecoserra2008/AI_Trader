@@ -230,8 +230,8 @@ where the thin leg printed is still negative after 20 forward days, retire the b
 
 | book | i | ii_taker | ii_miss | printed-only (ii_taker) | CAGR ii_taker | MaxDD | PBO | status |
 |---|---|---|---|---|---|---|---|---|
-| PAXG_USDC ECM | 10.7 | **3.6** | 1.9 | **−2.8** | 17 % | 5.7 % | 0.13 | shadow (H-ED-5); upper bound: 77 % of PAXGPERP bars have no print |
-| IBIT_BTC ECM | 5.5 | **1.3** | 0.3 | **0.9** | 8 % | 2.5 % | 0.07 | shadow (H-ED-5, H-SG-5); 32 % no print |
+| PAXG_USDC ECM | 10.7 | **3.6** | 1.9 | **−2.8** | 17 % | 5.7 % | 0.13 | shadow (H-ED-5); **phase B: quote-marked trades lose (−35 / −32 bp net), haircut Sharpe −9.2: retire after H-ED-5's 20 days unless quotes say otherwise** |
+| IBIT_BTC ECM | 5.5 | **1.3** | 0.3 | **0.9** | 8 % | 2.5 % | 0.07 | shadow (H-ED-5, H-SG-5); 32 % no print; phase B: mid-based edge 0.57x the last-price edge |
 
 - Their combined book (ii_taker, ivol30) has Sharpe 3.54 and CAGR 16.8 %; it is about 94 % PAXG.
 - The combined book's DSR is ≈ 0.
@@ -330,6 +330,39 @@ below.
 - The pooled Bybit 5m book is inconclusive (H-SP3-3: Sharpe 1.67, p 0.041, DSR ≈ 0).
 - Daily ADR spreads are asynchronous-close noise. They need IBKR synchronous intraday quotes (report §7).
 
+
+### 5b. SPREADSB (phase B, 2026-12-10)
+
+Report: [research/reports/spreadsb_2026-12-10.md](../research/reports/spreadsb_2026-12-10.md). Code:
+`src/ai_trader/research/spreadsb/`. Data: `data/research/spreadsb/`. Hypotheses: H-SB-1..11 (registered before any number) and
+H-ED-1..5 (backfilled verbatim from `hypotheses_pending/ECMDTW*.yaml`).
+
+**Model ladder** (V0 VECM, V1 Johansen β, V2 Engle-Granger ECM, V3 VAR in log differences, V4 cointegration-gated, V5 FAVECM
+with lagged rolling PCA, V6 FAVECM k 1, V7 threshold VECM, V8 MS-VECM; rule tweaks E1-E5):
+- FAVECM adds nothing: OOS log-likelihood −0.005 nats/day (H-SB-1 contradicts), Sharpe 0/6 better (H-SB-2 contradicts).
+  Factors never needed the VIF filter (core VIF ≤ 2.3); Bai-Ng over-selects k with 6-7 series.
+- TVECM is a wash (H-SB-3 inconclusive). MS-VECM fits far better (+4.6 nats/day) but on the controls too: it models
+  fat-tailed volatility, not correction, and does not trade better (H-SB-4 inconclusive).
+- The EC term is the whole edge: without it (V3) every strategy loses.
+- The controls stay dead under all 14 variants (Holm p = 1; H-SB-5 supports).
+- Cumulative trials N = 2,097; every DSR < 0.35.
+
+**Stress map.** PAXG, IBIT and EWY all die at costs x2. PAXG and IBIT also die at one bar of latency; EWY survives one bar
+but dies at five. The 1 s recorder shows PAXGPERP's no-print last price outside the quote in 85 % of bars (median 12.4 bp
+off the mid). The two forward PAXG trades were +54 / +80 bp at last prices and −35 / −32 bp at the touch.
+Kill rules: K4 (vol / liquidity) gives the best trade-off; none passes the registered test (H-SB-10 contradicts).
+
+**EWY_KODEX200.** Rule E Sharpe 9.2, and 8.2 with the recorded session spreads (H-SB-7 supports as a cost test). But:
+- KODEX200USDT quotes 28-34 bp with $36-54 at L1 and prints in a third of bars;
+- its index is not stale in US hours, and the perp prices 0.57 of EWY's US move before the KRX open;
+- only 22 % of the capture comes at reopenings (H-SB-6 inconclusive);
+- KODEX does all the correcting, in every session (H-SB-11 inconclusive).
+
+It is a lead, not a strategy, until about 20 days of quote-marked shadow fills exist.
+
+**Streams for phase C:** `data/research/spreadsb/streams/phaseC_streams.parquet` (+ README): primary and chosen variant per
+strategy; realistic / MT_i / ii_miss / printed-only / quote-haircut; cv and ho segments.
+
 ---
 
 ## 6. Open issues
@@ -345,7 +378,8 @@ below.
    since 2014) and for crypto. IBKR intraday history would allow intraday tests of the cash pairs.
 5. **Futures data.** yfinance continuous fronts roll on different dates per contract (crack and crush legs, CL vs BZ).
    Contract-level data (IBKR) is needed for clean calendar and crack spreads.
-6. **Registry hygiene.** Register H-ED-1..5 in `hypotheses.yaml` and add the forward hypotheses to `bias_links.yaml`.
+6. **Registry hygiene.** H-ED-1..5 backfilled into `hypotheses.yaml` (SPREADSB, 12-10). `bias_links.yaml` still does not link
+   H-SPREADMM-8 / H-S2-6 / H-ED-5 / H-SG-5 to rules (they are tracked as ledger streams in `biases.STREAMS`).
 7. **Capacity.** Thin legs carry $0.2-2.4 k at L1. At our $16-17-a-leg worst-case size the edges are worth cents a day.
    The program is research until a venue or fee tier changes the arithmetic.
 
@@ -374,7 +408,7 @@ The SPREADS3 cost inputs decision has three parts:
 | phase | owner | scope |
 |---|---|---|
 | **A (this)** | SPREADS3 | Consolidate (this document). At least 20 new mechanism-backed candidates (40 here). Battery + cost-aware first pass with the existing rules and fills (TT/MT × i/ii_taker/ii_miss), stale-price haircut, deflated Sharpe over 1,080 trials. Keep every failure. |
-| **B** | next agents | **Stress-test the survivors**: PAIRSTRESS-style loss drivers, scenarios, kill rules, Monte Carlo. **Small feature iterations**, one variable at a time, each registered as a new id and counted as a trial: band width, time stop, hedge refresh, session filters. **Regime- and factor-augmented VECM**: add lagged PCA factors (lagged principal components of the cross-section of leg returns, fitted on the training window) as exogenous terms to the ECM equations, and let α and the band depend on the v0 regime cell (TVTP / Markov-switching VECM, reusing `research/msr` and `tvtp`). Quote-marked re-runs once IBKR / recorder data exist. |
+| **B** (done 12-10, SPREADSB, §5b) | SPREADSB | **Stress-test the survivors**: PAIRSTRESS-style loss drivers, scenarios, kill rules, Monte Carlo. **Small feature iterations**, one variable at a time, each registered as a new id and counted as a trial: band width, time stop, hedge refresh, session filters. **Regime- and factor-augmented VECM**: add lagged PCA factors (lagged principal components of the cross-section of leg returns, fitted on the training window) as exogenous terms to the ECM equations, and let α and the band depend on the v0 regime cell (TVTP / Markov-switching VECM, reusing `research/msr` and `tvtp`). Quote-marked re-runs once IBKR / recorder data exist. |
 | **C** | next agents | **Portfolio of uncorrelated spread returns**: the survivors' daily streams (`data/research/spreads3/streams/*.parquet`; PAIRMETRICS / BLEND sleeves), correlation and drawdown clustering, inverse-vol or risk-parity weights shifted one day, the combined book's DSR, correlation with spec A, and capacity at our size. |
 
 ---

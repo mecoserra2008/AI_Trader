@@ -10749,3 +10749,306 @@ hypotheses:
     prior: 0.4
     family: spreads3
     status: proposed
+
+  # ================================================================ BACKFILLED REGISTRATION (ECMDTW, H-ED-1..5)
+  # Backfilled 2026-12-09 ~23:55 UTC by agent SPREADSB (phase B). Phase A (docs/SPREADS_PROGRAM.md §3, §6.6) flagged that
+  # H-ED-1..5 existed only in research/hypotheses_pending/ECMDTW.yaml (H-ED-1..4, registered 2026-12-09 before any ECMDTW
+  # number) and research/hypotheses_pending/ECMDTW_b.yaml (H-ED-5, registered 2026-12-09 after the study, before any forward
+  # data). The text below is copied VERBATIM from those files; only this header and the `registered` / `backfilled` keys are
+  # added. Original registration date: 2026-12-09 (both files). Nothing about the hypotheses, tests or criteria is changed.
+  # Every other forward hypothesis the bias ledger tracks (biases.STREAMS, research/bias_links.yaml) was already registered.
+  # ---- ECMDTW (2026-12-09): error-correction model in log space + causal DTW lead-lag, vs the SPREADS2 z-band ----
+  # Registered before any ECMDTW number was computed. Code: src/ai_trader/research/ecmdtw/. Data: the stored PAIRS / TSX
+  # 5 m klines and funding (no new fetches). Folds, purge, cost levels, pass rule and pooling are exactly SPREADS2's
+  # (research/hypotheses_pending/SPREADS2.yaml); the baseline "S" (static-mean z-band) is read from the SPREADS2 output.
+  #   pairs      13: the 4 SPREADS2 MT passers PAXG_USDC, BTC_CAL, NVDL_NVDA, CONL_COIN; the long replication pairs
+  #              XAUT_PAXG, XAUT_XAU, PAXG_XAU, BTC_USDC, ETH_USDC; SOXL_SOXX; IBIT_BTC; controls BZ_CL, SPCX_TSLA.
+  #              "Replication pairs" below = the 11 non-controls.
+  #   legs       log-space legs u: log P (same underlying, NAV, controls); calendar u_A = log F - c(t) tau(t), u_B = log P;
+  #              LETF u = log implied index (daily-reset arithmetic, pairs.spread.implied_log_index).
+  #   ECM        z = u_A - beta u_B - mu. beta = 1 from replication theory (all 11 replication pairs; LETF/cal in u-space);
+  #              controls: Johansen beta on the training window. mu = training mean of z (LETF: z = the re-anchored d - mu).
+  #              VECM per leg: du_X,t = c_X + alpha_X z_{t-1} + sum_{i=1..p} (gamma_Xi du_A,t-i + delta_Xi du_B,t-i) + e,
+  #              OLS on training bars where both legs printed in t and t-1; p in {0..6} by system BIC. HAC (Newey-West,
+  #              auto lag) SEs on alpha. Speed kappa = alpha_A - beta alpha_B per bar; half-life = ln 2 / |kappa|.
+  #   forecast   companion-form h-step expectation of du_A and du_B over the next h bars; converted to price space with
+  #              exp(): edge_bp = 1e4 [g_A (exp(E sum du_A) - 1) + hedge g_B (exp(E sum du_B) - 1)] (g = LETF gearing, else 1;
+  #              hedge = SPREADS2 hedge, controls -beta). Limit target for each leg = P exp(E sum du).
+  #   rule       enter long/short spread when |edge_bp| > m x RT_MT (round-trip MT cost in bp of leg-A notional, both legs);
+  #              exit when the forecast edge changes sign, at the time stop h, or (LETF) at the US close; fills one bar
+  #              after the signal, both legs printed (SPREADS2 find_trades). Grid 3 x 3: margin m in {1.0, 1.5, 2.0} x
+  #              horizon h = time stop = the family's 3 SPREADS2 stops. Training-best cell per cost level, as SPREADS2.
+  #              The entry threshold is MT-cost based at every level (trades do not change with the cost level).
+  #   DTW        causal: z-normalised du of each leg in consecutive 72-bar (6 h) windows; Sakoe-Chiba band 30 bars;
+  #              per window: normalised DTW cost, median local lag (i - j over the warping path; > 0 = B leads), plus
+  #              Euclidean distance (band 0) and correlation. A window is used only after it closes: its values apply
+  #              to the bars of the NEXT window. Windows with < 80 % bars printed in both legs are NaN.
+  #              ECM+DTWlag: the training-median DTW lag L (bars) adds the cross-leg lag |L| to the follower's equation
+  #              (B leads -> du_B,t-|L| in the A equation; A leads -> du_A,t-|L| in the B equation) when |L| > p; else
+  #              it equals ECM. ECM+gate: ECM entries only when the DTW lag is stable = the last 3 closed windows all
+  #              valid with range of lags <= 2 bars.
+  #   similarity DTW distance between the two legs (mean over windows) vs Euclidean vs 1 - correlation; reliability of
+  #              error correction = median over K-fold test blocks of corr(forecast 1 h, realised dz over 1 h). Spearman
+  #              across the 13 pairs. DTW distance is not a metric (no triangle inequality).
+  #   point-in-time  besides K-fold / CPCV (training blocks on both sides, as SPREADS2), an expanding walk-forward (WF):
+  #              for blocks 2..K, train on all history before the block minus the embargo; long pairs: clean_holdout read
+  #              once with the model fitted on pre-cutoff history.
+  #   gate       econ_gate.strategy_gate on each method's K-fold OOS MT daily stream (per pair and pooled), n_trials 36
+  #              (4 methods x 9 cells), variants = the 9 fixed cells. Holm across H-ED-1..4.
+  H-ED-1:
+    title: "ECM beats the SPREADS2 static-mean z-band out of sample at MT cost"
+    statement: "Over the 11 replication pairs, the per-pair median over K-fold test blocks of (OOS Sharpe ECM - OOS Sharpe S) at MT cost has median > 0, one-sided Wilcoxon p < 0.05. Declared secondary: the same restricted to pairs where ECM trades in >= 2/3 of the folds (cost-aware abstention alone cannot win it)."
+    rationale: "User request 2026-12-09: model the correction in log space with an ECM instead of a band on the raw deviation; the ECM knows which leg corrects, how fast, and the cost."
+    mechanism: "No-arbitrage replication bounds z; the speed and the correcting leg set the expected correction over the hold; trading only when it exceeds the round trip filters the cost-dominated signals that sank SPREADS2."
+    test: "Wilcoxon signed-rank on the 11 per-pair median differences (and on the restricted subset)."
+    success: "Median difference > 0, one-sided p < 0.05."
+    prior: 0.3
+    family: ECMDTW
+    status: proposed
+    registered: "2026-12-09 (research/hypotheses_pending/ECMDTW.yaml)"
+    backfilled: "2026-12-09 SPREADSB"
+  H-ED-2:
+    title: "Adding the causal DTW lead-lag to the ECM improves it"
+    statement: "Over the 11 replication pairs, the per-pair median over K-fold folds of (OOS Sharpe ECM+DTWlag - OOS Sharpe ECM) at MT has median > 0, one-sided Wilcoxon p < 0.05 (pairs where the two are identical count as 0 and are dropped by Wilcoxon)."
+    rationale: "If one leg prints the common move later, the leader's lagged return at the DTW lag forecasts the follower beyond the BIC lags."
+    mechanism: "Stale quoting on the thin leg: its market makers update after the deep leg, with a lag DTW can find without a linear lag search."
+    test: "Wilcoxon signed-rank on the per-pair median differences."
+    success: "Median difference > 0, one-sided p < 0.05."
+    prior: 0.15
+    family: ECMDTW
+    status: proposed
+    registered: "2026-12-09 (research/hypotheses_pending/ECMDTW.yaml)"
+    backfilled: "2026-12-09 SPREADSB"
+  H-ED-3:
+    title: "The DTW-stability gate raises the hit rate without cutting P&L"
+    statement: "Over the 11 replication pairs (K-fold OOS, MT cost, training-best cell), the per-pair change in the share of trades with positive net P&L (ECM+gate - ECM) has median > 0, one-sided Wilcoxon p < 0.05, AND the pooled OOS MT P&L of ECM+gate (sum of per-pair median bp/day) is >= that of ECM."
+    rationale: "Stable lead-lag = a calm, orderly regime in which corrections complete; unstable alignment = news or stale books."
+    mechanism: "Arbitrage capital acts predictably when the lead-lag between the venues is steady; jumps and one-sided flows break both the alignment and the reversion."
+    test: "Wilcoxon on per-pair hit-rate differences; pooled P&L comparison."
+    success: "Both conditions hold."
+    prior: 0.2
+    family: ECMDTW
+    status: proposed
+    registered: "2026-12-09 (research/hypotheses_pending/ECMDTW.yaml)"
+    backfilled: "2026-12-09 SPREADSB"
+  H-ED-4:
+    title: "Price discovery is in the deep leg: the thin / derivative leg does the correcting"
+    statement: "In the full fold-history VECM (pre-cutoff history for long pairs), |alpha_thin| > |alpha_deep| (beta-scaled; thin = lower median turnover, as SPREADS2) in a one-sided sign-test-significant share of the 11 replication pairs (>= 9 of 11, p < 0.05)."
+    rationale: "The deep leg carries the information flow; the thin leg's market makers quote off it, so the thin leg moves to close the gap."
+    mechanism: "Liquidity providers on the thin venue hedge on the deep venue and re-quote to it (Hasbrouck / Gonzalo-Granger price discovery)."
+    test: "Sign test over the 11 pairs; Gonzalo-Granger share reported alongside."
+    success: ">= 9 of 11 pairs, one-sided binomial p < 0.05."
+    prior: 0.6
+    family: ECMDTW
+    status: proposed
+    registered: "2026-12-09 (research/hypotheses_pending/ECMDTW.yaml)"
+    backfilled: "2026-12-09 SPREADSB"
+  # ---- ECMDTW forward (registered 2026-12-09 after the ECMDTW study, before any forward data) ----
+  #   selection  pairs where ECM beats the SPREADS2 static-mean z-band at MT on K-fold median Sharpe AND P&L, and ECM
+  #              passes K-fold (median > 0, >= 2/3 folds +), CPCV (same), CPCV PBO < 0.5 and the expanding walk-forward
+  #              median Sharpe > 0: PAXG_USDC (ECM MT Sharpe 14.1 vs S 9.2; CPCV 12.1; PBO 0.13; WF 13.6) and IBIT_BTC
+  #              (3.9 vs 0.7; CPCV 4.8; PBO 0.07; WF 3.1). Both post-cutoff and exploratory, selected on the same history.
+  #              The econ gate fails both per-pair streams (DSR < 0.95 with 36 trials), so the prior is low.
+  #   frozen     data/research/ecmdtw/forward/freeze.json: VECM (beta 1, mu, BIC p, coefficients) fitted on all history
+  #              to 2026-12-10 00:00 UTC, and the 3 x 3 (margin x horizon) cell with the highest full-history MT Sharpe.
+  #              Data: the PAIRS daily public-kline fetch (no new fetcher).
+  H-ED-5:
+    title: "Forward: the frozen ECM book (PAXG_USDC, IBIT_BTC) earns a positive net P&L at MT cost"
+    statement: "From 2026-12-10 00:00 UTC, the equal-weight daily net P&L (bp of leg-A notional, MT cost, maker fills assumed on the thinner leg) of the frozen ECM book has mean > 0 over the first 20 complete UTC days (one-sided NW lag 2)."
+    rationale: "ECMDTW K-fold: ECM beats the z-band at MT on both pairs and survives CPCV, PBO and walk-forward; selected after seeing results, so only the forward window counts."
+    mechanism: "The thin leg (PAXG USDC perp; IBIT perp) does the correcting; trading only when the exp()-converted expected correction exceeds the round trip leaves the cost-dominated signals out."
+    test: "ecmdtw.forward run: pooled daily net at MT, NW t (lag 2), one-sided; per-pair and TT / MM rows carry an X- prefix."
+    success: "Mean > 0 with one-sided p < 0.05 after 20 days."
+    prior: 0.15
+    family: ECMDTW
+    status: proposed
+    registered: "2026-12-09 (research/hypotheses_pending/ECMDTW_b.yaml)"
+    backfilled: "2026-12-09 SPREADSB"
+
+  # ================================================================ SPREADSB (phase B of the spread program)
+  # Agent SPREADSB, registered 2026-12-09 ~23:55 UTC BEFORE any phase-B number was computed: no factor panel, PCA, TVECM,
+  # MS-ECM, OOS likelihood, stress split, kill rule, quote re-mark or EWY/KODEX session statistic existed. Known before
+  # registration (phase A and earlier; not evidence for anything below): docs/SPREADS_PROGRAM.md §2.7, §4, §5 (PAXG ECM
+  # ii_taker Sharpe 3.6, printed-only -2.8; IBIT 1.3 / 0.9; EWY_KODEX200 rule E 9.2 / 7.4 on 116 days; GLD_XAU 5 holdout
+  # trades; CRACK321 6; CRUSH 17; the controls fail; PAIRSTRESS loss drivers for PAXG / IBIT).
+  #   strategies   S1 PAXG_USDC ECM and S2 IBIT_BTC ECM (spreads2 panels, 5m, exploratory, K = 6 purged folds over all
+  #                data); S3 EWY_KODEX200 (spreads3 panel, 5m, exploratory; primary rule = E, phase A's selection; the
+  #                ladder runs on its ECM, Johansen beta); S4 GLD_XAU ECM (h1), S5 CRACK321 ECM and S6 CRUSH ECM (daily) on
+  #                the long protocol (K = 6 purged folds on llm_in_sample choose the cell / variant; refit on all
+  #                llm_in_sample; clean_holdout >= 2026-07-01 read once); controls C1 BZ_CL (WTI-Brent, 5m, K = 4 folds on
+  #                llm_in_sample + holdout) and C2 SPCX_TSLA (5m, exploratory). Data end 2026-12-08, as phase A.
+  #   realistic    MT ii_taker for Bybit 5m (pairmetrics.engine unchanged: f 6 %, markout 4 bp, 1-bar taker timeout), TT for
+  #                cash legs; also MT i, MT ii_miss and printed-only. L = 1, E0 $1,000, calendar-day Sharpe x sqrt(365).
+  #   ladder       every variant runs phase A's folds and fill engine; inside each fold the 3 x 3 cell (margin x stop, or
+  #                z x stop for rule E) is chosen by training Sharpe at the selection level, as phase A. Variants:
+  #                V0 base   ECMDTW VECM: EC term z = u_A - beta u_B - mu in log levels (beta 1 from theory; Johansen on
+  #                          the training window for EWY and the controls), dynamics in log differences, p by system BIC
+  #                          0..6, companion-form forecast, edge in $ via expm1.
+  #                V1 joh    V0 with beta from Johansen on the training window for every pair.
+  #                V2 eg1    single-equation Engle-Granger ECM on the spread: beta from the training OLS of u_A on u_B,
+  #                          dz_t = c + kappa z_{t-1} + sum_i phi_i dz_{t-i}, p by BIC 0..6; edge = 1e4 expm1(E sum dz).
+  #                V3 vard   VAR in log differences without the EC term (p by BIC): the no-cointegration control model.
+  #                V4 cgate  V0 when the Johansen trace test rejects r = 0 at 5 % on the training window, else V3 (log
+  #                          levels where cointegrated, log differences otherwise).
+  #                V5 fa_bn  FAVECM: V0 + lagged rolling-PCA factor scores f_{t-1} in both equations, k by Bai-Ng IC_p2 on
+  #                          the training rows (k in 0..3; k = 0 means V5 = V0).
+  #                V6 fa_k1  V5 with k fixed at 1.
+  #                V7 tvecm  threshold VECM: alpha_in for |z_{t-1}| <= gamma, alpha_out outside, gamma = the MT round trip
+  #                          in log units (the cost band of inaction; fixed, not searched); h-step forecast by iterating
+  #                          the conditional-mean skeleton.
+  #                V8 msecm  2-state Markov-switching VECM: alpha_A, alpha_B and the residual covariance switch,
+  #                          intercepts and lag coefficients common; EM (Hamilton filter + Kim smoother, <= 50 iterations);
+  #                          forecast with the causal filtered probabilities propagated by the transition matrix
+  #                          (mean-coefficient approximation).
+  #                Rule tweaks, one variable at a time, on the strategy's primary rule (V0 ECM; rule E for EWY):
+  #                E1 band_hi  entry grid shifted up (ECM margins {2, 2.5, 3}; E z {2, 3, 4}).
+  #                E2 stop_x2  time stops doubled.          E3 stop_half  time stops halved.
+  #                E4 hv_skip  no entries when the spread's trailing 1-day realised vol (lagged one bar) is above its
+  #                            training 80th percentile.
+  #                E5 tt_thr   cost-aware threshold on the TT round trip (ECM: |edge| > m x RT_TT; E: also |e| > RT_TT in log
+  #                            units), because ii fills are ~94 % taker.
+  #   factors      one fixed panel of liquid log returns (not chosen per pair): BTC, ETH, gold, Nasdaq-100 proxy, USD, long
+  #                Treasuries, oil. 5m: Bybit BTCUSDT, ETHUSDT, XAUUSDT, QQQUSDT, TLTUSDT, CLUSDT (no USD perp in the
+  #                cache, so USD is absent at 5m); h1: yfinance 1h BTC-USD, ETH-USD, GC=F, QQQ, TLT, CL=F, EURUSD=X
+  #                (USD = -EURUSD), sampled at the strategy's bar closes; daily: yfinance closes of the same 7. Rolling
+  #                PCA on returns standardised within the window; window W = 30 days (5m), 500 bars (h1), 250 bars
+  #                (daily); refit on the first bar of each calendar month from bars <= refit - 1 only; a series enters a
+  #                refit only with >= 90 % of the window's bars (never before its listing); the score used at bar t is
+  #                f_{t-1} = loadings(last refit <= t-1) applied to the standardised returns of bar t-1. Components are
+  #                sign- and order-aligned to the previous refit (permutation maximising |cosine| on common series, sign
+  #                of the cosine). Factors are orthogonal by construction; the VIF of every regressor of the full design
+  #                (z_{t-1}, all lags, factors) is computed on the training rows and factors with VIF > 5 are dropped one
+  #                at a time (largest first); the ECM core is never dropped (its VIFs are reported). The forecast uses
+  #                the realised f_t for the first step and E[f] = 0 afterwards.
+  #   likelihood   OOS one-step Gaussian log-likelihood of the common target dz0_t = du_A,t - beta0 du_B,t (beta0 = V0's
+  #                beta) on test bars where both legs printed in t and t-1; variance from the model's training residuals
+  #                (V8: the predicted-state mixture); daily sums, paired against V0, NW one-sided.
+  #   trials       every strategy x variant x 9 cells counts: N_B = 8 strategies x 14 variants x 9 + EWY rule-E tweaks
+  #                (5 x 9) = 1,053; cumulative N = 1,080 (phase A) + N_B for the deflated Sharpe (V[SR] across all phase-B
+  #                streams); PBO by CSCV (16 blocks) over each strategy's variant streams at the realistic level.
+  #   stress       PAIRSTRESS two-group HAC tests on the realistic per-trade net (BH q over all tests, a ranking, not a
+  #                verdict): BTC v0 cell at entry (closed hourly bars), spread and deep-leg trailing 1-day vol tercile,
+  #                trend (deep-leg |24 h log return| / 30-day sigma tercile), session (Asia 00-08, Europe 08-13:30, US cash
+  #                13:30-20:00 UTC weekdays, off-hours, weekend; KRX open 00:00-06:30 UTC weekdays), funding extreme
+  #                (|funding A - funding B| top decile), rolling 7-day kappa tercile, roll windows (crack: calendar day
+  #                >= 20; crack / crush: a leg with an idiosyncratic daily move > 3 sigma), gaps (deep-leg bar > 4 sigma in
+  #                the hold; daily open gap > 2 sigma), liquidity (thin-leg trailing 24 h turnover bottom tercile);
+  #                sensitivities: costs x 2 and x 5, ii_miss, latency +1 / +5 bars, printed-only, quote haircut
+  #                (recorder-measured |last - mid| charged on fills at bars where the thin leg did not print).
+  #   kill rules   (exploratory, defined here, evaluated once on the realistic out-of-sample trades in time order):
+  #                K1 5-day pause after a sleeve drawdown > 2 % (L = 1); K2 5-day pause when the trailing 20 closed
+  #                trades' mean net < 0; K3 pause while the rolling 7-day kappa >= 0 or the half-life > 3 x its training
+  #                median; K4 no entries while the deep leg's trailing 1-day RV > its training p90 or the thin leg's
+  #                trailing 24 h printed share < its training p10.
+  #   segments     exploratory 5m strategies are recorded under `pooled` (selection and evaluation share the post-cutoff
+  #                data); long strategies under llm_in_sample (folds) and clean_holdout (one read of the IS-chosen variant).
+  H-SB-1:
+    title: "FAVECM: lagged rolling-PCA common factors raise the out-of-sample likelihood of the spread change"
+    statement: "Over S1-S6, the OOS one-step log-likelihood of dz0 under V5 (fa_bn) exceeds V0's: the equal-weight per-day mean of the per-strategy daily log-likelihood differences (V5 - V0) is > 0."
+    rationale: "Both legs load on common macro factors (crypto, USD, rates, oil, equities) with different exposures and update lags; the lagged factor return is information the own-lag VECM does not carry."
+    mechanism: "Market makers of the thin / asynchronous leg re-quote to the common factor with a delay (stale index, closed home market), so yesterday's (last bar's) factor move predicts part of the next spread change."
+    test: "NW one-sided t (lag 5) on the pooled daily differences of the folds' OOS bars (pooled segment); for S4-S6 also the clean_holdout differences of the IS-fitted models (one read)."
+    success: "Supports iff the pooled mean > 0 with p < 0.05 AND the S4-S6 clean_holdout mean > 0; contradicts iff the pooled mean <= 0; else inconclusive."
+    prior: 0.35
+    family: spreadsb
+    status: proposed
+  H-SB-2:
+    title: "FAVECM raises the realistic out-of-sample Sharpe over the baseline VECM"
+    statement: "Across S1-S6 the per-strategy difference (V5 - V0) of the realistic-level OOS net Sharpe (K-fold concatenation; llm_in_sample folds for S4-S6) is > 0."
+    rationale: "A better forecast of the correction should mean fewer false entries; but the likelihood can rise without trading gains."
+    mechanism: "As H-SB-1."
+    test: "Wilcoxon signed-rank, one-sided, over the 6 strategies (abstention = Sharpe 0); the S4-S6 clean_holdout differences are reported as the second segment."
+    success: "Supports iff one-sided p < 0.05 AND the holdout median difference > 0; contradicts iff the median difference <= 0; else inconclusive."
+    prior: 0.2
+    family: spreadsb
+    status: proposed
+  H-SB-3:
+    title: "Threshold VECM (cost band of inaction) beats the linear VECM at realistic fills"
+    statement: "Across S1-S6 the per-strategy difference (V7 - V0) of the realistic-level OOS net Sharpe is > 0."
+    rationale: "Inside the no-arbitrage band nobody is paid to correct, so the linear VECM overstates small-deviation corrections and enters trades the cost eats."
+    mechanism: "Arbitrageurs (APs, cross-venue MMs) act only when the gap exceeds their round trip (Balke-Fomby); alpha is near zero inside the band and strong outside."
+    test: "Wilcoxon signed-rank one-sided over the 6 strategies; holdout differences for S4-S6 reported."
+    success: "Supports iff one-sided p < 0.05 AND the holdout median difference > 0; contradicts iff the median difference <= 0; else inconclusive."
+    prior: 0.3
+    family: spreadsb
+    status: proposed
+  H-SB-4:
+    title: "Markov-switching ECM (adjustment speed and volatility switch) fits and trades better than the linear VECM"
+    statement: "Over S1-S6, V8 (msecm) has a higher OOS one-step log-likelihood of dz0 than V0 (pooled per-day mean difference > 0) AND the median per-strategy realistic OOS Sharpe difference (V8 - V0) is > 0."
+    rationale: "Error correction is fast in calm, liquid states and slow or absent in stressed ones (PAIRSTRESS: losses in high-vol cells); a 2-state model lets the speed and the noise switch."
+    mechanism: "Arbitrage capital withdraws when volatility and margin needs rise, so the speed of correction is state-dependent."
+    test: "Pooled NW one-sided t on the daily log-likelihood differences; Wilcoxon one-sided on the Sharpe differences."
+    success: "Supports iff the likelihood p < 0.05 AND the Sharpe median difference > 0 (holdout median > 0 for S4-S6); contradicts iff the likelihood mean difference <= 0; else inconclusive."
+    prior: 0.25
+    family: spreadsb
+    status: proposed
+  H-SB-5:
+    title: "Method validity: no phase-B variant makes a control look profitable"
+    statement: "For each control (C1 BZ_CL, C2 SPCX_TSLA), no ladder variant or rule tweak has a realistic OOS net Sharpe with Holm-adjusted (over that control's variants) NW one-sided p < 0.05, and every control stream's DSR (cumulative N) is < 0.5."
+    rationale: "The user's condition: the methods must not make the controls look good; a factor or regime model that 'finds' edge in WTI-Brent or SPCX/TSLA is fitting noise."
+    mechanism: "Neither control has a conversion mechanism (SPRFX: the WTI-Brent gap is a grade / index level; TSX: SPCX/TSLA has no merger), so a correct method must leave them flat or negative."
+    test: "Per-control NW one-sided t (lag 5) per variant, Holm over variants; DSR with the cumulative N."
+    success: "Supports iff both conditions hold for both controls; contradicts iff any control variant is Holm-significant; else inconclusive (DSR >= 0.5 without Holm significance)."
+    prior: 0.85
+    family: spreadsb
+    status: proposed
+  H-SB-6:
+    title: "EWY_KODEX200's edge is the stale leg catching up when its home market reopens"
+    statement: "At least half of the rule-E K-fold OOS gross capture of EWY_KODEX200 accrues in the 60 minutes after a home-market open (KRX 09:00 KST = 00:00 UTC, NYSE 09:30 America/New_York) on weekdays, and that share exceeds those windows' share of held time."
+    rationale: "EWY's home market (NYSE) and KOSPI 200's (KRX) never overlap; each perp is anchored to a stale index while the other's market is open, and the spread closes when the stale market reopens."
+    mechanism: "The perp's mark is index-driven; outside home hours its market makers quote near the stale index, so the spread embeds the other market's news until the open reprices the stale leg (asynchronous-close noise, tradable only if the stale quotes are executable)."
+    test: "Share of gross capture (sum over trades of the per-bar spread P&L) in the post-open windows; day-block bootstrap (2,000 draws, seed 20261210) one-sided p for share <= the windows' share of held bars."
+    success: "Supports iff share >= 0.5 AND bootstrap p < 0.05; contradicts iff the share <= the held-time share; else inconclusive. Segment pooled (exploratory)."
+    prior: 0.6
+    family: spreadsb
+    status: proposed
+  H-SB-7:
+    title: "EWY_KODEX200 survives real quoted spreads by session"
+    statement: "The rule-E K-fold OOS stream re-costed with taker half-spreads measured per session (KRX open, NYSE open, both closed) from the 1 s L1 recorder and Bybit REST depth snapshots keeps a net Sharpe > 0 at MT ii_taker."
+    rationale: "Phase A costed KODEX200USDT at its book-snapshot median spread (25 bp); 24 h turnover is about $89 k, so the quoted spread and depth may be session-dependent and worse."
+    mechanism: "As H-SB-6; the edge is paid by the thin perp's market maker only if the quotes at the stale level are real and the spread is narrower than the catch-up."
+    test: "Per-session median quoted half-spread (>= 30 min of recorded quotes in that session; otherwise the larger of the phase-A snapshot median and the recorded all-session median); re-costed daily stream, NW one-sided t (lag 5)."
+    success: "Supports iff Sharpe > 0 with p < 0.05; contradicts iff Sharpe <= 0; else inconclusive. Segment pooled (exploratory)."
+    prior: 0.3
+    family: spreadsb
+    status: proposed
+  H-SB-8:
+    title: "Quote re-marking shrinks the PAXG / IBIT ECM edge (the last price is not a quote)"
+    statement: "On the 1 s recorder window (from 2026-12-09 12:01 UTC), for PAXGPERP and IBITUSDT (i) on 5m bars where the thin leg did not print, the bar's last close lies more than half the quoted spread from the concurrent L1 mid in >= 30 % of bars, and (ii) the frozen H-ED-5 VECM's forecast edge recomputed with L1 mids is smaller in absolute value than with last prices (median ratio |edge_mid| / |edge_last| < 1, one-sided sign test p < 0.05)."
+    rationale: "PAIRSTRESS: all the PAXG / IBIT profit is on bars where the thin leg did not print; a stale last price fakes a deviation."
+    mechanism: "A no-print bar carries the previous trade's price while the quotes move with the deep leg; the 'deviation' is the stale print, not an executable gap."
+    test: "Per symbol: share in (i) with a Wilson 95 % interval; pooled sign test for (ii). Re-marked trades (taker at bid / ask) reported. Segment clean_holdout (forward data recorded after registration)."
+    success: "Supports iff (i) holds for both symbols AND (ii) p < 0.05; contradicts iff the median ratio >= 1; else inconclusive."
+    prior: 0.7
+    family: spreadsb
+    status: proposed
+  H-SB-9:
+    title: "A small pre-registered rule tweak improves the primary rule"
+    statement: "For at least one tweak in E1..E5, the per-strategy difference (tweak - primary) of the realistic OOS net Sharpe over S1-S6 is > 0."
+    rationale: "The user's 'small, sensible adjustments': band width, time stop, high-vol abstention (PAIRSTRESS loss driver), taker-cost threshold."
+    mechanism: "Each tweak removes trades the stress map ties to losses (high vol, long holds through reopenings, thresholds below the real taker cost)."
+    test: "Wilcoxon signed-rank one-sided per tweak over the 6 strategies, Holm over the 5 tweaks; the holdout differences for S4-S6 reported."
+    success: "Supports iff some tweak has Holm p < 0.05 AND its holdout median difference > 0; contradicts iff every tweak's median difference <= 0; else inconclusive."
+    prior: 0.2
+    family: spreadsb
+    status: proposed
+  H-SB-10:
+    title: "The pre-registered kill rules cut drawdowns without cutting the Sharpe"
+    statement: "For at least one of K1..K4, across S1-S6 the median change in MaxDD is < 0 and the median change in realistic Sharpe is >= 0."
+    rationale: "PAIRSTRESS found a 5-day pause after a 2 % drawdown helped PAXG and IBIT; generic rules should transfer if the losses cluster."
+    mechanism: "Losses cluster in states where the correcting force is absent (breaks, stress, illiquidity); pausing in them removes the cluster."
+    test: "Wilcoxon one-sided on the MaxDD changes (< 0), median Sharpe change reported, per rule; Holm over the 4 rules. Exploratory (pooled)."
+    success: "Supports iff some rule has Holm p < 0.05 on MaxDD AND median Sharpe change >= 0; contradicts iff every rule's median Sharpe change < 0 and none cuts MaxDD (Holm); else inconclusive."
+    prior: 0.3
+    family: spreadsb
+    status: proposed
+  H-SB-11:
+    title: "Weak exogeneity: the deep leg leads, the thin leg adjusts; for EWY/KODEX the adjusting leg switches with the session"
+    statement: "(a) In S1-S3 (5m), the deep leg's alpha is not significant (HAC |t| < 1.96) and the thin leg's alpha is significant with the correcting sign; (b) in EWY_KODEX200 with alpha interacted with session dummies, KODEX200's alpha corrects (significant) in KRX hours and EWY's alpha corrects (significant) in NYSE hours."
+    rationale: "H-ED-4 found the thin leg corrects in 8/11 pairs; for asynchronous home markets the open market's leg should carry the price and the closed one's adjust."
+    mechanism: "Price discovery is where the information and the hedge are (Hasbrouck / Gonzalo-Granger); a perp whose home market is closed quotes off the other."
+    test: "HAC (NW auto lag) t on the alphas of V0 fitted on all data; for (b) alpha_X x {KRX, NYSE, both closed} dummies; impulse responses (Cholesky, deep leg first) with 200-draw residual-bootstrap bands reported."
+    success: "Supports iff (a) holds in >= 2 of 3 strategies AND (b) holds; contradicts iff (a) fails in all 3; else inconclusive. Segment pooled."
+    prior: 0.5
+    family: spreadsb
+    status: proposed
