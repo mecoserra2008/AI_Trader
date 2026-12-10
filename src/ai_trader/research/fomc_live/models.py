@@ -231,10 +231,14 @@ class Face:
         return x.transpose(2, 0, 1)[np.newaxis]
 
     def frame(self, path: str) -> dict:
-        cv2 = self.cv2
-        img = cv2.imread(path)
+        img = self.cv2.imread(path)
         if img is None:
             return {"ok": False}
+        return self.frame_img(img)
+
+    def frame_img(self, img) -> dict:
+        """Same as frame() on a decoded BGR image (FOMCBASE face baseline pipes raw frames from ffmpeg)."""
+        cv2 = self.cv2
         h, w = img.shape[:2]
         self.det.setInputSize((w, h))
         _, faces = self.det.detect(img)

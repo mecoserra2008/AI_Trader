@@ -25,7 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import feeds
+from . import feeds, parts
+from . import sep as sepmod
 from .models import ASR, Face, TextScorer, free_ram_mb, rss_mb, speech_stats, voice_features
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -37,14 +38,10 @@ SEG = 15.0
 EWMA_HL_S = 120.0
 ALPHA = 1 - 0.5 ** (SEG / EWMA_HL_S)
 
-# features that get baseline / session z-scores
-Z_FEATS = ["wpm", "pause_ratio", "filler_rate", "f0_mean", "f0_sd", "jitter", "shimmer", "hnr", "loudness",
-           "valence", "arousal", "neg_share", "head_motion", "hawk_text", "tone_text"]
-
-
-BASE_ALIAS = {"loudness": "loudness_db"}
-Q_CUES = ("my question", "thanks for taking", "thank you, chair", "thank you chair", "mr. chair", "chair warsh",
-          "mr. chairman", "follow up", "follow-up", "i wanted to ask", "i want to ask", "can you talk about", "could you talk about")
+# features that get baseline / session z-scores (shared with parts.py / push.py)
+Z_FEATS = parts.Z_FEATS
+BASE_ALIAS = parts.BASE_ALIAS
+Q_CUES = parts.Q_CUES
 
 
 def utc():
@@ -112,6 +109,8 @@ class Pipeline:
         self.prev_wpm = None
         self.chair_f0: list[float] = []
         self.models_info = {}
+        self.parts = parts.PartTracker(qa_min_s=a.qa_min_s, qa_fallback_s=a.qa_fallback_s, qa_start_s=a.qa_start_s)
+        self.chair_voice = None
 
     # ------------------------------------------------------------ util
     def log(self, *m):
@@ -137,8 +136,18 @@ class Pipeline:
         self.log(f"ASR {self.asr.size} rss {rss_mb():.0f} MB free {free_ram_mb():.0f}")
         self.face = Face()
         self.log(f"face loaded rss {rss_mb():.0f} MB free {free_ram_mb():.0f}")
+        spk = Path(self.a.chair_voice) if self.a.chair_voice else None
+        if spk is not None and spk.exists() and free_ram_mb() >= self.a.floor_mb + 100:
+            from .speaker import ChairVoice
+            try:
+                self.chair_voice = ChairVoice(spk)
+                self.log(f"chair voice check loaded ({spk.name}, thr {self.chair_voice.thr}) rss {rss_mb():.0f} MB")
+            except Exception as e:
+                self.err("chair_voice", e)
         self.models_info = {"asr": f"faster-whisper {self.asr.size} int8", "text": list(self.text.models),
-                            "face": "YuNet 2023mar + HSEmotion enet_b0_8_va_mtl (onnx)", "rss_mb": round(rss_mb())}
+                            "face": "YuNet 2023mar + HSEmotion enet_b0_8_va_mtl (onnx)",
+                            "speaker": f"WeSpeaker ResNet34-LM vs {spk.name}" if self.chair_voice else "f0 rule",
+                            "rss_mb": round(rss_mb())}
 
     # ------------------------------------------------------------ capture
     def resolve_live(self) -> list[str] | None:
@@ -307,8 +316,14 @@ class Pipeline:
                 words = []
             vf = voice_features(p)
             ss = speech_stats(words, dur)
+            sims = None
+            if self.chair_voice is not None:
+                try:
+                    sims = self.chair_voice.segment_sims(p, words)
+                except Exception as e:
+                    self.err("chair_voice", e)
             rec = {"t_utc": ts, "file": os.path.basename(p), "dur": round(dur, 2),
-                   "text": " ".join(w["w"] for w in words), "words": words, **ss, **vf,
+                   "text": " ".join(w["w"] for w in words), "words": words, **ss, **vf, "spk_sims": sims,
                    "proc_s": round(time.time() - t0, 2)}
             self.seg_done[p] = rec
             self.seg_w.row({k: v for k, v in rec.items()})
@@ -373,13 +388,13 @@ class Pipeline:
     def build_window(self, p_cur: str):
         segs = sorted(k for k, v in self.seg_done.items() if v is not None)
         i = segs.index(p_cur)
-        parts = [self.seg_done[s] for s in segs[max(0, i - 1): i + 1]]
-        t_start = parts[0]["t_utc"]
-        t_end = parts[-1]["t_utc"] + timedelta(seconds=parts[-1]["dur"])
-        dur = sum(p["dur"] for p in parts)
+        segp = [self.seg_done[s] for s in segs[max(0, i - 1): i + 1]]
+        t_start = segp[0]["t_utc"]
+        t_end = segp[-1]["t_utc"] + timedelta(seconds=segp[-1]["dur"])
+        dur = sum(p["dur"] for p in segp)
         words = []
         off = 0.0
-        for p in parts:
+        for p in segp:
             words += [{**w, "s": w["s"] + off, "e": w["e"] + off} for w in p["words"]]
             off += p["dur"]
         text = " ".join(w["w"] for w in words)
@@ -387,7 +402,7 @@ class Pipeline:
         # voice: duration-weighted mean of segment features
         vf = {}
         for k in ("f0_mean", "f0_sd", "jitter", "shimmer", "hnr", "loudness"):
-            xs = [p.get(k) for p in parts if p.get(k) is not None]
+            xs = [p.get(k) for p in segp if p.get(k) is not None]
             vf[k] = float(np.mean(xs)) if xs else None
         # face over the window
         a, b = t_start.timestamp(), t_end.timestamp()
@@ -400,30 +415,42 @@ class Pipeline:
             for c in ok[0]["emo"]:
                 emo[c] = round(float(np.mean([r["emo"][c] for r in ok])), 3)
         area = mean("area")
+        t_rel = round((t_end - self.t0_rel).total_seconds(), 1) if self.t0_rel else round(
+            (t_end - self.first_t).total_seconds(), 1)
+        part, part_why = self.parts.update(t_rel, text)
         # speaker: chair if a sizeable single face is on screen most of the window
         chair = face_rate >= self.a.face_rate_min and (area or 0) >= self.a.face_area_min
         speaker = "chair" if chair else "other"
         why = "face" if chair else "no_close_face"
-        # voice check: the camera often stays on the chair while a reporter asks; a pitch far from the
-        # chair's running median F0 (>= 6 chair windows) marks the window as someone else talking
         f0 = vf.get("f0_mean")
-        if chair and f0 is not None and len(self.chair_f0) >= 6:
+        # voice check: the camera often stays on the chair while a reporter asks. With the speaker model (speaker.py),
+        # the window is the chair's only if >= share_min of its speech chunks match the chair's voice; without it, a
+        # pitch far from the chair's running median F0 (>= 6 chair windows) marks someone else talking
+        voice_share = None
+        if self.chair_voice is not None:
+            from .speaker import voice_share as _vshare
+            sims = [x[1] for p in segp for x in (p.get("spk_sims") or [])]
+            voice_share = _vshare(sims, self.chair_voice.thr)
+            if chair and voice_share is not None and voice_share < self.chair_voice.share_min:
+                speaker, why = "other", f"voice {voice_share:.2f}"
+        elif chair and f0 is not None and len(self.chair_f0) >= 6:
             med = float(np.median(self.chair_f0[-40:]))
             if abs(f0 - med) > self.a.f0_tol:
                 speaker, why = "other", f"f0 {f0:.0f} vs chair {med:.0f}"
-        low = text.lower()
-        strong_q = any(c in low for c in Q_CUES)
+        strong_q = parts.strong_cue(text)
         q_cue = strong_q or ("?" in text)
         if strong_q and speaker == "chair":  # reporter introduction / question in the window
             speaker, why = "other", "q_cue"
+        if part == "pre":  # stream slate / promo video before the presser: never the chair
+            speaker, why = "other", "pre_show"
         if speaker == "chair" and f0 is not None:
             self.chair_f0.append(f0)
         ts = self.text.score(text)
         row = {
             "t_utc": t_end.isoformat(), "t_start": t_start.isoformat(),
-            "t_rel_s": round((t_end - self.t0_rel).total_seconds(), 1) if self.t0_rel else round(
-                (t_end - self.first_t).total_seconds(), 1),
-            "speaker": speaker, "speaker_why": why, "q_cue": q_cue, "text": text, **ss,
+            "t_rel_s": t_rel, "part": part, "part_why": part_why,
+            "speaker": speaker, "speaker_why": why, "chair_voice_share": _r(voice_share, 3),
+            "q_cue": q_cue, "text": text, **ss,
             "hawk_text": _r(ts["hawk_text"]), "tone_text": _r(ts["tone_text"]), "n_sent": ts["n_sent"],
             "sent_scores": ts["sent_scores"],
             "f0_mean": _r(vf["f0_mean"], 2), "f0_sd": _r(vf["f0_sd"], 2), "jitter": _r(vf["jitter"], 5),
@@ -450,6 +477,7 @@ class Pipeline:
             if row.get(k) is not None and len(h) >= 6 and float(np.std(h)) > 0:
                 zs = (row[k] - float(np.mean(h))) / float(np.std(h))
             row[k + "_zs"] = _r(zs, 3)
+            row[k + "_zp"] = _r(parts.z_part(row.get(k), self.baseline, k, part), 3) if part != "pre" else None
         row["z_src"] = sorted(zsrc)
         # speech-rate change (vs previous chair window)
         wpm_chg = None
@@ -458,43 +486,34 @@ class Pipeline:
         if speaker == "chair" and row["wpm"]:
             self.prev_wpm = row["wpm"]
         row["wpm_change"] = _r(wpm_chg, 1)
-        # session history (chair windows only for voice/face; text always)
+        # session history (chair windows only for voice/face; text always; never the pre-show)
         for k in Z_FEATS:
-            if row.get(k) is not None:
+            if row.get(k) is not None and part != "pre":
                 self.session_hist[k].append(row[k])
         row.update(self.ensemble(row, speaker))
         return row
 
     def ensemble(self, row, speaker):
         sq = lambda z: math.tanh(z / 2) if z is not None else None  # noqa: E731
-        # nervousness: mean of z(|speech-rate change| proxy via wpm_z), jitter, shimmer, pause, face neg share
-        comps_n = {}
+        # nervousness (FOMCV2): by-part baseline z (opening vs Q&A) of |wpm|, pause, jitter, shimmer, fillers and face
+        # neg share; within-session z, then pooled z, as fallbacks (parts.nervousness)
+        comps_n, nerv_z, nerv = {}, None, None
         if speaker == "chair":
-            wz = row.get("wpm_z")
-            # within-presser z (zs) once >= 6 chair windows exist; FOMCBASE z before that (method offsets)
-            zz = lambda k: row.get(k + "_zs") if row.get(k + "_zs") is not None else row.get(k + "_z")  # noqa: E731
-            wz = zz("wpm")
-            comps_n = {"wpm_z_abs": abs(wz) if wz is not None else None, "jitter_z": zz("jitter"),
-                       "shimmer_z": zz("shimmer"), "pause_ratio_z": zz("pause_ratio"),
-                       "neg_share_z": zz("neg_share"), "filler_rate_z": zz("filler_rate")}
-        comps_n = {k: (float(np.clip(v, -4, 4)) if v is not None else None) for k, v in comps_n.items()}
-        nv = [v for v in comps_n.values() if v is not None]
-        nerv_z = float(np.mean(nv)) if nv else None
-        nerv = sq(nerv_z)
-        # voice stress (higher = risk-off): jitter, shimmer, f0_sd, -hnr
-        zz2 = lambda k: row.get(k + "_zs") if row.get(k + "_zs") is not None else row.get(k + "_z")  # noqa: E731
+            comps_n, nerv_z, nerv = parts.nervousness(row)
+        # voice stress (higher = risk-off): jitter, shimmer, f0_sd, -hnr (by-part z first)
+        zz2 = lambda k: next((row[k + s] for s in ("_zp", "_zs", "_z") if row.get(k + s) is not None), None)  # noqa: E731
         vs = [zz2(k) for k in ("jitter", "shimmer", "f0_sd")] + ([-zz2("hnr")] if zz2("hnr") is not None else [])
         vs = [float(np.clip(v, -4, 4)) for v in vs if v is not None]
         voice_stress = sq(float(np.mean(vs))) if vs else None
         # direction
         j = self.judgement()
         h = row.get("hawk_text") if speaker == "chair" or self.a.text_other else None
-        parts = []
+        dparts = []
         if h is not None and row.get("n_sent", 0) > 0:
-            parts.append((h, 1.0))
+            dparts.append((h, 1.0))
         if j is not None:
-            parts.append((j["hawk"], 1.5 * j["conf"]))
-        direction = sum(x * w for x, w in parts) / sum(w for _, w in parts) if parts else None
+            dparts.append((j["hawk"], 1.5 * j["conf"]))
+        direction = sum(x * w for x, w in dparts) / sum(w for _, w in dparts) if dparts else None
         # tone/risk: text tone, -voice stress, face valence
         tparts = [row.get("tone_text") if (speaker == "chair" or self.a.text_other) else None,
                   -voice_stress if voice_stress is not None else None,
@@ -582,12 +601,22 @@ class Pipeline:
         threading.Thread(target=self.status_loop, daemon=True).start()
         if self.a.prices:
             threading.Thread(target=self.prices_loop, daemon=True).start()
+        feeds.write_json(self.out / "meta.json", {
+            "date": self.a.statement_date, "prev_statement_date": self.a.prev_statement_date,
+            "statement_from": self.a.statement_from, "t0": self.a.t0, "stop_at": self.a.stop_at, "chair": self.a.chair,
+            "bank": self.a.bank, "source": self.a.source, "qa_start_s": self.a.qa_start_s, "pid": os.getpid()})
         self.load_models()
         if self.a.statement_date:
             st = datetime.fromisoformat(self.a.statement_from)
+            stop = self.stop_at or st + timedelta(hours=1)
             threading.Thread(target=feeds.statement_loop, daemon=True, args=(
                 self.out, self.a.statement_date, self.a.prev_statement_date, self.text.score, st,
-                self.stop_at or st + timedelta(hours=1)), kwargs={"log": self.log, "stop_flag": self.should_stop}).start()
+                stop), kwargs={"log": self.log, "stop_flag": self.should_stop}).start()
+            want_sep = self.a.sep == "on" or (self.a.sep == "auto" and sepmod.is_sep_meeting(self.a.statement_date))
+            if want_sep:
+                threading.Thread(target=sepmod.sep_loop, daemon=True, args=(self.out, self.a.statement_date, st, stop),
+                                 kwargs={"log": self.log, "stop_flag": self.should_stop,
+                                         "prev_date": self.a.prev_sep_date}).start()
         threading.Thread(target=self.capture_loop, daemon=True).start()
         self.process_loop()
         self.stopping = True
@@ -645,6 +674,15 @@ def main(argv=None):
     ap.add_argument("--face-area-min", type=float, default=0.01)
     ap.add_argument("--f0-tol", type=float, default=40.0)
     ap.add_argument("--text-other", action="store_true", help="let reporter text count in direction/tone")
+    ap.add_argument("--qa-min-s", type=float, default=300.0, help="earliest t_rel_s for the Q&A hand-over phrase")
+    ap.add_argument("--qa-fallback-s", type=float, default=900.0, help="reporter-cue fallback for the Q&A start")
+    ap.add_argument("--qa-start-s", type=float, default=None, help="manual Q&A start (t_rel_s), overrides detection")
+    ap.add_argument("--sep", choices=["auto", "on", "off"], default="auto", help="fetch the SEP (auto: Mar/Jun/Sep/Dec)")
+    ap.add_argument("--prev-sep-date", default=None, help="previous SEP meeting (fallback diff base)")
+    ap.add_argument("--chair-voice", default=str(ROOT / "data" / "models" / "fomc_live" / "chair_spk_warsh.json"),
+                    help="chair voice reference (speaker.calibrate); '' disables the speaker check")
+    ap.add_argument("--chair", default="Warsh")
+    ap.add_argument("--bank", default="fed")
     a = ap.parse_args(argv)
     Path(a.out).mkdir(parents=True, exist_ok=True)
     Pipeline(a).run()

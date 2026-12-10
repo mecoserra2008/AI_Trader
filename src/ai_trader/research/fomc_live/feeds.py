@@ -65,9 +65,13 @@ def _sents(t: str) -> list[str]:
 
 def parse_decision(t: str) -> dict:
     d = {}
-    m = re.search(r"decided to (\w+) the target range for the federal funds rate (?:to|at) ([\d\-/ ]+?) percent", t)
+    t = re.sub("[\u202f\u00a0\u2009]", " ", t)
+    m = re.search(r"decided to (\w+) the target range for the federal funds rate"
+                  r"(?: by ([\d/\-]+) percentage points?)? (?:to|at) ([\d\-/]+ to [\d\-/]+) percent", t)
     if m:
-        d["action"], d["range"] = m.group(1), m.group(2).strip()
+        d["action"], d["range"] = m.group(1), m.group(3).strip()
+        if m.group(2):
+            d["step"] = m.group(2) + " pp"
     m = re.search(r"Voting against[^\n]*", t)
     d["dissents"] = m.group(0) if m else None
     m = re.search(r"by a (\d+\s*[–-]\s*\d+) vote", t)
