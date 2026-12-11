@@ -11249,3 +11249,36 @@ hypotheses:
     prior: 0.35
     family: OILMM-B
     status: proposed
+  # ---- CHALLENGE3D (agent CHALLENGE3D, 2026-12-11 ~01:30 UTC; registered before any verdict calibration was computed).
+  # The 72 h challenge card (src/ai_trader/desk/challenge.py, rule challenge3d.v1) scores each open / candidate trend
+  # position against itself. Points (each "against the position"): M_level (a = s x side < 0.30 -> 1, < 0.15 -> 2),
+  # M_slope (a_t - a_t-6 <= -0.15 -> 1, <= -0.30 -> 2), M_stop (|ln(stop / price)| / sigma_4h < 1.5 -> 1),
+  # P_funding (short with funding 90 d pct <= 0.10, long with pct >= 0.90 -> 1), P_oi (24 h move in the position's
+  # favour >= 0.5 sigma_24h with ln OI down > 1 %, or a move against it >= 0.5 sigma_24h with |dln OI| > 1 % -> 1),
+  # F_imb (24 h taker imbalance x side < -0.03), F_cvd (price makes a new 24 h extreme in the position's favour beyond the
+  # prior 48 h but CVD does not), F_large (imbalance of large-print minutes x side < -0.10), F_liq (own-side liquidations
+  # 24 h > 2 x the other side), L_zone (an SRZ zone with confluence >= 2 on the favourable side within 2 sigma_1h),
+  # L_driver (the primary driver within 0.5 sigma_24h of its 72 h extreme in the position's favour, or its own spec A
+  # a < 0.30 and fading by >= 0.15), N_net (>= 3 SENT tuples in 24 h with weighted polarity x side < -0.25), each 1.
+  # Verdict: "reversal warning" iff S >= 5 or (M_level = 2 and S >= 3); "at risk" iff S >= 2; else "continuation intact".
+  # The CORE score uses only M_level + M_slope + M_stop + P_funding + P_oi (computable on history) with the same thresholds.
+  H-CH3D-1:
+    title: "Forward: a 'reversal warning' on the full 72 h challenge card predicts a worse next-72 h outcome for open spec A positions"
+    statement: "On the unconstrained spec A stream (trend_sleeves universe L, the WS16 trade layer, positions open at a 4h close after 2026-12-11 04:00 UTC), the mean 72 h forward R of position-states whose full challenge3d.v1 card says 'reversal warning' is lower than the mean of states that say 'continuation intact'. R72 = side x (ln P_exit - ln P_t) / |ln(stop / entry)|, P_exit = the stop if the 4h high / low touches it within 18 bars, else the close 18 bars later (the rule exit is ignored: it measures the direction, not the trade)."
+    rationale: "The user wants each live trend position challenged over 3 days: is the momentum intact, is the flow fuelling or exhausting it, is a level or driver about to flip it, is news against it. If the card has any value, its strongest flag should separate the next 3 days."
+    mechanism: "Trend signals lag; exhaustion (absorption, covering, crowded funding, a driver at a level) shows up in flow and positioning before the 4h signal turns."
+    test: "Forward only (the LLM is not involved; the card is deterministic but its flow inputs exist only since 2026-11). Cards recorded per 4h close by python -m ai_trader.desk.challenge --universe L --record (or recomputed from the lake: flow_1m is permanent, so a missed session can be replayed point in time; replayed rows are marked). Difference of means warning - intact, day-block bootstrap (2,000 draws, one-sided), checkpoint when >= 30 distinct days carry a warning state, final at >= 90."
+    success: "Supports iff at the final checkpoint the difference < 0 with one-sided p < 0.05; contradicts iff the difference >= 0 at the final checkpoint; else inconclusive (also inconclusive while fewer than 90 warning days exist). Segment clean_holdout."
+    prior: 0.35
+    family: challenge3d
+    status: proposed
+  H-CH3D-2:
+    title: "History: the bar-only CORE challenge verdict separates the next-72 h outcome of open spec A positions"
+    statement: "Same stream and R72 as H-CH3D-1, walked on Bybit 4h bars over the full history of universe L (stop checks on 4h highs / lows, gap fills at the open), CORE score only (M_level, M_slope, M_stop, P_funding, P_oi from the lake's 4h OI and funding history): mean R72 of CORE 'reversal warning' states < mean R72 of CORE 'continuation intact' states."
+    rationale: "Calibrate the part of the card that history can test before trusting any of it; the flow and news parts stay forward-only (H-CH3D-1)."
+    mechanism: "As H-CH3D-1: a fading, weak signal near its stop with crowded funding or exhausting OI has less trend left."
+    test: "states pooled across symbols; difference of means warning - intact; day-block bootstrap (2,000 draws, seed 20261211) one-sided p; reported per segment (llm_in_sample before 2026-07-01, clean_holdout after) with n states, n trades, P(R72 < 0), P(stop within 72 h). Also descriptive base rates by |s| bucket x slope bucket (not part of the verdict)."
+    success: "Supports iff in clean_holdout the difference < 0 with one-sided p < 0.05 AND the in-sample difference < 0; contradicts iff the clean_holdout difference >= 0; else inconclusive."
+    prior: 0.45
+    family: challenge3d
+    status: proposed

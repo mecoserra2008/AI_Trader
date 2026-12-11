@@ -147,3 +147,13 @@ uv run python -m ai_trader.storage.flow maintain [--dry-run]         # compact +
 uv run python -m ai_trader.storage.daily [--dry-run]                 # the daily jobs: maintain + flow_bars + Deribit surface
 atx collect --minutes 2 --category spot --symbols BTCUSDT --depth 1000   # ad-hoc test run
 ```
+
+## 8. Who reads the flow (2026-12-11)
+
+- **Spec A (`trend_zoo_ew`) does not.** Its signal is built from 4h closes only; flow_3s is used solely to check whether
+  a pegged entry would have filled (trend_sleeves.PegChecker, H-WS16-15 stream).
+- The desk tape digest shows 5 / 15 / 60 min taker imbalance (desk.tape).
+- The **72 h challenge card** ([CHALLENGE3D.md](CHALLENGE3D.md)) rolls flow_3s to 1 m (flow_1m for compacted days) for
+  each open / candidate position: taker imbalance 4 / 24 / 72 h, CVD divergence against price (absorption), large-print
+  minutes, plus OI / funding / liquidations, and scores them against the position (rule challenge3d.v1, H-CH3D-1,
+  forward only).

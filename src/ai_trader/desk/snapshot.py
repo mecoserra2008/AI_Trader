@@ -489,6 +489,12 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
     domains = {"xs": xs, "geometry": geo, "news": news, "sentiment": sent, "tape": tape, "account": acct}
     digests = {"xs": digest_xs(xs), "geometry": digest_geometry(geo), "news": digest_news(news), "sentiment": digest_sentiment(sent),
                "tape": digest_tape(tape), "account": digest_account(acct)}
+    try:   # the latest 72 h challenge card set known at as_of (python -m ai_trader.desk.challenge; read-only here)
+        from ai_trader.desk.challenge import compact_section
+
+        digests["challenge"] = compact_section(root, as_of)
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"challenge section: {type(e).__name__}: {str(e)[:100]}")
     out_root = out_root or (root / "research" / "desk")
     snap_dir = out_root / as_of.strftime("%Y-%m-%d") / as_of.strftime("%H%M")
     index = {"desk_version": DESK_VERSION, "as_of": as_of.isoformat(), "started": started.isoformat(), "snapshot": snap_dir.relative_to(root).as_posix() if snap_dir.is_relative_to(root) else str(snap_dir),
@@ -500,6 +506,8 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
         for k, v in domains.items():
             (snap_dir / f"{k}.json").write_text(json.dumps(v, default=str, separators=(",", ":")), encoding="utf-8")
             (snap_dir / f"{k}.md").write_text("\n".join(digests[k]) + "\n", encoding="utf-8")
+        if "challenge" in digests:
+            (snap_dir / "challenge.md").write_text("\n".join(digests["challenge"]) + "\n", encoding="utf-8")
         index["runtime_s"] = round(time.monotonic() - t0, 1)
         (snap_dir / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
         (out_root / "LATEST.json").write_text(json.dumps({"snapshot": index["snapshot"], "as_of": index["as_of"]}, indent=1), encoding="utf-8")
