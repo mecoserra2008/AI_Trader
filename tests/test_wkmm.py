@@ -143,3 +143,42 @@ def test_with_sd_sigma_rescales_z():
                       **{f"min_{k}": [100.0] for k in ("ws", "sat12", "t1", "te", "t_open")}})
     q = ws.with_sd_sigma(p)
     assert q.z_te.iloc[0] == pytest.approx(0.01 / (1e-4 * 10)) and q.sig_w_mad.iloc[0] == 1e-6
+
+
+def test_dfa_and_rs_hurst_on_known_processes():
+    from ai_trader.research import wkmm_hurst as wh
+    rng = np.random.default_rng(1)
+    iid = rng.standard_normal((300, 480))
+    h = wh.dfa_h(iid, wh.SCALES[480])
+    assert abs(np.mean(h) - 0.5) < 0.08
+    anti = np.diff(rng.standard_normal((300, 481)), axis=1)      # over-differenced noise: strongly anti-persistent
+    assert np.mean(wh.dfa_h(anti, wh.SCALES[480])) < 0.25
+    e = rng.standard_normal((300, 480))
+    pers = np.zeros_like(e)
+    for i in range(1, 480):                                          # AR(1) returns, phi 0.8: persistent at short scales
+        pers[:, i] = 0.8 * pers[:, i - 1] + e[:, i]
+    assert np.mean(wh.dfa_h(pers, wh.SCALES[480])) > 0.75
+    assert abs(np.mean(wh.rs_h(iid, wh.SCALES[480])) - 0.5) < 0.15
+    assert np.isnan(wh.dfa_h(np.zeros((1, 120)), wh.SCALES[120]))[0]
+
+
+def test_h_local_is_point_in_time_and_held():
+    from ai_trader.research import wkmm_hurst as wh
+    rng = np.random.default_rng(2)
+    C = np.exp(np.cumsum(rng.standard_normal((400, 2)) * 1e-3, axis=0))
+    h = wh.h_local(C, 120)
+    assert np.isnan(h[:120]).all() and np.isfinite(h[120]).all()
+    assert (h[120:135] == h[120]).all()
+    C2 = C.copy()
+    C2[121:] *= 1.5                                              # changing the future cannot change H at minute 120
+    assert wh.h_local(C2, 120)[120, 0] == h[120, 0]
+
+
+def test_hurst_gate_reduce_only():
+    bk = _book([100] * 6, L=[100] + [99.0] * 5, H=[100] + [101.0] * 5)
+    gate = np.ones((6, 1), bool)
+    r = wr.simulate(bk, wr.Strat("DH", "mid", 2.0, 2.0, gate=gate))
+    assert r["fills"][0] == 0                                    # flat + gate on -> no quotes
+    gate[0] = False                                              # first minute open: buys and sells both possible
+    r = wr.simulate(bk, wr.Strat("DH", "mid", 2.0, 2.0, skew=0.0, gate=gate))
+    assert r["inv_final"][0] == 0

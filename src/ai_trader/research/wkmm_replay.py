@@ -111,6 +111,8 @@ class Strat:
     drift_mu: float = 0.0            # per-minute drift (log) applied on event weekends from t1
     event: bool = False
     through: bool = True             # False = fill on a touch (optimistic bound, sensitivity only)
+    gate: np.ndarray | None = None   # [T, N] bool: True = Hurst gate on at decision minute t (block WKMM_d)
+    gate_mode: str = "reduce"        # reduce: only the inventory-reducing side; pause: no quotes
 
 
 def simulate(bk: Book, st: Strat, cov: np.ndarray | None = None) -> dict:
@@ -142,6 +144,14 @@ def simulate(bk: Book, st: Strat, cov: np.ndarray | None = None) -> dict:
         gross = float(np.sum(np.abs(x) * bk.lot * c))
         can_buy = (x < MAX_LOTS) & ((x < 0) | (gross + bk.lot * c <= GROSS_CAP))
         can_sell = (x > -MAX_LOTS) & ((x > 0) | (gross + bk.lot * c <= GROSS_CAP))
+        if st.gate is not None:
+            g = st.gate[t]
+            if st.gate_mode == "pause":
+                can_buy = can_buy & ~g
+                can_sell = can_sell & ~g
+            else:
+                can_buy = can_buy & (~g | (x < 0))
+                can_sell = can_sell & (~g | (x > 0))
         lo, hi = bk.L[t + 1], bk.H[t + 1]
         thr = bk.tick * (1 - 1e-6) if st.through else -bk.tick * 1e-6
         fb = can_buy & (lo <= bid - thr) & (bid > 0)   # trade-through by one tick (float-safe); touch if not st.through
@@ -166,7 +176,9 @@ def simulate(bk: Book, st: Strat, cov: np.ndarray | None = None) -> dict:
     mk = {h: np.zeros(N) for h in MARK_H}
     mkn = np.zeros(N)
     nb, ns = np.zeros(N), np.zeros(N)
+    log = []
     for (m, j, side, px) in fills:
+        log.append((m, j, side, float(side * (bk.C[min(m + 15, T - 1), j] / px - 1) * 1e4)))
         mkn[j] += 1
         if side > 0:
             nb[j] += 1
@@ -179,7 +191,7 @@ def simulate(bk: Book, st: Strat, cov: np.ndarray | None = None) -> dict:
     peak = np.maximum.accumulate(eq_path)
     return {"net": net, "fees": fees, "exit_cost": exit_cost, "fills": mkn, "buys": nb, "sells": ns,
             "mk": {h: mk[h] for h in MARK_H}, "inv_final": inv_final, "eq_path": eq_path,
-            "dd": float(np.min(eq_path - peak)), "path_var": float(np.var(np.diff(eq_path)) * (T - 1))}
+            "dd": float(np.min(eq_path - peak)), "fill_log": log, "path_var": float(np.var(np.diff(eq_path)) * (T - 1))}
 
 
 def cov_for(fri: date, syms: list[str], panel: pd.DataFrame, nprev: int = 4, shrink: float = 0.3) -> np.ndarray:

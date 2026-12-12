@@ -1,0 +1,29 @@
+# WKMM_c: the user's "weekend range / gap" multiple as a market-making selection score (2026-12-12 ~15:30 UTC).
+# Registered before any range/gap number was computed. Seen beforehand: the WKMM phase A/B aggregate results (no MM
+# book earns in aggregate; per-class deviation sizes; martingale into the reopen), but no per-symbol range or gap
+# statistic and no replay P&L split by any range/gap score.
+# Definitions (per symbol-weekend, Bybit 1m klines, data/research/wkmm):
+#   window   = [P_ref time (underlying Friday close), reopen time (min_t_open: CME Sunday reopen for futures-based
+#              perps, Asia Monday open for Asian equities, US cash open for US stocks/ETFs)]
+#   R        = ln(max high / min low) over the window (weekend amplitude)
+#   G        = |ln(p_t_open / p_ref)| (absolute gap, reopen vs Friday close)
+#   M        = R / max(G, 0.1 R)   (the user's multiple, capped at 10 so tiny gaps do not explode it)
+#   score    = per-symbol median of M over the in-sample weekends (llm_in_sample, Fridays before 2026-07-01)
+H-WKMM-13:
+  title: "The weekend range/gap multiple is a persistent property of each TradFi perp"
+  statement: "Per-symbol median M over llm_in_sample weekends is positively rank-correlated with per-symbol median M over clean_holdout weekends (symbols with >= 4 complete weekends in each segment)."
+  rationale: "User idea 2026-12-12: assets whose weekend books oscillate a lot relative to where the underlying reopens give a market maker round trips without net displacement. It is only usable for selection if it is a stable property, not noise."
+  test: "Spearman rho between segment medians; one-sided permutation p (10k)."
+  success: "rho > 0.3 and p < 0.05."
+  prior: 0.6
+  family: WKMM
+  status: proposed
+H-WKMM-14:
+  title: "High range/gap symbols earn more in the weekend MM replay"
+  statement: "In clean_holdout, symbols in the top tercile of the in-sample score earn more per symbol-weekend than the bottom tercile, under the frozen WKMM replay books D (calibrated depth) and B1 (mid +- 3 sigma)."
+  rationale: "If M measures round-trip opportunity net of displacement, it should rank realised maker P&L; WKMM found aggregate maker P&L negative, so this tests whether selection rescues a subset."
+  test: "Difference in mean net USD per symbol-weekend (top - bottom tercile), cluster bootstrap by weekend (5k); also the per-symbol Spearman rho between score and holdout mean net. Primary book D, secondary B1."
+  success: "top - bottom > 0 with one-sided p < 0.05 in book D, and the top tercile's mean net > 0."
+  prior: 0.25
+  family: WKMM
+  status: proposed

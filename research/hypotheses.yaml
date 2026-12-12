@@ -11488,3 +11488,107 @@ hypotheses:
     prior: 0.5
     family: WKMM
     status: proposed
+
+  # WKMM_c: the user's "weekend range / gap" multiple as a market-making selection score (2026-12-12 ~15:30 UTC).
+  # Registered before any range/gap number was computed. Seen beforehand: the WKMM phase A/B aggregate results (no MM
+  # book earns in aggregate; per-class deviation sizes; martingale into the reopen), but no per-symbol range or gap
+  # statistic and no replay P&L split by any range/gap score.
+  # Definitions (per symbol-weekend, Bybit 1m klines, data/research/wkmm):
+  #   window   = [P_ref time (underlying Friday close), reopen time (min_t_open: CME Sunday reopen for futures-based
+  #              perps, Asia Monday open for Asian equities, US cash open for US stocks/ETFs)]
+  #   R        = ln(max high / min low) over the window (weekend amplitude)
+  #   G        = |ln(p_t_open / p_ref)| (absolute gap, reopen vs Friday close)
+  #   M        = R / max(G, 0.1 R)   (the user's multiple, capped at 10 so tiny gaps do not explode it)
+  #   score    = per-symbol median of M over the in-sample weekends (llm_in_sample, Fridays before 2026-07-01)
+  H-WKMM-13:
+    title: "The weekend range/gap multiple is a persistent property of each TradFi perp"
+    statement: "Per-symbol median M over llm_in_sample weekends is positively rank-correlated with per-symbol median M over clean_holdout weekends (symbols with >= 4 complete weekends in each segment)."
+    rationale: "User idea 2026-12-12: assets whose weekend books oscillate a lot relative to where the underlying reopens give a market maker round trips without net displacement. It is only usable for selection if it is a stable property, not noise."
+    test: "Spearman rho between segment medians; one-sided permutation p (10k)."
+    success: "rho > 0.3 and p < 0.05."
+    prior: 0.6
+    family: WKMM
+    status: proposed
+  H-WKMM-14:
+    title: "High range/gap symbols earn more in the weekend MM replay"
+    statement: "In clean_holdout, symbols in the top tercile of the in-sample score earn more per symbol-weekend than the bottom tercile, under the frozen WKMM replay books D (calibrated depth) and B1 (mid +- 3 sigma)."
+    rationale: "If M measures round-trip opportunity net of displacement, it should rank realised maker P&L; WKMM found aggregate maker P&L negative, so this tests whether selection rescues a subset."
+    test: "Difference in mean net USD per symbol-weekend (top - bottom tercile), cluster bootstrap by weekend (5k); also the per-symbol Spearman rho between score and holdout mean net. Primary book D, secondary B1."
+    success: "top - bottom > 0 with one-sided p < 0.05 in book D, and the top tercile's mean net > 0."
+    prior: 0.25
+    family: WKMM
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMM_d (agent WKMM, 2026-12-12 ~15:40 UTC): Hurst-exponent filters for weekend TradFi-perp quoting. User follow-up:
+  # "what if the real problem is filtering adverse selection and filtering trends through the Hurst exponent?". Registered
+  # before any Hurst number was computed. Replay framework, fill model, MM universe, sigma (sd-based), fees, caps, segments
+  # and book D are exactly as in blocks WKMM / WKMM_b (research/reports/wkmm_2026-12-12.md; D = live-mid centre, own-inventory
+  # skew 0.5 sigma per lot, per-class / side depth delta* calibrated on llm_in_sample).
+  # Estimator (frozen):
+  #   Series: 1 m log returns of the GRID CLOSE (last trade, forward-filled; no historical mid exists for 2026-03..12-04).
+  #     One-tick bid/ask bounce biases H downward; this is handled by using thresholds that are quantiles of the pooled
+  #     llm_in_sample H_local distribution (relative, not absolute 0.5), and is reported.
+  #   H_local(t): DFA-1 (profile = cumsum of demeaned returns, non-overlapping boxes, linear detrend per box) on the trailing
+  #     W returns ending at the close of minute t (strictly before the quotes for t+1), box sizes n in {4, 8, 16, 32} for
+  #     W = 120 and {4, 8, 16, 32, 64} for W = 240 / 480; H = OLS slope of log F(n) on log n. Recomputed every 15 min (minutes
+  #     where t mod 15 == 0) and held until the next update. Undefined (fewer than W returns inside W_q so far, or any
+  #     F(n) = 0) -> gate inactive (book behaves as D). Secondary check: classical R/S Hurst (same windows, box sizes, no
+  #     Anis-Lloyd correction) reported alongside, not used for decisions.
+  #   Estimator noise: Monte Carlo SD of the DFA H on i.i.d. Gaussian series of length W (2000 draws) is reported per W.
+  # Gate (book DH): while H_local >= theta, the book quotes only the side that reduces inventory (no quote when flat).
+  #   (W, theta) chosen on llm_in_sample only from W in {120, 240, 480} x theta = pooled in-sample H_local quantile
+  #   q in {0.50, 0.67, 0.80, 0.90} of that W (12 candidates), by mean net USD per symbol-weekend; then frozen.
+  #   Secondary (reported, not a hypothesis): the "pause" action (no quotes at all) at the chosen (W, theta).
+  # Inference: per-weekend means over books, NW (lag 2) t over weekends; fill-level regressions clustered by weekend.
+  #   Holm over the 16 ids of WKMM / WKMM_b plus H-WKMM-15..17 (19 ids) within each segment (the coordinator's H-WKMM-13/14
+  #   are a separate block and not in this family). Supports needs an in-sample pass and a Holm-significant holdout.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMM-15:
+    title: "A local-Hurst gate (reduce-only when H_local is high) improves book D in the clean holdout"
+    statement: "Book DH (D + Hurst gate at the in-sample-chosen W and theta) has higher net USD per symbol-weekend than D (paired per weekend) AND a less negative 15 min markout per fill than D."
+    rationale: "If adverse selection comes from fills taken in locally trending (persistent) stretches, pausing the adding side when H_local is high should remove the most toxic fills."
+    mechanism: "Persistent order flow (H > typical) runs through resting quotes; anti-persistent stretches revert after fills."
+    test: "Paired per-weekend (DH - D) net, NW t; markout15 per fill of DH vs D with a weekend-clustered bootstrap (2000) of the difference."
+    success: "Supports iff the paired net difference has one-sided p < 0.05 AND the markout difference is > 0 with bootstrap one-sided p < 0.05; contradicts iff the net difference < 0; else inconclusive."
+    prior: 0.2
+    family: WKMM
+    status: proposed
+  H-WKMM-16:
+    title: "Fills taken when H_local is high are more toxic (15 min markout falls with H_local)"
+    statement: "Over book D's fills, the 15 min markout (bp, signed in the fill's favour) regressed on H_local at the decision minute (W chosen for H-WKMM-15; fills with undefined H dropped) has a negative slope."
+    rationale: "The direct conditional evidence the user asked for: does TIME-VARYING H predict when fills are toxic? (Phase A's VR < 1 already says H < 0.5 on average.)"
+    mechanism: "As H-WKMM-15."
+    test: "Pooled OLS of mk15 on H_local with SE clustered by weekend; plus the mean mk15 by H_local quintile (edges = pooled in-sample quintiles), with weekend-clustered SEs; R/S version reported."
+    success: "Supports iff slope < 0 with one-sided p < 0.05; contradicts iff slope > 0; else inconclusive."
+    prior: 0.3
+    family: WKMM
+    status: proposed
+  H-WKMM-17:
+    title: "Symbols with low in-sample weekend H earn more as quoted books in the clean holdout"
+    statement: "Rank MM-universe symbols with >= 3 eligible llm_in_sample weekends by their mean per-weekend DFA H of W_q 1 m grid-close returns (box sizes 4..256, i.e. 4, 8, 16, 32, 64, 128, 256); in the clean_holdout replay of book D, the low-H tercile's mean net per symbol-weekend exceeds the high-H tercile's."
+    rationale: "Per-symbol selection: anti-persistent weekend books should suit a market maker."
+    mechanism: "Structural differences in weekend flow (bounce-dominated vs trending books) persist across weeks."
+    test: "Per holdout weekend: mean D net over low-tercile symbols minus mean over high-tercile symbols; NW t over weekends. Also Spearman rho of in-sample H vs holdout mean net per symbol (reported)."
+    success: "Supports iff the mean difference > 0 with one-sided p < 0.05; contradicts iff < 0; else inconclusive. Holdout-only test (the ranking uses all in-sample weekends); verdict recorded for clean_holdout only."
+    prior: 0.3
+    family: WKMM
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMM_e (agent WKMM, 2026-12-12 ~16:35 UTC). FORWARD-ONLY. Registered after the H-WKMM-16 bucket table had been seen
+  # on both segments (lowest H_local quintile: 15 min markout about 0 bp, monotone to -3.4 bp in the top quintile), so no
+  # historical weekend can count as evidence for it; any historical replay of this book is a labelled post-hoc illustration.
+  # Book DL = book D (block WKMM) whose adding side quotes only while H_local (DFA-1, W = 240, block WKMM_d estimator) is below
+  # 0.420 (the pooled llm_in_sample 20th percentile, frozen); reduce-only otherwise (and while H is undefined).
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMM-18:
+    title: "Forward: quoting only in low-H_local stretches (DL) earns on weekend TradFi perps"
+    statement: "On weekends from 2026-12-11 onward (scored from Bybit public 1 m klines with the frozen WKMM replay), book DL's mean net USD per symbol-weekend is > 0 and exceeds book D's (paired per weekend)."
+    rationale: "H-WKMM-16's buckets suggest fills taken in anti-persistent stretches are not adversely selected; a book that adds only there might keep the spread."
+    mechanism: "Low local H = bounce-dominated two-sided flow; trade-through fills there revert."
+    test: "Per forward weekend: mean net over MM-universe books for DL and D; NW t over weekends; evaluated after >= 8 forward weekends."
+    success: "Supports iff DL mean > 0 AND (DL - D) > 0, both one-sided p < 0.05 after >= 8 forward weekends; contradicts iff DL mean < 0; else inconclusive. Segment clean_holdout (forward)."
+    prior: 0.15
+    family: WKMM
+    status: proposed
