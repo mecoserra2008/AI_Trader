@@ -8885,7 +8885,6 @@ hypotheses:
     family: SRZ_fwd
     status: proposed
 
-
   # ---------------------------------------------------------------- block PORT (portfolio audit, 2026-12-07)
   # The user (2026-12-07): are we heading toward a book with high risk-adjusted returns whose edge makes sense, built
   # from complementary, decorrelated strategies with small positive returns? This block tests the portfolio claim on
@@ -8954,6 +8953,128 @@ hypotheses:
     success: "Supports iff DSR > 0.95 in-sample and holdout one-sided p < 0.05; contradicts iff in-sample Sharpe(M) <= 0 or the holdout mean <= 0; else inconclusive."
     prior: 0.10
     family: PORT
+    status: proposed
+
+  # FPT stage 3 (agent FPT, 2026-12-07 ~23:10 UTC; user "vamos continuar"; incremental, linear first). Registered BEFORE any S3
+  # statistic: when this block was written no 1m first-passage label, no range-based vol feature, no S2b / student / GLM-L/1h
+  # fit and no forward row existed. Known before registration (not evidence for anything below): H-FPT-1/2 support in both
+  # segments (t mixture > Gaussian; GLM-L > t mixture, ECE 0.002-0.013); H-FPT-4/6 inconclusive, H-FPT-5 contradicts in-sample
+  # (the quantile head hurts); the touch-only S2 ablation had pooled CV TLS 0.39844 vs GLM-L 0.39896 (daily statistic not
+  # significant); 3-seed averaging gained 0.4 % over one seed; S2 nets were 3-5x worse calibrated than GLM-L; label audit
+  # (research/reports/fpt_label_audit_2026-12-06.md, a descriptive look at 2026-11-07..12-04): hourly bars leave <= 20.5 % of
+  # first-touch orders ambiguous at k 0.5 / 1h, 1m resolves them; Parkinson / Garman-Klass are ~unbiased vs 3s RV and ~3x the
+  # next-hour R^2 of hourly close-to-close. The 1m backfill (23 tokens, 2020-03..2026-06-30) is complete and has no gaps.
+  # Design / results note: research/reports/fpt_s3_2026-12-07.md; code src/ai_trader/research/fpt/s3.py, forward.py.
+  #
+  # AMENDMENT A1 to the FPT validity header (2026-12-07, before any S3 test; applies to H-FPT-16 onward, recorded rows of
+  # H-FPT-1..6 are unchanged):
+  #   (a) Deflation is PER HYPOTHESIS over that hypothesis' own pre-declared grid: N = the number of configurations that
+  #       compete for selection inside the hypothesis (seeds that are averaged are not trials), the trial t-statistics are those
+  #       of that grid only, t* = max(1, sd of those t) x E[max z over N] (nne.validity.deflated_t with that list), and
+  #       E[max z over 1] = 0, so with N = 1 the deflated p equals the raw one-sided p. Deflation is NOT pooled across ladder
+  #       steps (the pooled rule pushed t* to 14 for S2 because it mixed the very large S0/S1 effects with small ones).
+  #       Declared grid sizes: H-FPT-16 N = 1, H-FPT-17 N = 1, H-FPT-18 N = 1, H-FPT-19 N = 1, H-FPT-20 N = 1, H-FPT-21 N = 1,
+  #       H-FPT-22 N = 1 (every config below is fixed in advance; penalties chosen inside a model by the registered inner-block
+  #       rule are part of the model, as for GLM-L).
+  #   (b) The LORD++ stream continues from its current state (data/research/fpt/sealed/fdr_stream.jsonl: H-FPT-1..6 tested,
+  #       H-FPT-7..15 registered and untested). H-FPT-16..22 are appended to it as generation 2 and tested in the order
+  #       16, 17, 18, 19, 20, 21, 22, before any of H-FPT-7..15. Each test's alpha_t is computed by nne.validity.lord_pp over the
+  #       stream's tested p-values in CHRONOLOGICAL test order (fpt.common.ChronoStream). For every test made so far this equals
+  #       the registration order the generation-1 FDRStream used. A hypothesis that fails stage A (or is not run) enters with
+  #       p = 1 and its holdout is not read.
+  #   (c) Holm within the new family fpt_s3 (H-FPT-16..22), per segment; hypotheses not run enter with p = 1.
+  #   Everything else (stage A / stage B / verdict rules, one holdout read per hypothesis after stage A passes) is the FPT header.
+  #
+  # Shared S3 definitions.
+  #   RV inputs (12): for w in {1, 4, 24} h ending at the origin t (bars <= t-1 only), the per-hour Parkinson variance
+  #     PK = (ln H/L)^2 / (4 ln 2) and Garman-Klass variance GK = 0.5 (ln H/L)^2 - (2 ln 2 - 1)(ln C/O)^2, averaged per hour over
+  #     the window, from (i) Bybit last 1h bars (lake) and (ii) Bybit 1m bars summed per hour (in-sample: fpt.kline1m backfill;
+  #     clean_holdout: the IX public 1m files, read only at stage B), each entered as clip(log(var_per_hour / s_t^2), -8, 8)
+  #     (s_t = desk sigma), NaN if < 90 % of the window's bars exist (standardised, NaN -> 0 like every input).
+  #   1m first-passage labels: for the 15 symmetric pairs +-k sig_h (k in {0.5, 1, 1.5, 2, 3}, h in {1, 4, 24}), c0 = log close
+  #     of the 1m bar ending at t, the first minute whose high >= c0 + k sig_h (up) / low <= c0 - k sig_h (down) within
+  #     (t, t + h]. Classes (7): neither; up first with the first exit in (0, h/4], (h/4, h/2], (h/2, h]; down first, same
+  #     sub-intervals. Same-minute first touches of both sides are interval-censored (likelihood p_up,j + p_dn,j of that
+  #     sub-interval). A pair-row is dropped if a minute is missing before the first exit (or anywhere in the window when there is
+  #     no exit). FPS-1m = mean over known pairs of the class negative log-likelihood (nats; lower is better).
+  #   GLM-FP (the linear first-passage benchmark): per pair, a 7-class multinomial logistic on the standardised row inputs with
+  #     the analytic t-mixture class log-probabilities as offset (driftless, exit split 1/2 : 1/2, variance linear in time inside
+  #     the window), the censored likelihood in the loss, L2 fixed at 1e-3 on the weights (no penalty grid), fitted on the 1/3
+  #     subsample of fit + inner rows. GLM-FP+RV: the same with the 12 RV inputs added.
+  #   Rows, folds, subsample, statistics: as FPT S1-S2 (fpt.s12: 898,436 in-sample origins, nne.validity.blocked_kfold 5 folds,
+  #     24 h purge / embargo, inner block 15 % of training days; 1/3 fit subsample seed 20261112; per-UTC-day mean of row score
+  #     differences, NW lag 5, one-sided). Stage B: all in-sample rows train, the last 15 % of in-sample days the inner block,
+  #     frozen, one read of clean_holdout origins 2026-07-01 .. t + 24 h <= 2026-12-06 (86,618 rows; 1m-based quantities from
+  #     the IX 1m files, which end 2026-12-05 16:59 UTC, so late pair-rows are dropped by the missing-minute rule).
+
+  H-FPT-16:
+    title: "S3a: range-based vol inputs (Parkinson / Garman-Klass from 1h and 1m bars) lower GLM-L's touch log score"
+    statement: "GLM-L+RV (GLM-L with the 12 RV inputs added; same offset, same per-target L2 choice from {1e-4, 1e-3, 1e-2} on the inner block) has lower TLS than GLM-L."
+    rationale: "The label audit found hourly close-to-close vol (the lu_* / har_* inputs of GLM-L) biased and ~3x noisier as a next-hour vol predictor than range estimators on the same bars; 1m Parkinson adds another ~25 %. Touch probabilities are mostly a scale question, so a better scale input should lower TLS. GLM-L already has 18 vol inputs, so the gain may be small."
+    test: "Stage A: purged 5-fold CV; daily paired TLS difference (GLM-L+RV - GLM-L), NW lag 5, one-sided (< 0). The previous step and the linear benchmark are both GLM-L, so the IUT is the single p. Grid N = 1 (amendment A1). Stage B: frozen in-sample refit, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.6
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-17:
+    title: "S3a: range-based vol inputs lower the linear model's first-passage score (order and timing, 1m labels)"
+    statement: "GLM-FP+RV has lower FPS-1m than GLM-FP over the 15 symmetric pairs."
+    rationale: "Exit timing is a scale question (a larger realised scale exits sooner), so the RV inputs should sharpen the timing classes; order (up vs down first) has no known linear predictor (H-NNX-3, IX), so the gain, if any, comes from timing and the neither class."
+    test: "Stage A: purged 5-fold CV; daily paired FPS-1m difference (GLM-FP+RV - GLM-FP) over rows with at least one known pair, NW lag 5, one-sided (< 0). Grid N = 1. Stage B: frozen in-sample refit, one clean_holdout read (1m labels from the IX 1m files). Reported, no verdict: FPS-1m of the analytic t mixture; order-only and timing-only parts; censored share."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.5
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-18:
+    title: "S2b: a calibrated 5-seed touch-only pruned network beats the best linear touch model by >= 0.05 % TLS"
+    statement: "S2b has TLS < 0.9995 x the TLS of the reference AND < 0.9995 x the TLS of GLM-L, where the reference (previous step) = GLM-L+RV if H-FPT-16 passes stage A, else GLM-L. S2b = NNX-Q-style ReLU trunk 128-64 on the reference's inputs, the monotone hazard head (both sides, intervals 1,2,4,8,12,24 h), trained on the interval-censored first-passage NLL of the 15 barrier distances per side on the hourly grid (touch-only: no quantile head), AdamW lr 1e-3 wd 1e-2, batch 1024, early stopping on inner-block TLS (patience 2, <= 8 epochs), IMP 30 % per round with rewinding to step 200, round 5 (83.2 % sparse); seeds 0-4, probabilities averaged; then per-target isotonic regression fitted on the inner block's ensemble predictions, clipped to [1e-4, 1 - 1e-4]."
+    rationale: "S2 showed (i) the quantile head hurts, (ii) seed averaging is worth more than architecture (0.4 %), (iii) the network is 3-5x worse calibrated than GLM-L. S2b removes the first, takes more of the second and fixes the third. The interval-censored loss gives a coherent time profile. Prior stays low: the touch-only ablation led GLM-L by only 0.13 % pooled and was not significant on the daily statistic."
+    test: "Stage A: purged 5-fold CV, identical rows; IUT p = max of the one-sided NW p of daily (S2b - 0.9995 ref) and of daily (S2b - 0.9995 GLM-L) (a single p when the reference is GLM-L). Grid N = 1. Reported: ECE (10 equal-count bins, pooled k and side) per horizon, monotonicity violations in k. Stage B: 5 seeds and the isotonic maps refitted on all in-sample rows (inner block = last 15 % of in-sample days), frozen, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.25
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-19:
+    title: "S2b ablation: post-hoc isotonic calibration lowers the TLS of the seed ensemble"
+    statement: "The isotonic-calibrated S2b ensemble has lower TLS than the same ensemble uncalibrated."
+    rationale: "Isolates the calibration step (ARCHITECTURE 1.5). Isotonic maps fitted on ~15 % of training days can overfit at the extremes (k = 3, 1h has ~2 % positives), so a gain is likely but not certain."
+    test: "Stage A: daily paired TLS (calibrated - raw), NW lag 5, one-sided (< 0); single comparison, N = 1. Stage B: one clean_holdout read of the same difference with the frozen stage-B ensemble and maps."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
+    prior: 0.55
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-20:
+    title: "S6 (moved forward): one small pruned student distilled from the S2b ensemble is non-inferior to the ensemble (margin 0.1 % TLS)"
+    statement: "A single 64-32 student (same hazard head, same IMP schedule, round 5, seed 0) trained on 0.5 x the interval-censored label NLL + 0.5 x the Bernoulli cross-entropy to the teacher's 30 calibrated touch probabilities, then isotonic-calibrated on the inner block like S2b, has TLS < 1.001 x the S2b ensemble's TLS. Teacher = the S2b ensemble of the same fold (nested: trained on that fold's fit rows; no test-block row or purge-zone row reaches teacher or student)."
+    rationale: "Seed averaging gained 0.4 %. Running 5 nets is fine for research but the desk tool should be one small net; soft targets carry the averaged uncertainty (Hinton et al. 2015). Differs from H-FPT-12 (which asks for a gain over a born-again student and GLM-L): this is the deployment question."
+    test: "Run ONLY if H-FPT-18 passes stage A; otherwise recorded as not run (inconclusive in both segments, p = 1 in LORD++ and Holm). Stage A: daily paired (student - 1.001 x ensemble), NW lag 5, one-sided (< 0); N = 1. Stage B: student distilled from the stage-B ensemble on all in-sample rows, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 and the single non-inferiority p; 'contradicts' iff the student is worse by more than 0.1 % at one-sided 5 % (Holm)."
+    prior: 0.5
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-21:
+    title: "GLM-L/1h (bar-only inputs) beats the t mixture; forward-scored from 2026-12-07 for 90 days"
+    statement: "GLM-L/1h has lower TLS than ANALYTIC-T in llm_in_sample, in clean_holdout and forward. GLM-L/1h = GLM-L (offset logit of the t mixture, per-target L2 from {1e-4, 1e-3, 1e-2} on the inner block) on the 51 row inputs computable from Bybit 1h bars of the 23 tokens alone: the 59 GLM-L inputs minus fund_bp, fund_z90, oi4, oi24, oi_ok, basis_1, basis_24m, ls_z."
+    rationale: "The forward scorer must run every hour on lake 1h bars only (point in time, light), so it cannot rebuild the NNX funding / OI / basis / long-short inputs. GLM-L's confirmed gain comes mostly from vol mean reversion and intraday seasonality (S1-S2 report), which are bar-derived, so the bar-only model should keep most of it. H-FPT-2's own forward gate (the 59-input GLM-L) is not scored by this scorer."
+    test: "Stage A: purged 5-fold CV, daily paired TLS (GLM-L/1h - ANALYTIC-T), NW lag 5, one-sided (< 0); N = 1. Stage B: frozen in-sample refit, one clean_holdout read. Forward: the frozen stage-B GLM-L/1h vs the frozen stage-B ANALYTIC-T, scored by fpt.forward (inputs rebuilt each hour from lake 1h bars with the NNX feature code; labels from lake 1h bars once t + 24 h has closed); row = (origin hour, token) with all 30 labels known; per-UTC-day mean of the TLS difference, NW lag 5, one-sided (< 0); origins from 2026-12-07 00:00 UTC; decided after 90 forward origin dates."
+    success: "Per the FPT validity header with amendment A1 (fpt_s3); forward: supports iff the one-sided NW p < 0.05 after 90 forward days (interim numbers are status only)."
+    prior: 0.8
+    family: fpt_s3
+    status: proposed
+
+  H-FPT-22:
+    title: "GLM-L/1h is non-inferior to GLM-L (margin 0.25 % TLS): the funding / OI / basis / long-short inputs are not needed for touch odds"
+    statement: "GLM-L/1h has TLS < 1.0025 x GLM-L's TLS."
+    rationale: "Decides whether the desk's touch-probability tool can run on bars alone. Funding and OI carry positioning information that may move vol (liquidation cascades), so a small loss is plausible."
+    test: "Stage A: purged 5-fold CV, daily paired (GLM-L/1h - 1.0025 x GLM-L), NW lag 5, one-sided (< 0); N = 1. Stage B: frozen refits, one clean_holdout read."
+    success: "Per the FPT validity header with amendment A1 and the single non-inferiority p; 'contradicts' iff GLM-L/1h is worse by more than 0.25 % at one-sided 5 % (Holm)."
+    prior: 0.6
+    family: fpt_s3
     status: proposed
 
   # ---- SENT stage 0: deterministic GDELT sentiment / attention features (agent SENT/ECON, 2026-12-08 ~00:30 UTC; user
@@ -9295,128 +9416,6 @@ hypotheses:
     success: "As the TRISK block verdict rule."
     prior: 0.25
     family: TRISK
-    status: proposed
-
-  # FPT stage 3 (agent FPT, 2026-12-07 ~23:10 UTC; user "vamos continuar"; incremental, linear first). Registered BEFORE any S3
-  # statistic: when this block was written no 1m first-passage label, no range-based vol feature, no S2b / student / GLM-L/1h
-  # fit and no forward row existed. Known before registration (not evidence for anything below): H-FPT-1/2 support in both
-  # segments (t mixture > Gaussian; GLM-L > t mixture, ECE 0.002-0.013); H-FPT-4/6 inconclusive, H-FPT-5 contradicts in-sample
-  # (the quantile head hurts); the touch-only S2 ablation had pooled CV TLS 0.39844 vs GLM-L 0.39896 (daily statistic not
-  # significant); 3-seed averaging gained 0.4 % over one seed; S2 nets were 3-5x worse calibrated than GLM-L; label audit
-  # (research/reports/fpt_label_audit_2026-12-06.md, a descriptive look at 2026-11-07..12-04): hourly bars leave <= 20.5 % of
-  # first-touch orders ambiguous at k 0.5 / 1h, 1m resolves them; Parkinson / Garman-Klass are ~unbiased vs 3s RV and ~3x the
-  # next-hour R^2 of hourly close-to-close. The 1m backfill (23 tokens, 2020-03..2026-06-30) is complete and has no gaps.
-  # Design / results note: research/reports/fpt_s3_2026-12-07.md; code src/ai_trader/research/fpt/s3.py, forward.py.
-  #
-  # AMENDMENT A1 to the FPT validity header (2026-12-07, before any S3 test; applies to H-FPT-16 onward, recorded rows of
-  # H-FPT-1..6 are unchanged):
-  #   (a) Deflation is PER HYPOTHESIS over that hypothesis' own pre-declared grid: N = the number of configurations that
-  #       compete for selection inside the hypothesis (seeds that are averaged are not trials), the trial t-statistics are those
-  #       of that grid only, t* = max(1, sd of those t) x E[max z over N] (nne.validity.deflated_t with that list), and
-  #       E[max z over 1] = 0, so with N = 1 the deflated p equals the raw one-sided p. Deflation is NOT pooled across ladder
-  #       steps (the pooled rule pushed t* to 14 for S2 because it mixed the very large S0/S1 effects with small ones).
-  #       Declared grid sizes: H-FPT-16 N = 1, H-FPT-17 N = 1, H-FPT-18 N = 1, H-FPT-19 N = 1, H-FPT-20 N = 1, H-FPT-21 N = 1,
-  #       H-FPT-22 N = 1 (every config below is fixed in advance; penalties chosen inside a model by the registered inner-block
-  #       rule are part of the model, as for GLM-L).
-  #   (b) The LORD++ stream continues from its current state (data/research/fpt/sealed/fdr_stream.jsonl: H-FPT-1..6 tested,
-  #       H-FPT-7..15 registered and untested). H-FPT-16..22 are appended to it as generation 2 and tested in the order
-  #       16, 17, 18, 19, 20, 21, 22, before any of H-FPT-7..15. Each test's alpha_t is computed by nne.validity.lord_pp over the
-  #       stream's tested p-values in CHRONOLOGICAL test order (fpt.common.ChronoStream). For every test made so far this equals
-  #       the registration order the generation-1 FDRStream used. A hypothesis that fails stage A (or is not run) enters with
-  #       p = 1 and its holdout is not read.
-  #   (c) Holm within the new family fpt_s3 (H-FPT-16..22), per segment; hypotheses not run enter with p = 1.
-  #   Everything else (stage A / stage B / verdict rules, one holdout read per hypothesis after stage A passes) is the FPT header.
-  #
-  # Shared S3 definitions.
-  #   RV inputs (12): for w in {1, 4, 24} h ending at the origin t (bars <= t-1 only), the per-hour Parkinson variance
-  #     PK = (ln H/L)^2 / (4 ln 2) and Garman-Klass variance GK = 0.5 (ln H/L)^2 - (2 ln 2 - 1)(ln C/O)^2, averaged per hour over
-  #     the window, from (i) Bybit last 1h bars (lake) and (ii) Bybit 1m bars summed per hour (in-sample: fpt.kline1m backfill;
-  #     clean_holdout: the IX public 1m files, read only at stage B), each entered as clip(log(var_per_hour / s_t^2), -8, 8)
-  #     (s_t = desk sigma), NaN if < 90 % of the window's bars exist (standardised, NaN -> 0 like every input).
-  #   1m first-passage labels: for the 15 symmetric pairs +-k sig_h (k in {0.5, 1, 1.5, 2, 3}, h in {1, 4, 24}), c0 = log close
-  #     of the 1m bar ending at t, the first minute whose high >= c0 + k sig_h (up) / low <= c0 - k sig_h (down) within
-  #     (t, t + h]. Classes (7): neither; up first with the first exit in (0, h/4], (h/4, h/2], (h/2, h]; down first, same
-  #     sub-intervals. Same-minute first touches of both sides are interval-censored (likelihood p_up,j + p_dn,j of that
-  #     sub-interval). A pair-row is dropped if a minute is missing before the first exit (or anywhere in the window when there is
-  #     no exit). FPS-1m = mean over known pairs of the class negative log-likelihood (nats; lower is better).
-  #   GLM-FP (the linear first-passage benchmark): per pair, a 7-class multinomial logistic on the standardised row inputs with
-  #     the analytic t-mixture class log-probabilities as offset (driftless, exit split 1/2 : 1/2, variance linear in time inside
-  #     the window), the censored likelihood in the loss, L2 fixed at 1e-3 on the weights (no penalty grid), fitted on the 1/3
-  #     subsample of fit + inner rows. GLM-FP+RV: the same with the 12 RV inputs added.
-  #   Rows, folds, subsample, statistics: as FPT S1-S2 (fpt.s12: 898,436 in-sample origins, nne.validity.blocked_kfold 5 folds,
-  #     24 h purge / embargo, inner block 15 % of training days; 1/3 fit subsample seed 20261112; per-UTC-day mean of row score
-  #     differences, NW lag 5, one-sided). Stage B: all in-sample rows train, the last 15 % of in-sample days the inner block,
-  #     frozen, one read of clean_holdout origins 2026-07-01 .. t + 24 h <= 2026-12-06 (86,618 rows; 1m-based quantities from
-  #     the IX 1m files, which end 2026-12-05 16:59 UTC, so late pair-rows are dropped by the missing-minute rule).
-
-  H-FPT-16:
-    title: "S3a: range-based vol inputs (Parkinson / Garman-Klass from 1h and 1m bars) lower GLM-L's touch log score"
-    statement: "GLM-L+RV (GLM-L with the 12 RV inputs added; same offset, same per-target L2 choice from {1e-4, 1e-3, 1e-2} on the inner block) has lower TLS than GLM-L."
-    rationale: "The label audit found hourly close-to-close vol (the lu_* / har_* inputs of GLM-L) biased and ~3x noisier as a next-hour vol predictor than range estimators on the same bars; 1m Parkinson adds another ~25 %. Touch probabilities are mostly a scale question, so a better scale input should lower TLS. GLM-L already has 18 vol inputs, so the gain may be small."
-    test: "Stage A: purged 5-fold CV; daily paired TLS difference (GLM-L+RV - GLM-L), NW lag 5, one-sided (< 0). The previous step and the linear benchmark are both GLM-L, so the IUT is the single p. Grid N = 1 (amendment A1). Stage B: frozen in-sample refit, one clean_holdout read."
-    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
-    prior: 0.6
-    family: fpt_s3
-    status: proposed
-
-  H-FPT-17:
-    title: "S3a: range-based vol inputs lower the linear model's first-passage score (order and timing, 1m labels)"
-    statement: "GLM-FP+RV has lower FPS-1m than GLM-FP over the 15 symmetric pairs."
-    rationale: "Exit timing is a scale question (a larger realised scale exits sooner), so the RV inputs should sharpen the timing classes; order (up vs down first) has no known linear predictor (H-NNX-3, IX), so the gain, if any, comes from timing and the neither class."
-    test: "Stage A: purged 5-fold CV; daily paired FPS-1m difference (GLM-FP+RV - GLM-FP) over rows with at least one known pair, NW lag 5, one-sided (< 0). Grid N = 1. Stage B: frozen in-sample refit, one clean_holdout read (1m labels from the IX 1m files). Reported, no verdict: FPS-1m of the analytic t mixture; order-only and timing-only parts; censored share."
-    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
-    prior: 0.5
-    family: fpt_s3
-    status: proposed
-
-  H-FPT-18:
-    title: "S2b: a calibrated 5-seed touch-only pruned network beats the best linear touch model by >= 0.05 % TLS"
-    statement: "S2b has TLS < 0.9995 x the TLS of the reference AND < 0.9995 x the TLS of GLM-L, where the reference (previous step) = GLM-L+RV if H-FPT-16 passes stage A, else GLM-L. S2b = NNX-Q-style ReLU trunk 128-64 on the reference's inputs, the monotone hazard head (both sides, intervals 1,2,4,8,12,24 h), trained on the interval-censored first-passage NLL of the 15 barrier distances per side on the hourly grid (touch-only: no quantile head), AdamW lr 1e-3 wd 1e-2, batch 1024, early stopping on inner-block TLS (patience 2, <= 8 epochs), IMP 30 % per round with rewinding to step 200, round 5 (83.2 % sparse); seeds 0-4, probabilities averaged; then per-target isotonic regression fitted on the inner block's ensemble predictions, clipped to [1e-4, 1 - 1e-4]."
-    rationale: "S2 showed (i) the quantile head hurts, (ii) seed averaging is worth more than architecture (0.4 %), (iii) the network is 3-5x worse calibrated than GLM-L. S2b removes the first, takes more of the second and fixes the third. The interval-censored loss gives a coherent time profile. Prior stays low: the touch-only ablation led GLM-L by only 0.13 % pooled and was not significant on the daily statistic."
-    test: "Stage A: purged 5-fold CV, identical rows; IUT p = max of the one-sided NW p of daily (S2b - 0.9995 ref) and of daily (S2b - 0.9995 GLM-L) (a single p when the reference is GLM-L). Grid N = 1. Reported: ECE (10 equal-count bins, pooled k and side) per horizon, monotonicity violations in k. Stage B: 5 seeds and the isotonic maps refitted on all in-sample rows (inner block = last 15 % of in-sample days), frozen, one clean_holdout read."
-    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
-    prior: 0.25
-    family: fpt_s3
-    status: proposed
-
-  H-FPT-19:
-    title: "S2b ablation: post-hoc isotonic calibration lowers the TLS of the seed ensemble"
-    statement: "The isotonic-calibrated S2b ensemble has lower TLS than the same ensemble uncalibrated."
-    rationale: "Isolates the calibration step (ARCHITECTURE 1.5). Isotonic maps fitted on ~15 % of training days can overfit at the extremes (k = 3, 1h has ~2 % positives), so a gain is likely but not certain."
-    test: "Stage A: daily paired TLS (calibrated - raw), NW lag 5, one-sided (< 0); single comparison, N = 1. Stage B: one clean_holdout read of the same difference with the frozen stage-B ensemble and maps."
-    success: "Per the FPT validity header with amendment A1 (fpt_s3)."
-    prior: 0.55
-    family: fpt_s3
-    status: proposed
-
-  H-FPT-20:
-    title: "S6 (moved forward): one small pruned student distilled from the S2b ensemble is non-inferior to the ensemble (margin 0.1 % TLS)"
-    statement: "A single 64-32 student (same hazard head, same IMP schedule, round 5, seed 0) trained on 0.5 x the interval-censored label NLL + 0.5 x the Bernoulli cross-entropy to the teacher's 30 calibrated touch probabilities, then isotonic-calibrated on the inner block like S2b, has TLS < 1.001 x the S2b ensemble's TLS. Teacher = the S2b ensemble of the same fold (nested: trained on that fold's fit rows; no test-block row or purge-zone row reaches teacher or student)."
-    rationale: "Seed averaging gained 0.4 %. Running 5 nets is fine for research but the desk tool should be one small net; soft targets carry the averaged uncertainty (Hinton et al. 2015). Differs from H-FPT-12 (which asks for a gain over a born-again student and GLM-L): this is the deployment question."
-    test: "Run ONLY if H-FPT-18 passes stage A; otherwise recorded as not run (inconclusive in both segments, p = 1 in LORD++ and Holm). Stage A: daily paired (student - 1.001 x ensemble), NW lag 5, one-sided (< 0); N = 1. Stage B: student distilled from the stage-B ensemble on all in-sample rows, one clean_holdout read."
-    success: "Per the FPT validity header with amendment A1 and the single non-inferiority p; 'contradicts' iff the student is worse by more than 0.1 % at one-sided 5 % (Holm)."
-    prior: 0.5
-    family: fpt_s3
-    status: proposed
-
-  H-FPT-21:
-    title: "GLM-L/1h (bar-only inputs) beats the t mixture; forward-scored from 2026-12-07 for 90 days"
-    statement: "GLM-L/1h has lower TLS than ANALYTIC-T in llm_in_sample, in clean_holdout and forward. GLM-L/1h = GLM-L (offset logit of the t mixture, per-target L2 from {1e-4, 1e-3, 1e-2} on the inner block) on the 51 row inputs computable from Bybit 1h bars of the 23 tokens alone: the 59 GLM-L inputs minus fund_bp, fund_z90, oi4, oi24, oi_ok, basis_1, basis_24m, ls_z."
-    rationale: "The forward scorer must run every hour on lake 1h bars only (point in time, light), so it cannot rebuild the NNX funding / OI / basis / long-short inputs. GLM-L's confirmed gain comes mostly from vol mean reversion and intraday seasonality (S1-S2 report), which are bar-derived, so the bar-only model should keep most of it. H-FPT-2's own forward gate (the 59-input GLM-L) is not scored by this scorer."
-    test: "Stage A: purged 5-fold CV, daily paired TLS (GLM-L/1h - ANALYTIC-T), NW lag 5, one-sided (< 0); N = 1. Stage B: frozen in-sample refit, one clean_holdout read. Forward: the frozen stage-B GLM-L/1h vs the frozen stage-B ANALYTIC-T, scored by fpt.forward (inputs rebuilt each hour from lake 1h bars with the NNX feature code; labels from lake 1h bars once t + 24 h has closed); row = (origin hour, token) with all 30 labels known; per-UTC-day mean of the TLS difference, NW lag 5, one-sided (< 0); origins from 2026-12-07 00:00 UTC; decided after 90 forward origin dates."
-    success: "Per the FPT validity header with amendment A1 (fpt_s3); forward: supports iff the one-sided NW p < 0.05 after 90 forward days (interim numbers are status only)."
-    prior: 0.8
-    family: fpt_s3
-    status: proposed
-
-  H-FPT-22:
-    title: "GLM-L/1h is non-inferior to GLM-L (margin 0.25 % TLS): the funding / OI / basis / long-short inputs are not needed for touch odds"
-    statement: "GLM-L/1h has TLS < 1.0025 x GLM-L's TLS."
-    rationale: "Decides whether the desk's touch-probability tool can run on bars alone. Funding and OI carry positioning information that may move vol (liquidation cascades), so a small loss is plausible."
-    test: "Stage A: purged 5-fold CV, daily paired (GLM-L/1h - 1.0025 x GLM-L), NW lag 5, one-sided (< 0); N = 1. Stage B: frozen refits, one clean_holdout read."
-    success: "Per the FPT validity header with amendment A1 and the single non-inferiority p; 'contradicts' iff GLM-L/1h is worse by more than 0.25 % at one-sided 5 % (Holm)."
-    prior: 0.6
-    family: fpt_s3
     status: proposed
 
   # ---- CARRY-F (registered 2026-12-08 BEFORE any hedged-carry book, forecast or stream was computed; agent CARRY) ----
@@ -11281,4 +11280,211 @@ hypotheses:
     success: "Supports iff in clean_holdout the difference < 0 with one-sided p < 0.05 AND the in-sample difference < 0; contradicts iff the clean_holdout difference >= 0; else inconclusive."
     prior: 0.45
     family: challenge3d
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMM (agent WKMM, 2026-12-12 ~14:40 UTC): weekend market making on Bybit TradFi perps (stocks, ETFs, commodities,
+  # FX, gold tokens; SPYUSDT and every *SPY* symbol excluded). Registered before any statistic was computed; the 1 m kline
+  # download was running, no number had been looked at. Code src/ai_trader/research/wkmm_*.py, tests tests/test_wkmm.py.
+  # Frozen definitions (all hypotheses below):
+  #   Universe A = Bybit linear perps with symbolType stock / ETF / commodity / forex + PAXGUSDT / XAUTUSDT, Saturday
+  #     2026-12-12 24 h turnover >= 100k USD or commodity / forex / gold token, touch spread <= 25 bp at the snapshot;
+  #     a symbol-weekend needs >= 80 % of the quoting-window minutes with a bar. Weekend w = the Friday's date; segment
+  #     llm_in_sample iff Friday < 2026-07-01, else clean_holdout (Fridays 2026-03-13 .. 2026-12-04; 12-11 is forward).
+  #   t_c (reference close): US stock / ETF = NYSE close of the week's last trading day (16:00 ET, 13:00 ET early close);
+  #     commodity, gold token, FX = 17:00 ET of that day; KR 06:30 UTC, HK 08:00 UTC, CN 07:00 UTC of that day.
+  #     P_ref = close of the 1 m perp bar ending at t_c (last price).
+  #   Quoting window W_q = [Fri 20:00 ET, Sun 17:00 ET] (45 h; ends 1 h before the CME Sunday reopen); T_e = Sun 17:00 ET.
+  #   Reopen price P_open: US stock / ETF = perp close of the 1 m bar ending 5 min after the next NYSE open; commodity,
+  #     gold token = 30 min after the CME Sunday reopen (18:00 ET); FX = 30 min after 17:00 ET Sunday; KR Mon 00:05 UTC,
+  #     HK / CN Mon 01:35 UTC.
+  #   d(t) = ln(P_t / P_ref). sigma_W = per-minute weekend sigma = 1.4826 x MAD of 1 m log returns inside W_q over the
+  #     previous 4 complete weekends of that symbol (>= 2 needed; point-in-time); sigma_F = sd of 1 m log returns over the
+  #     390 min before t_c. Standardised z(t) = d(t) / (sigma_W sqrt(minutes from t_c to t)).
+  #   t1 = Sun 00:00 UTC (Sat 19:00 ET), the in-weekend decision point.
+  #   Event classifier E (frozen): E_news = max(gri_GLOBAL[Fri], gri_GLOBAL[Sat]) >= 1.0 (data/research/sent/
+  #     features_market.parquet, GDELT geopolitical-risk z, known at the next day 00:00 UTC, so both known at t1);
+  #     E_price = |z(t1)| >= 3 for XAUUSDT or CLUSDT. E = E_news OR E_price; calm = not E. Missing gri -> E_price only.
+  #   Sensitive set S = CLUSDT BZUSDT XAUUSDT XAGUSDT PAXGUSDT XAUTUSDT EURUSDUSDT GBPUSDUSDT USDJPYUSDT USDBRLUSDT QQQUSDT
+  #     TQQQUSDT SQQQUSDT SOXLUSDT SOXSUSDT SOXXUSDT EWYUSDT XLFUSDT XOMUSDT (+ LMT, XLE, GDX if data exist).
+  #   Inference: per-weekend cross-sectional means (symbols equally weighted), then Newey-West (lag 2) t over weekends;
+  #     regressions pooled with SEs clustered by weekend. Holm over H-WKMM-1..12 one-sided p-values within each segment.
+  #     A verdict needs >= 8 weekends in the segment, else inconclusive (insufficient). Supports needs llm_in_sample
+  #     support AND a Holm-significant clean_holdout (protocol D7a); with < 8 in-sample weekends the pooled verdict rests
+  #     on the holdout and is labelled so.
+  #   Replay (H-WKMM-8..12): 1 m last-price bars inside W_q. Quotes for minute t+1 are set from information up to the
+  #     close of minute t; a bid fills iff low_{t+1} <= bid - 1 tick (trade-through), an ask iff high_{t+1} >= ask + 1 tick,
+  #     at the quote price, one minimum lot per fill, at most one fill per side per minute. Inventory cap 3 lots per
+  #     symbol; portfolio gross cap 200 USD. Fees: TradFi maker 0 bp, taker 2.75 bp (config/fees.yaml); gold tokens maker
+  #     2 bp, taker 5.5 bp. Inventory left at T_e is closed as taker at the T_e close +- (half the Saturday snapshot spread
+  #     + taker fee). P&L in USD at the live minimum lot and in bp per fill. MM universe = A with snapshot spread <= 10 bp
+  #     and >= 6 complete weekends of data. Parameters chosen only on llm_in_sample weekends; clean_holdout read once.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMM-1:
+    title: "Calm TradFi-perp weekends have no drift from the Friday close"
+    statement: "On calm weekends (E off), the standardised total weekend move z(T_e) has a cross-sectional-mean-per-weekend average within +-0.15 (zero drift; the weekend deviation is driftless)."
+    rationale: "The underlying is closed; with no news there is no information to price, so the perp should wander as a martingale around P_ref (the user's random-walk-with-no-drift prior)."
+    mechanism: "Weekend price discovery on a closed underlying is crypto-venue order flow; without news the flow is balanced."
+    test: "Per calm weekend the mean over symbols in A of z(T_e); TOST equivalence on the weekend means with margin 0.15, NW (lag 2) SE. Also per asset class (descriptive)."
+    success: "Supports iff both TOST one-sided p < 0.05; contradicts iff |mean| > 0.15 with |t| > 2; else inconclusive."
+    prior: 0.55
+    family: WKMM
+    status: proposed
+  H-WKMM-2:
+    title: "Weekend TradFi-perp returns mean-revert at market-making horizons (VR(60m/5m) < 0.9)"
+    statement: "Inside W_q, the variance ratio VR = Var(60 min log returns) / (12 x Var(5 min log returns)) of the perp's last price is below 0.9 (median over symbols) and the pooled Lo-MacKinlay heteroskedasticity-robust z < -1.645."
+    rationale: "A market maker earns from reversion beyond the spread; 5 min returns remove most last-price bounce, so VR < 1 at 5->60 min is reversion a quoter can harvest."
+    mechanism: "Thin weekend books overshoot on flow and are pulled back by the index / other venues."
+    test: "Per symbol-weekend VR from non-overlapping 5 min returns (overlapping 60 min sums, Lo-MacKinlay z2); per weekend the cross-symbol mean of (VR - 1); NW t over weekends; also median VR by asset class."
+    success: "Supports iff median VR < 0.9 AND mean(VR - 1) has one-sided p < 0.05 below 0; contradicts iff mean VR >= 1; else inconclusive."
+    prior: 0.35
+    family: WKMM
+    status: proposed
+  H-WKMM-3:
+    title: "Weekend deviations from the Friday close revert toward P_ref before T_e"
+    statement: "Pooled regression of the remaining move d(T_e) - d(t) on d(t) at t in {Sat 12:00 ET, t1}, both scaled by sigma_W sqrt(minutes), has slope < -0.1 (reversion toward P_ref)."
+    rationale: "If P_ref is a true anchor (the user's premise), a quoter centred on P_ref earns from deviations; if the perp is a martingale, the slope is 0 and anchoring to P_ref is adverse selection."
+    mechanism: "Weekend flow pushes the perp away from the last informed price; arbitrage / mean-reverting makers pull it back."
+    test: "OLS of y = (d(T_e) - d(t)) / (sigma_W sqrt(T_e - t)) on x = z(t), symbols in A, SE clustered by weekend; also by asset class."
+    success: "Supports iff slope < -0.1 with one-sided p < 0.05 (H0 slope >= 0); contradicts iff slope > 0; else inconclusive."
+    prior: 0.3
+    family: WKMM
+    status: proposed
+  H-WKMM-4:
+    title: "The weekend perp price is a martingale into the reopen (unbiased predictor of the reopen)"
+    statement: "In the pooled regression of ln(P_open / P(T_e)) on d(T_e) (both scaled by sigma_F sqrt(minutes)), the slope is within +-0.2 (no reversal or continuation of the weekend move at the reopen)."
+    rationale: "OILMM found CLUSDT's weekend move predicts the NYMEX reopen gap (slope 0.86, no reversion); if this holds across the universe there is no reopen trade and the fair value at T_e is the live price, not P_ref."
+    mechanism: "The perp is where weekend price discovery happens; the reopen confirms it."
+    test: "OLS with SE clustered by weekend, symbols in A; TOST on the slope with margin 0.2; also by asset class and the unscaled version."
+    success: "Supports iff TOST both one-sided p < 0.05; contradicts iff |slope| > 0.2 with |t| > 2; else inconclusive."
+    prior: 0.55
+    family: WKMM
+    status: proposed
+  H-WKMM-5:
+    title: "On event weekends the sensitive assets drift in the direction of the move so far"
+    statement: "On event weekends (E on), the continuation c = sign(d(t1)) x (d(T_e) - d(t1)) / (sigma_W sqrt(T_e - t1)) averaged over S per weekend is > 0."
+    rationale: "The user's view: news about war or a major theme moves the context and creates drift, strongest in overly sensitive assets; a drifting fair value would then be needed."
+    mechanism: "Information arrives over the weekend and is priced gradually by thin weekend books (under-reaction)."
+    test: "Per event weekend the mean over S of c; NW t over event weekends; the same on calm weekends as a placebo; E_news-only and E_price-only splits reported."
+    success: "Supports iff mean c > 0 with one-sided p < 0.05 on event weekends; contradicts iff mean c < 0; else inconclusive."
+    prior: 0.3
+    family: WKMM
+    status: proposed
+  H-WKMM-6:
+    title: "Event weekends raise |z| more in the sensitive set than in the rest"
+    statement: "mean |z(T_e)| on event weekends / mean |z(T_e)| on calm weekends is larger for S than for A minus S."
+    rationale: "Defines 'overly sensitive' operationally; tells the quoter which books to widen or gate on event weekends."
+    mechanism: "War / policy shocks load on oil, gold, FX and index risk premia, less on idiosyncratic single names."
+    test: "Per weekend mean |z(T_e)| in S and in A\\S; difference-in-differences (event minus calm) of log means with a weekend bootstrap (2000 draws) for the one-sided p."
+    success: "Supports iff DiD > 0 with bootstrap one-sided p < 0.05; contradicts iff DiD < 0; else inconclusive."
+    prior: 0.5
+    family: WKMM
+    status: proposed
+  H-WKMM-7:
+    title: "Weekend deviations share one dominant factor and an index hedge removes most single-name risk"
+    statement: "Across the MM universe's US equities and equity ETFs, the first principal component of hourly standardised weekend returns explains >= 40 % of variance, and hedging each name with its beta to QQQUSDT (estimated on previous weekends) leaves residual variance <= 0.6 of the unhedged (median)."
+    rationale: "Cross-book exposure: if inventory across books is one factor, the portfolio layer should net it and basket hedges should pay."
+    mechanism: "Weekend equity flow is mostly macro / crypto-beta flow."
+    test: "Per segment: PCA on the pooled correlation matrix of hourly weekend returns (pairwise complete); out-of-sample beta hedge with betas from the previous 4 weekends."
+    success: "Supports iff both conditions hold; contradicts iff PC1 < 25 % or the median residual ratio > 0.8; else inconclusive."
+    prior: 0.6
+    family: WKMM
+    status: proposed
+  H-WKMM-8:
+    title: "Symmetric weekend quoting around the live mid earns after fees and adverse selection"
+    statement: "Baseline B1: bid / ask at the previous 1 m close x exp(-/+ k sigma_W), inventory skew 0.5 sigma_W per lot against the position, k chosen on llm_in_sample from {1, 2, 3}; mean net USD per symbol-weekend > 0 at the minimum lot."
+    rationale: "TradFi maker fee is 0; weekend books are thin; WMM2 found nothing on alts with a 2 bp maker fee."
+    mechanism: "Spread capture from two-sided weekend flow exceeds adverse selection when the maker fee is zero."
+    test: "Replay rules of the block header; per weekend the sum over MM-universe symbols divided by their count; NW t over weekends."
+    success: "Supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0; else inconclusive."
+    prior: 0.3
+    family: WKMM
+    status: proposed
+  H-WKMM-9:
+    title: "Anchoring quotes on P_ref (no drift) beats quoting around the live mid"
+    statement: "B2: same as B1 but the centre is P_ref (inventory skew kept); paired mean (B2 - B1) net USD per symbol-weekend > 0."
+    rationale: "Tests the user's premise directly: if deviations are a driftless random walk around P_ref they should revert to it and a P_ref-centred quoter should win."
+    mechanism: "Reversion to the last informed price."
+    test: "Paired per-weekend difference, NW t; same k as B1."
+    success: "Supports iff mean difference > 0 with one-sided p < 0.05; contradicts iff < 0; else inconclusive."
+    prior: 0.15
+    family: WKMM
+    status: proposed
+  H-WKMM-10:
+    title: "A depth calibrated on a power-law fill model and markouts beats the symmetric baseline"
+    statement: "D: centre = live mid with inventory skew; per asset class and side the depth delta* = argmax over a grid {0.5..4 sigma_W} of P(fill | delta) x (delta - markout_15m(delta)), all estimated on llm_in_sample; mean net per symbol-weekend > 0 AND paired (D - B1) > 0."
+    rationale: "WMM2: fill intensity is a power law in depth, so the exponential AS/GLFT optimum is wrong; the empirical optimum may not be."
+    mechanism: "Choosing depth where reversion after a fill exceeds the depth's opportunity cost."
+    test: "Replay; paired NW t over weekends."
+    success: "Supports iff both one-sided p < 0.05; contradicts iff D mean < 0; else inconclusive."
+    prior: 0.25
+    family: WKMM
+    status: proposed
+  H-WKMM-11:
+    title: "A portfolio (covariance) layer raises mean-variance utility per weekend"
+    statement: "P: D plus a joint reservation shift r = mid - gamma x tau x (Sigma x)_i (multi-asset Avellaneda-Stoikov / Gueant; Sigma = per-minute covariance of weekend 1 m returns over previous weekends, x = USD inventory, tau = minutes to T_e capped at 240), gamma chosen on llm_in_sample from a grid of 4; the per-weekend utility U = sum P&L - (gamma_u / 2) x Var_intraweekend(P&L path) with gamma_u = 1 per USD is higher than D's."
+    rationale: "The user asked for cross exposure across books and an expected utility per decision; netting correlated inventory should cut variance at little cost."
+    mechanism: "Inventory in correlated books is one risk; leaning all books against the portfolio exposure reduces it."
+    test: "Paired per-weekend (U_P - U_D), NW t; also mean P&L and P&L-path variance separately."
+    success: "Supports iff mean (U_P - U_D) > 0 with one-sided p < 0.05; contradicts iff < 0; else inconclusive."
+    prior: 0.4
+    family: WKMM
+    status: proposed
+  H-WKMM-12:
+    title: "On event weekends a drifting fair value beats a driftless one"
+    statement: "G: D with, while E is on (from t1), the centre shifted by mu x min(tau, 360) in the direction of d(t1), mu = the in-sample mean continuation per minute of S on event weekends (0 if that mean is <= 0); paired (G - D) net USD per symbol-weekend on event weekends > 0."
+    rationale: "The user's drift-when-there-is-news rule, implemented as a frozen gate."
+    mechanism: "Quotes lean with the drift, so fewer fills are run over by it."
+    test: "Paired per-event-weekend difference, NW t (S symbols in the MM universe)."
+    success: "Supports iff mean difference > 0 with one-sided p < 0.05; contradicts iff < 0; else inconclusive (incl. mu = 0)."
+    prior: 0.2
+    family: WKMM
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMM_b (agent WKMM, 2026-12-12 ~15:05 UTC). Registered AFTER the first phase-A run, because of an estimator flaw
+  # found in it (diary "mistake" entry): the frozen sigma_W = 1.4826 x MAD of 1 m weekend returns collapses to about one tick
+  # on tick-dominated books (XAUUSDT: 0.04 bp per minute against a 1.3 bp sd), so z(t), the price-detected event flag
+  # E_price and every z-scaled test (H-WKMM-1, -3, -5, -6) were dominated by that artefact (|z(t1)| up to 128 on XAU; 28 of
+  # 37 weekends flagged as events). H-WKMM-2 (VR) and H-WKMM-4 (scaled by sigma_F, an sd) are unaffected.
+  # The b ids repeat the original tests with ONE change: sigma_W := median over the previous 4 complete weekends of the sd
+  # (RMS about the mean) of 1 m log returns inside W_q (>= 2 weekends; point-in-time). E_price, E and calm use that z.
+  # Everything else (universe, clock, margins, success rules, Holm family) is as in block WKMM; these count as 4 extra trials.
+  # The first-run verdicts of H-WKMM-1/-3/-5/-6 are recorded as computed, with the flaw in the note.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMM-1b:
+    title: "Calm TradFi-perp weekends have no drift from the Friday close (sd-based sigma_W)"
+    statement: "As H-WKMM-1 with sigma_W = sd-based weekend sigma (block header): on calm weekends the per-weekend mean of z(T_e) is within +-0.15."
+    rationale: "H-WKMM-1 rerun with a sigma estimator that does not collapse on tick-dominated books."
+    test: "As H-WKMM-1."
+    success: "As H-WKMM-1 (TOST p < 0.05 supports; |mean| > 0.15 with |t| > 2 contradicts)."
+    prior: 0.55
+    family: WKMM
+    status: proposed
+  H-WKMM-3b:
+    title: "Weekend deviations revert toward P_ref before T_e (sd-based sigma_W)"
+    statement: "As H-WKMM-3 with the sd-based sigma_W: pooled slope of the remaining move on z(t) at Sat 12:00 ET and t1 < -0.1."
+    rationale: "H-WKMM-3 rerun with a non-degenerate sigma."
+    test: "As H-WKMM-3."
+    success: "As H-WKMM-3."
+    prior: 0.3
+    family: WKMM
+    status: proposed
+  H-WKMM-5b:
+    title: "On event weekends the sensitive assets drift in the direction of the move so far (sd-based sigma_W)"
+    statement: "As H-WKMM-5 with the sd-based sigma_W in the continuation statistic and in E_price (|z(t1)| >= 3 on XAU or CL)."
+    rationale: "H-WKMM-5 rerun; the original event flag fired on 28 of 37 weekends because of the MAD collapse."
+    test: "As H-WKMM-5."
+    success: "As H-WKMM-5."
+    prior: 0.3
+    family: WKMM
+    status: proposed
+  H-WKMM-6b:
+    title: "Event weekends raise |z| more in the sensitive set than in the rest (sd-based sigma_W)"
+    statement: "As H-WKMM-6 with the sd-based sigma_W and the event flag of H-WKMM-5b."
+    rationale: "H-WKMM-6 rerun."
+    test: "As H-WKMM-6."
+    success: "As H-WKMM-6."
+    prior: 0.5
+    family: WKMM
     status: proposed

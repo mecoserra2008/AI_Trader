@@ -1,0 +1,158 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block WKMM (agent WKMM, 2026-12-12 ~14:40 UTC): weekend market making on Bybit TradFi perps (stocks, ETFs, commodities,
+# FX, gold tokens; SPYUSDT and every *SPY* symbol excluded). Registered before any statistic was computed; the 1 m kline
+# download was running, no number had been looked at. Code src/ai_trader/research/wkmm_*.py, tests tests/test_wkmm.py.
+# Frozen definitions (all hypotheses below):
+#   Universe A = Bybit linear perps with symbolType stock / ETF / commodity / forex + PAXGUSDT / XAUTUSDT, Saturday
+#     2026-12-12 24 h turnover >= 100k USD or commodity / forex / gold token, touch spread <= 25 bp at the snapshot;
+#     a symbol-weekend needs >= 80 % of the quoting-window minutes with a bar. Weekend w = the Friday's date; segment
+#     llm_in_sample iff Friday < 2026-07-01, else clean_holdout (Fridays 2026-03-13 .. 2026-12-04; 12-11 is forward).
+#   t_c (reference close): US stock / ETF = NYSE close of the week's last trading day (16:00 ET, 13:00 ET early close);
+#     commodity, gold token, FX = 17:00 ET of that day; KR 06:30 UTC, HK 08:00 UTC, CN 07:00 UTC of that day.
+#     P_ref = close of the 1 m perp bar ending at t_c (last price).
+#   Quoting window W_q = [Fri 20:00 ET, Sun 17:00 ET] (45 h; ends 1 h before the CME Sunday reopen); T_e = Sun 17:00 ET.
+#   Reopen price P_open: US stock / ETF = perp close of the 1 m bar ending 5 min after the next NYSE open; commodity,
+#     gold token = 30 min after the CME Sunday reopen (18:00 ET); FX = 30 min after 17:00 ET Sunday; KR Mon 00:05 UTC,
+#     HK / CN Mon 01:35 UTC.
+#   d(t) = ln(P_t / P_ref). sigma_W = per-minute weekend sigma = 1.4826 x MAD of 1 m log returns inside W_q over the
+#     previous 4 complete weekends of that symbol (>= 2 needed; point-in-time); sigma_F = sd of 1 m log returns over the
+#     390 min before t_c. Standardised z(t) = d(t) / (sigma_W sqrt(minutes from t_c to t)).
+#   t1 = Sun 00:00 UTC (Sat 19:00 ET), the in-weekend decision point.
+#   Event classifier E (frozen): E_news = max(gri_GLOBAL[Fri], gri_GLOBAL[Sat]) >= 1.0 (data/research/sent/
+#     features_market.parquet, GDELT geopolitical-risk z, known at the next day 00:00 UTC, so both known at t1);
+#     E_price = |z(t1)| >= 3 for XAUUSDT or CLUSDT. E = E_news OR E_price; calm = not E. Missing gri -> E_price only.
+#   Sensitive set S = CLUSDT BZUSDT XAUUSDT XAGUSDT PAXGUSDT XAUTUSDT EURUSDUSDT GBPUSDUSDT USDJPYUSDT USDBRLUSDT QQQUSDT
+#     TQQQUSDT SQQQUSDT SOXLUSDT SOXSUSDT SOXXUSDT EWYUSDT XLFUSDT XOMUSDT (+ LMT, XLE, GDX if data exist).
+#   Inference: per-weekend cross-sectional means (symbols equally weighted), then Newey-West (lag 2) t over weekends;
+#     regressions pooled with SEs clustered by weekend. Holm over H-WKMM-1..12 one-sided p-values within each segment.
+#     A verdict needs >= 8 weekends in the segment, else inconclusive (insufficient). Supports needs llm_in_sample
+#     support AND a Holm-significant clean_holdout (protocol D7a); with < 8 in-sample weekends the pooled verdict rests
+#     on the holdout and is labelled so.
+#   Replay (H-WKMM-8..12): 1 m last-price bars inside W_q. Quotes for minute t+1 are set from information up to the
+#     close of minute t; a bid fills iff low_{t+1} <= bid - 1 tick (trade-through), an ask iff high_{t+1} >= ask + 1 tick,
+#     at the quote price, one minimum lot per fill, at most one fill per side per minute. Inventory cap 3 lots per
+#     symbol; portfolio gross cap 200 USD. Fees: TradFi maker 0 bp, taker 2.75 bp (config/fees.yaml); gold tokens maker
+#     2 bp, taker 5.5 bp. Inventory left at T_e is closed as taker at the T_e close +- (half the Saturday snapshot spread
+#     + taker fee). P&L in USD at the live minimum lot and in bp per fill. MM universe = A with snapshot spread <= 10 bp
+#     and >= 6 complete weekends of data. Parameters chosen only on llm_in_sample weekends; clean_holdout read once.
+# ---------------------------------------------------------------------------------------------------------------------
+H-WKMM-1:
+  title: "Calm TradFi-perp weekends have no drift from the Friday close"
+  statement: "On calm weekends (E off), the standardised total weekend move z(T_e) has a cross-sectional-mean-per-weekend average within +-0.15 (zero drift; the weekend deviation is driftless)."
+  rationale: "The underlying is closed; with no news there is no information to price, so the perp should wander as a martingale around P_ref (the user's random-walk-with-no-drift prior)."
+  mechanism: "Weekend price discovery on a closed underlying is crypto-venue order flow; without news the flow is balanced."
+  test: "Per calm weekend the mean over symbols in A of z(T_e); TOST equivalence on the weekend means with margin 0.15, NW (lag 2) SE. Also per asset class (descriptive)."
+  success: "Supports iff both TOST one-sided p < 0.05; contradicts iff |mean| > 0.15 with |t| > 2; else inconclusive."
+  prior: 0.55
+  family: WKMM
+  status: proposed
+H-WKMM-2:
+  title: "Weekend TradFi-perp returns mean-revert at market-making horizons (VR(60m/5m) < 0.9)"
+  statement: "Inside W_q, the variance ratio VR = Var(60 min log returns) / (12 x Var(5 min log returns)) of the perp's last price is below 0.9 (median over symbols) and the pooled Lo-MacKinlay heteroskedasticity-robust z < -1.645."
+  rationale: "A market maker earns from reversion beyond the spread; 5 min returns remove most last-price bounce, so VR < 1 at 5->60 min is reversion a quoter can harvest."
+  mechanism: "Thin weekend books overshoot on flow and are pulled back by the index / other venues."
+  test: "Per symbol-weekend VR from non-overlapping 5 min returns (overlapping 60 min sums, Lo-MacKinlay z2); per weekend the cross-symbol mean of (VR - 1); NW t over weekends; also median VR by asset class."
+  success: "Supports iff median VR < 0.9 AND mean(VR - 1) has one-sided p < 0.05 below 0; contradicts iff mean VR >= 1; else inconclusive."
+  prior: 0.35
+  family: WKMM
+  status: proposed
+H-WKMM-3:
+  title: "Weekend deviations from the Friday close revert toward P_ref before T_e"
+  statement: "Pooled regression of the remaining move d(T_e) - d(t) on d(t) at t in {Sat 12:00 ET, t1}, both scaled by sigma_W sqrt(minutes), has slope < -0.1 (reversion toward P_ref)."
+  rationale: "If P_ref is a true anchor (the user's premise), a quoter centred on P_ref earns from deviations; if the perp is a martingale, the slope is 0 and anchoring to P_ref is adverse selection."
+  mechanism: "Weekend flow pushes the perp away from the last informed price; arbitrage / mean-reverting makers pull it back."
+  test: "OLS of y = (d(T_e) - d(t)) / (sigma_W sqrt(T_e - t)) on x = z(t), symbols in A, SE clustered by weekend; also by asset class."
+  success: "Supports iff slope < -0.1 with one-sided p < 0.05 (H0 slope >= 0); contradicts iff slope > 0; else inconclusive."
+  prior: 0.3
+  family: WKMM
+  status: proposed
+H-WKMM-4:
+  title: "The weekend perp price is a martingale into the reopen (unbiased predictor of the reopen)"
+  statement: "In the pooled regression of ln(P_open / P(T_e)) on d(T_e) (both scaled by sigma_F sqrt(minutes)), the slope is within +-0.2 (no reversal or continuation of the weekend move at the reopen)."
+  rationale: "OILMM found CLUSDT's weekend move predicts the NYMEX reopen gap (slope 0.86, no reversion); if this holds across the universe there is no reopen trade and the fair value at T_e is the live price, not P_ref."
+  mechanism: "The perp is where weekend price discovery happens; the reopen confirms it."
+  test: "OLS with SE clustered by weekend, symbols in A; TOST on the slope with margin 0.2; also by asset class and the unscaled version."
+  success: "Supports iff TOST both one-sided p < 0.05; contradicts iff |slope| > 0.2 with |t| > 2; else inconclusive."
+  prior: 0.55
+  family: WKMM
+  status: proposed
+H-WKMM-5:
+  title: "On event weekends the sensitive assets drift in the direction of the move so far"
+  statement: "On event weekends (E on), the continuation c = sign(d(t1)) x (d(T_e) - d(t1)) / (sigma_W sqrt(T_e - t1)) averaged over S per weekend is > 0."
+  rationale: "The user's view: news about war or a major theme moves the context and creates drift, strongest in overly sensitive assets; a drifting fair value would then be needed."
+  mechanism: "Information arrives over the weekend and is priced gradually by thin weekend books (under-reaction)."
+  test: "Per event weekend the mean over S of c; NW t over event weekends; the same on calm weekends as a placebo; E_news-only and E_price-only splits reported."
+  success: "Supports iff mean c > 0 with one-sided p < 0.05 on event weekends; contradicts iff mean c < 0; else inconclusive."
+  prior: 0.3
+  family: WKMM
+  status: proposed
+H-WKMM-6:
+  title: "Event weekends raise |z| more in the sensitive set than in the rest"
+  statement: "mean |z(T_e)| on event weekends / mean |z(T_e)| on calm weekends is larger for S than for A minus S."
+  rationale: "Defines 'overly sensitive' operationally; tells the quoter which books to widen or gate on event weekends."
+  mechanism: "War / policy shocks load on oil, gold, FX and index risk premia, less on idiosyncratic single names."
+  test: "Per weekend mean |z(T_e)| in S and in A\\S; difference-in-differences (event minus calm) of log means with a weekend bootstrap (2000 draws) for the one-sided p."
+  success: "Supports iff DiD > 0 with bootstrap one-sided p < 0.05; contradicts iff DiD < 0; else inconclusive."
+  prior: 0.5
+  family: WKMM
+  status: proposed
+H-WKMM-7:
+  title: "Weekend deviations share one dominant factor and an index hedge removes most single-name risk"
+  statement: "Across the MM universe's US equities and equity ETFs, the first principal component of hourly standardised weekend returns explains >= 40 % of variance, and hedging each name with its beta to QQQUSDT (estimated on previous weekends) leaves residual variance <= 0.6 of the unhedged (median)."
+  rationale: "Cross-book exposure: if inventory across books is one factor, the portfolio layer should net it and basket hedges should pay."
+  mechanism: "Weekend equity flow is mostly macro / crypto-beta flow."
+  test: "Per segment: PCA on the pooled correlation matrix of hourly weekend returns (pairwise complete); out-of-sample beta hedge with betas from the previous 4 weekends."
+  success: "Supports iff both conditions hold; contradicts iff PC1 < 25 % or the median residual ratio > 0.8; else inconclusive."
+  prior: 0.6
+  family: WKMM
+  status: proposed
+H-WKMM-8:
+  title: "Symmetric weekend quoting around the live mid earns after fees and adverse selection"
+  statement: "Baseline B1: bid / ask at the previous 1 m close x exp(-/+ k sigma_W), inventory skew 0.5 sigma_W per lot against the position, k chosen on llm_in_sample from {1, 2, 3}; mean net USD per symbol-weekend > 0 at the minimum lot."
+  rationale: "TradFi maker fee is 0; weekend books are thin; WMM2 found nothing on alts with a 2 bp maker fee."
+  mechanism: "Spread capture from two-sided weekend flow exceeds adverse selection when the maker fee is zero."
+  test: "Replay rules of the block header; per weekend the sum over MM-universe symbols divided by their count; NW t over weekends."
+  success: "Supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0; else inconclusive."
+  prior: 0.3
+  family: WKMM
+  status: proposed
+H-WKMM-9:
+  title: "Anchoring quotes on P_ref (no drift) beats quoting around the live mid"
+  statement: "B2: same as B1 but the centre is P_ref (inventory skew kept); paired mean (B2 - B1) net USD per symbol-weekend > 0."
+  rationale: "Tests the user's premise directly: if deviations are a driftless random walk around P_ref they should revert to it and a P_ref-centred quoter should win."
+  mechanism: "Reversion to the last informed price."
+  test: "Paired per-weekend difference, NW t; same k as B1."
+  success: "Supports iff mean difference > 0 with one-sided p < 0.05; contradicts iff < 0; else inconclusive."
+  prior: 0.15
+  family: WKMM
+  status: proposed
+H-WKMM-10:
+  title: "A depth calibrated on a power-law fill model and markouts beats the symmetric baseline"
+  statement: "D: centre = live mid with inventory skew; per asset class and side the depth delta* = argmax over a grid {0.5..4 sigma_W} of P(fill | delta) x (delta - markout_15m(delta)), all estimated on llm_in_sample; mean net per symbol-weekend > 0 AND paired (D - B1) > 0."
+  rationale: "WMM2: fill intensity is a power law in depth, so the exponential AS/GLFT optimum is wrong; the empirical optimum may not be."
+  mechanism: "Choosing depth where reversion after a fill exceeds the depth's opportunity cost."
+  test: "Replay; paired NW t over weekends."
+  success: "Supports iff both one-sided p < 0.05; contradicts iff D mean < 0; else inconclusive."
+  prior: 0.25
+  family: WKMM
+  status: proposed
+H-WKMM-11:
+  title: "A portfolio (covariance) layer raises mean-variance utility per weekend"
+  statement: "P: D plus a joint reservation shift r = mid - gamma x tau x (Sigma x)_i (multi-asset Avellaneda-Stoikov / Gueant; Sigma = per-minute covariance of weekend 1 m returns over previous weekends, x = USD inventory, tau = minutes to T_e capped at 240), gamma chosen on llm_in_sample from a grid of 4; the per-weekend utility U = sum P&L - (gamma_u / 2) x Var_intraweekend(P&L path) with gamma_u = 1 per USD is higher than D's."
+  rationale: "The user asked for cross exposure across books and an expected utility per decision; netting correlated inventory should cut variance at little cost."
+  mechanism: "Inventory in correlated books is one risk; leaning all books against the portfolio exposure reduces it."
+  test: "Paired per-weekend (U_P - U_D), NW t; also mean P&L and P&L-path variance separately."
+  success: "Supports iff mean (U_P - U_D) > 0 with one-sided p < 0.05; contradicts iff < 0; else inconclusive."
+  prior: 0.4
+  family: WKMM
+  status: proposed
+H-WKMM-12:
+  title: "On event weekends a drifting fair value beats a driftless one"
+  statement: "G: D with, while E is on (from t1), the centre shifted by mu x min(tau, 360) in the direction of d(t1), mu = the in-sample mean continuation per minute of S on event weekends (0 if that mean is <= 0); paired (G - D) net USD per symbol-weekend on event weekends > 0."
+  rationale: "The user's drift-when-there-is-news rule, implemented as a frozen gate."
+  mechanism: "Quotes lean with the drift, so fewer fills are run over by it."
+  test: "Paired per-event-weekend difference, NW t (S symbols in the MM universe)."
+  success: "Supports iff mean difference > 0 with one-sided p < 0.05; contradicts iff < 0; else inconclusive (incl. mu = 0)."
+  prior: 0.2
+  family: WKMM
+  status: proposed
