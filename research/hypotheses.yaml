@@ -11592,3 +11592,281 @@ hypotheses:
     prior: 0.15
     family: WKMM
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMMF (agent WKMMF, 2026-12-12 ~17:15 UTC): grid trading vs weekend market making on Bybit TradFi perps, and
+  # informed-flow filters (VPIN, TFI, Kyle lambda, taker toxicity, IMC-style regimes). User request 2026-12-12 ~16:00 UTC.
+  # Registered before any grid P&L, any flow statistic, and any filter-vs-markout relation was computed. Seen beforehand:
+  # the WKMM report (aggregate replay results for B1 / B2 / D / P), WKMM_c (range/gap multiple, contradicted) and the WKMM
+  # Hurst follow-up (H-WKMM-15 supports in the holdout; mk15 by H_local quintile Q1 -0.09 / Q5 -3.43 bp), relayed by the
+  # coordinator. Nothing about grids or order flow on these weekends had been seen.
+  #
+  # Frozen framework (exactly WKMM): 97-book MM universe, W_q = Fri 20:00 ET .. Sun 17:00 ET, 1 m last-price bars, quotes
+  # for t+1 set at the close of t, trade-through-by-one-tick fills at the order price, post-only clamp, one min lot per
+  # order, caps 3 lots / symbol and 200 USD book gross, maker 0 (gold tokens 2 bp), inventory crossed at T_e (half spread +
+  # taker). sigma_W = sd of 1 m W_q log returns, median of the previous <= 4 weekends. Segments: llm_in_sample = Fridays
+  # before 2026-07-01 (14 weekends), clean_holdout = after (23). Comparators B1 (mid +- 3 sigma) and D (calibrated depth)
+  # are the WKMM replay books (data/research/wkmm/replay.parquet), reproduced exactly by wkmmf_sim.simulate_mm.
+  #
+  # (A) Grids (src/ai_trader/research/wkmmf_sim.py). Classic neutral grid: with inventory x the resting buys sit at
+  #   L(-x-1), L(-x-2).. and the sells at L(-x+1).. (one lot per level, several levels may fill in a minute, post-only
+  #   clamp to the touch). 72 configurations = shape {arith L(i) = A(1+is), geom L(i) = A(1+s)^i} x spacing {fixed bp
+  #   10/25/50, sigma-scaled k sigma_W, k = 3/8/16} x anchor {pref: Friday close P_ref, static; roll: every 60 min
+  #   re-anchored so that L(-x) = close; vwap (IMC idea): every 60 min A = weekend VWAP since W_q start (1 m turnover /
+  #   volume)} x risk {none; recentre: at |x| = 3 and close beyond L(-+4), cross the inventory and re-anchor flat}.
+  #   Selection: G* = the configuration with the highest mean net USD per symbol-weekend over llm_in_sample rows (same
+  #   criterion WKMM used for k); per-form bests (24 forms) are reported descriptively. 72 trials -> deflation noted.
+  #
+  # (B) Filters, all known at the decision minute t (data before the end of minute t; Fri 19:00 UTC warm-up):
+  #   Tick subset (Bybit public trade archive, true taker side; 28 symbols: XAU XAG XAUT PAXG CL BZ SOXL QQQ EWY DRAM TQQQ
+  #   NVDA MSTR TSLA AAPL GOOGL MU SNDK INTC CRCL META COIN HOOD MSFT PLTR AMZN SKHYNIX SAMSUNG):
+  #     vpin50_pct : ECDF (vs the symbol's own previous weekends' W_q minute values) of volume-clock VPIN, buckets V_b =
+  #                  5 x mean W_q USD per minute of the previous <= 4 weekends, n = 50 buckets, trades split pro rata.
+  #     adv_tfi15  : -side x TFI15, TFI15 = (B - S)/(B + S) taker USD over the trailing 15 min; side = +1 for a bid/buy
+  #                  (positive = flow running against the order).
+  #     lam_rel    : Kyle lambda (OLS of 1 m return bp on 1 m signed USD flow, trailing 60 min) / same, expanding since
+  #                  Fri 19:00 UTC.
+  #     tox_z      : USD-weighted 5 min markout of taker flow over minutes [t-64, t-5] / (sigma_W sqrt 5).
+  #   All MM books (1 m klines):
+  #     bvc_vpin50_pct : as vpin50_pct with bulk volume classification, buy share = Phi(r_1m / sigma_W).
+  #     vr2 (IMC)      : variance ratio mean(r2^2) / (2 mean(r1^2)), overlapping 2 m sums, trailing 60 1 m grid-close returns.
+  #     volx (IMC)     : EWMA sigma (lambda 0.94, RiskMetrics as in the IMC EWMA bands, init sigma_W at W_q start) / sigma_W.
+  #   Reference: H_local = WKMM DFA Hurst, W = 240, held 15 min (wkmm_hurst.h_local), frozen gate theta = 0.507.
+  #   Conditional evidence: book D's fills (same replay), mk15 = 15 min markout in bp signed in the fill's favour; filter
+  #   at decision minute m - 1. lam_rel, tox_z, vr2, volx winsorised at the pooled in-sample 1st / 99th percentiles.
+  #   Pooled OLS, SE clustered by weekend, one-sided p from t with (weekends - 1) df. Bucket tables: quintile edges = pooled
+  #   in-sample fill quintiles.
+  #   Gates (book D + gate): while filter >= theta the gated sides quote only to reduce inventory. Side-agnostic filters gate
+  #   both sides; adv_tfi15 is side-aware: TFI15 >= theta gates the ask, TFI15 <= -theta gates the bid. theta = pooled
+  #   in-sample quantile q in {0.7, 0.8, 0.9} of the filter over D's W_q minutes (|TFI15| for the TFI gate), chosen by
+  #   in-sample mean net per symbol-weekend over the filter's books, then frozen. Tick-subset gates act and are evaluated on
+  #   the tick-subset symbols; BVC / IMC gates on all books. The full 97-book D is simulated in both arms (shared gross cap).
+  # Inference: per-weekend means over books, NW (lag 2) t over weekends; fill level clustered by weekend. Holm over the 20
+  # WKMMF ids within each segment. Overall supports needs the right sign with raw p < 0.05 in llm_in_sample AND Holm p <
+  # 0.05 in clean_holdout (protocol D7a). (C) a combined candidate is registered separately, only if (A) or (B) shows
+  # something in-sample, and read once on the holdout.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMMF-1:
+    title: "The in-sample-selected grid G* earns money on weekend TradFi perps"
+    statement: "Book G* (best of the 72 grid configurations on llm_in_sample) has mean net USD per symbol-weekend > 0 in clean_holdout."
+    rationale: "User ask: compare a basic grid with the WKMM quoting books. A grid harvests oscillation between fixed levels; VR < 1 at 5-60 min suggests oscillation exists."
+    mechanism: "Fixed levels sell rallies and buy dips without chasing the mid; if weekend deviations oscillate, round trips earn one spacing each."
+    test: "Per-weekend mean of net over books, NW (lag 2) t over weekends, one-sided."
+    success: "Supports iff mean > 0 with Holm one-sided p < 0.05; contradicts iff mean < 0; else inconclusive."
+    prior: 0.1
+    family: WKMMF
+    status: proposed
+  H-WKMMF-2:
+    title: "G* beats the calibrated quoting book D"
+    statement: "Paired per weekend, mean over books of (G* net - D net) per symbol-weekend > 0 in clean_holdout."
+    rationale: "A grid is a market maker with fixed levels; if the mid-chasing of D is what makes it adverse, fixed levels should do better."
+    mechanism: "As H-WKMMF-1."
+    test: "Paired per-weekend difference over identical books, NW t, one-sided."
+    success: "Supports iff difference > 0 with Holm p < 0.05; contradicts iff < 0; else inconclusive."
+    prior: 0.25
+    family: WKMMF
+    status: proposed
+  H-WKMMF-3:
+    title: "Grid fills are less adverse than quoting-book fills"
+    statement: "The 15 min markout per fill of G* exceeds that of D in clean_holdout."
+    rationale: "Tests the mechanism behind any grid-vs-MM difference: fixed levels vs re-centred quotes."
+    mechanism: "If adverse selection comes from quotes that follow the price into a move, fixed levels are filled later in moves that have partly reverted."
+    test: "Fill-weighted mean mk15 of G* minus D; weekend-clustered bootstrap (2000) of the difference, one-sided."
+    success: "Supports iff difference > 0 with Holm p < 0.05; contradicts iff < 0; else inconclusive."
+    prior: 0.3
+    family: WKMMF
+    status: proposed
+  H-WKMMF-4:
+    title: "Fills are more toxic when true-sign VPIN is high"
+    statement: "Over D's fills on tick-subset symbols, mk15 regressed on vpin50_pct at the decision minute has a negative slope."
+    rationale: "Easley-Lopez de Prado-O'Hara: VPIN measures order-flow toxicity, the probability that the maker trades with informed flow."
+    mechanism: "High imbalance in volume time = one-sided informed flow that runs through resting quotes."
+    test: "Pooled OLS, SE clustered by weekend; bucket table by in-sample quintile."
+    success: "Supports iff slope < 0 with Holm one-sided p < 0.05; contradicts iff slope > 0; else inconclusive."
+    prior: 0.35
+    family: WKMMF
+    status: proposed
+  H-WKMMF-5:
+    title: "Fills are more toxic when BVC VPIN is high (all books)"
+    statement: "Over all D fills, mk15 on bvc_vpin50_pct has a negative slope."
+    rationale: "BVC is the bar-data approximation usable on every book; cross-check of H-WKMMF-4."
+    mechanism: "As H-WKMMF-4."
+    test: "As H-WKMMF-4."
+    success: "As H-WKMMF-4."
+    prior: 0.3
+    family: WKMMF
+    status: proposed
+  H-WKMMF-6:
+    title: "Fills against one-sided taker flow are more toxic"
+    statement: "Over D's fills on tick-subset symbols, mk15 on adv_tfi15 (= -side x TFI15) has a negative slope."
+    rationale: "IMC TFI regime adapted to making: a bid filled while sellers dominate the last 15 minutes is being run over."
+    mechanism: "Trade-flow imbalance is persistent (order splitting); the fill is on the losing side of the persistent flow."
+    test: "As H-WKMMF-4."
+    success: "As H-WKMMF-4."
+    prior: 0.45
+    family: WKMMF
+    status: proposed
+  H-WKMMF-7:
+    title: "Fills are more toxic when price impact (Kyle lambda) is elevated"
+    statement: "Over D's fills on tick-subset symbols, mk15 on lam_rel has a negative slope."
+    rationale: "Kyle: lambda rises with the share of informed trading (and with thin books)."
+    mechanism: "Elevated impact per dollar means flow is informative or depth is gone; either way fills are adverse."
+    test: "As H-WKMMF-4 (lam_rel winsorised)."
+    success: "As H-WKMMF-4."
+    prior: 0.3
+    family: WKMMF
+    status: proposed
+  H-WKMMF-8:
+    title: "Fills are more toxic after recently informed taker flow"
+    statement: "Over D's fills on tick-subset symbols, mk15 on tox_z has a negative slope."
+    rationale: "Realised toxicity: if takers' 5 min markouts have been positive over the last hour, informed traders are active."
+    mechanism: "Information arrival clusters in time."
+    test: "As H-WKMMF-4 (tox_z winsorised)."
+    success: "As H-WKMMF-4."
+    prior: 0.35
+    family: WKMMF
+    status: proposed
+  H-WKMMF-9:
+    title: "IMC VR(2) regime: fills are more toxic when the local variance ratio is high"
+    statement: "Over all D fills, mk15 on vr2 has a negative slope."
+    rationale: "IMC RegimeBBTrader gate (VR(2) < 1 = mean-reverting) adapted to 1 m weekend bars."
+    mechanism: "Persistent stretches (VR > 1) run through quotes; anti-persistent ones revert after fills."
+    test: "As H-WKMMF-4 (vr2 winsorised)."
+    success: "As H-WKMMF-4."
+    prior: 0.35
+    family: WKMMF
+    status: proposed
+  H-WKMMF-10:
+    title: "IMC EWMA-vol regime: fills are more toxic when short-term vol exceeds the weekend norm"
+    statement: "Over all D fills, mk15 on volx has a negative slope."
+    rationale: "IMC proposal: halve size when short vol > 1.5x the mean, flat above 2x; EWMA lambda 0.94 from the IMC EWMA bands."
+    mechanism: "Vol bursts are information arrival."
+    test: "As H-WKMMF-4 (volx winsorised)."
+    success: "As H-WKMMF-4."
+    prior: 0.35
+    family: WKMMF
+    status: proposed
+  H-WKMMF-11:
+    title: "True-sign TFI adds information beyond local Hurst"
+    statement: "Over D's fills on tick-subset symbols with H_local defined, in mk15 ~ H_local + adv_tfi15, the adv_tfi15 slope is negative."
+    rationale: "Coordinator: the key question is whether flow adds to H_local (H-WKMM-15/16)."
+    mechanism: "H_local sees persistence in prices; signed flow sees who is pushing."
+    test: "Pooled OLS with both regressors, SE clustered by weekend."
+    success: "Supports iff adv_tfi15 slope < 0 with Holm one-sided p < 0.05; contradicts iff > 0; else inconclusive."
+    prior: 0.35
+    family: WKMMF
+    status: proposed
+  H-WKMMF-12:
+    title: "True-sign VPIN adds information beyond local Hurst"
+    statement: "Over D's fills on tick-subset symbols with H_local defined, in mk15 ~ H_local + vpin50_pct, the vpin50_pct slope is negative."
+    rationale: "As H-WKMMF-11."
+    mechanism: "As H-WKMMF-4."
+    test: "As H-WKMMF-11."
+    success: "As H-WKMMF-11."
+    prior: 0.25
+    family: WKMMF
+    status: proposed
+  H-WKMMF-13:
+    title: "A true-sign VPIN gate improves book D"
+    statement: "D + VPIN gate (theta chosen in-sample) has higher net per symbol-weekend than D over tick-subset symbols (paired per weekend) AND a higher mk15 per fill, in clean_holdout."
+    rationale: "Gate quoting when toxicity is high (Easley et al.)."
+    mechanism: "As H-WKMMF-4."
+    test: "Paired per-weekend difference of mean net over tick-subset books, NW t, one-sided; mk15 difference by weekend-clustered bootstrap (2000)."
+    success: "Supports iff the net difference has Holm one-sided p < 0.05 AND the mk15 difference > 0 with bootstrap p < 0.05; contradicts iff the net difference < 0; else inconclusive."
+    prior: 0.2
+    family: WKMMF
+    status: proposed
+  H-WKMMF-14:
+    title: "A BVC VPIN gate improves book D (all books)"
+    statement: "As H-WKMMF-13 with bvc_vpin50_pct over all books."
+    rationale: "As H-WKMMF-13, usable on every book."
+    mechanism: "As H-WKMMF-4."
+    test: "As H-WKMMF-13, all books."
+    success: "As H-WKMMF-13."
+    prior: 0.15
+    family: WKMMF
+    status: proposed
+  H-WKMMF-15:
+    title: "A side-aware TFI gate improves book D"
+    statement: "As H-WKMMF-13 with the side-aware TFI15 gate (no adding against one-sided flow)."
+    rationale: "IMC TFI regime: lean with the flow, never quote into it."
+    mechanism: "As H-WKMMF-6."
+    test: "As H-WKMMF-13."
+    success: "As H-WKMMF-13."
+    prior: 0.25
+    family: WKMMF
+    status: proposed
+  H-WKMMF-16:
+    title: "A Kyle-lambda gate improves book D"
+    statement: "As H-WKMMF-13 with lam_rel."
+    rationale: "As H-WKMMF-7."
+    mechanism: "As H-WKMMF-7."
+    test: "As H-WKMMF-13."
+    success: "As H-WKMMF-13."
+    prior: 0.15
+    family: WKMMF
+    status: proposed
+  H-WKMMF-17:
+    title: "A taker-toxicity gate improves book D"
+    statement: "As H-WKMMF-13 with tox_z."
+    rationale: "As H-WKMMF-8."
+    mechanism: "As H-WKMMF-8."
+    test: "As H-WKMMF-13."
+    success: "As H-WKMMF-13."
+    prior: 0.2
+    family: WKMMF
+    status: proposed
+  H-WKMMF-18:
+    title: "An IMC VR(2) regime gate improves book D (all books)"
+    statement: "As H-WKMMF-13 with vr2 over all books."
+    rationale: "As H-WKMMF-9."
+    mechanism: "As H-WKMMF-9."
+    test: "As H-WKMMF-13, all books."
+    success: "As H-WKMMF-13."
+    prior: 0.2
+    family: WKMMF
+    status: proposed
+  H-WKMMF-19:
+    title: "An IMC EWMA-vol gate improves book D (all books)"
+    statement: "As H-WKMMF-13 with volx over all books."
+    rationale: "As H-WKMMF-10."
+    mechanism: "As H-WKMMF-10."
+    test: "As H-WKMMF-13, all books."
+    success: "As H-WKMMF-13."
+    prior: 0.2
+    family: WKMMF
+    status: proposed
+  H-WKMMF-20:
+    title: "A flow gate on top of the Hurst gate improves DH"
+    statement: "DH (D + WKMM Hurst gate, W 240, theta 0.507, reduce-only) plus the tick-subset flow gate with the best in-sample DH-increment (among VPIN / TFI / lambda / toxicity, each at its H-13/15/16/17 theta) beats DH over tick-subset symbols in clean_holdout, paired per weekend."
+    rationale: "Incremental value of order flow beyond local H, at the P&L level."
+    mechanism: "As H-WKMMF-11."
+    test: "As H-WKMMF-13 (net difference only), against DH."
+    success: "Supports iff the net difference has Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive."
+    prior: 0.2
+    family: WKMMF
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMMF_C (agent WKMMF, 2026-12-12 ~17:20 UTC): the one combined candidate of block WKMMF, registered after the
+  # llm_in_sample selections and BEFORE any clean_holdout number of any WKMMF book (grids, gates or combination) was read.
+  # Trigger: (A) showed something in-sample. G* = G_geom_bp50_roll_none (geometric grid, 50 bp spacing, re-anchored every
+  # 60 min so that L(-x) = close, no recentre) earned +0.052 USD per symbol-weekend on llm_in_sample (best of 72; 43 of 72
+  # configurations were positive in-sample, while WKMM books B1 / D were negative).
+  # Gate choice (in-sample only, rule fixed in wkmmf_run.combo_select before it ran): G* with each of 16 gates (none, WKMM
+  # Hurst, each of the 7 (B) gates at its frozen theta, Hurst OR each) scored by in-sample mean net per symbol-weekend.
+  # Chosen: the true-sign VPIN gate, theta = 0.539 (vpin50_pct, pooled in-sample q 0.7), reduce-only on the 28 tick-subset
+  # symbols: +0.062 (none +0.052, Hurst +0.046). 16 trials; the in-sample conditional VPIN slope was +1.35 (t +1.0, wrong
+  # sign), so the pick is probably selection noise; it is registered as chosen, not re-chosen.
+  # C = G* + that gate, on the 97-book MM universe, frozen WKMM fill model. Read once on clean_holdout (23 weekends).
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMMF-21:
+    title: "Combined candidate C (grid G* + true-sign VPIN gate) earns money in the clean holdout"
+    statement: "Book C has mean net USD per symbol-weekend > 0 in clean_holdout (per-weekend mean over books, NW lag 2 t over weekends)."
+    rationale: "Only (A) showed an in-sample signal; C is G* plus the gate that added most in-sample."
+    mechanism: "Wide grid levels harvest the 5-60 min mean reversion (VR < 1); the gate drops quoting when volume-clock imbalance is high."
+    test: "Per-weekend mean of net over books, NW t, one-sided; C - G* reported descriptively."
+    success: "Supports iff mean > 0 with one-sided p < 0.05 (single test, own family); contradicts iff mean < 0; else inconclusive."
+    prior: 0.15
+    family: WKMMF_C
+    status: proposed
