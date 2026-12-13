@@ -12938,3 +12938,328 @@ hypotheses:
     prior: 0.1
     family: WKMMR_F
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block VOLTF (agent VOLTF, registered 2026-12-13 ~22:30 UTC, BEFORE any VOLTF statistic was computed). User idea
+  # 2026-12-13 ~21:15 UTC: "forecast volatility; while we forecast that vol keeps rising over the next h, buy vol and/or go
+  # with the trend using moving averages (SMA, EWMA, several kinds), trend following with rules; keep changing the rules and
+  # see how they perform, with k-fold-style cross-validation, and check robustness over time as a filter".
+  # Research only: no orders, no venue calls, no live/paper runners, nothing in data/live. Options are NOT authorised: the
+  # "buy vol" leg is the long-gamma breakout proxy (Fung-Hsieh: trend following ~ long straddle) plus a DVOL diagnostic.
+  #
+  # Seen beforehand (prior evidence, not new): H-VM1..5 (log-HAR/HAR-Q best daily crypto vol model; GK range inputs worse,
+  # H-VM3 contradicts), H-VCL1 (multi-scale HAR beats robust EWMA), H-VB1 (variance management: no alpha), H-VB2 (daily
+  # vol surprises do not continue), H-VCL5 (compression does not under-predict expansion), H-X3 (trailing vol does not
+  # predict trend returns), H-VBOS1..5 (vol break-of-structure filter on the zoo: contradicts, PBO 0.84), H-WS16-1..17
+  # (zoo_ew fragile, IC ~0.03, no regime filter helps, SPA p 0.60, PBO 0.42), H-RL2 (high-vol states revert), H-NN8 (ML
+  # next-hour vol beats robust sigma x hour-of-week), H-RFSV2 (rough-vol kernel ~ log-HAR). None of them tested a
+  # P(vol keeps rising) forecast as an entry gate for MA-family rules or for spec A/B.
+  #
+  # FROZEN FRAMEWORK
+  # Data (point in time, AS_OF 2026-12-13 21:00 UTC):
+  #   L = the 23-perp trend universe (agent.trend_sleeves.UNIVERSE_L). 5 m last-price bars: data/research/bos/bars/5m
+  #     (Bybit public kline cache, 2022-01-01 .. 2026-11-15 17:55) extended to AS_OF with 5 m bars aggregated from the lake's
+  #     flow_3s (Lake.read_asof, known_ts <= AS_OF; 2026-11-22 is missing in flow_3s and stays a gap). 1 h / 4 h frames:
+  #     research.frame.market_frame (Lake), sigma_risk_next = the engine's per-bar risk sigma. Funding: lake funding table.
+  #     Sample 2022-01-01 .. AS_OF (5 m RV needs 5 m bars); symbols start at their first 5 m bar + the frame burn-in.
+  #   T = TradFi perps with >= 5 months of lake 1 h history: PAXG XAUT XAU XAG CL BZ TSLA INTC GOOGL AAPL MSTR NVDA MU QQQ
+  #     SOXL (USDT). SPYUSDT never. 1 h bars only in the lake -> T uses 1 h and 4 h rule bars and RV from 1 h log returns;
+  #     almost all of T's history is after the cutoff: T is reported, never decides an L verdict.
+  #   Segments by decision / entry time: llm_in_sample < 2026-07-01 <= clean_holdout (research.knowledge_cutoff).
+  # Rule bar <-> gate horizon (fixed pairing): 5 m <-> h = 30 m; 15 m <-> 1 h; 1 h <-> 4 h; 4 h <-> 24 h (L);
+  #   T: 1 h <-> 4 h, 4 h <-> 24 h.
+  # Stage 1 (vol forecasts). Target RV(t, t+h] = sum of squared 5 m log returns (T: 1 h). Origins for fitting and scoring:
+  #   non-overlapping h-grid aligned to UTC multiples of h. Features at t use data <= t only.
+  #   M0 EWMA/RiskMetrics on the h-grid: v_{t+1} = 0.94 v_t + 0.06 RV_h(t).
+  #   M1 log-HAR: log RV_h(t+h) on log of the past RVs over windows W(h) (each scaled to an h-equivalent):
+  #      30m {30m,4h,1d,7d}; 1h {1h,4h,1d,7d}; 4h {4h,1d,7d}; 24h {1d,7d,30d}. Per asset OLS.
+  #   M2 M1 + diurnal Fourier terms (sin/cos 2 pi k tod/24h, k = 1..3; not for h = 24h) + Saturday/Sunday UTC dummy + the
+  #      TradFi-weekend flag (research.calendar).
+  #   M3 M2 with the last-h term split into realised semivariances (log RS+, log RS-), a jump term log(1 + max(RV-BV,0)/RV_1d_h)
+  #      (BV = bipower variation) and leverage terms min(r_h,0)/sd and min(r_1d,0)/sd (sd = sqrt of the h-scaled RV_1d).
+  #   M4 M3 + log Garman-Klass variance of the last h (from 5 m OHLC aggregated to the h window).
+  #   M5 GARCH(1,1)-t and M6 GJR-GARCH(1,1)-t on h-grid log returns (arch), D8 only (cost), refit yearly on all history < the
+  #      refit date; one-step variance forecast.
+  #   Per-asset M1..M4 refit monthly (expanding; only origins whose label ended before the refit time), first forecast
+  #   after 180 days. Log forecasts are turned into variance forecasts with exp(m + s^2/2), s = in-fit residual sd.
+  #   Event (registered choice): UP_t = 1{RV(t,t+h] > RV(t-h,t]} ("vol keeps rising"; the alternative "> forecast at t-h" is
+  #   NOT used).
+  #   P0 base rate (expanding mean of UP over the class). P1 HAR-implied P(UP) = 1 - F_t((log RV(t-h,t] - m_t)/s) with m_t the
+  #      M2 forecast and F a Student-t fitted to the in-fit residuals (the "trivial persistence + seasonality" benchmark).
+  #   P2 pooled (per class) L2 logistic (C = 1, standardised inputs) on: M2's gap (m_t - log RV(t-h,t]), the M3 inputs, log GK,
+  #      the diurnal / weekend terms, BTC's log RV_h minus own, BTC DVOL VRP log(DVOL^2 h-scaled / RV_1d) (lake alt_series),
+  #      |funding| (last settled rate) and the 24 h log change of open interest where available (else 0 + a missing flag).
+  #      Refit quarterly, expanding, training rows capped at 300k (fixed-seed subsample), first fit after 180 days of class
+  #      history; calibrated by isotonic regression on the trailing 25% of the training origins (Platt if < 2000 rows).
+  #   Scoring: QLIKE and MSE on log RV; Mincer-Zarnowitz (log RV on log F, HAC); Diebold-Mariano on date-averaged loss
+  #   differentials with Newey-West (lag 7 days); Brier, log loss, reliability (10 bins) and ECE for P(UP).
+  # Stage 2 (rule grid, 105 rules per bar frequency; signals on log close):
+  #   MA families F = {SMA, EMA, WMA, HMA, DEMA, TEMA, KAMA(ER n, fast 2, slow 30), ZLEMA, ALMA(offset 0.85, sigma 6)};
+  #   lookbacks n in {10, 30, 100} bars. Forms per family: PMA(n) sign(log c - MA_n); SLP(n) sign(MA_n(t) - MA_n(t-1));
+  #   BND(n) z = (log c - MA_n) / (sigma_bar sqrt(n/3)), enter |z| >= 1, exit at z x side <= 0; XO(f,s) sign(MA_f - MA_s),
+  #   (f,s) in {(10,30), (30,100)}. -> 9 x 11 = 99 MA rules. Non-MA references: Donchian(n) breakout of the prior n-bar
+  #   high/low, exit on the opposite n/2 channel; TSMOM(n) sign(log c_t - log c_{t-n}); n in {10, 30, 100}. Total 105.
+  #   Trade layer (shared walker): flat -> enter at the bar close when the rule is on (|z| >= 0.5 for sign rules, >= 1 for BND)
+  #   and the gate allows it, side = sign(z); exit (taker) at the first bar close with z x side <= 0; stop 3.93 sigma_bar from
+  #   entry (the applied 3.97 cap x 0.99 tick margin), sigma_bar = sigma_risk_next (1 h / 4 h frames) or robust_bc on the
+  #   5 m / 15 m frame; stops walk the 5 m path (5m/15m/1h rules) or the 1 h path (4h rules, as WS16), gap-aware; no
+  #   re-entry after a stop until z x stopped_side <= 0. Entry = pegged limit at the decision close: maker 2.0 bp + 1.3 bp;
+  #   exits taker 5.5 bp + 2.0 bp; funding paid from the lake settlements. R as stress.r_net (fixed risk per trade:
+  #   denominator |entry - stop| + entry x 10.8 bp). Also reported: vol-standardised net log return (side ln(x/e) - costs -
+  #   funding) / sigma_bar at entry. P&L attributed to the entry day.
+  # Gate (the hypothesis). p_t = P2 calibrated P(UP over h(bar)) at each rule-bar close. Modes: U ungated; G50 enter only if
+  #   p > 0.5; A50 enter only if p <= 0.5 (anti); Gmed / Amed with theta_med = the llm_in_sample median of p over L origins
+  #   for that horizon (fixed once, recorded). All modes trade only where p exists. theta = 0.5 is primary.
+  #   Holding gate H50 (exit at the first close with p <= 0.5) only for spec A/B.
+  #   Spec A = trend_zoo_ew, spec B = tsmom_30d (agent.trend_sleeves.compute_signals; 4h; theta 0.30, exit at s x side <= 0,
+  #   stop 4.0 sigma_risk_next on the 1 h path, as trend_spec.walk's base spec, parity-tested) gated by p over h = 24 h.
+  #   Long-gamma proxy BRK(k), k in {0.5, 1.0}, h in {30m,1h,4h,24h}: at each h-grid origin, OCO stop entries at
+  #   close x exp(+-k sigma_h) (sigma_h = sqrt of M2's variance forecast); first touch in (t, t+h] enters (taker 5.5 + 2 bp,
+  #   gap-aware; both sides touched in one 5 m bar = entered and stopped, worst case); stop at the decision close; exit at
+  #   the t+h close (taker). Modes U/G50/A50/Gmed/Amed.
+  # Trial count (all counted, all recorded): L grid 420 rule-bars x 5 modes = 2100; T grid 210 x 5 = 1050; spec A/B 2 x 6 =
+  #   12; BRK 8 x 5 = 40; stage 1: 7 point models + 3 probability models x 4 horizons. Total trading configs 3,202.
+  # Validation:
+  #   Selection universe S = the 420 L rule-bars in modes U and G50 (840 configs), daily entry-day R sums pooled over L.
+  #   Purged k-fold (k = 10 contiguous day blocks, llm_in_sample only) and CPCV (N = 10 groups, k = 2 test groups -> 45
+  #   splits, 9 OOS paths): in each split the best train-Sharpe config is picked and scored on the test groups; purge +
+  #   embargo E = ceil(p99 holding time of llm_in_sample U trades in days) + 1 day (>= max(h) + 1) on both sides of each test
+  #   block. Anchored walk-forward: select on 2022-01..Y-1, score year Y (2023, 2024, 2025, 2026H1), then once on the
+  #   holdout. CSCV PBO (16 blocks) on S; deflated Sharpe of the in-sample best of S with N = 840 and the cross-config
+  #   variance of Sharpe (also reported with N = 3,202); White Reality Check and Hansen SPA (stationary bootstrap, mean block
+  #   = E, 2000 draws) on d_k = G50_k - U_k daily streams (K = 420); Holm within each family of tests below; HAC /
+  #   day-clustered SEs throughout (trade means clustered by entry day; day series Newey-West, lag 7).
+  #   Meta-filter (robustness over time as a filter, fixed bars, no tuning): at each month start a config of S is eligible iff
+  #   its trailing 12-month daily stream has Sharpe > 0, >= 7 of 12 months with positive sum R, and >= 30 trades. Portfolio =
+  #   equal weight of eligible configs' daily R per trade (mean over eligible configs of their daily mean R). Compared with
+  #   the equal weight of all S configs and with a random filter of the same monthly size (1000 draws). Months 2023-01 ..
+  #   2026-06 in-sample, 2026-07 .. 2026-12 holdout. Parameter stability: yearly best lookback per (family, form, bar) cell
+  #   and Spearman correlation of yearly config Sharpe ranks across consecutive years.
+  # Holm families: stage-1 point models {VOLTF-1..4}; stage-1 probability {VOLTF-5, -6: per h (4)}; gate {VOLTF-9, -10:
+  #   per bar (4)}; spec {VOLTF-12, -13, -14}; validation {VOLTF-17..23}. Spec A in the report = trend_zoo_ew, spec B = tsmom_30d.
+  # Code: src/ai_trader/research/voltf_*.py, crates/at-voltf (filters + walker in Rust: the 5 m grid replay is ~10^10
+  #   bar-steps), tests/test_voltf.py; data data/research/voltf/; report research/reports/voltf_2026-12-13.md.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-VOLTF-1:
+    title: "Log-HAR with diurnal terms forecasts intraday-to-daily realised variance better than EWMA/RiskMetrics"
+    statement: "Pooled L, QLIKE(M2) < QLIKE(M0) at h = 30m, 1h, 4h, 24h."
+    rationale: "Multi-scale HAR beat robust EWMA at 1d (H-VCL1); intraday seasonality is large and EWMA ignores it."
+    test: "DM on date-averaged QLIKE differentials, Newey-West lag 7, one-sided; Holm over the 4 horizons."
+    success: "Supports iff Holm p < 0.05 at >= 3 of 4 horizons in-sample and the holdout keeps sign and passes at >= 3 of 4; contradicts iff the sign is reversed at >= 3; else inconclusive."
+    prior: 0.9
+    family: VOLTF
+    status: proposed
+  H-VOLTF-2:
+    title: "Semivariance, jump and leverage terms (HAR-RS-J-L) improve log-HAR with diurnal terms"
+    statement: "Pooled L, QLIKE(M3) < QLIKE(M2) at the four horizons."
+    rationale: "Patton-Sheppard semivariances and leverage asymmetry; prior panel SHAR evidence mixed (TradFi only)."
+    test: "As H-VOLTF-1 (DM, NW, Holm over 4)."
+    success: "As H-VOLTF-1."
+    prior: 0.5
+    family: VOLTF
+    status: proposed
+  H-VOLTF-3:
+    title: "GARCH(1,1)-t and GJR-GARCH-t on returns do not beat log-HAR with diurnal terms"
+    statement: "D8, QLIKE(M2) < QLIKE(best of M5, M6) at the four horizons."
+    rationale: "Return-based GARCH ignores the intraday RV information and the diurnal shape."
+    test: "DM as H-VOLTF-1 on D8."
+    success: "Supports iff M2 is better with Holm p < 0.05 at >= 3 of 4 horizons in both segments (holdout one-sided test); contradicts iff GARCH is better at >= 3; else inconclusive."
+    prior: 0.75
+    family: VOLTF
+    status: proposed
+  H-VOLTF-4:
+    title: "A Garman-Klass range input improves HAR-RS-J-L"
+    statement: "Pooled L, QLIKE(M4) < QLIKE(M3)."
+    rationale: "Range carries intrabar information; but H-VM3 found GK inputs worse at 1d (prior lowered)."
+    test: "As H-VOLTF-1."
+    success: "As H-VOLTF-1."
+    prior: 0.3
+    family: VOLTF
+    status: proposed
+  H-VOLTF-5:
+    title: "'Vol keeps rising' is predictable beyond persistence and seasonality: the calibrated logistic beats the HAR-implied P(UP)"
+    statement: "Pooled L, per horizon h: log loss(P2) < log loss(P1)."
+    rationale: "Vol-of-vol, leverage, cross-asset (BTC, DVOL) and positioning inputs may carry information about the direction of the next RV change that the HAR level forecast does not."
+    test: "DM on date-averaged log-loss differentials (NW lag 7), one-sided, Holm over the 4 horizons; Brier and reliability reported."
+    success: "Supports at a horizon iff Holm p < 0.05 in-sample and the holdout keeps sign with one-sided p < 0.05; contradicts iff P2 is worse with p < 0.05; else inconclusive. Block verdict = supports iff >= 2 horizons support."
+    prior: 0.35
+    family: VOLTF
+    status: proposed
+  H-VOLTF-6:
+    title: "The trivial benchmark already predicts 'vol keeps rising': HAR-implied P(UP) beats the base rate"
+    statement: "Pooled L, per horizon: log loss(P1) < log loss(P0)."
+    rationale: "Vol mean-reverts toward the HAR level and has a diurnal shape: after a quiet h the next h is more likely louder."
+    test: "As H-VOLTF-5."
+    success: "As H-VOLTF-5 (block supports iff >= 3 horizons support)."
+    prior: 0.95
+    family: VOLTF
+    status: proposed
+  H-VOLTF-7:
+    title: "The ungated rule grid earns positive mean net R at 4h"
+    statement: "L, 4h rule bars, U mode, all 105 rules pooled: mean net R per trade > 0."
+    rationale: "WS16: the 4h trend edge exists but is fragile (+0.3 R/trade, CI touching 0)."
+    test: "Trade-level mean R clustered by entry day (stationary day bootstrap, block = E), one-sided."
+    success: "Supports iff p < 0.05 in-sample and the holdout mean > 0 with one-sided p < 0.05; contradicts iff mean < 0 with p < 0.05 in-sample; else inconclusive."
+    prior: 0.55
+    family: VOLTF
+    status: proposed
+  H-VOLTF-8:
+    title: "At 5m and 15m the rule grid loses net of costs"
+    statement: "L, U mode, pooled over 105 rules: mean net R per trade < 0 at 5m and at 15m."
+    rationale: "Round-trip costs (~10.8 bp) are a large share of a 3.93-sigma stop at short bars; H-X2 found no short-bar trend edge."
+    test: "As H-VOLTF-7 (one-sided for < 0), both bars must pass."
+    success: "Supports iff both bars p < 0.05 (< 0) in-sample and in the holdout; contradicts iff either is > 0 with p < 0.05; else inconclusive."
+    prior: 0.9
+    family: VOLTF
+    status: proposed
+  H-VOLTF-9:
+    title: "Trend-rule trades entered while P(vol keeps rising) > 0.5 earn more than those entered while it is <= 0.5"
+    statement: "L, U-mode streams of all 105 rules, per rule bar b in {5m,15m,1h,4h}: mean net R(p > 0.5) - mean net R(p <= 0.5) > 0."
+    rationale: "Trend following is long gamma: it pays when moves expand; entering when vol is forecast to rise should catch more of the expansion."
+    test: "Difference of trade means with a stationary day bootstrap (block E), one-sided; Holm over the 4 bars; theta_med variant and per-family / per-class breakdowns reported (exploratory)."
+    success: "Supports at a bar iff Holm p < 0.05 in-sample and the holdout difference > 0 with one-sided p < 0.05; contradicts iff < 0 with p < 0.05 in-sample; block supports iff >= 2 bars support."
+    prior: 0.3
+    family: VOLTF
+    status: proposed
+  H-VOLTF-10:
+    title: "The gated walk (G50) beats the ungated walk on daily Sharpe"
+    statement: "L, per bar: Sharpe of the equal-weight-of-105-rules daily R stream in mode G50 > the same in mode U."
+    rationale: "The gate matters for trading only if it improves the stream, not just per-trade means."
+    test: "Paired stationary day bootstrap of the Sharpe difference (block E), one-sided; Holm over 4 bars."
+    success: "As H-VOLTF-9."
+    prior: 0.25
+    family: VOLTF
+    status: proposed
+  H-VOLTF-11:
+    title: "The gate works on TradFi perps (exploratory, holdout-dominated)"
+    statement: "T, 1h and 4h bars: mean net R(p > 0.5) - mean net R(p <= 0.5) > 0 in the U streams."
+    rationale: "Same mechanism; TradFi vol has session structure the diurnal terms capture."
+    test: "As H-VOLTF-9 on T (2 bars, Holm over 2)."
+    success: "As H-VOLTF-9; with < 60 in-sample days per symbol the in-sample verdict is inconclusive by construction."
+    prior: 0.3
+    family: VOLTF
+    status: proposed
+  H-VOLTF-12:
+    title: "Spec A (trend_zoo_ew) trades entered while P(vol up over 24h) > 0.5 earn more than ungated spec A trades"
+    statement: "L, 4h, closed trades: mean net R in mode G50 > mean net R in mode U (separate walks); also the conditional split of U trades by p at entry."
+    rationale: "If the gate works anywhere it should on the sleeve that is actually forward-tested."
+    test: "Paired stationary day bootstrap of mean R/trade differences (block = max(5, p90 holding days)), one-sided; Holm over {H-VOLTF-12, -13, -14}."
+    success: "Supports iff Holm p < 0.05 in-sample and the holdout difference > 0 with one-sided p < 0.05; contradicts iff < 0 with p < 0.05 in-sample; else inconclusive."
+    prior: 0.3
+    family: VOLTF
+    status: proposed
+  H-VOLTF-13:
+    title: "Spec B (tsmom_30d) gated by P(vol up over 24h) > 0.5 beats ungated spec B"
+    statement: "As H-VOLTF-12 for spec B."
+    rationale: "As H-VOLTF-12."
+    test: "As H-VOLTF-12."
+    success: "As H-VOLTF-12."
+    prior: 0.3
+    family: VOLTF
+    status: proposed
+  H-VOLTF-14:
+    title: "A holding gate (exit when P(vol up) <= 0.5) improves spec A"
+    statement: "Spec A mode H50: daily-stream Sharpe and mean R/trade > mode U."
+    rationale: "'Trade only while vol keeps rising' taken literally."
+    test: "Paired day bootstrap of the daily-stream Sharpe difference, one-sided."
+    success: "As H-VOLTF-12."
+    prior: 0.15
+    family: VOLTF
+    status: proposed
+  H-VOLTF-15:
+    title: "Long-gamma proxy: the breakout bracket earns more when P(vol up) > 0.5"
+    statement: "L, BRK(k, h) pooled over k and h: mean net R in mode G50 > mode U, and G50 mean net R > 0."
+    rationale: "A +-k sigma stop-entry bracket is a synthetic straddle: it pays when the realised move exceeds the forecast."
+    test: "Trade means clustered by day (stationary day bootstrap), one-sided, both conditions."
+    success: "Supports iff both pass at p < 0.05 in-sample and the holdout keeps both signs with one-sided p < 0.05; contradicts iff G50 <= U with p < 0.05; else inconclusive."
+    prior: 0.2
+    family: VOLTF
+    status: proposed
+  H-VOLTF-16:
+    title: "A rising-vol forecast predicts implied vol changes: P(vol up over 24h) predicts the next-24h change in log DVOL (diagnostic)"
+    statement: "BTC and ETH, daily origins: slope of dlog DVOL(t, t+24h) on p_t (controlling for the VRP log(DVOL^2/RV_1d)) > 0."
+    rationale: "If realised vol rises as forecast, option buyers should reprice implied vol upward."
+    test: "OLS with NW SE (lag 5), one-sided, each asset; research diagnostic, no trading."
+    success: "Supports iff both assets p < 0.05 in-sample and the holdout keeps sign with one-sided p < 0.05 (pooled over the two); contradicts iff both slopes < 0 with p < 0.05; else inconclusive."
+    prior: 0.45
+    family: VOLTF
+    status: proposed
+  H-VOLTF-17:
+    title: "CPCV: the select-the-best procedure over 840 rule/gate configs has positive out-of-sample Sharpe"
+    statement: "Over the 9 CPCV paths (llm_in_sample), the median path Sharpe of the selected configs > 0 and >= 7 of 9 paths > 0."
+    rationale: "'Keep changing the rules and see how they perform' is a selection procedure; it is valid only if the selection itself generalises."
+    test: "CPCV N = 10, k = 2, purge + embargo E; the holdout is scored once with the config selected on the full in-sample."
+    success: "Supports iff both CPCV conditions hold and the holdout daily Sharpe of the selected config > 0 with one-sided p < 0.05; contradicts iff the median path Sharpe < 0; else inconclusive."
+    prior: 0.3
+    family: VOLTF
+    status: proposed
+  H-VOLTF-18:
+    title: "The probability of backtest overfitting of the 840-config selection is below 0.5"
+    statement: "CSCV PBO (16 blocks) on the llm_in_sample daily matrix of S < 0.5."
+    rationale: "Bailey et al. 2017."
+    test: "CSCV, 12,870 combinations."
+    success: "Supports iff PBO < 0.5 in-sample (single-segment statistic); contradicts iff PBO >= 0.5."
+    prior: 0.4
+    family: VOLTF
+    status: proposed
+  H-VOLTF-19:
+    title: "The in-sample best rule/gate config survives deflation"
+    statement: "Deflated Sharpe of the in-sample best config of S > 0.95 with N = 840 (and reported with N = 3,202)."
+    rationale: "Bailey and Lopez de Prado 2014."
+    test: "DSR on the daily stream."
+    success: "Supports iff DSR > 0.95 in-sample and the config's holdout daily Sharpe > 0 with one-sided p < 0.05; contradicts iff DSR < 0.5; else inconclusive."
+    prior: 0.1
+    family: VOLTF
+    status: proposed
+  H-VOLTF-20:
+    title: "Some gated rule beats its own ungated version after data-snooping correction (SPA / Reality Check)"
+    statement: "Hansen SPA (and White RC) on d_k = G50_k - U_k daily streams, K = 420: p < 0.05."
+    rationale: "Searching for the best gated rule over 420 candidates."
+    test: "Stationary bootstrap (block E, 2000 draws), consistent SPA and RC p-values; Romano-Wolf stepdown for the top configs."
+    success: "Supports iff SPA p < 0.05 in-sample and the SPA-best config's holdout d > 0 with one-sided p < 0.05; contradicts iff SPA p > 0.5; else inconclusive."
+    prior: 0.15
+    family: VOLTF
+    status: proposed
+  H-VOLTF-21:
+    title: "The robustness meta-filter adds value beyond reducing the number of trades"
+    statement: "Meta-filtered EW portfolio daily Sharpe > unfiltered EW of S, and > the 95th percentile of the same-size random filter."
+    rationale: "'Has been robust recently' as a filter: persistence of rule performance."
+    test: "Nested walk-forward by construction (trailing data only, fixed bars); random-filter permutation p; paired day bootstrap for the Sharpe difference."
+    success: "Supports iff permutation p < 0.05 and the paired difference > 0 (p < 0.05) in-sample and the holdout difference > 0 with one-sided p < 0.05; contradicts iff the filtered Sharpe is below the random-filter median in-sample; else inconclusive."
+    prior: 0.25
+    family: VOLTF
+    status: proposed
+  H-VOLTF-22:
+    title: "Selected rule parameters are stable across years"
+    statement: "Across 2022..2025 (llm_in_sample), the yearly best lookback within (family, form, bar) cells equals the cell's modal choice in >= 50% of cell-years beyond chance, and consecutive-year Spearman of config Sharpe ranks >= 0.3."
+    rationale: "Robust rules should keep their ranking; unstable winners signal noise fitting."
+    test: "Modal share vs the 1/3 (lookbacks) chance level by a permutation over years; mean Spearman with a block bootstrap of days within years."
+    success: "Supports iff both hold in-sample (single-segment statistic; the holdout half-year is reported only); contradicts iff mean Spearman <= 0; else inconclusive."
+    prior: 0.4
+    family: VOLTF
+    status: proposed
+  H-VOLTF-23:
+    title: "Anchored walk-forward re-selection of the best config earns positive out-of-sample Sharpe and beats the fixed equal-weight grid"
+    statement: "Concatenated yearly OOS streams (2023, 2024, 2025, 2026H1) of the anchored-WF-selected config: Sharpe > 0 and > the EW of S."
+    rationale: "Same selection procedure as H-VOLTF-17, in the walk-forward form the desk would actually run."
+    test: "Day bootstrap (block E) one-sided for Sharpe > 0 and for the paired difference."
+    success: "Supports iff both p < 0.05 in-sample and the holdout (config selected on all in-sample) Sharpe > 0 with one-sided p < 0.05; contradicts iff the WF Sharpe < 0; else inconclusive."
+    prior: 0.25
+    family: VOLTF
+    status: proposed
+
+  # WKMMR_b: added by the coordinator 2026-12-13 ~23:00 UTC, after the WKMMR historical holdout was read (filters cost
+  # ~0.003 per symbol-weekend there) and after forward weekend 12-11 was scored. To keep the test clean, this id starts at the
+  # NEXT unseen weekend (Fri 2026-12-18) and excludes 12-11. Same frozen framework, R* and scoring as H-WKMMR-F
+  # (research/hypotheses_pending/WKMMR.yaml); only the filter cell differs (F0 = no filter). Post hoc by construction: the
+  # choice of F0 was informed by the historical holdout, so it is labelled POST-HOC FORWARD and is its own family.
+  H-WKMMR-F0:
+    title: "FORWARD (post-hoc): unfiltered R* (F0, E1) earns over the 8 weekends from Fri 2026-12-18"
+    statement: "R* = D 32 sigma, L 1, m 1, no filter (F0), flatten at T_e (E1), U97 bars, first 8 complete weekends with Friday >= 2026-12-18 (12-11 excluded): per-weekend mean net per symbol-weekend > 0."
+    rationale: "WKMMR holdout: F0 +0.0152 (t 1.86) vs the frozen FNM candidate +0.0095; the news and momentum filters removed two of the three best weekends. Tracking F0 confirmatorily needs its own id registered before its data exists."
+    mechanism: "As H-WKMMR-1: slow fade toward the Friday close; earns if weekend deviations partly revert to P_ref, zero minus exit cost if they are a martingale."
+    test: "As H-WKMMR-F: per-weekend mean over eligible symbol-weekends, NW (lag 2) t over the 8 weekends, one-sided 5%; interim scores reported each Monday, no verdict before 8 (last Friday 2027-02-05). Queue-engine score on the 16-symbol subset reported descriptively."
+    success: "Supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0; else inconclusive. Own family (one id)."
+    prior: 0.1
+    family: WKMMR_F0
+    status: proposed
