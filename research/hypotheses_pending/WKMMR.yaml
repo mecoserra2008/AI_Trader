@@ -1,0 +1,188 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block WKMMR (agent WKMMR, appended 2026-12-13 ~19:00 UTC). User proposal (2026-12-13 ~18:15 UTC): "What if the
+# market-making system only sells above the Friday close price and only buys below the Friday close price, then we
+# flatten everything at the best bid/ask (depending on whether we are net short or net long), and we only do this on the
+# weekends that are not taken out by the filter - the filter being news toxicity, or momentum toxicity, or both together."
+#
+# EVERY HISTORICAL ID H-WKMMR-1..11 IS EXPLORATORY. P_ref anchoring (WKMM B2), the Hurst and news filters, the WKMMF
+# Friday-close / VWAP grid leads and the WKMMQ queue results were all seen on these same 37 weekends before this block was
+# written. The historical tests can motivate; they cannot confirm. The confirmatory test is the forward-only H-WKMMR-F.
+# Registered BEFORE any number of rule R, of the filters below applied to R, or of the E2 exit was computed. Seen
+# beforehand: the WKMM (incl. WKMM_c and the Hurst follow-up), WKMMF, WKMMX and WKMMQ reports and every table in them.
+#
+# Frozen framework (exactly WKMM / WKMMF): primary universe U97 = the 97-book MM universe (data/research/wkmm/calib.json
+# mm_universe); W_q = Fri 20:00 ET .. Sun 17:00 ET (= T_e); 1 m last-price bars; orders for minute t+1 from the close of
+# minute t; trade-through by one tick at the order price; post-only clamp (bid <= close - 1 tick, ask >= close + 1 tick);
+# one minimum lot per fill, at most one fill per side per minute; caps 3 lots per symbol and 200 USD gross for the book
+# (adds checked against the pre-minute gross, as wkmm_replay); maker 0 (gold tokens 2 bp); sigma = sd sigma_W of the WKMM
+# panel (median sd of 1 m W_q returns over the previous <= 4 weekends); P_ref = the panel's p_ref (perp price at the
+# underlying's Friday close). Weekends: the 37 WKMM replay Fridays 03-13 .. 12-04; llm_in_sample = Fridays before
+# 2026-07-01 (14), clean_holdout = after (23). Net = USD per symbol-weekend; book statistic = per-weekend mean over the
+# eligible symbol-weekends (a filtered-out symbol-weekend counts as 0, so filters are compared per eligible
+# symbol-weekend), NW (lag 2) t over weekends.
+# Secondary (descriptive, not in any family): the same rules on U150 = the 150-perp WKMM analysis universe A (own minute
+# grids in data/research/wkmmr/, built with WKMM's grid rule).
+#
+# Rule R (bars). Per symbol: sell levels S_k = P_ref exp(+k D sigma) (ceil to tick), buy levels B_k = P_ref exp(-k D
+# sigma) (floor to tick), k = 1..L; m = fills allowed per level. With inventory x (lots): the resting ask sits at level
+# k_a = max(1, ceil((max(-x, 0) + 1) / m)) if k_a <= L, price max(S_k_a, close + 1 tick); the resting bid at k_b =
+# max(1, ceil((max(x, 0) + 1) / m)) if k_b <= L, price min(B_k_b, close - 1 tick). So R never sells below P_ref and never
+# buys above it; a long built below P_ref is sold only at S_1 or higher, a short built above is covered only at B_1 or
+# lower; inventory is short above P_ref and long below. Caps as above.
+# Config grid (12): D in {4, 8, 16, 32} (1 m sigma_W units) x (L, m) in {(1, 1), (1, 3), (3, 1)}.
+# Exits: E1 = cross the inventory at T_e at the T_e close -/+ (half the snapshot spread + taker fee: 2.75 bp, gold tokens
+# 5.5 bp), exactly WKMM. E2 = for asia_equity, metal and metal_token books only: stop quoting at T_e, hold, and cross at
+# reopen + 30 min (metals and tokens: CME reopen Sun 18:00 ET -> 18:30 ET; KR: Mon 00:00 UTC -> 00:30 UTC; HK / CN:
+# Mon 01:30 UTC -> 02:00 UTC) at that 1 m close -/+ (half spread + taker); every other book = E1. If the flatten-time
+# close is missing (> 60 min stale), E1 is used for that book and counted.
+#
+# Filters (decision times: ws = W_q start, t1 = Sun 00:00 UTC; a GDELT day d is usable from d+1 00:00 UTC, so at ws the
+# days Thu and Fri are known, at t1 also Sat; missing feature = component off, counted):
+#   FN (news toxicity), OR of: (g) weekend-level macro: max gri_GLOBAL (SENT, data/research/sent; extended past 12-06 by
+#     the read-only SENT builder for forward weekends) over the known days >= theta_g; (a) symbol-level asset news for
+#     the 20 SENT issuers: max over the known days of max(att_z, |tone_surp|) >= theta_a; (j) symbol-level price jump at
+#     ws: |z_ws| = |ln(P_ws / P_ref)| / (sigma sqrt(min from t_c to ws)) >= theta_j. Flag at ws -> the symbol-weekend is
+#     skipped (no orders); first flag at t1 (g or a with Sat) -> reduce-only on both sides from t1.
+#     Candidates: theta_g in {0.5, 1.0, off} x theta_a in {2.0, off} x theta_j in {2, 3, off}, minus all-off (17).
+#   FM (momentum toxicity), per minute, reduce-only gates, OR of: (h) H_local (DFA, W = 240, 15 min updates; WKMM) >=
+#     theta_H -> both sides; (m) r15 = ln(c_t / c_t-15) >= theta_m sigma sqrt(15) -> ask reduce-only (no adding shorts
+#     into a rally), <= -theta_m sigma sqrt(15) -> bid reduce-only; (z) |z_t| - |z_t-60| >= theta_z with z_t = ln(c_t /
+#     P_ref) / (sigma sqrt(min since t_c)) -> the side that adds away from P_ref (ask if c_t > P_ref, bid if below) is
+#     reduce-only. Candidates: theta_H in {0.507, off} x theta_m in {1, 2, off} x theta_z in {0.5, off}, minus all-off (11).
+#   FNM = FN* and FM* together (no new selection).
+#   FNrev (reverse news filter; fixed, not tuned; WKMM's event definition restricted to what is known): a weekend is an
+#     event weekend from ws if gri_GLOBAL(Thu or Fri) >= 1.0 or XAU/CL |z_ws| >= 3, else from t1 if gri_GLOBAL(Sat) >= 1.0
+#     or XAU/CL |z_t1| >= 3. R trades only from the first event flag; otherwise not at all.
+#
+# Selection (llm_in_sample only, by the per-weekend mean net per eligible symbol-weekend on U97; ties -> listed order):
+#   stage 1: R* = best of the 12 configs under F0 / E1; stage 2: FN* (17) and FM* (11) given R*, E1; stage 3 (forward
+#   candidate, rule fixed now): the best of the 10 cells {F0, FN*, FM*, FNM, FNrev} x {E1, E2} given R*.
+# Queue engine: the WKMMQ subset (16 symbols, 507 symbol-weekends), historical ob200 L2 + the WKMMF tick tape, fill model
+#   Q (pro-rata cancels, 100 ms latency; WKMMQ's primary) with TT as sensitivity; rule R and the gates as above on the
+#   engine's own 1 m closes; one symbol per run (no book-wide gross cap, as WKMMQ); E1 crosses at the real touch + taker
+#   at T_e; E2 at reopen + 30 min. Implemented in a new crate (crates/at-wkmmr) that reuses at-wkmmq's Market and Queue.
+#
+# Verdicts: per segment, supports iff right sign and Holm one-sided p < 0.05 (Holm over H-WKMMR-1..11 within each
+# segment); contradicts iff wrong sign with >= 8 weekends; else inconclusive. Overall: in-sample right sign with raw p <
+# 0.05 AND holdout Holm-supported. All overall verdicts carry the label EXPLORATORY. H-WKMMR-F is its own family.
+# ---------------------------------------------------------------------------------------------------------------------
+H-WKMMR-1:
+  title: "EXPLORATORY: close-anchored side-restricted ladder R* earns (no filter, flatten at T_e)"
+  statement: "R* (stage-1 choice), F0, E1, U97 bars: mean net per symbol-weekend > 0."
+  rationale: "User proposal 2026-12-13. Sell only above the Friday close, buy only below; a slow fade toward P_ref, as WKMM B2 (+0.009 holdout, -0.055 in-sample) and the WKMMF P_ref grids (+0.012 to +0.014, post hoc)."
+  mechanism: "If the weekend deviation partly reverts to P_ref (metals, Asian equities at the reopen), inventory built away from P_ref is covered closer to it; if the weekend is a martingale (WKMM H-4), the fade has zero expectation minus the exit cost."
+  test: "Per-weekend mean over eligible symbol-weekends, NW (lag 2) t, one-sided."
+  success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive. EXPLORATORY."
+  prior: 0.12
+  family: WKMMR
+  status: proposed
+H-WKMMR-2:
+  title: "EXPLORATORY: R* beats WKMM's B2 (P_ref-centred quoter) on the same books"
+  statement: "R* (F0, E1) minus B2 (data/research/wkmm/replay.parquet), paired per weekend over U97: mean > 0."
+  rationale: "B2 is already almost side-restricted: its bid is P_ref exp(-(3 + 0.5 x) sigma) and its ask P_ref exp((3 - 0.5 x) sigma), both on the correct side of P_ref for |x| <= 3. R differs by wider fixed levels and per-level fill limits, so this tests whether the ladder geometry adds anything to B2."
+  mechanism: "Wider, fixed levels trade fewer, larger deviations; per-level limits stop refilling the same level."
+  test: "Paired per-weekend difference, NW t, one-sided."
+  success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive. EXPLORATORY."
+  prior: 0.3
+  family: WKMMR
+  status: proposed
+H-WKMMR-3:
+  title: "EXPLORATORY: R* with the news-toxicity filter FN* earns"
+  statement: "R*, FN*, E1, U97 bars: mean net per eligible symbol-weekend > 0."
+  rationale: "News weekends may carry real information that keeps the deviation going."
+  mechanism: "Skip the weekends / symbols where the move away from P_ref is news, not noise."
+  test: "As H-WKMMR-1."
+  success: "As H-WKMMR-1."
+  prior: 0.12
+  family: WKMMR
+  status: proposed
+H-WKMMR-4:
+  title: "EXPLORATORY: FN* improves R*"
+  statement: "R* FN* minus R* F0 (E1), paired per weekend: mean > 0."
+  rationale: "As H-WKMMR-3."
+  mechanism: "As H-WKMMR-3."
+  test: "Paired per-weekend difference, NW t, one-sided."
+  success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive. EXPLORATORY."
+  prior: 0.25
+  family: WKMMR
+  status: proposed
+H-WKMMR-5:
+  title: "EXPLORATORY: R* with the momentum-toxicity filter FM* earns"
+  statement: "R*, FM*, E1, U97 bars: mean net per eligible symbol-weekend > 0."
+  rationale: "WKMM / WKMMF: fills in locally persistent stretches are the toxic ones."
+  mechanism: "Stop adding to a fade while the move away from P_ref is trending."
+  test: "As H-WKMMR-1."
+  success: "As H-WKMMR-1."
+  prior: 0.12
+  family: WKMMR
+  status: proposed
+H-WKMMR-6:
+  title: "EXPLORATORY: FM* improves R*"
+  statement: "R* FM* minus R* F0 (E1), paired per weekend: mean > 0."
+  rationale: "As H-WKMMR-5."
+  mechanism: "As H-WKMMR-5."
+  test: "Paired per-weekend difference, NW t, one-sided."
+  success: "As H-WKMMR-4."
+  prior: 0.3
+  family: WKMMR
+  status: proposed
+H-WKMMR-7:
+  title: "EXPLORATORY: R* with both filters (FNM) earns"
+  statement: "R*, FN* and FM*, E1, U97 bars: mean net per eligible symbol-weekend > 0."
+  rationale: "User proposal: both filters together."
+  mechanism: "As H-WKMMR-3 and H-WKMMR-5."
+  test: "As H-WKMMR-1."
+  success: "As H-WKMMR-1."
+  prior: 0.12
+  family: WKMMR
+  status: proposed
+H-WKMMR-8:
+  title: "EXPLORATORY: R* traded only on event weekends (reverse news filter FNrev) earns"
+  statement: "R*, FNrev, E1, U97 bars: mean net per eligible symbol-weekend > 0 (0 on non-event weekends)."
+  rationale: "WKMM H-5b: on event weekends the sensitive assets reverted (-0.31 sigma, n 5), the opposite of drift."
+  mechanism: "Event weekends overshoot and give back; a fade toward P_ref collects it."
+  test: "As H-WKMMR-1; the conditional mean on event weekends is reported descriptively."
+  success: "As H-WKMMR-1."
+  prior: 0.12
+  family: WKMMR
+  status: proposed
+H-WKMMR-9:
+  title: "EXPLORATORY: holding Asian-equity and metal inventory through the reopen (E2) beats flattening at T_e (E1)"
+  statement: "R* F0: E2 minus E1, paired per weekend over the asia_equity, metal and metal_token books of U97: mean > 0."
+  rationale: "WKMM: the Asia open gives back ~39% of the weekend move (t -3.1, post hoc); metals revert to P_ref (-0.34 / -0.39)."
+  mechanism: "R's inventory is a bet on that give-back; E2 holds it until the give-back has happened."
+  test: "Paired per-weekend difference, NW t, one-sided."
+  success: "As H-WKMMR-4."
+  prior: 0.3
+  family: WKMMR
+  status: proposed
+H-WKMMR-10:
+  title: "EXPLORATORY: R* earns under the queue-aware L2 engine"
+  statement: "R* F0 E1 under fill model Q on the 16-symbol WKMMQ subset: mean net per symbol-weekend > 0."
+  rationale: "WKMMQ: bars were too harsh on deep books (D +0.029 better under Q); R's clamped orders sit at the touch."
+  mechanism: "As H-WKMMR-1, with realistic queue fills."
+  test: "Per-weekend mean over the subset's symbol-weekends, NW t, one-sided."
+  success: "As H-WKMMR-1."
+  prior: 0.12
+  family: WKMMR
+  status: proposed
+H-WKMMR-11:
+  title: "EXPLORATORY: R* with FM* earns under the queue-aware L2 engine"
+  statement: "R* FM* E1 under fill model Q on the 16-symbol subset: mean net per symbol-weekend > 0."
+  rationale: "As H-WKMMR-5 and H-WKMMR-10."
+  mechanism: "As H-WKMMR-5."
+  test: "As H-WKMMR-10."
+  success: "As H-WKMMR-1."
+  prior: 0.12
+  family: WKMMR
+  status: proposed
+H-WKMMR-F:
+  title: "FORWARD (confirmatory): the frozen in-sample-best R configuration earns over the next 8 weekends"
+  statement: "The stage-3 choice (best llm_in_sample cell of {F0, FN*, FM*, FNM, FNrev} x {E1, E2} given R*), U97 bars, on the first 8 complete weekends with Friday >= 2026-12-11 (12-11 is the first; holiday weekends count): per-weekend mean net per eligible symbol-weekend > 0."
+  rationale: "The only clean test of the user's proposal: every historical weekend was already seen."
+  mechanism: "As H-WKMMR-1."
+  test: "Per-weekend mean over eligible symbol-weekends (U97, sigma_W and P_ref point-in-time from the previous weekends and the forward Bybit 1 m klines), NW (lag 2) t over the 8 weekends, one-sided 5%. Interim weekends are scored each Monday and reported, but no verdict before 8. The queue-engine score on the 16-symbol subset (WKMMQ recorder or quote-saver books) is reported descriptively."
+  success: "Supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0; else inconclusive. Own family (one id)."
+  prior: 0.1
+  family: WKMMR_F
+  status: proposed

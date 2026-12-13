@@ -12314,3 +12314,627 @@ hypotheses:
     prior: 0.3
     family: WKMMQ_fwd
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block MACROSP (agent MACROSP, appended 2026-12-13): FRED-MD real-time inflation forecasting (CPI / PCE, headline / core)
+  # plus spatial econometrics of US unemployment and regional inflation. User request 2026-12-13 (Portuguese): "look at the
+  # FRED macro data, all possible series, use spatial econometrics for unemployment and inflation, show a map with a CPI /
+  # PCE forecast (core, YoY, MoM, % change) and animate it with manim". Research only: no orders, no rule changes.
+  # Registered BEFORE any forecast, Moran statistic, panel fit or score was computed. Seen beforehand: data availability only
+  # (FRED-MD vintages 1999-08..2026-11, ALFRED target vintages in the lake, BLS division / metro CPI from 2017-12, FRED
+  # regional CPI, state UR / payroll / RPP / IRPD ids), and the earlier MACRO block (H-MAC3: AR(12) ties the 12-month mean).
+  #
+  # Common definitions.
+  #   Segments: llm_in_sample = target month (forecasts) / observation month (descriptive, panels) < 2026-07-01 <=
+  #     clean_holdout. clean_holdout has at most 4-5 target months per horizon in Dec 2026: expected "inconclusive".
+  #   Verdict rule (protocol D7a): supports iff right sign and one-sided p < 0.05 (Holm-adjusted inside the stated family)
+  #     in llm_in_sample AND right sign with one-sided p < 0.05 in clean_holdout; contradicts iff the opposite sign is
+  #     significant (one-sided p < 0.05) in llm_in_sample; else inconclusive. Per-segment verdicts are recorded separately.
+  #
+  # National block (family MACROSP_N = H-MACROSP-1..5, Holm within segment).
+  #   Targets: CPIAUCSL (CPI), CPILFESL (core CPI), PCEPI (PCE), PCEPILFE (core PCE); ALFRED vintages in lake alt_series.
+  #   Origin: FRED-MD vintage v (2000-01..2026-11) known at T_v = day 7 of month v+1, 00:00 UTC; L = last month of the
+  #     target known at T_v; horizon h = target month L+h. Forecast object: c_h = 100 ln(P_{L+h}/P_L); YoY / MoM / 3m-ann
+  #     are derived from c_h and the history known at T_v.
+  #   Actual: the value in the ALFRED vintage known at (first release of L+h) + 90 days (latest vintage if younger).
+  #   Models (all estimated from 1985-01 on the data known at T_v, hyper-parameters chosen inside each training window):
+  #     AO   = Atkeson-Ohanian: c_h = h x mean m/m of the last 12 months.
+  #     AR   = direct OLS of c_h on [1, pi_t, ..., pi_{t-p+1}], p in 1..12 by BIC (BENCHMARK).
+  #     AR12 = the MACRO M1 selection: iterated AR(12) on m/m.
+  #     BVAR = Minnesota VAR(6), lambda 0.2, theta 0.5 (M1's best VAR grid point), variables: the four target m/m, change
+  #            in UNRATE, dln WTI (MCOILWTICO, unrevised); iterated from the common last month.
+  #     DI   = diffusion index (Stock-Watson 2002): AR + r PCA factors of the FRED-MD vintage v (tcodes, 10-IQR outliers,
+  #            EM-PCA, 1985+), r by Bai-Ng IC_p2 (<= 8), p by BIC.
+  #     REG  = AR + two regional regressors: sd of the 4 census-region CPI YoY (NSA, known month end + 16 d) and the share
+  #            of the 51 state unemployment rates up over 3 months (ALFRED state vintages at T_v; pseudo-real-time before
+  #            the first state vintage). DIREG = DI + the same two.
+  #   Loss: squared error of YoY (%) at h; DM with Newey-West lag max(h-1,1) and Harvey correction; target months
+  #     2020-03..2021-12 excluded from scoring (as MACRO M1; full-sample numbers reported too).
+  #   Exploratory grid (not verdicts): every model vs AR, 4 targets x h in {1,3,6,12} x YoY / MoM / 3m-ann, Holm over the
+  #     whole grid reported.
+  #
+  # Spatial block. W_state = queen contiguity on the 48 contiguous states + DC, Alaska and Hawaii attached to their 4
+  #   nearest states by centroid distance, row-standardised; robustness W = k-nearest (k = 5) great-circle. W_div = division
+  #   contiguity (two divisions are neighbours if any member states share a border), row-standardised. W_metro = k-nearest
+  #   (k = 4) great-circle on the 23 BLS metros. Panel models: ML (concentrated likelihood, eigenvalue log-determinant) with
+  #   two-way fixed effects (Elhorst 2014), standard errors from a moving-block bootstrap over months / years (block 12 months
+  #   / 2 years, 499 reps), effects by LeSage-Pace with the same bootstrap.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-MACROSP-1:
+    title: "FRED-MD diffusion index beats AR for core PCE YoY at h = 12"
+    statement: "In real-time pseudo out-of-sample forecasts (FRED-MD vintages 2000-01..2026-11), the DI model (AR + Bai-Ng-selected PCA factors of the FRED-MD vintage) has lower squared error than the direct AR benchmark for core PCE (PCEPILFE) YoY inflation 12 months after the last known month."
+    rationale: "Stock-Watson (2002, 2008): factors from large macro panels help at long horizons for real activity, less so for inflation; core PCE is the Fed target and the 12-month horizon is policy-relevant."
+    mechanism: "Real-activity and price factors carry slack / cost-push information not in own lags."
+    test: "Diebold-Mariano on squared YoY errors, NW lag 11 + Harvey correction, one-sided; Holm within family MACROSP_N; COVID target months excluded."
+    success: "Supports per the block verdict rule (RMSE ratio < 1, Holm p < 0.05 in llm_in_sample; same sign and p < 0.05 in clean_holdout)."
+    prior: 0.3
+    family: MACROSP_N
+    status: proposed
+  H-MACROSP-2:
+    title: "Diffusion index beats AR for headline CPI YoY at h = 3"
+    statement: "DI has lower squared error than AR for CPIAUCSL YoY at h = 3 (real-time, FRED-MD vintages 2000-01..2026-11)."
+    rationale: "Headline CPI is driven by energy; FRED-MD contains oil and commodity prices, PPI and financial data that move before the CPI print."
+    mechanism: "Commodity / PPI factors lead the energy component of CPI by 1-3 months."
+    test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_N."
+    success: "Block verdict rule."
+    prior: 0.4
+    family: MACROSP_N
+    status: proposed
+  H-MACROSP-3:
+    title: "Small Minnesota BVAR beats AR for core PCE YoY at h = 6"
+    statement: "BVAR (VAR(6), lambda 0.2, four inflation measures + UNRATE change + WTI) has lower squared error than AR for PCEPILFE YoY at h = 6."
+    rationale: "Core CPI leads core PCE (bridge result H-MAC4); a joint system can carry that at medium horizons."
+    mechanism: "Cross-measure dynamics (CPI -> PCE) and oil pass-through."
+    test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_N."
+    success: "Block verdict rule."
+    prior: 0.3
+    family: MACROSP_N
+    status: proposed
+  H-MACROSP-4:
+    title: "AR beats the Atkeson-Ohanian random walk for core PCE YoY at h = 12"
+    statement: "The direct AR has lower squared error than AO (12-month mean carried forward) for PCEPILFE YoY at h = 12."
+    rationale: "Atkeson-Ohanian (2001) and H-MAC3: simple models rarely beat the 12-month mean; prior is low."
+    mechanism: "Mean reversion of inflation toward its sample mean would help AR at long horizons if the mean is stable."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_N."
+    success: "Block verdict rule (contradicts if AO is significantly better)."
+    prior: 0.25
+    family: MACROSP_N
+    status: proposed
+  H-MACROSP-5:
+    title: "Regional-augmented AR beats AR for core CPI YoY at h = 6"
+    statement: "REG (AR + census-region CPI YoY dispersion + share of states with rising unemployment) has lower squared error than AR for CPILFESL YoY at h = 6."
+    rationale: "The user's spatial idea applied to the national forecast: regional dispersion and breadth of labour-market deterioration as leading information."
+    mechanism: "Broad-based state labour weakness precedes disinflation; regional dispersion flags relative-price shocks that fade."
+    test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_N."
+    success: "Block verdict rule."
+    prior: 0.2
+    family: MACROSP_N
+    status: proposed
+  H-MACROSP-6:
+    title: "Frozen Student-t intervals of the national models are calibrated"
+    statement: "For core PCE YoY, the 80% intervals of the model with the lowest 2000-2014 validation RMSE (per horizon), with Student-t scale fitted on 2000-2014 errors only, cover the actual in 70-90% of 2015+ test origins, pooled over h = 1..12 (COVID target months excluded)."
+    rationale: "The fan chart shown to the user must be honest; H-MAC4 found frozen intervals too narrow."
+    mechanism: "Error variance stationarity between 2000-2014 and 2015-2026."
+    test: "Pooled coverage; deterministic criterion."
+    success: "Supports iff pooled coverage in [0.70, 0.90]; contradicts iff < 0.65 or > 0.95; else inconclusive."
+    prior: 0.4
+    family: MACROSP_calib
+    status: proposed
+  H-MACROSP-7:
+    title: "State unemployment rates are spatially clustered"
+    statement: "Global Moran's I of state unemployment rate levels (49 contiguous units, queen W) is positive with permutation p < 0.01 (999 permutations) in at least 90% of months 1976-01..latest."
+    rationale: "Regional labour markets share industry mix and commuting zones; strong positive autocorrelation is the textbook expectation."
+    mechanism: "Common regional shocks and spillovers through trade and migration."
+    test: "Share of months with I > 0 and p < 0.01; per segment."
+    success: "Supports iff share >= 0.90 in llm_in_sample and in clean_holdout; contradicts iff < 0.5."
+    prior: 0.9
+    family: MACROSP_S
+    status: proposed
+  H-MACROSP-8:
+    title: "Changes in state unemployment are spatially clustered"
+    statement: "Global Moran's I of the 12-month change in state unemployment rates (49 units, queen W) is positive with permutation p < 0.05 in at least 75% of months."
+    rationale: "Recessions and recoveries propagate regionally (e.g. 2008 Sun Belt housing, 2015 oil patch)."
+    mechanism: "Regional shocks and neighbour spillovers."
+    test: "Share of months with I > 0 and p < 0.05."
+    success: "Supports iff share >= 0.75 in both segments; contradicts iff < 0.4."
+    prior: 0.6
+    family: MACROSP_S
+    status: proposed
+  H-MACROSP-9:
+    title: "Metro CPI inflation is spatially clustered"
+    statement: "Global Moran's I of headline CPI YoY across the 23 BLS metros (k = 4 nearest W; bimonthly metros log-interpolated to monthly) is positive with permutation p < 0.05 in at least 50% of months 2019-01..latest."
+    rationale: "Regional housing cycles (shelter) should make nearby metros' inflation similar."
+    mechanism: "Shelter and local labour markets are regional."
+    test: "Share of months with I > 0 and p < 0.05."
+    success: "Supports iff share >= 0.5 in both segments; contradicts iff < 0.2."
+    prior: 0.4
+    family: MACROSP_S
+    status: proposed
+  H-MACROSP-10:
+    title: "Regional Phillips curve: own unemployment lowers core inflation"
+    statement: "In the division panel (9 divisions, monthly, core CPI YoY on the division unemployment rate 12 months earlier, two-way FE), the direct effect of unemployment in the selected spatial model (SAR / SEM / SDM by the LR sequence) is negative with block-bootstrap one-sided p < 0.05."
+    rationale: "Hazell, Herreno, Nakamura and Steinsson (2022) identify a flat but negative regional Phillips curve with time FE."
+    mechanism: "Local slack lowers non-tradable (shelter, services) price growth."
+    test: "Moving-block bootstrap (12-month blocks, 499 reps) of the direct effect; one-sided."
+    success: "Block verdict rule (holdout panel too short to estimate: recorded inconclusive)."
+    prior: 0.55
+    family: MACROSP_PC
+    status: proposed
+  H-MACROSP-11:
+    title: "Positive spatial spillovers in regional inflation"
+    statement: "In the division Phillips-curve panel, the spatial autoregressive parameter rho is positive in SAR and SDM with bootstrap one-sided p < 0.05, and the LR test of SAR against the non-spatial two-way FE model rejects rho = 0 at 5%."
+    rationale: "Neighbouring divisions share housing and labour-market shocks beyond the national time effect."
+    mechanism: "Spatial spillover of price pressure."
+    test: "Bootstrap of rho; LR test (chi2, 1 df)."
+    success: "Supports iff all three hold in llm_in_sample; contradicts iff rho < 0 significant."
+    prior: 0.5
+    family: MACROSP_PC
+    status: proposed
+  H-MACROSP-12:
+    title: "The spatial Durbin model is selected"
+    statement: "In the division Phillips-curve panel, LR tests reject both the SAR restriction (theta = 0) and the SEM common-factor restriction (theta = -rho beta) of the SDM at 5%."
+    rationale: "Elhorst (2014) / LeSage-Pace specification sequence; SDM is the general nesting model."
+    mechanism: "Neighbours' unemployment matters beyond neighbours' inflation."
+    test: "Two LR tests (chi2, 1 df)."
+    success: "Supports iff both rejected; contradicts iff neither rejected; else inconclusive."
+    prior: 0.35
+    family: MACROSP_PC
+    status: proposed
+  H-MACROSP-13:
+    title: "Neighbours' unemployment lowers local inflation (indirect effect)"
+    statement: "In the division SDM, the LeSage-Pace indirect (spillover) effect of unemployment on core inflation is negative with bootstrap one-sided p < 0.05."
+    rationale: "Slack spills over to neighbouring price setting through trade and commuting."
+    mechanism: "Regional demand spillovers."
+    test: "Moving-block bootstrap of the indirect effect; one-sided."
+    success: "Block verdict rule."
+    prior: 0.35
+    family: MACROSP_PC
+    status: proposed
+  H-MACROSP-14:
+    title: "State-level Phillips curve with spatial lag (annual BEA deflator)"
+    statement: "Annual state inflation (100 dln of the BEA implicit regional price deflator, 2009..latest, 51 states, W_state) in a SAR two-way FE panel on the lagged state unemployment rate has rho > 0 and beta < 0, both with bootstrap one-sided p < 0.05 (2-year blocks)."
+    rationale: "The only state-level price measure; checks the division result at a finer grid."
+    mechanism: "As H-MACROSP-10/11."
+    test: "Moving-block bootstrap over years (2-year blocks, 499 reps)."
+    success: "Supports iff both hold in llm_in_sample (no holdout year exists: holdout recorded inconclusive)."
+    prior: 0.35
+    family: MACROSP_PC
+    status: proposed
+  H-MACROSP-15:
+    title: "Space-time AR beats the non-spatial panel for state unemployment at h = 6"
+    statement: "Direct forecasts of the 6-month change in state unemployment rates: STAR (pooled panel + W dlag3, W dlag12, Wu - u) has lower cross-state mean squared error than the pooled non-spatial panel (same regressors without W terms), real-time origins monthly from 2000-01."
+    rationale: "Neighbour labour-market deterioration leads own deterioration."
+    mechanism: "Spatial diffusion of shocks."
+    test: "DM on the time series of the cross-state mean loss differential (clustering by time), NW lag 5 + Harvey, one-sided, Holm within MACROSP_U."
+    success: "Block verdict rule."
+    prior: 0.4
+    family: MACROSP_U
+    status: proposed
+  H-MACROSP-16:
+    title: "Space-time AR beats the non-spatial panel for state unemployment at h = 12"
+    statement: "As H-MACROSP-15 at h = 12."
+    rationale: "Spillovers may take longer to show."
+    mechanism: "As H-MACROSP-15."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_U."
+    success: "Block verdict rule."
+    prior: 0.35
+    family: MACROSP_U
+    status: proposed
+  H-MACROSP-17:
+    title: "Space-time AR beats no-change for state unemployment at h = 3"
+    statement: "STAR has lower cross-state mean squared error than the random walk (no change) for the 3-month change in state unemployment rates."
+    rationale: "Unemployment is persistent but its changes are autocorrelated; a modest bar."
+    mechanism: "Momentum in labour-market changes."
+    test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_U."
+    success: "Block verdict rule."
+    prior: 0.55
+    family: MACROSP_U
+    status: proposed
+  H-MACROSP-18:
+    title: "Spatial lag helps forecast division inflation at h = 6"
+    statement: "Pooled direct forecasts of division headline CPI YoY at h = 6 with the neighbours' YoY (W_div) added to [own YoY, own 3-month YoY change, national CPI YoY] have lower squared error than without it; origins monthly 2021-06..latest."
+    rationale: "If regional inflation diffuses spatially, neighbours lead."
+    mechanism: "Spatial diffusion of price shocks."
+    test: "DM on the time series of the cross-division mean loss differential, NW lag 5 + Harvey, one-sided."
+    success: "Block verdict rule."
+    prior: 0.25
+    family: MACROSP_D
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block MACROSP_b (agent MACROSP, appended 2026-12-13 ~15:40 UTC): methodology addendum from the user (~15:15 UTC):
+  # "use PCAs and test several forms of decomposition and aggregation, interactions between variables, always check the
+  # assumptions; hierarchical clustering to compress information and deal with multicollinearity; simple transformers as a
+  # start: robust predictive systems and an encoding of the macro dynamics."
+  # Registered BEFORE any of the models below was fitted or scored. Seen beforehand (and therefore priors are set after it):
+  # the MACROSP national results (H-MACROSP-1..6: DI does not beat AR; BVAR helps headline; AO ties AR for core; only an
+  # equal-weight combination survives Holm), and the spatial results (H-MACROSP-7..18, incl. the division SDM).
+  #
+  # Common design = MACROSP national block (same 324 FRED-MD vintages 2000-01..2026-11, origin T_v = day 7 of v+1, L = last
+  # month of each target known at T_v, c_h = 100 ln(P_{L+h}/P_L), actual = vintage at first release + 90 days, squared YoY
+  # error, DM with NW lag max(h-1,1) + Harvey, COVID target months excluded, segments llm_in_sample / clean_holdout by target
+  # month at 2026-07-01, verdict rule of the MACROSP header). Horizons scored: h in {1, 3, 6, 12}.
+  #
+  # Decomposition menu (all re-estimated on each vintage's own panel: tcodes, 10-IQR outliers, EM-PCA fill, 1985+;
+  # every model = direct regression with target lags p by BIC plus the listed regressors):
+  #   DI     = static PCA, r by Bai-Ng IC_p2 (the MACROSP model, reference).
+  #   DI_ON  = static PCA, r by Onatski (2010) edge-distribution estimator (r_max 8).
+  #   DI_LAG = Stock-Watson DI with factor lags (dynamic-factor proxy): IC_p2 factors at t plus F1..F3 at t-1, t-2.
+  #   SPCA   = 4 sparse principal components (sklearn SparsePCA, alpha 1).
+  #   BLOCK  = hierarchical clustering of the series on 1 - |corr| (average linkage), tree cut at 8 clusters, first principal
+  #            component of each cluster (8 block factors).
+  #   TP     = targeted predictors (Bai-Ng 2008, hard threshold): series whose coefficient in y_h on [AR(3) lags, x_i] has
+  #            |t| > 1.65 on the training window (at least the top 5), then 3 principal components of those.
+  #   PLS    = partial least squares (2 components) of y_h (after partialling out the AR lags) on the full panel.
+  #   TRF    = small transformer encoder (1 layer, d_model 16, 2 heads, 24-month lookback over the 8 BLOCK factors and the
+  #            four target m/m, target embedding, outputs c_h for h = 1, 3, 6, 12), trained per target jointly on an expanding
+  #            window, refit every 12 vintages, early stopping on the last 15% of the training window only, 3 seeds,
+  #            forecast = mean over seeds (seed spread reported).
+  # Interactions (pre-specified, family MACROSP_INT, Holm over 3):
+  #   I1 (national): AR + u_gap + MICH + u_gap x MICH vs the same without the product (u_gap = UNRATE - NROU from ALFRED
+  #      vintages; MICH = Michigan 1-year inflation expectations, FRED, known the first day of the next month).
+  #   I2 (national): AR + dln WTI over 12 m + goods share of PCE + their product vs without the product (goods share =
+  #      (PCDG + PCND) / PCE, latest vintage, slow-moving; documented look-ahead in a share).
+  #   I3 (spatial): division core-CPI SDM (MACROSP H-MACROSP-10 sample) plus the regressor (W u) x u (both lagged 12 m,
+  #      centred).
+  # Assumption checks (reported, not hypotheses): ADF + KPSS, Ljung-Box, ARCH-LM, Jarque-Bera, CUSUM and a Chow test at
+  # 2020-03, VAR companion roots, VIF and condition numbers before / after compression, residual Moran's I and panel LM-lag /
+  # LM-error for the spatial models.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-MACROSP-19:
+    title: "Targeted-predictor PCA beats AR for core PCE YoY at h = 12"
+    statement: "TP (Bai-Ng 2008 hard-threshold targeted predictors, 3 PCs) has lower squared error than the direct AR for PCEPILFE YoY at h = 12 (real-time, FRED-MD vintages 2000-01..2026-11)."
+    rationale: "Unsupervised factors (DI) failed for core inflation (H-MACROSP-1); targeting the panel on the forecast object is the standard fix."
+    mechanism: "Selecting series that predict y_h removes the real-activity factors that dominate the PCA but carry no inflation signal."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule."
+    prior: 0.2
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-20:
+    title: "PLS beats AR for core PCE YoY at h = 12"
+    statement: "PLS (2 components of the FRED-MD panel after partialling out the AR lags) has lower squared error than AR for PCEPILFE YoY at h = 12."
+    rationale: "Supervised dimension reduction; Kelly-Pruitt three-pass / PLS logic."
+    mechanism: "Components chosen for covariance with the target."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule."
+    prior: 0.15
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-21:
+    title: "Hierarchical-cluster block factors beat whole-panel PCA for CPI YoY at h = 3"
+    statement: "BLOCK (first PC of each of 8 correlation clusters) has lower squared error than DI (whole-panel PCA, IC_p2) for CPIAUCSL YoY at h = 3."
+    rationale: "The user's compression idea: block factors keep price / commodity information as its own regressor instead of mixing it into activity factors."
+    mechanism: "A price / commodity cluster factor isolates the energy signal relevant for headline CPI."
+    test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule (benchmark DI instead of AR)."
+    prior: 0.35
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-22:
+    title: "Sparse PCA beats AR for CPI YoY at h = 3"
+    statement: "SPCA (4 sparse components) has lower squared error than AR for CPIAUCSL YoY at h = 3."
+    rationale: "Sparse loadings concentrate each component on a few series (more interpretable, less noise)."
+    mechanism: "As H-MACROSP-21."
+    test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule."
+    prior: 0.25
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-23:
+    title: "Factor lags (dynamic-factor proxy) beat static factors for core CPI YoY at h = 6"
+    statement: "DI_LAG has lower squared error than DI for CPILFESL YoY at h = 6."
+    rationale: "Dynamic factors carry lead-lag information that static PCA at t ignores."
+    mechanism: "Slack builds over quarters; lagged factors capture its accumulation."
+    test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule (benchmark DI)."
+    prior: 0.2
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-24:
+    title: "A small transformer beats AR for CPI YoY at h = 3"
+    statement: "TRF (seed-mean forecast) has lower squared error than AR for CPIAUCSL YoY at h = 3."
+    rationale: "Nonlinear challenger over compressed block factors; headline is where nonlinear energy pass-through could show."
+    mechanism: "Attention over 24 months of block factors and inflation lags."
+    test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule."
+    prior: 0.15
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-25:
+    title: "A small transformer beats AR for core PCE YoY at h = 12"
+    statement: "TRF (seed-mean forecast) has lower squared error than AR for PCEPILFE YoY at h = 12."
+    rationale: "Long-horizon core inflation is where linear models tie the random walk; a nonlinear encoder is the user's suggested challenger."
+    mechanism: "Regime-dependent persistence."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule."
+    prior: 0.1
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-26:
+    title: "Slack x expectations interaction improves core PCE forecasts"
+    statement: "Adding u_gap x MICH to the direct regression AR + u_gap + MICH lowers squared error for PCEPILFE YoY at h = 12."
+    rationale: "The Phillips-curve slope may depend on how anchored expectations are (high expectations = steeper curve)."
+    mechanism: "State-dependent pass-through of slack."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_INT; in-sample HAC t of the product reported."
+    success: "MACROSP block verdict rule."
+    prior: 0.2
+    family: MACROSP_INT
+    status: proposed
+  H-MACROSP-27:
+    title: "Oil x goods-share interaction improves core CPI forecasts"
+    statement: "Adding (12-month dln WTI) x (goods share of PCE) to AR + oil + share lowers squared error for CPILFESL YoY at h = 6."
+    rationale: "Oil passes into core through goods (transport, materials); the pass-through should scale with the goods share."
+    mechanism: "Indirect energy pass-through."
+    test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_INT."
+    success: "MACROSP block verdict rule."
+    prior: 0.2
+    family: MACROSP_INT
+    status: proposed
+  H-MACROSP-28:
+    title: "Spatial slack x own slack interaction in the regional Phillips curve"
+    statement: "In the division core-CPI SDM (two-way FE, u lagged 12 m), the coefficient of the centred product (W u) x u is different from zero (two-sided block-bootstrap p < 0.05)."
+    rationale: "Own slack may matter more when neighbours are also slack (broad regional slack)."
+    mechanism: "Regional demand spillovers reinforce local slack."
+    test: "Moving-block bootstrap over months (12-month blocks, 499 reps), two-sided; Holm within MACROSP_INT."
+    success: "Supports iff Holm-adjusted p < 0.05 in llm_in_sample (no holdout panel: inconclusive)."
+    prior: 0.25
+    family: MACROSP_INT
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block MACROSP_c (agent MACROSP, appended 2026-12-13 ~15:50 UTC): second user addendum (~15:40 UTC): "Fourier-transform
+  # based transformers too, to encode elliptic and curvature in relationships." Registered BEFORE any of these models was
+  # fitted. Same design, segments and verdict rule as MACROSP / MACROSP_b. Seen beforehand: as MACROSP_b (no MACROSP_b
+  # model had been fitted when this was written).
+  #   FTRF  = FNet-style encoder: the attention block of TRF replaced by Fourier token mixing (real part of the 2-D FFT over
+  #           lookback x hidden), same size, inputs, refits, early stopping and 3 seeds as TRF.
+  #   PHASE = AR + real-time business-cycle component of UNRATE (Christiano-Fitzgerald band-pass 18-96 months, evaluated at
+  #           the endpoint recursively so each month uses only data up to that month) and its phase (sin, cos of
+  #           atan2(scaled first difference, level) of that component).
+  #   CURV  = AR + u_gap + u_gap^2 (convex Phillips curve) vs AR + u_gap (u_gap = UNRATE - NROU, ALFRED vintages).
+  #   THR   = division core-CPI SDM (H-MACROSP-10 sample) plus u x 1{u below its division median} (centred): a steeper slope
+  #           when slack is tight.
+  # Descriptive (no verdicts): cross-spectral coherence and phase of (UNRATE, core PCE inflation), (output gap proxy = IP
+  # cycle, CPI inflation), (10y-3m slope, IP growth) at 1.5-8 year periods; phase-plane loops and fitted ellipses of
+  # band-passed pairs; natural-spline Phillips curves.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-MACROSP-29:
+    title: "A Fourier (FNet) transformer beats AR for CPI YoY at h = 3"
+    statement: "FTRF (seed-mean forecast) has lower squared error than AR for CPIAUCSL YoY at h = 3."
+    rationale: "User's frequency-domain challenger; Fourier mixing encodes cyclical structure with fewer parameters than attention."
+    mechanism: "Global token mixing in the frequency domain captures periodic components of the factor history."
+    test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule."
+    prior: 0.15
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-30:
+    title: "The Fourier transformer beats the attention transformer for core PCE YoY at h = 12"
+    statement: "FTRF has lower squared error than TRF for PCEPILFE YoY at h = 12."
+    rationale: "Long horizons depend on low-frequency (cyclical) content, which Fourier mixing represents directly."
+    mechanism: "Frequency-domain inductive bias."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule (benchmark TRF)."
+    prior: 0.3
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-31:
+    title: "Business-cycle phase features improve core PCE forecasts at h = 12"
+    statement: "PHASE (AR + real-time band-pass component of UNRATE and its phase) has lower squared error than AR for PCEPILFE YoY at h = 12."
+    rationale: "Phillips loops: inflation lags the unemployment cycle, so the cycle's phase should lead inflation."
+    mechanism: "Elliptic (lagged) relation between slack and inflation at business-cycle frequencies."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+    success: "MACROSP block verdict rule."
+    prior: 0.2
+    family: MACROSP_NB
+    status: proposed
+  H-MACROSP-32:
+    title: "Convex national Phillips curve forecasts better than linear"
+    statement: "CURV (AR + u_gap + u_gap^2) has lower squared error than AR + u_gap for PCEPILFE YoY at h = 12."
+    rationale: "Curvature: inflation responds more when the labour market is very tight (2021-22)."
+    mechanism: "Convex aggregate supply."
+    test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_INT; in-sample HAC t of the square term reported."
+    success: "MACROSP block verdict rule."
+    prior: 0.25
+    family: MACROSP_INT
+    status: proposed
+  H-MACROSP-33:
+    title: "Regional Phillips curve is steeper when slack is tight"
+    statement: "In the division core-CPI SDM, the coefficient on u x 1{u below its division median} is negative (one-sided block-bootstrap p < 0.05), i.e. the slope is steeper in tight markets."
+    rationale: "Curvature in the regional curve (Benigno-Eggertsson 2023 style kink)."
+    mechanism: "Convex wage / price setting."
+    test: "Moving-block bootstrap over months (12-month blocks, 499 reps), one-sided; Holm within MACROSP_INT; LR vs the linear SDM reported."
+    success: "Supports iff Holm-adjusted p < 0.05 in llm_in_sample (no holdout panel: inconclusive)."
+    prior: 0.3
+    family: MACROSP_INT
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMMR (agent WKMMR, appended 2026-12-13 ~19:00 UTC). User proposal (2026-12-13 ~18:15 UTC): "What if the
+  # market-making system only sells above the Friday close price and only buys below the Friday close price, then we
+  # flatten everything at the best bid/ask (depending on whether we are net short or net long), and we only do this on the
+  # weekends that are not taken out by the filter - the filter being news toxicity, or momentum toxicity, or both together."
+  #
+  # EVERY HISTORICAL ID H-WKMMR-1..11 IS EXPLORATORY. P_ref anchoring (WKMM B2), the Hurst and news filters, the WKMMF
+  # Friday-close / VWAP grid leads and the WKMMQ queue results were all seen on these same 37 weekends before this block was
+  # written. The historical tests can motivate; they cannot confirm. The confirmatory test is the forward-only H-WKMMR-F.
+  # Registered BEFORE any number of rule R, of the filters below applied to R, or of the E2 exit was computed. Seen
+  # beforehand: the WKMM (incl. WKMM_c and the Hurst follow-up), WKMMF, WKMMX and WKMMQ reports and every table in them.
+  #
+  # Frozen framework (exactly WKMM / WKMMF): primary universe U97 = the 97-book MM universe (data/research/wkmm/calib.json
+  # mm_universe); W_q = Fri 20:00 ET .. Sun 17:00 ET (= T_e); 1 m last-price bars; orders for minute t+1 from the close of
+  # minute t; trade-through by one tick at the order price; post-only clamp (bid <= close - 1 tick, ask >= close + 1 tick);
+  # one minimum lot per fill, at most one fill per side per minute; caps 3 lots per symbol and 200 USD gross for the book
+  # (adds checked against the pre-minute gross, as wkmm_replay); maker 0 (gold tokens 2 bp); sigma = sd sigma_W of the WKMM
+  # panel (median sd of 1 m W_q returns over the previous <= 4 weekends); P_ref = the panel's p_ref (perp price at the
+  # underlying's Friday close). Weekends: the 37 WKMM replay Fridays 03-13 .. 12-04; llm_in_sample = Fridays before
+  # 2026-07-01 (14), clean_holdout = after (23). Net = USD per symbol-weekend; book statistic = per-weekend mean over the
+  # eligible symbol-weekends (a filtered-out symbol-weekend counts as 0, so filters are compared per eligible
+  # symbol-weekend), NW (lag 2) t over weekends.
+  # Secondary (descriptive, not in any family): the same rules on U150 = the 150-perp WKMM analysis universe A (own minute
+  # grids in data/research/wkmmr/, built with WKMM's grid rule).
+  #
+  # Rule R (bars). Per symbol: sell levels S_k = P_ref exp(+k D sigma) (ceil to tick), buy levels B_k = P_ref exp(-k D
+  # sigma) (floor to tick), k = 1..L; m = fills allowed per level. With inventory x (lots): the resting ask sits at level
+  # k_a = max(1, ceil((max(-x, 0) + 1) / m)) if k_a <= L, price max(S_k_a, close + 1 tick); the resting bid at k_b =
+  # max(1, ceil((max(x, 0) + 1) / m)) if k_b <= L, price min(B_k_b, close - 1 tick). So R never sells below P_ref and never
+  # buys above it; a long built below P_ref is sold only at S_1 or higher, a short built above is covered only at B_1 or
+  # lower; inventory is short above P_ref and long below. Caps as above.
+  # Config grid (12): D in {4, 8, 16, 32} (1 m sigma_W units) x (L, m) in {(1, 1), (1, 3), (3, 1)}.
+  # Exits: E1 = cross the inventory at T_e at the T_e close -/+ (half the snapshot spread + taker fee: 2.75 bp, gold tokens
+  # 5.5 bp), exactly WKMM. E2 = for asia_equity, metal and metal_token books only: stop quoting at T_e, hold, and cross at
+  # reopen + 30 min (metals and tokens: CME reopen Sun 18:00 ET -> 18:30 ET; KR: Mon 00:00 UTC -> 00:30 UTC; HK / CN:
+  # Mon 01:30 UTC -> 02:00 UTC) at that 1 m close -/+ (half spread + taker); every other book = E1. If the flatten-time
+  # close is missing (> 60 min stale), E1 is used for that book and counted.
+  #
+  # Filters (decision times: ws = W_q start, t1 = Sun 00:00 UTC; a GDELT day d is usable from d+1 00:00 UTC, so at ws the
+  # days Thu and Fri are known, at t1 also Sat; missing feature = component off, counted):
+  #   FN (news toxicity), OR of: (g) weekend-level macro: max gri_GLOBAL (SENT, data/research/sent; extended past 12-06 by
+  #     the read-only SENT builder for forward weekends) over the known days >= theta_g; (a) symbol-level asset news for
+  #     the 20 SENT issuers: max over the known days of max(att_z, |tone_surp|) >= theta_a; (j) symbol-level price jump at
+  #     ws: |z_ws| = |ln(P_ws / P_ref)| / (sigma sqrt(min from t_c to ws)) >= theta_j. Flag at ws -> the symbol-weekend is
+  #     skipped (no orders); first flag at t1 (g or a with Sat) -> reduce-only on both sides from t1.
+  #     Candidates: theta_g in {0.5, 1.0, off} x theta_a in {2.0, off} x theta_j in {2, 3, off}, minus all-off (17).
+  #   FM (momentum toxicity), per minute, reduce-only gates, OR of: (h) H_local (DFA, W = 240, 15 min updates; WKMM) >=
+  #     theta_H -> both sides; (m) r15 = ln(c_t / c_t-15) >= theta_m sigma sqrt(15) -> ask reduce-only (no adding shorts
+  #     into a rally), <= -theta_m sigma sqrt(15) -> bid reduce-only; (z) |z_t| - |z_t-60| >= theta_z with z_t = ln(c_t /
+  #     P_ref) / (sigma sqrt(min since t_c)) -> the side that adds away from P_ref (ask if c_t > P_ref, bid if below) is
+  #     reduce-only. Candidates: theta_H in {0.507, off} x theta_m in {1, 2, off} x theta_z in {0.5, off}, minus all-off (11).
+  #   FNM = FN* and FM* together (no new selection).
+  #   FNrev (reverse news filter; fixed, not tuned; WKMM's event definition restricted to what is known): a weekend is an
+  #     event weekend from ws if gri_GLOBAL(Thu or Fri) >= 1.0 or XAU/CL |z_ws| >= 3, else from t1 if gri_GLOBAL(Sat) >= 1.0
+  #     or XAU/CL |z_t1| >= 3. R trades only from the first event flag; otherwise not at all.
+  #
+  # Selection (llm_in_sample only, by the per-weekend mean net per eligible symbol-weekend on U97; ties -> listed order):
+  #   stage 1: R* = best of the 12 configs under F0 / E1; stage 2: FN* (17) and FM* (11) given R*, E1; stage 3 (forward
+  #   candidate, rule fixed now): the best of the 10 cells {F0, FN*, FM*, FNM, FNrev} x {E1, E2} given R*.
+  # Queue engine: the WKMMQ subset (16 symbols, 507 symbol-weekends), historical ob200 L2 + the WKMMF tick tape, fill model
+  #   Q (pro-rata cancels, 100 ms latency; WKMMQ's primary) with TT as sensitivity; rule R and the gates as above on the
+  #   engine's own 1 m closes; one symbol per run (no book-wide gross cap, as WKMMQ); E1 crosses at the real touch + taker
+  #   at T_e; E2 at reopen + 30 min. Implemented in a new crate (crates/at-wkmmr) that reuses at-wkmmq's Market and Queue.
+  #
+  # Verdicts: per segment, supports iff right sign and Holm one-sided p < 0.05 (Holm over H-WKMMR-1..11 within each
+  # segment); contradicts iff wrong sign with >= 8 weekends; else inconclusive. Overall: in-sample right sign with raw p <
+  # 0.05 AND holdout Holm-supported. All overall verdicts carry the label EXPLORATORY. H-WKMMR-F is its own family.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMMR-1:
+    title: "EXPLORATORY: close-anchored side-restricted ladder R* earns (no filter, flatten at T_e)"
+    statement: "R* (stage-1 choice), F0, E1, U97 bars: mean net per symbol-weekend > 0."
+    rationale: "User proposal 2026-12-13. Sell only above the Friday close, buy only below; a slow fade toward P_ref, as WKMM B2 (+0.009 holdout, -0.055 in-sample) and the WKMMF P_ref grids (+0.012 to +0.014, post hoc)."
+    mechanism: "If the weekend deviation partly reverts to P_ref (metals, Asian equities at the reopen), inventory built away from P_ref is covered closer to it; if the weekend is a martingale (WKMM H-4), the fade has zero expectation minus the exit cost."
+    test: "Per-weekend mean over eligible symbol-weekends, NW (lag 2) t, one-sided."
+    success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive. EXPLORATORY."
+    prior: 0.12
+    family: WKMMR
+    status: proposed
+  H-WKMMR-2:
+    title: "EXPLORATORY: R* beats WKMM's B2 (P_ref-centred quoter) on the same books"
+    statement: "R* (F0, E1) minus B2 (data/research/wkmm/replay.parquet), paired per weekend over U97: mean > 0."
+    rationale: "B2 is already almost side-restricted: its bid is P_ref exp(-(3 + 0.5 x) sigma) and its ask P_ref exp((3 - 0.5 x) sigma), both on the correct side of P_ref for |x| <= 3. R differs by wider fixed levels and per-level fill limits, so this tests whether the ladder geometry adds anything to B2."
+    mechanism: "Wider, fixed levels trade fewer, larger deviations; per-level limits stop refilling the same level."
+    test: "Paired per-weekend difference, NW t, one-sided."
+    success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive. EXPLORATORY."
+    prior: 0.3
+    family: WKMMR
+    status: proposed
+  H-WKMMR-3:
+    title: "EXPLORATORY: R* with the news-toxicity filter FN* earns"
+    statement: "R*, FN*, E1, U97 bars: mean net per eligible symbol-weekend > 0."
+    rationale: "News weekends may carry real information that keeps the deviation going."
+    mechanism: "Skip the weekends / symbols where the move away from P_ref is news, not noise."
+    test: "As H-WKMMR-1."
+    success: "As H-WKMMR-1."
+    prior: 0.12
+    family: WKMMR
+    status: proposed
+  H-WKMMR-4:
+    title: "EXPLORATORY: FN* improves R*"
+    statement: "R* FN* minus R* F0 (E1), paired per weekend: mean > 0."
+    rationale: "As H-WKMMR-3."
+    mechanism: "As H-WKMMR-3."
+    test: "Paired per-weekend difference, NW t, one-sided."
+    success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive. EXPLORATORY."
+    prior: 0.25
+    family: WKMMR
+    status: proposed
+  H-WKMMR-5:
+    title: "EXPLORATORY: R* with the momentum-toxicity filter FM* earns"
+    statement: "R*, FM*, E1, U97 bars: mean net per eligible symbol-weekend > 0."
+    rationale: "WKMM / WKMMF: fills in locally persistent stretches are the toxic ones."
+    mechanism: "Stop adding to a fade while the move away from P_ref is trending."
+    test: "As H-WKMMR-1."
+    success: "As H-WKMMR-1."
+    prior: 0.12
+    family: WKMMR
+    status: proposed
+  H-WKMMR-6:
+    title: "EXPLORATORY: FM* improves R*"
+    statement: "R* FM* minus R* F0 (E1), paired per weekend: mean > 0."
+    rationale: "As H-WKMMR-5."
+    mechanism: "As H-WKMMR-5."
+    test: "Paired per-weekend difference, NW t, one-sided."
+    success: "As H-WKMMR-4."
+    prior: 0.3
+    family: WKMMR
+    status: proposed
+  H-WKMMR-7:
+    title: "EXPLORATORY: R* with both filters (FNM) earns"
+    statement: "R*, FN* and FM*, E1, U97 bars: mean net per eligible symbol-weekend > 0."
+    rationale: "User proposal: both filters together."
+    mechanism: "As H-WKMMR-3 and H-WKMMR-5."
+    test: "As H-WKMMR-1."
+    success: "As H-WKMMR-1."
+    prior: 0.12
+    family: WKMMR
+    status: proposed
+  H-WKMMR-8:
+    title: "EXPLORATORY: R* traded only on event weekends (reverse news filter FNrev) earns"
+    statement: "R*, FNrev, E1, U97 bars: mean net per eligible symbol-weekend > 0 (0 on non-event weekends)."
+    rationale: "WKMM H-5b: on event weekends the sensitive assets reverted (-0.31 sigma, n 5), the opposite of drift."
+    mechanism: "Event weekends overshoot and give back; a fade toward P_ref collects it."
+    test: "As H-WKMMR-1; the conditional mean on event weekends is reported descriptively."
+    success: "As H-WKMMR-1."
+    prior: 0.12
+    family: WKMMR
+    status: proposed
+  H-WKMMR-9:
+    title: "EXPLORATORY: holding Asian-equity and metal inventory through the reopen (E2) beats flattening at T_e (E1)"
+    statement: "R* F0: E2 minus E1, paired per weekend over the asia_equity, metal and metal_token books of U97: mean > 0."
+    rationale: "WKMM: the Asia open gives back ~39% of the weekend move (t -3.1, post hoc); metals revert to P_ref (-0.34 / -0.39)."
+    mechanism: "R's inventory is a bet on that give-back; E2 holds it until the give-back has happened."
+    test: "Paired per-weekend difference, NW t, one-sided."
+    success: "As H-WKMMR-4."
+    prior: 0.3
+    family: WKMMR
+    status: proposed
+  H-WKMMR-10:
+    title: "EXPLORATORY: R* earns under the queue-aware L2 engine"
+    statement: "R* F0 E1 under fill model Q on the 16-symbol WKMMQ subset: mean net per symbol-weekend > 0."
+    rationale: "WKMMQ: bars were too harsh on deep books (D +0.029 better under Q); R's clamped orders sit at the touch."
+    mechanism: "As H-WKMMR-1, with realistic queue fills."
+    test: "Per-weekend mean over the subset's symbol-weekends, NW t, one-sided."
+    success: "As H-WKMMR-1."
+    prior: 0.12
+    family: WKMMR
+    status: proposed
+  H-WKMMR-11:
+    title: "EXPLORATORY: R* with FM* earns under the queue-aware L2 engine"
+    statement: "R* FM* E1 under fill model Q on the 16-symbol subset: mean net per symbol-weekend > 0."
+    rationale: "As H-WKMMR-5 and H-WKMMR-10."
+    mechanism: "As H-WKMMR-5."
+    test: "As H-WKMMR-10."
+    success: "As H-WKMMR-1."
+    prior: 0.12
+    family: WKMMR
+    status: proposed
+  H-WKMMR-F:
+    title: "FORWARD (confirmatory): the frozen in-sample-best R configuration earns over the next 8 weekends"
+    statement: "The stage-3 choice (best llm_in_sample cell of {F0, FN*, FM*, FNM, FNrev} x {E1, E2} given R*), U97 bars, on the first 8 complete weekends with Friday >= 2026-12-11 (12-11 is the first; holiday weekends count): per-weekend mean net per eligible symbol-weekend > 0."
+    rationale: "The only clean test of the user's proposal: every historical weekend was already seen."
+    mechanism: "As H-WKMMR-1."
+    test: "Per-weekend mean over eligible symbol-weekends (U97, sigma_W and P_ref point-in-time from the previous weekends and the forward Bybit 1 m klines), NW (lag 2) t over the 8 weekends, one-sided 5%. Interim weekends are scored each Monday and reported, but no verdict before 8. The queue-engine score on the 16-symbol subset (WKMMQ recorder or quote-saver books) is reported descriptively."
+    success: "Supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0; else inconclusive. Own family (one id)."
+    prior: 0.1
+    family: WKMMR_F
+    status: proposed

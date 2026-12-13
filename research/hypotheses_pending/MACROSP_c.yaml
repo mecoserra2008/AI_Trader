@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MACROSP_c (agent MACROSP, appended 2026-12-13 ~15:50 UTC): second user addendum (~15:40 UTC): "Fourier-transform
+# based transformers too, to encode elliptic and curvature in relationships." Registered BEFORE any of these models was
+# fitted. Same design, segments and verdict rule as MACROSP / MACROSP_b. Seen beforehand: as MACROSP_b (no MACROSP_b
+# model had been fitted when this was written).
+#   FTRF  = FNet-style encoder: the attention block of TRF replaced by Fourier token mixing (real part of the 2-D FFT over
+#           lookback x hidden), same size, inputs, refits, early stopping and 3 seeds as TRF.
+#   PHASE = AR + real-time business-cycle component of UNRATE (Christiano-Fitzgerald band-pass 18-96 months, evaluated at
+#           the endpoint recursively so each month uses only data up to that month) and its phase (sin, cos of
+#           atan2(scaled first difference, level) of that component).
+#   CURV  = AR + u_gap + u_gap^2 (convex Phillips curve) vs AR + u_gap (u_gap = UNRATE - NROU, ALFRED vintages).
+#   THR   = division core-CPI SDM (H-MACROSP-10 sample) plus u x 1{u below its division median} (centred): a steeper slope
+#           when slack is tight.
+# Descriptive (no verdicts): cross-spectral coherence and phase of (UNRATE, core PCE inflation), (output gap proxy = IP
+# cycle, CPI inflation), (10y-3m slope, IP growth) at 1.5-8 year periods; phase-plane loops and fitted ellipses of
+# band-passed pairs; natural-spline Phillips curves.
+# ---------------------------------------------------------------------------------------------------------------------
+H-MACROSP-29:
+  title: "A Fourier (FNet) transformer beats AR for CPI YoY at h = 3"
+  statement: "FTRF (seed-mean forecast) has lower squared error than AR for CPIAUCSL YoY at h = 3."
+  rationale: "User's frequency-domain challenger; Fourier mixing encodes cyclical structure with fewer parameters than attention."
+  mechanism: "Global token mixing in the frequency domain captures periodic components of the factor history."
+  test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule."
+  prior: 0.15
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-30:
+  title: "The Fourier transformer beats the attention transformer for core PCE YoY at h = 12"
+  statement: "FTRF has lower squared error than TRF for PCEPILFE YoY at h = 12."
+  rationale: "Long horizons depend on low-frequency (cyclical) content, which Fourier mixing represents directly."
+  mechanism: "Frequency-domain inductive bias."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule (benchmark TRF)."
+  prior: 0.3
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-31:
+  title: "Business-cycle phase features improve core PCE forecasts at h = 12"
+  statement: "PHASE (AR + real-time band-pass component of UNRATE and its phase) has lower squared error than AR for PCEPILFE YoY at h = 12."
+  rationale: "Phillips loops: inflation lags the unemployment cycle, so the cycle's phase should lead inflation."
+  mechanism: "Elliptic (lagged) relation between slack and inflation at business-cycle frequencies."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule."
+  prior: 0.2
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-32:
+  title: "Convex national Phillips curve forecasts better than linear"
+  statement: "CURV (AR + u_gap + u_gap^2) has lower squared error than AR + u_gap for PCEPILFE YoY at h = 12."
+  rationale: "Curvature: inflation responds more when the labour market is very tight (2021-22)."
+  mechanism: "Convex aggregate supply."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_INT; in-sample HAC t of the square term reported."
+  success: "MACROSP block verdict rule."
+  prior: 0.25
+  family: MACROSP_INT
+  status: proposed
+H-MACROSP-33:
+  title: "Regional Phillips curve is steeper when slack is tight"
+  statement: "In the division core-CPI SDM, the coefficient on u x 1{u below its division median} is negative (one-sided block-bootstrap p < 0.05), i.e. the slope is steeper in tight markets."
+  rationale: "Curvature in the regional curve (Benigno-Eggertsson 2023 style kink)."
+  mechanism: "Convex wage / price setting."
+  test: "Moving-block bootstrap over months (12-month blocks, 499 reps), one-sided; Holm within MACROSP_INT; LR vs the linear SDM reported."
+  success: "Supports iff Holm-adjusted p < 0.05 in llm_in_sample (no holdout panel: inconclusive)."
+  prior: 0.3
+  family: MACROSP_INT
+  status: proposed

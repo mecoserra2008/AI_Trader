@@ -1,0 +1,140 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MACROSP_b (agent MACROSP, appended 2026-12-13 ~15:40 UTC): methodology addendum from the user (~15:15 UTC):
+# "use PCAs and test several forms of decomposition and aggregation, interactions between variables, always check the
+# assumptions; hierarchical clustering to compress information and deal with multicollinearity; simple transformers as a
+# start: robust predictive systems and an encoding of the macro dynamics."
+# Registered BEFORE any of the models below was fitted or scored. Seen beforehand (and therefore priors are set after it):
+# the MACROSP national results (H-MACROSP-1..6: DI does not beat AR; BVAR helps headline; AO ties AR for core; only an
+# equal-weight combination survives Holm), and the spatial results (H-MACROSP-7..18, incl. the division SDM).
+#
+# Common design = MACROSP national block (same 324 FRED-MD vintages 2000-01..2026-11, origin T_v = day 7 of v+1, L = last
+# month of each target known at T_v, c_h = 100 ln(P_{L+h}/P_L), actual = vintage at first release + 90 days, squared YoY
+# error, DM with NW lag max(h-1,1) + Harvey, COVID target months excluded, segments llm_in_sample / clean_holdout by target
+# month at 2026-07-01, verdict rule of the MACROSP header). Horizons scored: h in {1, 3, 6, 12}.
+#
+# Decomposition menu (all re-estimated on each vintage's own panel: tcodes, 10-IQR outliers, EM-PCA fill, 1985+;
+# every model = direct regression with target lags p by BIC plus the listed regressors):
+#   DI     = static PCA, r by Bai-Ng IC_p2 (the MACROSP model, reference).
+#   DI_ON  = static PCA, r by Onatski (2010) edge-distribution estimator (r_max 8).
+#   DI_LAG = Stock-Watson DI with factor lags (dynamic-factor proxy): IC_p2 factors at t plus F1..F3 at t-1, t-2.
+#   SPCA   = 4 sparse principal components (sklearn SparsePCA, alpha 1).
+#   BLOCK  = hierarchical clustering of the series on 1 - |corr| (average linkage), tree cut at 8 clusters, first principal
+#            component of each cluster (8 block factors).
+#   TP     = targeted predictors (Bai-Ng 2008, hard threshold): series whose coefficient in y_h on [AR(3) lags, x_i] has
+#            |t| > 1.65 on the training window (at least the top 5), then 3 principal components of those.
+#   PLS    = partial least squares (2 components) of y_h (after partialling out the AR lags) on the full panel.
+#   TRF    = small transformer encoder (1 layer, d_model 16, 2 heads, 24-month lookback over the 8 BLOCK factors and the
+#            four target m/m, target embedding, outputs c_h for h = 1, 3, 6, 12), trained per target jointly on an expanding
+#            window, refit every 12 vintages, early stopping on the last 15% of the training window only, 3 seeds,
+#            forecast = mean over seeds (seed spread reported).
+# Interactions (pre-specified, family MACROSP_INT, Holm over 3):
+#   I1 (national): AR + u_gap + MICH + u_gap x MICH vs the same without the product (u_gap = UNRATE - NROU from ALFRED
+#      vintages; MICH = Michigan 1-year inflation expectations, FRED, known the first day of the next month).
+#   I2 (national): AR + dln WTI over 12 m + goods share of PCE + their product vs without the product (goods share =
+#      (PCDG + PCND) / PCE, latest vintage, slow-moving; documented look-ahead in a share).
+#   I3 (spatial): division core-CPI SDM (MACROSP H-MACROSP-10 sample) plus the regressor (W u) x u (both lagged 12 m,
+#      centred).
+# Assumption checks (reported, not hypotheses): ADF + KPSS, Ljung-Box, ARCH-LM, Jarque-Bera, CUSUM and a Chow test at
+# 2020-03, VAR companion roots, VIF and condition numbers before / after compression, residual Moran's I and panel LM-lag /
+# LM-error for the spatial models.
+# ---------------------------------------------------------------------------------------------------------------------
+H-MACROSP-19:
+  title: "Targeted-predictor PCA beats AR for core PCE YoY at h = 12"
+  statement: "TP (Bai-Ng 2008 hard-threshold targeted predictors, 3 PCs) has lower squared error than the direct AR for PCEPILFE YoY at h = 12 (real-time, FRED-MD vintages 2000-01..2026-11)."
+  rationale: "Unsupervised factors (DI) failed for core inflation (H-MACROSP-1); targeting the panel on the forecast object is the standard fix."
+  mechanism: "Selecting series that predict y_h removes the real-activity factors that dominate the PCA but carry no inflation signal."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule."
+  prior: 0.2
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-20:
+  title: "PLS beats AR for core PCE YoY at h = 12"
+  statement: "PLS (2 components of the FRED-MD panel after partialling out the AR lags) has lower squared error than AR for PCEPILFE YoY at h = 12."
+  rationale: "Supervised dimension reduction; Kelly-Pruitt three-pass / PLS logic."
+  mechanism: "Components chosen for covariance with the target."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule."
+  prior: 0.15
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-21:
+  title: "Hierarchical-cluster block factors beat whole-panel PCA for CPI YoY at h = 3"
+  statement: "BLOCK (first PC of each of 8 correlation clusters) has lower squared error than DI (whole-panel PCA, IC_p2) for CPIAUCSL YoY at h = 3."
+  rationale: "The user's compression idea: block factors keep price / commodity information as its own regressor instead of mixing it into activity factors."
+  mechanism: "A price / commodity cluster factor isolates the energy signal relevant for headline CPI."
+  test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule (benchmark DI instead of AR)."
+  prior: 0.35
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-22:
+  title: "Sparse PCA beats AR for CPI YoY at h = 3"
+  statement: "SPCA (4 sparse components) has lower squared error than AR for CPIAUCSL YoY at h = 3."
+  rationale: "Sparse loadings concentrate each component on a few series (more interpretable, less noise)."
+  mechanism: "As H-MACROSP-21."
+  test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule."
+  prior: 0.25
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-23:
+  title: "Factor lags (dynamic-factor proxy) beat static factors for core CPI YoY at h = 6"
+  statement: "DI_LAG has lower squared error than DI for CPILFESL YoY at h = 6."
+  rationale: "Dynamic factors carry lead-lag information that static PCA at t ignores."
+  mechanism: "Slack builds over quarters; lagged factors capture its accumulation."
+  test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule (benchmark DI)."
+  prior: 0.2
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-24:
+  title: "A small transformer beats AR for CPI YoY at h = 3"
+  statement: "TRF (seed-mean forecast) has lower squared error than AR for CPIAUCSL YoY at h = 3."
+  rationale: "Nonlinear challenger over compressed block factors; headline is where nonlinear energy pass-through could show."
+  mechanism: "Attention over 24 months of block factors and inflation lags."
+  test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule."
+  prior: 0.15
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-25:
+  title: "A small transformer beats AR for core PCE YoY at h = 12"
+  statement: "TRF (seed-mean forecast) has lower squared error than AR for PCEPILFE YoY at h = 12."
+  rationale: "Long-horizon core inflation is where linear models tie the random walk; a nonlinear encoder is the user's suggested challenger."
+  mechanism: "Regime-dependent persistence."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_NB."
+  success: "MACROSP block verdict rule."
+  prior: 0.1
+  family: MACROSP_NB
+  status: proposed
+H-MACROSP-26:
+  title: "Slack x expectations interaction improves core PCE forecasts"
+  statement: "Adding u_gap x MICH to the direct regression AR + u_gap + MICH lowers squared error for PCEPILFE YoY at h = 12."
+  rationale: "The Phillips-curve slope may depend on how anchored expectations are (high expectations = steeper curve)."
+  mechanism: "State-dependent pass-through of slack."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_INT; in-sample HAC t of the product reported."
+  success: "MACROSP block verdict rule."
+  prior: 0.2
+  family: MACROSP_INT
+  status: proposed
+H-MACROSP-27:
+  title: "Oil x goods-share interaction improves core CPI forecasts"
+  statement: "Adding (12-month dln WTI) x (goods share of PCE) to AR + oil + share lowers squared error for CPILFESL YoY at h = 6."
+  rationale: "Oil passes into core through goods (transport, materials); the pass-through should scale with the goods share."
+  mechanism: "Indirect energy pass-through."
+  test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_INT."
+  success: "MACROSP block verdict rule."
+  prior: 0.2
+  family: MACROSP_INT
+  status: proposed
+H-MACROSP-28:
+  title: "Spatial slack x own slack interaction in the regional Phillips curve"
+  statement: "In the division core-CPI SDM (two-way FE, u lagged 12 m), the coefficient of the centred product (W u) x u is different from zero (two-sided block-bootstrap p < 0.05)."
+  rationale: "Own slack may matter more when neighbours are also slack (broad regional slack)."
+  mechanism: "Regional demand spillovers reinforce local slack."
+  test: "Moving-block bootstrap over months (12-month blocks, 499 reps), two-sided; Holm within MACROSP_INT."
+  success: "Supports iff Holm-adjusted p < 0.05 in llm_in_sample (no holdout panel: inconclusive)."
+  prior: 0.25
+  family: MACROSP_INT
+  status: proposed

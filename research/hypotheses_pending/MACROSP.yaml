@@ -1,0 +1,225 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MACROSP (agent MACROSP, appended 2026-12-13): FRED-MD real-time inflation forecasting (CPI / PCE, headline / core)
+# plus spatial econometrics of US unemployment and regional inflation. User request 2026-12-13 (Portuguese): "look at the
+# FRED macro data, all possible series, use spatial econometrics for unemployment and inflation, show a map with a CPI /
+# PCE forecast (core, YoY, MoM, % change) and animate it with manim". Research only: no orders, no rule changes.
+# Registered BEFORE any forecast, Moran statistic, panel fit or score was computed. Seen beforehand: data availability only
+# (FRED-MD vintages 1999-08..2026-11, ALFRED target vintages in the lake, BLS division / metro CPI from 2017-12, FRED
+# regional CPI, state UR / payroll / RPP / IRPD ids), and the earlier MACRO block (H-MAC3: AR(12) ties the 12-month mean).
+#
+# Common definitions.
+#   Segments: llm_in_sample = target month (forecasts) / observation month (descriptive, panels) < 2026-07-01 <=
+#     clean_holdout. clean_holdout has at most 4-5 target months per horizon in Dec 2026: expected "inconclusive".
+#   Verdict rule (protocol D7a): supports iff right sign and one-sided p < 0.05 (Holm-adjusted inside the stated family)
+#     in llm_in_sample AND right sign with one-sided p < 0.05 in clean_holdout; contradicts iff the opposite sign is
+#     significant (one-sided p < 0.05) in llm_in_sample; else inconclusive. Per-segment verdicts are recorded separately.
+#
+# National block (family MACROSP_N = H-MACROSP-1..5, Holm within segment).
+#   Targets: CPIAUCSL (CPI), CPILFESL (core CPI), PCEPI (PCE), PCEPILFE (core PCE); ALFRED vintages in lake alt_series.
+#   Origin: FRED-MD vintage v (2000-01..2026-11) known at T_v = day 7 of month v+1, 00:00 UTC; L = last month of the
+#     target known at T_v; horizon h = target month L+h. Forecast object: c_h = 100 ln(P_{L+h}/P_L); YoY / MoM / 3m-ann
+#     are derived from c_h and the history known at T_v.
+#   Actual: the value in the ALFRED vintage known at (first release of L+h) + 90 days (latest vintage if younger).
+#   Models (all estimated from 1985-01 on the data known at T_v, hyper-parameters chosen inside each training window):
+#     AO   = Atkeson-Ohanian: c_h = h x mean m/m of the last 12 months.
+#     AR   = direct OLS of c_h on [1, pi_t, ..., pi_{t-p+1}], p in 1..12 by BIC (BENCHMARK).
+#     AR12 = the MACRO M1 selection: iterated AR(12) on m/m.
+#     BVAR = Minnesota VAR(6), lambda 0.2, theta 0.5 (M1's best VAR grid point), variables: the four target m/m, change
+#            in UNRATE, dln WTI (MCOILWTICO, unrevised); iterated from the common last month.
+#     DI   = diffusion index (Stock-Watson 2002): AR + r PCA factors of the FRED-MD vintage v (tcodes, 10-IQR outliers,
+#            EM-PCA, 1985+), r by Bai-Ng IC_p2 (<= 8), p by BIC.
+#     REG  = AR + two regional regressors: sd of the 4 census-region CPI YoY (NSA, known month end + 16 d) and the share
+#            of the 51 state unemployment rates up over 3 months (ALFRED state vintages at T_v; pseudo-real-time before
+#            the first state vintage). DIREG = DI + the same two.
+#   Loss: squared error of YoY (%) at h; DM with Newey-West lag max(h-1,1) and Harvey correction; target months
+#     2020-03..2021-12 excluded from scoring (as MACRO M1; full-sample numbers reported too).
+#   Exploratory grid (not verdicts): every model vs AR, 4 targets x h in {1,3,6,12} x YoY / MoM / 3m-ann, Holm over the
+#     whole grid reported.
+#
+# Spatial block. W_state = queen contiguity on the 48 contiguous states + DC, Alaska and Hawaii attached to their 4
+#   nearest states by centroid distance, row-standardised; robustness W = k-nearest (k = 5) great-circle. W_div = division
+#   contiguity (two divisions are neighbours if any member states share a border), row-standardised. W_metro = k-nearest
+#   (k = 4) great-circle on the 23 BLS metros. Panel models: ML (concentrated likelihood, eigenvalue log-determinant) with
+#   two-way fixed effects (Elhorst 2014), standard errors from a moving-block bootstrap over months / years (block 12 months
+#   / 2 years, 499 reps), effects by LeSage-Pace with the same bootstrap.
+# ---------------------------------------------------------------------------------------------------------------------
+H-MACROSP-1:
+  title: "FRED-MD diffusion index beats AR for core PCE YoY at h = 12"
+  statement: "In real-time pseudo out-of-sample forecasts (FRED-MD vintages 2000-01..2026-11), the DI model (AR + Bai-Ng-selected PCA factors of the FRED-MD vintage) has lower squared error than the direct AR benchmark for core PCE (PCEPILFE) YoY inflation 12 months after the last known month."
+  rationale: "Stock-Watson (2002, 2008): factors from large macro panels help at long horizons for real activity, less so for inflation; core PCE is the Fed target and the 12-month horizon is policy-relevant."
+  mechanism: "Real-activity and price factors carry slack / cost-push information not in own lags."
+  test: "Diebold-Mariano on squared YoY errors, NW lag 11 + Harvey correction, one-sided; Holm within family MACROSP_N; COVID target months excluded."
+  success: "Supports per the block verdict rule (RMSE ratio < 1, Holm p < 0.05 in llm_in_sample; same sign and p < 0.05 in clean_holdout)."
+  prior: 0.3
+  family: MACROSP_N
+  status: proposed
+H-MACROSP-2:
+  title: "Diffusion index beats AR for headline CPI YoY at h = 3"
+  statement: "DI has lower squared error than AR for CPIAUCSL YoY at h = 3 (real-time, FRED-MD vintages 2000-01..2026-11)."
+  rationale: "Headline CPI is driven by energy; FRED-MD contains oil and commodity prices, PPI and financial data that move before the CPI print."
+  mechanism: "Commodity / PPI factors lead the energy component of CPI by 1-3 months."
+  test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_N."
+  success: "Block verdict rule."
+  prior: 0.4
+  family: MACROSP_N
+  status: proposed
+H-MACROSP-3:
+  title: "Small Minnesota BVAR beats AR for core PCE YoY at h = 6"
+  statement: "BVAR (VAR(6), lambda 0.2, four inflation measures + UNRATE change + WTI) has lower squared error than AR for PCEPILFE YoY at h = 6."
+  rationale: "Core CPI leads core PCE (bridge result H-MAC4); a joint system can carry that at medium horizons."
+  mechanism: "Cross-measure dynamics (CPI -> PCE) and oil pass-through."
+  test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_N."
+  success: "Block verdict rule."
+  prior: 0.3
+  family: MACROSP_N
+  status: proposed
+H-MACROSP-4:
+  title: "AR beats the Atkeson-Ohanian random walk for core PCE YoY at h = 12"
+  statement: "The direct AR has lower squared error than AO (12-month mean carried forward) for PCEPILFE YoY at h = 12."
+  rationale: "Atkeson-Ohanian (2001) and H-MAC3: simple models rarely beat the 12-month mean; prior is low."
+  mechanism: "Mean reversion of inflation toward its sample mean would help AR at long horizons if the mean is stable."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_N."
+  success: "Block verdict rule (contradicts if AO is significantly better)."
+  prior: 0.25
+  family: MACROSP_N
+  status: proposed
+H-MACROSP-5:
+  title: "Regional-augmented AR beats AR for core CPI YoY at h = 6"
+  statement: "REG (AR + census-region CPI YoY dispersion + share of states with rising unemployment) has lower squared error than AR for CPILFESL YoY at h = 6."
+  rationale: "The user's spatial idea applied to the national forecast: regional dispersion and breadth of labour-market deterioration as leading information."
+  mechanism: "Broad-based state labour weakness precedes disinflation; regional dispersion flags relative-price shocks that fade."
+  test: "DM (NW lag 5, Harvey), one-sided, Holm within MACROSP_N."
+  success: "Block verdict rule."
+  prior: 0.2
+  family: MACROSP_N
+  status: proposed
+H-MACROSP-6:
+  title: "Frozen Student-t intervals of the national models are calibrated"
+  statement: "For core PCE YoY, the 80% intervals of the model with the lowest 2000-2014 validation RMSE (per horizon), with Student-t scale fitted on 2000-2014 errors only, cover the actual in 70-90% of 2015+ test origins, pooled over h = 1..12 (COVID target months excluded)."
+  rationale: "The fan chart shown to the user must be honest; H-MAC4 found frozen intervals too narrow."
+  mechanism: "Error variance stationarity between 2000-2014 and 2015-2026."
+  test: "Pooled coverage; deterministic criterion."
+  success: "Supports iff pooled coverage in [0.70, 0.90]; contradicts iff < 0.65 or > 0.95; else inconclusive."
+  prior: 0.4
+  family: MACROSP_calib
+  status: proposed
+H-MACROSP-7:
+  title: "State unemployment rates are spatially clustered"
+  statement: "Global Moran's I of state unemployment rate levels (49 contiguous units, queen W) is positive with permutation p < 0.01 (999 permutations) in at least 90% of months 1976-01..latest."
+  rationale: "Regional labour markets share industry mix and commuting zones; strong positive autocorrelation is the textbook expectation."
+  mechanism: "Common regional shocks and spillovers through trade and migration."
+  test: "Share of months with I > 0 and p < 0.01; per segment."
+  success: "Supports iff share >= 0.90 in llm_in_sample and in clean_holdout; contradicts iff < 0.5."
+  prior: 0.9
+  family: MACROSP_S
+  status: proposed
+H-MACROSP-8:
+  title: "Changes in state unemployment are spatially clustered"
+  statement: "Global Moran's I of the 12-month change in state unemployment rates (49 units, queen W) is positive with permutation p < 0.05 in at least 75% of months."
+  rationale: "Recessions and recoveries propagate regionally (e.g. 2008 Sun Belt housing, 2015 oil patch)."
+  mechanism: "Regional shocks and neighbour spillovers."
+  test: "Share of months with I > 0 and p < 0.05."
+  success: "Supports iff share >= 0.75 in both segments; contradicts iff < 0.4."
+  prior: 0.6
+  family: MACROSP_S
+  status: proposed
+H-MACROSP-9:
+  title: "Metro CPI inflation is spatially clustered"
+  statement: "Global Moran's I of headline CPI YoY across the 23 BLS metros (k = 4 nearest W; bimonthly metros log-interpolated to monthly) is positive with permutation p < 0.05 in at least 50% of months 2019-01..latest."
+  rationale: "Regional housing cycles (shelter) should make nearby metros' inflation similar."
+  mechanism: "Shelter and local labour markets are regional."
+  test: "Share of months with I > 0 and p < 0.05."
+  success: "Supports iff share >= 0.5 in both segments; contradicts iff < 0.2."
+  prior: 0.4
+  family: MACROSP_S
+  status: proposed
+H-MACROSP-10:
+  title: "Regional Phillips curve: own unemployment lowers core inflation"
+  statement: "In the division panel (9 divisions, monthly, core CPI YoY on the division unemployment rate 12 months earlier, two-way FE), the direct effect of unemployment in the selected spatial model (SAR / SEM / SDM by the LR sequence) is negative with block-bootstrap one-sided p < 0.05."
+  rationale: "Hazell, Herreno, Nakamura and Steinsson (2022) identify a flat but negative regional Phillips curve with time FE."
+  mechanism: "Local slack lowers non-tradable (shelter, services) price growth."
+  test: "Moving-block bootstrap (12-month blocks, 499 reps) of the direct effect; one-sided."
+  success: "Block verdict rule (holdout panel too short to estimate: recorded inconclusive)."
+  prior: 0.55
+  family: MACROSP_PC
+  status: proposed
+H-MACROSP-11:
+  title: "Positive spatial spillovers in regional inflation"
+  statement: "In the division Phillips-curve panel, the spatial autoregressive parameter rho is positive in SAR and SDM with bootstrap one-sided p < 0.05, and the LR test of SAR against the non-spatial two-way FE model rejects rho = 0 at 5%."
+  rationale: "Neighbouring divisions share housing and labour-market shocks beyond the national time effect."
+  mechanism: "Spatial spillover of price pressure."
+  test: "Bootstrap of rho; LR test (chi2, 1 df)."
+  success: "Supports iff all three hold in llm_in_sample; contradicts iff rho < 0 significant."
+  prior: 0.5
+  family: MACROSP_PC
+  status: proposed
+H-MACROSP-12:
+  title: "The spatial Durbin model is selected"
+  statement: "In the division Phillips-curve panel, LR tests reject both the SAR restriction (theta = 0) and the SEM common-factor restriction (theta = -rho beta) of the SDM at 5%."
+  rationale: "Elhorst (2014) / LeSage-Pace specification sequence; SDM is the general nesting model."
+  mechanism: "Neighbours' unemployment matters beyond neighbours' inflation."
+  test: "Two LR tests (chi2, 1 df)."
+  success: "Supports iff both rejected; contradicts iff neither rejected; else inconclusive."
+  prior: 0.35
+  family: MACROSP_PC
+  status: proposed
+H-MACROSP-13:
+  title: "Neighbours' unemployment lowers local inflation (indirect effect)"
+  statement: "In the division SDM, the LeSage-Pace indirect (spillover) effect of unemployment on core inflation is negative with bootstrap one-sided p < 0.05."
+  rationale: "Slack spills over to neighbouring price setting through trade and commuting."
+  mechanism: "Regional demand spillovers."
+  test: "Moving-block bootstrap of the indirect effect; one-sided."
+  success: "Block verdict rule."
+  prior: 0.35
+  family: MACROSP_PC
+  status: proposed
+H-MACROSP-14:
+  title: "State-level Phillips curve with spatial lag (annual BEA deflator)"
+  statement: "Annual state inflation (100 dln of the BEA implicit regional price deflator, 2009..latest, 51 states, W_state) in a SAR two-way FE panel on the lagged state unemployment rate has rho > 0 and beta < 0, both with bootstrap one-sided p < 0.05 (2-year blocks)."
+  rationale: "The only state-level price measure; checks the division result at a finer grid."
+  mechanism: "As H-MACROSP-10/11."
+  test: "Moving-block bootstrap over years (2-year blocks, 499 reps)."
+  success: "Supports iff both hold in llm_in_sample (no holdout year exists: holdout recorded inconclusive)."
+  prior: 0.35
+  family: MACROSP_PC
+  status: proposed
+H-MACROSP-15:
+  title: "Space-time AR beats the non-spatial panel for state unemployment at h = 6"
+  statement: "Direct forecasts of the 6-month change in state unemployment rates: STAR (pooled panel + W dlag3, W dlag12, Wu - u) has lower cross-state mean squared error than the pooled non-spatial panel (same regressors without W terms), real-time origins monthly from 2000-01."
+  rationale: "Neighbour labour-market deterioration leads own deterioration."
+  mechanism: "Spatial diffusion of shocks."
+  test: "DM on the time series of the cross-state mean loss differential (clustering by time), NW lag 5 + Harvey, one-sided, Holm within MACROSP_U."
+  success: "Block verdict rule."
+  prior: 0.4
+  family: MACROSP_U
+  status: proposed
+H-MACROSP-16:
+  title: "Space-time AR beats the non-spatial panel for state unemployment at h = 12"
+  statement: "As H-MACROSP-15 at h = 12."
+  rationale: "Spillovers may take longer to show."
+  mechanism: "As H-MACROSP-15."
+  test: "DM (NW lag 11, Harvey), one-sided, Holm within MACROSP_U."
+  success: "Block verdict rule."
+  prior: 0.35
+  family: MACROSP_U
+  status: proposed
+H-MACROSP-17:
+  title: "Space-time AR beats no-change for state unemployment at h = 3"
+  statement: "STAR has lower cross-state mean squared error than the random walk (no change) for the 3-month change in state unemployment rates."
+  rationale: "Unemployment is persistent but its changes are autocorrelated; a modest bar."
+  mechanism: "Momentum in labour-market changes."
+  test: "DM (NW lag 2, Harvey), one-sided, Holm within MACROSP_U."
+  success: "Block verdict rule."
+  prior: 0.55
+  family: MACROSP_U
+  status: proposed
+H-MACROSP-18:
+  title: "Spatial lag helps forecast division inflation at h = 6"
+  statement: "Pooled direct forecasts of division headline CPI YoY at h = 6 with the neighbours' YoY (W_div) added to [own YoY, own 3-month YoY change, national CPI YoY] have lower squared error than without it; origins monthly 2021-06..latest."
+  rationale: "If regional inflation diffuses spatially, neighbours lead."
+  mechanism: "Spatial diffusion of price shocks."
+  test: "DM on the time series of the cross-division mean loss differential, NW lag 5 + Harvey, one-sided."
+  success: "Block verdict rule."
+  prior: 0.25
+  family: MACROSP_D
+  status: proposed
