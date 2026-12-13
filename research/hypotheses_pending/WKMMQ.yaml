@@ -1,0 +1,160 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block WKMMQ (agent WKMMQ, appended 2026-12-12, time in the registry / diary): queue-aware, tick- and book-level replay
+# of the weekend TradFi quoting books. User request 2026-12-12 ~18:45 UTC: "We can always simulate and test using the
+# ticks and the order book; there are several TradFi pairs."
+# Registered BEFORE any queue-model replay, any bar-vs-queue comparison and any replay of the live oil MM orders was run.
+# Seen beforehand: the WKMM report (incl. WKMM_c and the Hurst follow-up), the WKMMF report (all tables, incl. the
+# descriptive "BVC TFI aligned against the fill" table: holdout Q1 -6.41 / Q5 +1.05 bp), and the WKMMX header. Done before
+# this registration, with no P&L or fill output read: the ob200 archive availability check (HEAD requests: all 1014
+# Sat/Sun files of the subset exist), the engine code and its unit tests on synthetic books, the forward recorder start.
+#
+# Data. Subset (fixed before any number, 16 symbols of the WKMM MM universe that are also in the WKMMF tick set):
+#   XAU XAG XAUT PAXG CL BZ QQQ SOXL EWY NVDA TSLA MSTR COIN HOOD AAPL META (USDT perps). Every WKMM replay Friday on which
+#   the symbol has a D book: 507 symbol-weekends (139 llm_in_sample over 14 Fridays, 368 clean_holdout over 23).
+#   Book: Bybit quote-saver ob200 (snapshot + deltas, public, quote-saver.bycsi.com) for the Saturday and Sunday UTC days.
+#   Tape: the WKMMF tick archive (public.bybit.com, true taker side), Fri 19:00 UTC .. Mon 14:40 UTC.
+#   Window W_q = Fri 20:00 ET .. Sun 17:00 ET (WKMM clock). Segments by Friday: llm_in_sample < 2026-07-01 <= clean_holdout.
+#
+# Engine: atx wkmmq-replay (crates/atx/src/wkmmq.rs), on mm_replay::Market (the real book rebuilt in at-match) and
+#   mm_replay::Queue. One symbol per run; caps 3 lots per symbol (the 200 USD book-wide gross cap cannot bind on a single
+#   symbol and is dropped in BOTH the queue replay and the bar baseline, which is re-run per symbol). Lot = WKMM min lot.
+#   Maker 0 (gold tokens 2 bp), taker 2.75 bp (gold 5.5). End of window: inventory crossed at the real touch + taker.
+#   Fill models:
+#     Q (primary): queue, pro-rata cancels, latency 100 ms. Order live 100 ms after it is sent, PostOnly-checked against
+#       the real book then, joins the back of its level (ahead = displayed size). A print at our price on our side consumes
+#       ahead then us; a print through our price fills us fully; a real resting order crossing our price fills us.
+#       Unexplained level decreases = cancels, pro-rata between ahead and behind. RPI / off-grid prints ignored.
+#     Sensitivities (descriptive): cancels "none" (taken from behind us first); latency 50 and 200 ms; "through" (any
+#       print one quote tick through our price = the WKMM bar rule at tick resolution); "touch" (any print at our price =
+#       optimistic bound).
+#   Bar baseline: the frozen WKMM / WKMMF bar simulators (wkmm_replay.simulate, wkmmf_sim.simulate_grid / simulate_mm)
+#     run on single-symbol books of the same symbol-weekends.
+# Strategies (decisions on 1 m boundaries from the close of the previous minute, as the bar replay; an order whose price
+#   is unchanged keeps its queue place, any other is cancelled and replaced):
+#     D   = WKMM book D (calib.json delta* per class and side, own-inventory skew 0.5 sigma_W per lot), one lot per side.
+#     DH  = D + the registered Hurst gate (W 240, theta 0.507 from data/research/wkmm/hurst.json; reduce-only on both sides
+#           while H_local >= theta at the decision minute).
+#     G*  = WKMMF G* = geometric grid 50 bp, re-anchored every 60 min so that L(-x) = close, no recentre.
+#     TJ  = touch-joining: bid at the best bid and ask at the best ask (one lot each), decision every 1 s, an order still
+#           at the touch keeps its place; caps 3 lots (reduce-only side at the cap). No skew.
+#     TJH = TJ + the same Hurst gate.
+#     DM, TJM = D / TJ + momentum skew: the side aligned with the last 15 min close-to-close move is reduce-only (the bid
+#           after a rise, the ask after a fall). Forward-only (H-WKMMQ-10/11): the lead came from the WKMMF descriptive
+#           table; historical values are exploratory and are not counted.
+# Outcome: net USD per symbol-weekend (fees, exit cost included). Markouts in bp per fill, signed in the fill's favour,
+#   vs the mid at fill + 1 / 15 / 60 min (queue replay) and vs the 1 m close (bar replay).
+# Inference: per-weekend mean over the subset's books, Newey-West (lag 2) t over weekends, one-sided. Fill-level
+#   regressions with SE clustered by weekend. Holm over H-WKMMQ-2..9 within each segment. Overall supports needs the right
+#   sign with raw p < 0.05 in llm_in_sample AND Holm p < 0.05 in clean_holdout (protocol D7a). H-WKMMQ-1 is a calibration
+#   criterion outside the Holm family; H-WKMMQ-10/11 are forward-only and form their own family.
+# ---------------------------------------------------------------------------------------------------------------------
+H-WKMMQ-1:
+  title: "The queue model reproduces the live oil maker fills"
+  statement: "Replaying the live oil MM orders of session mm12101421 (CLUSDT, BZUSDT; place / cancel times from data/journal_mainnet order.jsonl, 2026-12-10 14:22 .. 12-11 07:44 UTC) through the queue model Q on the quote-saver ob200 book and the public tape of the same days, the number of simulated filled orders is within +-25% of the live filled orders (executions.json), and the per-order filled / not-filled classification agrees on >= 80% of the orders."
+  rationale: "The bar replay's fill rule is the main named limitation of WKMM/WKMMF. Before trusting queue-model P&L the model has to be checked against real maker fills on these venues; the oil MM run is the only live TradFi maker sample (1217 fills)."
+  mechanism: "If queue priority, cancels and latency are modelled well, the simulated orders fill when and as often as the real ones did."
+  test: "Deterministic calibration criterion (not a significance test). Reported for every fill model (Q, cancels none, latency 50 / 200 / 300 ms, through, touch). Live order sizes sit inside the recorded book, so the model is slightly pessimistic by construction (our own size counts as ahead)."
+  success: "Supports iff both criteria hold for Q; contradicts iff the filled-order count is off by more than 50% or agreement < 65%; else inconclusive."
+  prior: 0.5
+  family: WKMMQ_calib
+  status: proposed
+H-WKMMQ-2:
+  title: "Book D earns under queue-aware fills"
+  statement: "Under fill model Q, book D's mean net USD per symbol-weekend over the subset is > 0 in clean_holdout."
+  rationale: "WKMM/WKMMF found D negative under trade-through bars; the stated limitation was queue priority. If the bar rule hid the edge, D should earn with queue fills."
+  mechanism: "Queue fills come before the price trades through, at better times than trade-through fills."
+  test: "Per-weekend mean over books, NW (lag 2) t over weekends, one-sided."
+  success: "Supports iff mean > 0 with Holm one-sided p < 0.05; contradicts iff mean < 0; else inconclusive."
+  prior: 0.05
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-3:
+  title: "The bar-level loss of D is an artefact of the fill model"
+  statement: "Paired per symbol-weekend, net(D under Q) - net(D under the bar replay) has a positive per-weekend mean in clean_holdout."
+  rationale: "Direct test of the user's question: is the bar-level null result an artefact of the trade-through fill rule?"
+  mechanism: "If trade-through fills select the worst moments (only moves that keep going reach a deep quote), queue fills, which also include touches without a trade-through, should be less adverse."
+  test: "Per-weekend mean of the paired difference over books, NW t, one-sided."
+  success: "Supports iff mean > 0 with Holm p < 0.05; contradicts iff mean < 0; else inconclusive."
+  prior: 0.3
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-4:
+  title: "The Hurst-gated book DH earns under queue-aware fills"
+  statement: "Under Q, DH's mean net USD per symbol-weekend is > 0 in clean_holdout."
+  rationale: "WKMM's registered Hurst gate halved D's bar-level loss (H-WKMM-15 supported in the holdout); with better fills it might cross zero."
+  mechanism: "Gate off the persistent stretches where fills are toxic; queue fills in anti-persistent stretches."
+  test: "As H-WKMMQ-2."
+  success: "As H-WKMMQ-2."
+  prior: 0.1
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-5:
+  title: "The grid G* earns under queue-aware fills"
+  statement: "Under Q, G*'s mean net USD per symbol-weekend is > 0 in clean_holdout."
+  rationale: "WKMMF's G* was +0.002 (t 0.1) in the holdout under bars; resting grid orders keep their queue place for an hour, which bars cannot credit."
+  mechanism: "Static levels are at the front of their queue when the price arrives."
+  test: "As H-WKMMQ-2."
+  success: "As H-WKMMQ-2."
+  prior: 0.1
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-6:
+  title: "Touch-joining earns under queue-aware fills"
+  statement: "Under Q, TJ's mean net USD per symbol-weekend is > 0 in clean_holdout."
+  rationale: "Touch quoting is untestable on bars and is where queue priority matters most; weekend spreads are one tick, so a touch maker earns one tick per round trip if adverse selection is smaller."
+  mechanism: "Spread capture at the touch when fills come from uninformed flow."
+  test: "As H-WKMMQ-2."
+  success: "As H-WKMMQ-2."
+  prior: 0.1
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-7:
+  title: "The Hurst gate improves the touch quoter"
+  statement: "Paired per symbol-weekend, net(TJH) - net(TJ) under Q has a positive per-weekend mean in clean_holdout."
+  rationale: "H_local sorted bar-level fill toxicity (Q1 -0.1 bp vs Q5 -3.4 bp at 15 min); the gate should help most where fills are most frequent."
+  mechanism: "Stop adding inventory in locally persistent stretches."
+  test: "Per-weekend mean of the paired difference, NW t, one-sided."
+  success: "Supports iff mean > 0 with Holm p < 0.05; contradicts iff mean < 0; else inconclusive."
+  prior: 0.45
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-8:
+  title: "Touch-queue fill toxicity rises with local Hurst"
+  statement: "Over TJ's fills under Q, the 15 min mid markout (bp) regressed on H_local (W 240) at the decision minute has a negative slope in clean_holdout."
+  rationale: "Checks that the WKMM toxicity sort survives at the touch with queue fills (bar fills were deep quotes)."
+  mechanism: "As H-WKMM-16."
+  test: "Pooled OLS, SE clustered by weekend, one-sided; fills with undefined H dropped; H winsorised at the pooled in-sample 1st / 99th percentiles."
+  success: "Supports iff slope < 0 with Holm one-sided p < 0.05; contradicts iff slope > 0; else inconclusive."
+  prior: 0.45
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-9:
+  title: "Queue fills at the touch are more adverse than trade-through fills"
+  statement: "Over book D's fills under Q, the 15 min mid markout of fills that came from the queue (a print at our price) is below that of fills from a print through our price, in clean_holdout."
+  rationale: "WKMM's touch sensitivity suggested touch fills are worse per fill; the queue model separates the two fill kinds on the same quotes."
+  mechanism: "A queue fill happens when the level is being eaten (one-sided flow at the touch); a through fill happens at the extreme of a move that may revert."
+  test: "Fill-weighted mean mk15 of queue fills minus through fills, weekend-clustered bootstrap (2000), one-sided."
+  success: "Supports iff difference < 0 with Holm p < 0.05; contradicts iff > 0; else inconclusive."
+  prior: 0.5
+  family: WKMMQ
+  status: proposed
+H-WKMMQ-10:
+  title: "Forward: the momentum skew improves book D"
+  statement: "On forward weekends (Fridays from 2026-12-11, data WKMMF never saw), under Q, paired per symbol-weekend net(DM) - net(D) has a positive per-weekend mean, and DM's own mean net is > 0."
+  rationale: "WKMMF (descriptive, not registered): fills in the direction of the last 15 min move lost 6.4 bp, fills against it gained 1.1 bp. Post-hoc, so only data after 2026-12-04 can count."
+  mechanism: "At 15 min the weekend tape mean-reverts (VR < 1); a resting order on the side aligned with the move is filled by the continuation tail and then gives it back."
+  test: "Per-weekend means, NW t, one-sided 5% each; read after >= 8 forward weekends. Historical (03-13 .. 12-04) values are reported as exploratory only."
+  success: "Supports iff both one-sided p < 0.05 after >= 8 forward weekends; contradicts iff the paired mean < 0 after 8; else open / inconclusive."
+  prior: 0.3
+  family: WKMMQ_fwd
+  status: proposed
+H-WKMMQ-11:
+  title: "Forward: the momentum skew improves the touch quoter"
+  statement: "As H-WKMMQ-10 for TJM vs TJ."
+  rationale: "As H-WKMMQ-10, at the touch."
+  mechanism: "As H-WKMMQ-10."
+  test: "As H-WKMMQ-10."
+  success: "As H-WKMMQ-10."
+  prior: 0.3
+  family: WKMMQ_fwd
+  status: proposed
