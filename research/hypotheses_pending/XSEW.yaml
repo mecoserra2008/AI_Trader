@@ -1,0 +1,317 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block XSEW (agent XSEW, registered 2026-12-14 ~11:20 UTC, BEFORE any XSEW statistic, ranking or book was computed).
+# User idea 2026-12-14 ~10:40 UTC: "apply a hierarchical EWMA across timeframes and rank the assets in an uptrend (EWMA
+# slope > 0 and price above it) and in a downtrend (both negative); with volatility breakout used in several ways and
+# without it, look at this trend ranking cross-sectionally; go long the strongest uptrends and short the downtrends."
+# Research only: no orders, no venue calls, nothing in data/live, no live/paper runner touched (live_xs_v4 and its cache
+# data/research/xs_v4/raw are NOT read: the loop rewrites them hourly). Never SPYUSDT. The LLM layer is not tested here.
+#
+# Seen beforehand (prior evidence, not new):
+#   H-WS08-15 (weekly 30d XS momentum, Bybit perps): FM slope ~0 (t -0.06), L-S net Sharpe +0.45 in-sample, contradicts.
+#   H-WS08-16 (7d reversal) contradicts; H-WS08-19 (XS rank inside the 4h trend sleeve) contradicts (MOM slope < 0).
+#   H-XS1 (xs v3 network, L): at 4h/24h horizons plain XS momentum has NEGATIVE rank IC (mom24 -0.029 t -9.1, mom7d -0.017
+#     t -5.7 at 4h; mom7d -0.028 at 24h) and 1-bar reversal is positive (+0.032); the network's skill is mostly a low-vol
+#     ranking (R-XS-2/3), whose spread loses after costs. H-XS4 (v4, 84 perps) forward IC ~ low-vol ranking.
+#   H-TF-9 (folder XS-MOM, 4h, top-50 point-in-time turnover universe, costs + funding): Sharpe +0.29 in-sample, -1.76 in
+#     the holdout (inconclusive). H-PAN1 (residual momentum) contradicts. H-SEC2 (within-sector 7d reversal) mixed.
+#   H-XSD-1..4 (weekly beta-neutral low-vol / quality L-S): in-sample Sharpe +0.2..0.8, every holdout Sharpe negative.
+#   WS16 / VOLTF: time-series trend on L is ~break-even net at 4h (spec A zoo_ew +0.3 R/trade, fragile; 105-rule MA zoo
+#     +0.018 R at 4h); single-asset vol breakout brackets lose at every k, h (H-VOLTF-15); costs dominate 5m/15m.
+# None of them tested a multi-timeframe EWMA trend-STATE ranking, its hierarchical aggregations, or vol-breakout states as a
+# cross-sectional confirmation filter. Prior for a positive net L-S is low (0.10-0.20).
+#
+# FROZEN FRAMEWORK
+# Data (point in time, AS_OF = 2026-12-14 00:00 UTC; Lake.read_asof, known_ts <= AS_OF, close_ts <= AS_OF):
+#   Lake Bybit linear 1h last-price bars (open/high/low/close/turnover) and the lake funding table (every settlement, actual
+#   rate). 4h and 1d bars = complete UTC-aligned groups of 1h bars. Crypto perps only for the book universes; excluded:
+#   SPYUSDT (never), TradFi perps and gold tokens (XAU, XAG, CL, BZ, PAXG, XAUT, the stock/ETF perps).
+# Universes:
+#   U_PIT (primary): candidates = the lake's crypto perps (in practice the 23 trend perps: the other ~45 lake crypto perps
+#     start 2026-11-05 and never reach the history floor). Eligible at a rebalance t iff >= 90 days since the symbol's first
+#     lake bar, a bar closes at t and at the execution hour, all signal inputs finite, trailing-30-day MEDIAN daily turnover
+#     (complete days before t) >= 20 M USD (the live 'mid' floor), and the symbol ranks in the top N = 15 by trailing-30-day
+#     MEAN daily turnover among those passing. Recomputed at every rebalance. Fewer than 10 eligible -> the book is flat.
+#     Survivorship: the candidate list is today's lake list (disclosed, not corrected).
+#   U_L (secondary): the 23 trend perps (agent.trend_sleeves.UNIVERSE_L), eligible iff >= 90 days of history and live bars
+#     (no turnover floor; names below 20 M pay the illiquid slip). Same >= 10 rule.
+#   U_IX (breadth check, descriptive weight): the IX research cache data/research/ix/raw/k1d (198 of today's survivors,
+#     daily bars 2024-01..2026-12-05; survivorship and a 2026-12-05 snapshot membership). Daily bars only, so only the
+#     single-timeframe 1d score H0 and XSMOM30 can be computed there; execution at the signal close (no 1h delay possible);
+#     funding only where the cache has it (2026-04 onward). Eligible: >= 90 days, 30d median turnover >= 20 M, top N = 40.
+#   T (TradFi perps, descriptive only, never decides): lake 1h bars of XAU XAG CL BZ PAXG XAUT TSLA INTC GOOGL AAPL MSTR NVDA
+#     MU QQQ SOXL SPCX (USDT); eligibility >= 45 days of history, >= 6 names; q = 3 only.
+#   Segments by P&L day: llm_in_sample < 2026-07-01 <= clean_holdout (research.knowledge_cutoff). Signals are computed on
+#     the full history and P&L is split by date (protocol 3b).
+# Hierarchical EWMA trend state (per symbol, timeframes tau in {1h, 4h, 1d}; 15m NOT used: rebalances are 4h / 1d and
+#   VOLTF found 15m trading cost-dominated (H-VOLTF-8), so a 15m state would add noise at these rebalances):
+#   E_tau = EWMA of log close on COMPLETED tau-bars, half-life 12 tau-bars (12 h, 2 d, 12 d); defined after 36 tau-bars.
+#   sigma_1h(t) = sqrt(EWMA of squared 1h log returns, half-life 168 h) known at t; sigma_tau = sigma_1h sqrt(hours in tau).
+#   slope_tau = (E_tau[k] - E_tau[k-6]) / (sigma_tau sqrt 6) on the last completed tau-bar k (vol-standardised change in
+#     log EWMA over 6 tau-bars).
+#   d_tau = (log P_t - E_tau[k]) / sigma_tau, P_t = the latest 1h close at the signal time (vol-standardised distance).
+#   state_tau = +1 if slope_tau > 0 and d_tau > 0; -1 if slope_tau < 0 and d_tau < 0; else 0.
+#   Aggregations (score s_i):
+#     H1 top-down gate: s = state_1d; if 0 -> 0; else s x (1 + [state_4h = s] + [state_4h = s and state_1h = s]).
+#     H2e weighted composite, equal weights: (state_1h + state_4h + state_1d) / 3.
+#     H2h weighted composite, higher-TF heavy: (1 state_1h + 2 state_4h + 3 state_1d) / 6.
+#     H3e continuous: sum_tau w_tau clip(d_tau, -3, 3) 1[sign slope_tau = sign d_tau], w equal (1/3 each).
+#     H3h continuous, w = (1, 2, 3) / 6.
+#     H4 full alignment only: s = +1 if all three states = +1, -1 if all = -1, else 0.
+#     H0 (control, single timeframe): clip(d_1d, -3, 3) 1[sign slope_1d = sign d_1d].
+#   Tie-break: D = mean_tau clip(d_tau, -3, 3); rank key = s + 0.01 clip(D, -3, 3) / 3 (only breaks ties of discrete s).
+# Volatility-breakout confirmation states (on the REBALANCE timeframe's completed bars: 4h bars for 4h books, 1d bars for
+#   1d books; evaluated at the last completed bar at t; ATR = Wilder ATR(14); long needs state +1, short needs -1):
+#   B0 none.
+#   B1(N) Donchian state, N in {20, 55}: +1 after a close > max(high of the prior N bars), -1 after a close < min(low of the
+#     prior N bars), persistent until the opposite event.
+#   B2(k) Keltner state, k in {1, 2}: +1 after a close > E + k ATR (E = the EWMA of that timeframe, half-life 12 bars), -1
+#     after a close < E - k ATR; back to 0 when the close crosses E against the state.
+#   B3(m) range expansion, m in {1.5, 2.0}: event when TR_k > m ATR_{k-1} with close_k > close_{k-1} (+1) or < (-1); the
+#     state is the most recent event's sign if it happened within the last 6 bars, else 0.
+#   B4(c) realised-vol expansion (non-directional; both legs), c in {1.0, 1.5}: RV(last 24 h) / RV(last 30 d), both as
+#     mean squared 1h log return, > c (the VOLTF ratio of the HAR daily term to its monthly term).
+#   B5(v) squeeze -> release, W = 6 bars: squeeze_k per v in {TTM: Bollinger(20, 2 sd) inside Keltner(EMA20, 1.5 ATR);
+#     QW: Bollinger width in the bottom 20% of its trailing 120 bars}; release at k = squeezed at k-1 and not at k, direction
+#     sign(close_k - SMA20_k); the state is that sign for 6 bars after the release, else 0.
+# Books (S-mode = the user's rule; X-mode = pure cross-sectional ranking, a control):
+#   S-mode: long candidates = eligible with s > 0 and (breakout state +1 or B0); short candidates = s < 0 and (state -1 or
+#     B0). Long leg = the top q candidates by rank key, short leg = the bottom q. A leg holds n <= q names.
+#   X-mode: long the top q, short the bottom q of all eligible names by rank key (no sign condition; B0 only).
+#   q in {3, 5} names. Rebalance R in {4h: signals at 00, 04, .. 20 UTC; 1d: 00 UTC}; execution at the close of the next
+#     1h bar (one hour after the signal); positions held at fixed notional until the next execution.
+#   Within-leg weights W in {EW, IV (proportional to 1 / sigma_1h)}; each leg's base gross = 0.5 n / q.
+#   Neutrality: DN dollar-neutral: both legs at gross 0.5 min(n_L, n_S) / q (flat if either leg is empty); BN BTC-beta-
+#     neutral: total gross min(n_L, n_S) / q split c_L beta_L = c_S beta_S (beta = 90-day OLS of daily log returns on BTC's,
+#     >= 60 obs, known at t, shrunk 0.6 beta + 0.4; leg beta = weighted mean). Long-only book LO: the long leg at gross
+#     n_L / q; short-only SO: the short leg at gross n_S / q. EW long-only universe book: all eligible names, EW, gross 1.
+#   Costs (the account): taker 5.5 bp + tier slippage haircut {liquid (30d median turnover >= 100 M) 2, mid (>= 20 M) 6,
+#     illiquid 16} bp per unit of traded notional (|w_new - w_old (1 + r)|); funding at every lake settlement inside the
+#     holding interval, -w x rate (a long pays a positive rate). Reported: gross, net of fees, net of fees + funding (the
+#     verdict input). Sensitivity (not a verdict input): maker 2.0 + 1.3 bp peg, no slip.
+#   Daily stream: P&L (simple returns, fraction of capital 1, not compounded) by day D = execution 01:00 D -> 01:00 D+1.
+#   Constant-vol stream (per-unit-risk, for mean comparisons): z_t = x_t / s_{t-1}, s = sd of x over the prior 60 days
+#     (>= 30 obs) floored at 0.25 x its expanding median. Comparisons between books use Sharpe differences (scale-free) or z.
+# Benchmarks (same q / R / W / neutrality grid): XSMOM7 = log return t-7d..t; XSMOM30 = t-30d..t-1d (WS08's MOM); TSMOM30 =
+#   spec B's tsmom_30d signal on the 4h market frame; ZOO_EW = spec A's zoo_ew signal (agent.trend_sleeves.compute_signals;
+#   last 4h bar closed at t); LV30 = minus the sd of the last 30 daily log returns (the low-vol ranking xs_v3/v4 reduce to,
+#   R-XS-2; the networks themselves are not re-run). XSMOM / TSMOM / ZOO_EW in S-mode (sign of the score) and X-mode; LV30
+#   X-mode only; EW long-only.
+# Grid and trial count (all counted, all recorded): per universe U_PIT and U_L: S-mode EWMA 7 aggregations x 11 breakout
+#   variants x 2 q x 2 R x 2 W x 2 neutrality = 1232; X-mode EWMA B0 7 x 16 = 112; benchmarks 4 x 16 S + 5 x 16 X = 144;
+#   EW long-only 2 -> 1490 per universe, 2980 for both. T: 7 aggregations x {S, X} x 2 R (q 3, EW, DN) = 28. U_IX: 4.
+#   Sensitivities on the primary: zero delay (execution at the signal close), maker costs, half-life 24 / slope window 12
+#   (alternative EWMA set) = 3. Total N = 3015 (DSR uses it; also reported with N = the selection set size).
+# PRIMARY config (fixed ex ante): U_PIT, H2e, B0, q 5, R 1d, EW, DN, S-mode.
+# Selection sets (VOLTF trap 2: never mix rebalance speeds): S_1d and S_4h = the S-mode EWMA configs on U_PIT at one
+#   rebalance (616 each). Selection always within a set, on llm_in_sample only; clean_holdout read once.
+# Inference: daily streams, Newey-West (lag 5) t; paired Sharpe differences and mean differences by stationary bootstrap of
+#   days (mean block 20 days, 2000 draws; one-sided p in the registered direction); CPCV / purged k-fold embargo E = 5 days.
+#   Holm within each family below, per segment. Verdicts (protocol D7a): supports iff the registered statistic passes in
+#   llm_in_sample (Holm p < 0.05) AND in clean_holdout keeps its sign with one-sided p < 0.05; contradicts iff the in-sample
+#   point estimate is on the wrong side (holdout row: the holdout point estimate on the wrong side); else inconclusive.
+#   Pooled row: supports iff both segments support, contradicts iff either contradicts, else inconclusive.
+# Holm families: book {1, 2, 3}; legs {4, 5, 6}; comparisons {7, 8, 9 (10 cells), 10, 11}; validation {12..18};
+#   diagnostics {19, 20}; descriptive {21, 22}.
+# Code: src/ai_trader/research/xsew_*.py, crates/at-xsew (Rust replay of the book grid, reusing at_voltf::Arrays IO),
+#   tests/test_xsew.py; data data/research/xsew/; notebooks research/notebooks/xsew/01..06; report
+#   research/reports/xsew_2026-12-14.md.
+# ---------------------------------------------------------------------------------------------------------------------
+H-XSEW-1:
+  title: "The hierarchical-EWMA trend-state long-short book earns a positive net return (primary config)"
+  statement: "U_PIT, H2e, B0, q 5, daily rebalance, EW, dollar-neutral, S-mode: mean daily P&L net of fees and funding > 0."
+  rationale: "The user's idea as one fixed config: long the strongest multi-timeframe uptrends, short the strongest downtrends. Prior evidence (WS08-15, TF-9, XS1) says plain XS momentum is ~0 or reversing at short horizons; the multi-TF state might isolate persistent trends."
+  mechanism: "Slow diffusion of information and herding across perps: names in aligned uptrends keep attracting flow (and the short leg keeps bleeding) for days; the state filter avoids ranking names that merely spiked."
+  test: "Newey-West (lag 5) one-sided t on the daily net stream; Sharpe, gross / net-of-fees / net-of-fees-and-funding, per year; Holm over {1, 2, 3}."
+  success: "Per the block verdict rule (Holm in-sample p < 0.05 and holdout mean > 0 with one-sided p < 0.05)."
+  prior: 0.12
+  family: XSEW
+  status: proposed
+H-XSEW-2:
+  title: "The same book rebalanced every 4h earns a positive net return"
+  statement: "As H-XSEW-1 with R = 4h: mean daily net P&L > 0."
+  rationale: "Faster states are the point of the 1h / 4h EWMAs; costs (5.5 + slip bp per unit turnover) may eat it."
+  test: "As H-XSEW-1."
+  success: "As H-XSEW-1."
+  prior: 0.07
+  family: XSEW
+  status: proposed
+H-XSEW-3:
+  title: "The primary book replicates on the 23-perp trend universe"
+  statement: "As H-XSEW-1 on U_L: mean daily net P&L > 0."
+  rationale: "U_L adds the less liquid trend perps (paying the illiquid slip); a real effect should not depend on the turnover cut."
+  test: "As H-XSEW-1."
+  success: "As H-XSEW-1."
+  prior: 0.12
+  family: XSEW
+  status: proposed
+H-XSEW-4:
+  title: "Long leg: the top-q uptrends beat the equal-weight universe (long-only, net)"
+  statement: "Primary ranking (U_PIT, H2e, B0, q 5, 1d, EW): daily net P&L of the long-only book LO minus the net P&L of the EW long-only universe book > 0."
+  rationale: "The user is risk-on and has paused new crypto shorts, so the long-only top-q book is the deployable piece; its value is the excess over simply holding the universe."
+  test: "Paired daily difference, Newey-West one-sided t; also reported: LO Sharpe, BTC beta, and LO vs BTC."
+  success: "As the block rule; Holm over {4, 5, 6}."
+  prior: 0.18
+  family: XSEW
+  status: proposed
+H-XSEW-5:
+  title: "Short leg: the bottom-q downtrends underperform the equal-weight universe (net)"
+  statement: "Primary ranking: daily net P&L of the short-only book SO plus the net P&L of the EW long-only universe book (= EW minus losers) > 0."
+  rationale: "Separates whether any L-S edge sits in the losers (squeeze risk, funding) or in the winners."
+  test: "As H-XSEW-4."
+  success: "As H-XSEW-4."
+  prior: 0.15
+  family: XSEW
+  status: proposed
+H-XSEW-6:
+  title: "The long-only top-q book has positive alpha against BTC"
+  statement: "Primary ranking: intercept of the daily net LO return regressed on BTC's daily simple return (01:00 -> 01:00) > 0."
+  rationale: "A long-only trend book is mostly beta; the question for a risk-on desk is whether it adds anything over holding BTC."
+  test: "OLS with Newey-West (lag 5) SE on the intercept, one-sided; beta reported."
+  success: "As H-XSEW-4."
+  prior: 0.12
+  family: XSEW
+  status: proposed
+H-XSEW-7:
+  title: "The hierarchical EWMA ranking beats plain cross-sectional momentum"
+  statement: "Sharpe(primary) - Sharpe(XSMOM*) > 0, where XSMOM* is the X-mode XSMOM7 or XSMOM30 book at q 5, 1d, EW, DN with the higher llm_in_sample Sharpe (chosen on in-sample only)."
+  rationale: "The user's core question: does the multi-TF state ranking add anything over a past-return rank?"
+  test: "Paired stationary-bootstrap Sharpe difference (block 20 days), one-sided; Holm over {7, 8, 9 cells, 10, 11}. Also reported vs XSMOM in S-mode and vs TSMOM30."
+  success: "As the block rule."
+  prior: 0.2
+  family: XSEW
+  status: proposed
+H-XSEW-8:
+  title: "The multi-timeframe hierarchy beats the single 1d EWMA"
+  statement: "Sharpe(equal-weight mean of the six multi-TF aggregation books H1, H2e, H2h, H3e, H3h, H4 at B0, q 5, 1d, EW, DN, S-mode) - Sharpe(H0 at the same settings) > 0."
+  rationale: "Tests the 'hierarchical across timeframes' part of the idea without selecting an aggregation."
+  test: "As H-XSEW-7."
+  success: "As H-XSEW-7."
+  prior: 0.25
+  family: XSEW
+  status: proposed
+H-XSEW-9:
+  title: "Volatility-breakout confirmation improves the cross-sectional trend ranking"
+  statement: "For breakout type b in {B1, B2, B3, B4, B5} and rebalance R in {4h, 1d} (10 cells): d_t = mean over the 56 U_PIT S-mode configs of that R (7 aggregations x 2 q x 2 W x 2 neutrality) and the type's 2 parameter values of (z_t[config with b] - z_t[same config with B0]) has mean > 0 (z = the constant-vol stream)."
+  rationale: "VOLTF: breakout brackets lose as standalone trades; the open question is whether they help as confirmation of a cross-sectional trend ranking."
+  test: "Newey-West one-sided t on d_t per cell; Holm over the 10 cells (within H-XSEW-9) and the family."
+  success: "Supports iff >= 1 cell supports by the block rule (Holm); contradicts iff all 10 in-sample point means <= 0; else inconclusive."
+  prior: 0.18
+  family: XSEW
+  status: proposed
+H-XSEW-10:
+  title: "The trend-state condition adds to the pure ranking"
+  statement: "Sharpe(primary, S-mode) - Sharpe(H2e, B0, q 5, 1d, EW, DN, X-mode) > 0."
+  rationale: "Separates the user's state rule (long only uptrends, short only downtrends) from the rank itself."
+  test: "As H-XSEW-7."
+  success: "As H-XSEW-7."
+  prior: 0.3
+  family: XSEW
+  status: proposed
+H-XSEW-11:
+  title: "The hierarchical EWMA ranking beats spec A's zoo_ew used as a ranker"
+  statement: "Sharpe(primary) - Sharpe(ZOO_EW, S-mode, q 5, 1d, EW, DN) > 0."
+  rationale: "Spec A is the desk's trend signal; a new ranker must beat it as a ranker before it could feed the sleeve."
+  test: "As H-XSEW-7."
+  success: "As H-XSEW-7."
+  prior: 0.25
+  family: XSEW
+  status: proposed
+H-XSEW-12:
+  title: "CPCV: selecting the best config within the daily set has positive out-of-sample Sharpe"
+  statement: "S_1d (616 configs), llm_in_sample: CPCV (N = 10 contiguous groups, k = 2, 45 splits, 9 paths; purge + embargo 5 days), pick the best train-Sharpe config per split: median path Sharpe > 0 with >= 7 of 9 paths > 0. Holdout: the in-sample best config's holdout mean > 0, one-sided p < 0.05. S_4h reported."
+  rationale: "Robustness of the selection procedure, not of one config."
+  test: "As stated; also purged 10-fold OOS Sharpe with NW t."
+  success: "As the block rule with the stated in-sample criterion."
+  prior: 0.3
+  family: XSEW
+  status: proposed
+H-XSEW-13:
+  title: "The probability of backtest overfitting of the daily set is below 0.5"
+  statement: "CSCV PBO (16 blocks) on the llm_in_sample daily net streams of S_1d < 0.5 (S_4h reported)."
+  rationale: "Bailey et al.; VOLTF's 4h set had PBO 0.44."
+  test: "CSCV, 12,870 splits."
+  success: "Supports iff PBO < 0.5 (single in-sample statistic; the holdout row is the in-sample best's holdout rank, descriptive); contradicts iff PBO >= 0.5."
+  prior: 0.4
+  family: XSEW
+  status: proposed
+H-XSEW-14:
+  title: "The in-sample best daily config survives deflation"
+  statement: "Deflated Sharpe of the llm_in_sample-best config of S_1d >= 0.95 with N = 3015 trials and V[SR] = the cross-config variance of S_1d's in-sample daily Sharpe (also reported with N = 616)."
+  rationale: "Deflate anything chosen from > 5 variants (protocol 3b)."
+  test: "Bailey-Lopez de Prado DSR (econ_gate.deflated_sharpe); holdout Sharpe of the same config one-sided."
+  success: "Supports iff DSR >= 0.95 in-sample and the holdout mean > 0 with one-sided p < 0.05; contradicts iff DSR < 0.5; else inconclusive."
+  prior: 0.1
+  family: XSEW
+  status: proposed
+H-XSEW-15:
+  title: "Some daily EWMA config beats plain XS momentum after data-snooping correction"
+  statement: "K = 616 differences d_k,t = x_k,t - x_XSMOM30(X-mode; same q, W, neutrality; 1d),t on llm_in_sample: Hansen SPA (and White RC) p < 0.05 for H0 max_k E[d_k] <= 0; holdout: the SPA-best d has mean > 0, one-sided p < 0.05."
+  rationale: "Answers 'does anything in the grid beat XS momentum' with the multiple-testing penalty."
+  test: "Stationary bootstrap, mean block 20 days, 2000 draws (voltf_eval.spa_rc); Romano-Wolf top-10 reported."
+  success: "As the block rule."
+  prior: 0.12
+  family: XSEW
+  status: proposed
+H-XSEW-16:
+  title: "Anchored walk-forward re-selection beats holding the whole daily grid"
+  statement: "Select the best llm_in_sample Sharpe config of S_1d on 2021-07..Y-1, score year Y (2023, 2024, 2025, 2026H1), concatenated: OOS Sharpe > 0 and > the Sharpe of the equal-weight mean of all S_1d configs over the same days; then once on the holdout (selected on all in-sample)."
+  rationale: "The user's 'keep changing the rules' as a fixed procedure; VOLTF found re-selection lost to the EW grid."
+  test: "Paired stationary-bootstrap Sharpe difference (WF minus EW grid), one-sided."
+  success: "As the block rule on the paired difference."
+  prior: 0.15
+  family: XSEW
+  status: proposed
+H-XSEW-17:
+  title: "A nested 'recently robust' meta-filter adds value beyond trading fewer configs"
+  statement: "At each month start a config of S_1d is eligible iff its trailing-12-month daily net stream has Sharpe > 0 and >= 7 of 12 positive months (data before the month only). The EW-of-eligible stream beats the EW of all S_1d configs (Sharpe difference > 0) and a random filter of the same monthly size (p < 0.05 over 1000 draws)."
+  rationale: "The user's standing ask: robustness over time used as a filter, evaluated nested with no peeking."
+  test: "Paired bootstrap Sharpe difference vs EW-all; random-filter p. Months 2022-07..2026-06 in-sample, 2026-07..2026-12 holdout."
+  success: "As the block rule; both comparisons must pass."
+  prior: 0.12
+  family: XSEW
+  status: proposed
+H-XSEW-18:
+  title: "Selected parameters are stable across years"
+  statement: "Within S_1d (llm_in_sample years 2022..2025): the yearly best config's aggregation equals the modal one in >= 3 of 4 years, and the mean consecutive-year Spearman correlation of config Sharpe ranks > 0.3."
+  rationale: "Parameter stability across folds and years (the user's robustness ask); selection within one rebalance speed avoids VOLTF's cost-ranking artefact."
+  test: "Yearly Sharpe ranks; Spearman with a permutation p (1000 shuffles of config labels)."
+  success: "Supports iff both conditions hold with permutation p < 0.05 for the Spearman; contradicts iff the mean Spearman <= 0; else inconclusive (single in-sample statistic)."
+  prior: 0.25
+  family: XSEW
+  status: proposed
+H-XSEW-19:
+  title: "The primary book earns more in BTC trend regimes than in range regimes"
+  statement: "Mean daily net P&L of the primary book on days whose BTC v0 cell (4h market frame, at the 00:00 signal) is in {R1, R2, R3, R7, R8, R9} minus on days in {R4, R5, R6} > 0."
+  rationale: "Cross-sectional trend should need dispersion and persistence; always state the regime."
+  test: "Difference of means with Newey-West SE on the day series (regression on a trend-day dummy), one-sided; per-cell means reported, shrunk w = days / (days + 30)."
+  success: "As the block rule; Holm over {19, 20}."
+  prior: 0.35
+  family: XSEW
+  status: proposed
+H-XSEW-20:
+  title: "Funding is a net cost to the primary long-short book"
+  statement: "Mean daily funding P&L of the primary book < 0 (longs in uptrends pay more funding than shorts in downtrends receive)."
+  rationale: "Perp funding is positive and higher for crowded uptrends; it matters for long-short books."
+  test: "Newey-West one-sided t on the daily funding stream; share of gross reported."
+  success: "As the block rule (registered direction: < 0)."
+  prior: 0.6
+  family: XSEW
+  status: proposed
+H-XSEW-21:
+  title: "TradFi perps: the hierarchical EWMA book is positive (descriptive, holdout-dominated)"
+  statement: "T, H2e, B0, q 3, 1d, EW, DN, S-mode: mean daily net P&L > 0."
+  rationale: "The user trades TradFi perps; history starts 2025-2026, mostly after the cutoff."
+  test: "As H-XSEW-1; all 28 T books reported."
+  success: "Inconclusive by construction when the in-sample segment has < 120 book days; otherwise the block rule."
+  prior: 0.15
+  family: XSEW
+  status: proposed
+H-XSEW-22:
+  title: "Breadth check: the single-timeframe 1d EWMA state book on the 198-name IX cache is positive"
+  statement: "U_IX, H0, q 5, 1d (execution at the signal close), EW, DN, S-mode: mean daily net P&L > 0 (fees; funding where cached). q 10 and XSMOM30 X-mode (q 5, 10) reported."
+  rationale: "U_PIT holds ~15 names; a wider cross-section (junk tail included) tests breadth. Survivors only and daily bars only: weak evidence."
+  test: "As H-XSEW-1."
+  success: "As the block rule; capped at inconclusive (survivorship, membership snapshot)."
+  prior: 0.12
+  family: XSEW
+  status: proposed
