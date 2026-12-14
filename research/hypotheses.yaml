@@ -13263,3 +13263,30 @@ hypotheses:
     prior: 0.1
     family: WKMMR_F0
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block VOLTF forward (agent VOLTF, 2026-12-14 ~00:30 UTC). Forward-only registrations from findings of block VOLTF that
+  # were NOT the registered direction or are too small to act on; scored only on data with decision time >= 2026-12-15
+  # 00:00 UTC (no overlap with anything VOLTF has seen). Inputs frozen exactly as VOLTF (voltf_vol M2 / P1 / P2 with the
+  # models refit by the same monthly / quarterly expanding rules; no re-specification). Holm over the 2 ids.
+  # Score with: refresh voltf_data build + voltf_vol features/p2, then voltf_eval.dvol_eval / stage1 restricted to origins
+  # >= 2026-12-15; at least the sample sizes stated below.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-VOLTF-F1:
+    title: "Forward: a high P(realised vol rises over the next 24 h) predicts a FALL in implied vol (log DVOL) over the same 24 h"
+    statement: "BTC and ETH daily 00:00 UTC origins from 2026-12-15: slope of dlog DVOL(t, t+24h) on P2_t, controlling for log(DVOL^2/RV_1d), < 0."
+    rationale: "VOLTF H-VOLTF-16 found the opposite of its registered sign in both segments (BTC t -2.8 / -2.1, ETH t -4.0 / -2.7). P2 is high after a quiet day relative to the HAR level; implied vol appears to keep drifting down after quiet days even when realised vol is expected to rebound."
+    test: "OLS with Newey-West SE (lag 5) per asset; Stouffer z over the two assets, one-sided for < 0."
+    success: "Supports iff the Stouffer z < -1.645 after >= 90 forward days; contradicts iff z > 0; else inconclusive."
+    prior: 0.5
+    family: VOLTF-F
+    status: proposed
+  H-VOLTF-F2:
+    title: "Forward: the calibrated logistic P(vol keeps rising over 30 m) beats the HAR-implied probability"
+    statement: "Pooled L 30 m origins from 2026-12-15: mean log loss(P2) < log loss(P1)."
+    rationale: "VOLTF H-VOLTF-5 at 30 m: -0.0045 (t -8.6) in-sample, -0.0030 (t -2.9) holdout; small (~0.5-0.8%) but consistent."
+    test: "Diebold-Mariano on date-averaged log-loss differentials (NW lag 7), one-sided."
+    success: "Supports iff one-sided p < 0.05 after >= 60 forward days; contradicts iff the mean differential > 0; else inconclusive."
+    prior: 0.6
+    family: VOLTF-F
+    status: proposed
