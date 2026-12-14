@@ -55,6 +55,7 @@ fn grid(m: &Value) -> Result<()> {
     let modes: Vec<usize> = m["modes"].as_array().context("modes")?.iter().filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
     let n_groups = m["n_groups"].as_u64().context("n_groups")? as usize;
     let mut acc = Acc::new(n_groups, defs.len(), modes.len(), m["n_days"].as_u64().context("n_days")? as usize, num(m, "day0_ms")? as i64, num(m, "cut_ms")? as i64);
+    acc.by_exit = m["attr"].as_str() == Some("exit");
     let th_med = num(m, "theta_med")?;
     let stop_k = num(m, "stop_k")?;
     let gap_aware = m["gap_aware"].as_bool().unwrap_or(true);
@@ -92,7 +93,7 @@ fn grid(m: &Value) -> Result<()> {
     let hdr = json!({"kind": "grid", "n_groups": n_groups, "n_cfg": defs.len(), "n_modes": modes.len(), "n_days": acc.n_days,
         "n_stats": STATS.len(), "stats": STATS, "modes": modes.iter().map(|&i| MODES[i]).collect::<Vec<_>>(), "day0_ms": acc.day0_ms,
         "cut_ms": acc.cut_ms, "rules": defs.iter().map(|d| json!({"name": d.name, "family": d.family, "form": d.form, "n1": d.n1, "n2": d.n2, "theta": d.theta})).collect::<Vec<_>>(),
-        "hold_bins": at_voltf::HOLD_BINS, "symbols": per_sym, "theta_med": th_med, "stop_k": stop_k, "gap_aware": gap_aware, "secs": t0.elapsed().as_secs_f64()});
+        "hold_bins": at_voltf::HOLD_BINS, "symbols": per_sym, "theta_med": th_med, "stop_k": stop_k, "gap_aware": gap_aware, "attr": if acc.by_exit { "exit" } else { "entry" }, "secs": t0.elapsed().as_secs_f64()});
     write_out(m["out"].as_str().context("out")?, &acc, hdr)
 }
 

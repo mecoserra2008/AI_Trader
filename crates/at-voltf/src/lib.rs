@@ -509,17 +509,21 @@ pub struct Acc {
     pub cut_ms: i64,
     pub stats: Vec<f64>,
     pub hold: Vec<f64>, // (cfg, mode, seg, bin)
+    /// Book each closed trade on its exit day (the UTC day of `exit_ms - 1`) instead of its entry day. Off by default
+    /// (the registered VOLTF statistics are by entry day); on for causal daily P&L streams (agent CMP).
+    pub by_exit: bool,
 }
 
 impl Acc {
     pub fn new(n_groups: usize, n_cfg: usize, n_modes: usize, n_days: usize, day0_ms: i64, cut_ms: i64) -> Self {
-        Acc { n_groups, n_cfg, n_modes, n_days, day0_ms, cut_ms, stats: vec![0.0; n_groups * n_cfg * n_modes * n_days * STATS.len()], hold: vec![0.0; n_cfg * n_modes * 2 * HOLD_BINS] }
+        Acc { n_groups, n_cfg, n_modes, n_days, day0_ms, cut_ms, stats: vec![0.0; n_groups * n_cfg * n_modes * n_days * STATS.len()], hold: vec![0.0; n_cfg * n_modes * 2 * HOLD_BINS], by_exit: false }
     }
     pub fn add(&mut self, g: usize, cfg: usize, mode: usize, tr: &Trade, th_med: f64) {
         if tr.why == 3 || !tr.r.is_finite() {
             return;
         }
-        let d = (tr.entry_ms - self.day0_ms).div_euclid(DAY_MS);
+        let t_book = if self.by_exit { tr.exit_ms - 1 } else { tr.entry_ms };
+        let d = (t_book - self.day0_ms).div_euclid(DAY_MS);
         if d < 0 || d as usize >= self.n_days {
             return;
         }
