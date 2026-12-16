@@ -162,7 +162,15 @@ def rec_rows(syms: list[str], t0: int, t1: int) -> pd.DataFrame:
     files = sorted(REC.glob("*/rows_*.parquet"))
     if not files:
         return pd.DataFrame()
-    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    frames = []
+    for f in files:
+        try:
+            frames.append(pd.read_parquet(f))
+        except Exception as e:  # a file cut by a killed writer, or one still being flushed: skip it
+            print(f"rec_rows: skipping unreadable {f.name}: {type(e).__name__}", flush=True)
+    if not frames:
+        return pd.DataFrame()
+    df = pd.concat(frames, ignore_index=True)
     df = df[df.symbol.isin(syms) & (df.t >= t0) & (df.t < t1)]
     return df.sort_values(["symbol", "t"]).drop_duplicates(["symbol", "t"], keep="last")
 
