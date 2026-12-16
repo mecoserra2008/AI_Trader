@@ -13633,3 +13633,199 @@ hypotheses:
     prior: 0.15
     family: XSEW
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKMMT (agent WKMMT, appended 2026-12-15 ~20:45 UTC). User request (2026-12-15 ~19:45 UTC, translated): "Instead
+  # of backtesting with 1-minute bars, use tick-by-tick data, only for the symbols that showed positive expected value. Run
+  # the simulation with realistic fills and validate what we saw. Maybe we even get more PnL because we're underestimating
+  # the number of fills. Let's test."
+  #
+  # Registered BEFORE any tick / queue replay of R* on the new symbol-weekends, before any bar re-run on single-symbol
+  # books, and before any selection of symbols. Seen beforehand: the WKMM, WKMMF, WKMMQ, WKMMX and WKMMR reports (R* F0 on
+  # U97 bars: +37.9 USD over 37 weekends, in-sample ~0, holdout +0.015 per symbol-weekend, 80% of it from 12-04, 10-23 and
+  # 08-21; by class us_stock +25.3, etf +12.6, asia_equity +1.1, fx ~0, metals / tokens / oil < 0; WKMMR's queue run on
+  # 16 symbols +0.006). Computed before registration and not a result: the archive coverage (data/research/wkmmt/
+  # coverage.parquet): of the 2,264 WKMMR R* F0 symbol-weekends, 2,248 have both the Bybit public tick archive (Sat + Sun)
+  # and the quote-saver ob200 L2 (Sat + Sun): 288 / 288 llm_in_sample (50 symbols) and 1,960 / 1,976 clean_holdout (97
+  # symbols; 16 us_stock holdout symbol-weekends lack both); 27.5 GB of zipped L2. Forward Fri 2026-12-11: 97 / 97.
+  #
+  # EXPLORATORY labels: R* (D 32 sigma, L 1, m 1, F0, E1) and its holdout were seen on these 37 weekends, so every "earns"
+  # id (H-WKMMT-5..8) is EXPLORATORY; S1 (the class split) was read off WKMMR's holdout and is EXPLORATORY twice. The
+  # engine comparisons (H-WKMMT-1..3, 9..12) measure fill mechanics; the weekends were seen, the engine differences were not.
+  #
+  # Frozen inputs (WKMMR's, unchanged): per symbol-weekend P_ref, sigma = sigma_W (median sd of 1 m W_q returns over the
+  # previous <= 4 weekends), lot (one minimum lot), fees (maker 0, gold tokens 2 bp; taker 2.75 bp, gold tokens 5.5 bp),
+  # quote tick (lot_info tick; the historical ob200 level spacing when wider, the WKMMQ rule), W_q = Fri 20:00 ET .. Sun
+  # 17:00 ET = T_e, rule R* = D 32 sigma, L 1, m 1 (one lot sold at S_1 = P_ref e^{+32 sigma}, one bought at B_1 =
+  # P_ref e^{-32 sigma}, clamp ask >= C + 1 quote tick, bid <= C - 1 quote tick), cap 3 lots per symbol, no filter (F0).
+  # One symbol per run in every engine (no book-wide 200 USD gross cap; its effect on the U97 bar book is reported
+  # separately, descriptive). Weekends: the 37 WKMMR Fridays 03-27 .. 12-04 (llm_in_sample < 2026-07-01: 14; clean_holdout:
+  # 23). Universe of every test = symbol-weekends with tick + L2 + a WKMMR book (2,248).
+  #
+  # Engines (identical inputs, P&L in USD per symbol-weekend):
+  #   B   = WKMMR's bar engine (wkmmr_sim.simulate, R*, F0) on single-symbol books: 1 m last-price bars, orders for minute
+  #         t+1 from the close of t, fill iff the bar trades one quote tick through the order, at the order price; E1 exit
+  #         at the T_e close -/+ (half the lot_info snapshot spread + taker).
+  #   T / Q = crates/at-wkmmt (atx-wkmmt) on at-wkmmq's Market / Queue (unchanged): the real book rebuilt from ob200 and the
+  #         public tape with the true taker side. Variants = fill model x latency x decision clock:
+  #     TT (T-through): a print at least one quote tick through our price fills us;
+  #     TO (T-touch): a print AT our price with the taker on the other side, or any print through it, fills us;
+  #     Q (queue): join behind the displayed size at our price; prints at our price on our side eat the queue ahead first,
+  #        then us; prints through / a real order crossing our level fill us; unexplained level decreases are cancels
+  #        taken pro rata from ahead and behind (WKMMQ's calibrated model; RPI / off-grid prints never fill Q);
+  #     latency 250 ms or 1 s (an order is live after the latency and a post-only check against the real book; a cancel is
+  #        effective after the latency; an unchanged target price keeps its queue place);
+  #     clock 1 m (WKMMR's: decisions on minute boundaries from the last 1 m close) or 1 s (re-quote every second from the
+  #        last print).
+  #     Exit at T_e: cancel all and walk the real L2 book (bids for a long, asks for a short) for the inventory, plus the
+  #        taker fee. Markouts: the mid 1 / 5 / 15 / 60 min after each fill (bp, signed so positive = favourable to us).
+  #   PRIMARY variants: Q = Q_250_1m, TO = TO_250_1m, TT = TT_250_1m. Sensitivities (descriptive unless an id names them):
+  #   the 1 s latency and the 1 s clock.
+  #
+  # Universes:
+  #   S0 = all 2,248 symbol-weekends (baseline).
+  #   S1 = classes us_stock + etf + asia_equity (EXPLORATORY: the split is post hoc from WKMMR).
+  #   S2(E) = symbols whose total net over their llm_in_sample weekends under engine E is > 0 (strictly; a symbol with no
+  #         in-sample weekend or no in-sample fill is not selected), evaluated on clean_holdout weekends only. Primary:
+  #         S2(Q). Descriptive: S2(B) evaluated under B and under Q; "S2-naive" = symbols with total net > 0 over ALL 37
+  #         weekends under E, evaluated on the same weekends (the user's literal proposal; shows the inflation).
+  #   Selection-bias estimate = S2's in-sample per-weekend mean minus its holdout per-weekend mean (H-WKMMT-8).
+  #
+  # Statistics: per weekend, the mean over the universe's symbol-weekends (paired ids: the mean of the per-symbol-weekend
+  # engine difference), NW (lag 2) t over weekends (= clustering by weekend), one-sided in the registered direction.
+  # Per segment: supports iff right sign and Holm one-sided p < 0.05 (Holm over H-WKMMT-1..3 and 5..12 within the
+  # segment); contradicts iff wrong sign with >= 8 weekends; else inconclusive. Overall: in-sample right sign with raw p <
+  # 0.05 AND holdout Holm-supported; H-WKMMT-7 and -8 are holdout-only (in-sample is the selection), overall = holdout.
+  # H-WKMMT-4 is an engine-consistency check outside Holm. H-WKMMT-F is its own family (forward). Every result is recorded
+  # in research/hypotheses_results.jsonl, failures included.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-WKMMT-1:
+    title: "Tick + queue fills exceed bar fills for R* (the user's 'we underestimate fills')"
+    statement: "On S0, fills per symbol-weekend under Q (Q_250_1m) minus under B > 0."
+    rationale: "User conjecture 2026-12-15. Bars require a print one tick THROUGH the order; a resting order also fills from prints AT its price once its queue is gone, and from real orders crossing its level. WKMMQ: Q fills / bar fills 1.3 for the deep book D; WKMMR's 16-symbol run: R* Q 1.51 vs TT 1.17 fills per symbol-weekend."
+    mechanism: "At-price prints and crossing orders add fills; latency and the queue ahead remove some."
+    test: "Paired per symbol-weekend fills_Q - fills_B; per-weekend mean over S0; NW (lag 2) t; one-sided > 0."
+    success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0 (>= 8 weekends); else inconclusive."
+    prior: 0.6
+    family: WKMMT
+    status: proposed
+  H-WKMMT-2:
+    title: "Tick + queue replay earns more than the bars for R* (the user's 'maybe more PnL')"
+    statement: "On S0, net per symbol-weekend under Q minus under B > 0."
+    rationale: "If the extra fills are at R*'s deep levels (32 sigma from P_ref), they add the fade's edge; if they are near-touch clamped fills or fills the bars would have got later at a better price, they cost."
+    mechanism: "More fills at the same deep prices add edge; adverse at-price fills (WKMMQ: touch fills lose ~1 bp at 15 min) and the walked exit subtract."
+    test: "Paired per symbol-weekend net_Q - net_B; per-weekend mean over S0; NW (lag 2) t; one-sided > 0."
+    success: "As H-WKMMT-1."
+    prior: 0.25
+    family: WKMMT
+    status: proposed
+  H-WKMMT-3:
+    title: "T-touch (fill at the price, no queue) earns more than the bars"
+    statement: "On S0, net per symbol-weekend under TO (TO_250_1m) minus under B > 0."
+    rationale: "The optimistic tick bound: any opposite-side print at our price fills us. If even this does not beat the bars, the bars did not understate R*."
+    mechanism: "As H-WKMMT-2 without the queue."
+    test: "Paired net_TO - net_B per symbol-weekend; per-weekend mean over S0; NW (lag 2) t; one-sided > 0."
+    success: "As H-WKMMT-1."
+    prior: 0.3
+    family: WKMMT
+    status: proposed
+  H-WKMMT-4:
+    title: "Engine consistency: T-through at tick level reproduces the bar fills (check, outside Holm)"
+    statement: "On S0, total TT_250_1m fills / total B fills lies in [0.85, 1.15] and the per-symbol-weekend correlation of fills is >= 0.8."
+    rationale: "TT is the bar rule applied to prints; the only differences should be the 250 ms latency, the historical quote tick and the tick-derived vs kline closes. WKMMQ found TT/bar 0.97-0.999 for its books."
+    mechanism: "If this fails, differences between B and Q are not interpretable as queue effects."
+    test: "Ratio and Pearson correlation over S0 symbol-weekends, both segments pooled and per segment."
+    success: "Supports iff both criteria hold in both segments; contradicts iff either fails in the holdout; else inconclusive. Outside Holm."
+    prior: 0.8
+    family: WKMMT
+    status: proposed
+  H-WKMMT-5:
+    title: "EXPLORATORY: R* earns under the queue engine on S0"
+    statement: "On S0, net per symbol-weekend under Q > 0."
+    rationale: "WKMMR R* F0 on bars +0.015 holdout / +0.002 in-sample; WKMMR's 16-symbol queue run +0.006 holdout (t 0.5)."
+    mechanism: "The slow fade toward the Friday close, harvested at 32 sigma, net of queue position, latency and a walked exit."
+    test: "Per-weekend mean over S0; NW (lag 2) t; one-sided > 0."
+    success: "As H-WKMMT-1. EXPLORATORY."
+    prior: 0.15
+    family: WKMMT
+    status: proposed
+  H-WKMMT-6:
+    title: "EXPLORATORY (post-hoc universe): R* earns under the queue engine on S1 (us_stock + etf + asia_equity)"
+    statement: "On S1, net per symbol-weekend under Q > 0."
+    rationale: "The classes that carried WKMMR's bar result; the split was read off the holdout, so this id can only describe."
+    mechanism: "As H-WKMMT-5."
+    test: "Per-weekend mean over S1; NW (lag 2) t; one-sided > 0."
+    success: "As H-WKMMT-1. EXPLORATORY (post-hoc universe)."
+    prior: 0.2
+    family: WKMMT
+    status: proposed
+  H-WKMMT-7:
+    title: "EXPLORATORY: honest 'only the positive-EV symbols': S2(Q) chosen in-sample earns in the holdout"
+    statement: "S2(Q) = symbols with total Q net > 0 over their llm_in_sample weekends; on clean_holdout, Q net per symbol-weekend of S2(Q) > 0."
+    rationale: "The user's selection done without looking at the holdout. Only symbols listed before July can be chosen (50 have in-sample weekends)."
+    mechanism: "If symbol-level EV is persistent, in-sample winners keep earning; if it is noise, the holdout mean of the selected set equals that of the rest."
+    test: "Per-weekend mean over S2(Q) holdout symbol-weekends; NW (lag 2) t; one-sided > 0. Holdout only."
+    success: "Supports iff > 0 with Holm one-sided p < 0.05 (holdout family); contradicts iff < 0; else inconclusive. EXPLORATORY."
+    prior: 0.15
+    family: WKMMT
+    status: proposed
+  H-WKMMT-8:
+    title: "Selection bias: picking symbols on their in-sample P&L inflates the estimate"
+    statement: "For S2(Q), the in-sample per-weekend mean net minus the holdout per-weekend mean net > 0."
+    rationale: "Symbols chosen because they made money on the same weekends look better on those weekends than out of sample; the gap is the selection-bias estimate the user asked for."
+    mechanism: "Winner's curse on per-symbol P&L dominated by a few fills."
+    test: "Difference of the two per-weekend mean series (14 in-sample, 23 holdout weekends); SE = sqrt(se_in^2 + se_out^2) with NW (lag 2) SEs; one-sided > 0. Recorded under clean_holdout. Descriptive companions: the same gap for S2(B), and S2-naive's full-sample mean vs S2(Q)'s holdout mean."
+    success: "Supports iff > 0 with Holm one-sided p < 0.05; contradicts iff < 0; else inconclusive."
+    prior: 0.6
+    family: WKMMT
+    status: proposed
+  H-WKMMT-9:
+    title: "Latency costs: a 250 ms quoter earns more than a 1 s quoter (queue engine)"
+    statement: "On S0, net per symbol-weekend Q_250_1m minus Q_1s_1m > 0."
+    rationale: "A slower order joins later (more queue ahead) and is live later after each decision."
+    mechanism: "For deep levels latency should hardly matter; for clamped near-touch orders it decides who is filled first."
+    test: "Paired per symbol-weekend; per-weekend mean over S0; NW (lag 2) t; one-sided > 0."
+    success: "As H-WKMMT-1."
+    prior: 0.35
+    family: WKMMT
+    status: proposed
+  H-WKMMT-10:
+    title: "Re-quoting every second earns more than WKMMR's 1-minute clock (queue engine)"
+    statement: "On S0, net per symbol-weekend Q_250_1s minus Q_250_1m > 0."
+    rationale: "Tick level also means the quoter can re-quote within the minute (after a fill, or as the clamp moves). The user's idea that bars miss intraminute opportunities."
+    mechanism: "Faster clamp tracking adds near-touch fills: good if the touch is fading, bad if it is momentum (WKMMQ: touch fills lose ~1 bp)."
+    test: "Paired per symbol-weekend; per-weekend mean over S0; NW (lag 2) t; one-sided > 0."
+    success: "As H-WKMMT-1."
+    prior: 0.25
+    family: WKMMT
+    status: proposed
+  H-WKMMT-11:
+    title: "Bars overstate fill quality: queue fills have worse 15-minute markouts than bar fills"
+    statement: "On S0, the per-weekend mean 15-min markout per fill (bp, positive = favourable) under B minus under Q > 0."
+    rationale: "A bar fill needs a print through the order, i.e. the price already went past it (WKMMQ: the bar rule fills ~7 s late); queue fills include at-price fills that a bar never counts. WKMMQ H-9 found queue fills less adverse than through fills for D, so the sign is open."
+    mechanism: "Adverse selection at the moment of the fill vs the 5-60 min mean reversion R* harvests."
+    test: "Weeks with fills in both engines: mean mk15 per fill (B, from the 1 m closes as WKMMR; Q, from the L2 mid) per weekend, difference, NW (lag 2) t, one-sided > 0."
+    success: "As H-WKMMT-1."
+    prior: 0.4
+    family: WKMMT
+    status: proposed
+  H-WKMMT-12:
+    title: "The bar exit cost understates the real T_e crossing cost"
+    statement: "On S0, the real cost of crossing one lot at T_e (half the real T_e spread from the L2 book + taker, bp; walk = touch for one lot unless the touch is thinner) minus the bar engine's assumed cost (half the lot_info snapshot spread + taker, bp) > 0."
+    rationale: "WKMMR prices the exit from a weekday snapshot spread; the Sunday 17:00 ET book may be wider."
+    mechanism: "Thin weekend books before the reopen."
+    test: "Per symbol-weekend (independent of the inventory), per-weekend mean over S0; NW (lag 2) t; one-sided > 0."
+    success: "As H-WKMMT-1."
+    prior: 0.5
+    family: WKMMT
+    status: proposed
+  H-WKMMT-F:
+    title: "FORWARD: R* on the S2 symbols under the queue engine earns (8 weekends from Fri 2026-12-18)"
+    statement: "S2F = symbols with total Q (Q_250_1m) net > 0 over all 37 historical weekends (rule fixed now; the list is frozen in data/research/wkmmt/selection.json before Fri 2026-12-18 20:00 ET). For the first 8 complete weekends with Friday >= 2026-12-18 (holiday weekends count), R* F0 under Q on the public quote-saver ob200 + tick archive: per-weekend mean net per S2F symbol-weekend > 0."
+    rationale: "The forward version of the user's selection: everything historical may be used to choose, because the evaluation weekends are unseen. Companion to H-WKMMR-F (not a replacement; H-WKMMR-F and its F0 statistics stay the registered forward test)."
+    mechanism: "As H-WKMMT-7."
+    test: "Per-weekend mean over S2F symbol-weekends with data; NW (lag 2) t over the 8 weekends; one-sided 5%."
+    success: "Supports iff > 0 with one-sided p < 0.05 after 8 weekends; contradicts iff < 0; else inconclusive. Own family WKMMT_F."
+    prior: 0.12
+    family: WKMMT_F
+    status: proposed
