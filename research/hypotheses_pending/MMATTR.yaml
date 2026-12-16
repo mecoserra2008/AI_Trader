@@ -1,0 +1,25 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MMATTR (agent MMATTR, appended 2026-12-16 ~21:30 UTC). User request (2026-12-16 ~20:30 UTC, translated): "The
+# market-making backtest has to run once, per asset ... which factors are linked to the market-making PnL; how the PnL is
+# distributed across assets, and which assets; why it is so concentrated in a few days."
+#
+# FORWARD-ONLY. Registered AFTER the one-off attribution (research/reports/mmattr_2026-12-16.md) was computed on all 37
+# historical weekends and on the forward weekend 2026-12-11. The rule below was read off clean_holdout (fills in the first
+# ~12 h of W_q earned +0.5..0.9 level units to T_e, later fills lost), so no historical number can test it. The
+# in-sample-optimal cutoff (3 h) added nothing in the holdout; 12 h is a holdout choice. Seen and not counted: the 12-11
+# weekend (S2F, cutoff 12 h minus F0 = -0.0047 USD per symbol-weekend). Prior is low on purpose.
+#
+# Frozen inputs: WKMMT's forward queue-engine runs of R* F0 (Q_250_1m: 250 ms latency, 1 m decision clock), produced by
+# `wkmmt_forward run --fri <FRI> --s2f` for H-WKMMT-F, on the frozen S2F list (data/research/wkmmt/selection.json, 74
+# symbols). No new engine run and no runner: the score is computed from those runs' fills and 1 m L1 summary by
+# `uv run python -m ai_trader.research.mmattr_eval fwd --fri <FRI>`; verdict by `... mmattr_eval fwd-eval`.
+H-MMATTR-F1:
+  title: "FORWARD: stop adding R* inventory 12 h into the weekend (Sat 08:00 ET) beats R* F0, paired, on the S2F books"
+  statement: "For each S2F symbol-weekend with a WKMMT forward Q_250_1m run, net_c12 = the P&L of R* F0's own fills with fill time < W_q start + 12 h (Fri 20:00 ET + 12 h), held to T_e and marked at the T_e L2 mid, minus |inventory| x (T_e half spread + taker), divided by the WKMMT price scale k; net_F0 = the run's Q_250_1m net / k. For the first 8 complete weekends with Friday >= 2026-12-18 (holiday weekends count), the per-weekend mean of (net_c12 - net_F0) over S2F symbol-weekends is > 0."
+  rationale: "MMATTR: R* P&L = edge from the anchor (always positive) + inventory drift to T_e. Deviations that open early in the weekend (Friday-evening post-close dislocations, overnight) reverted by Sunday 17:00 ET; deviations that open Saturday afternoon / Sunday tended to persist. Holdout fills: (0,3] h +0.54 L, (3,6] +0.89, (6,12] +0.78, (12,24] -0.13, (24,36] -0.18, (36,45] +0.10; early-minus-late per weekend +0.54 L (t 2.8, 23 weekends); in-sample +0.11 (t 0.3, 9 weekends). Counterfactual cutoff 12 h: holdout +0.0078 USD per symbol-weekend vs F0 (t 1.0), in-sample +0.0121 (t 1.2)."
+  mechanism: "Weekend perp prices without an underlying: the earliest dislocations are liquidity/overshoot after the cash close and fade; later moves more often carry weekend news that the reopen confirms (one-way runs are the source of every losing weekend)."
+  test: "Per-weekend mean paired difference over S2F symbol-weekends with a run; NW (lag 2) t over the 8 weekends; one-sided 5%."
+  success: "Supports iff mean > 0 with one-sided p < 0.05 after 8 weekends; contradicts iff mean < 0; else inconclusive. Own family MMATTR_F (independent of H-WKMMR-F and H-WKMMT-F, which stay the registered tests of R* itself)."
+  prior: 0.15
+  family: MMATTR_F
+  status: proposed
