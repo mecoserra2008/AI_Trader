@@ -162,16 +162,27 @@ def rec_rows(syms: list[str], t0: int, t1: int) -> pd.DataFrame:
     files = sorted(REC.glob("*/rows_*.parquet"))
     if not files:
         return pd.DataFrame()
-    frames = []
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    tables = []
     for f in files:
         try:
-            frames.append(pd.read_parquet(f))
+            tb = pq.read_table(f)
         except Exception as e:  # a file cut by a killed writer, or one still being flushed: skip it
             print(f"rec_rows: skipping unreadable {f.name}: {type(e).__name__}", flush=True)
-    if not frames:
+            continue
+        # filter per file in Arrow (no pandas copy of rows we drop)
+        m = pc.and_(pc.is_in(tb["symbol"], value_set=pa.array(syms)),
+                    pc.and_(pc.greater_equal(tb["t"], t0), pc.less(tb["t"], t1)))
+        tables.append(tb.filter(m))
+    if not tables:
         return pd.DataFrame()
-    df = pd.concat(frames, ignore_index=True)
-    df = df[df.symbol.isin(syms) & (df.t >= t0) & (df.t < t1)]
+    tb = pa.concat_tables(tables, promote_options="default")
+    del tables
+    df = tb.to_pandas(self_destruct=True, split_blocks=True)   # frees Arrow buffers column by column
+    del tb
     return df.sort_values(["symbol", "t"]).drop_duplicates(["symbol", "t"], keep="last")
 
 
