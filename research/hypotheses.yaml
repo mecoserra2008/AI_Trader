@@ -13855,3 +13855,218 @@ hypotheses:
     prior: 0.15
     family: MMATTR_F
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RGM (agent RGM, appended 2026-12-17 ~10:50 UTC). User view (2026-12-17 ~10:45 UTC, a discretionary call, not a
+  # tested signal): "we are seeing a regime change: commodities and risk assets moving in the same direction (up over the
+  # next months), and oil will fall." Question: which deterministic strategies have historically done well when risk assets
+  # (equities / crypto) and non-energy commodities (gold, silver, copper) rise together while oil falls, and how do we
+  # detect that regime point in time?
+  #
+  # Registered BEFORE any regime label, strategy P&L, persistence statistic or forward return was computed. Seen
+  # beforehand: only data coverage (data/research/rgm/fetch_info.json: ETF tier QQQ 1999+, IWM 2000+, GLD 2004-11+, SLV
+  # 2006-04+, CPER 2011-11+, USO 2006-04+, BNO 2010-06+; futures tier NQ/ES/GC/SI/HG/CL 2000+, BZ 2007+; BTC-USD 2014-09+;
+  # FRED NASDAQCOM 1971+, DCOILWTICO 1986+) and the user's 12-17 market description. LLM contamination: Claude knows the
+  # broad history of these markets up to its cutoff (e.g. 2009-11 reflation, 2020-21 recovery, the 2025-26 metals rally),
+  # which is why llm_in_sample is weak evidence; clean_holdout = 2026-07-01 .. 2026-12-16 (~118 trading days) is read once.
+  # IBKR read-only adapter: ports 7496/7497 closed on 12-17, so it is not used. Carry (futures term structure) is NOT
+  # testable with the cached data (front-month splices only) and is recorded as not tested, not as a null.
+  #
+  # Common definitions (all point in time, computed on the full history, then P&L split by segment):
+  #   r_{i,t} = ln(P_{i,t}/P_{i,t-1}) on the asset's own trade dates; panel on US trade dates (ETF tier); no forward fill of
+  #     returns (a missing day = no return). sigma_{i,t}: EWMA variance of r with centre of mass 60 days (pandas com=60),
+  #     using returns up to and including t; asset is live after 252 observations.
+  #   z^h_{i,t} = (sum_{k<h} r_{i,t-k}) / (sigma_{i,t} sqrt(h)); bloc score Z^h_{B,t} = mean of live assets' z^h.
+  #   Blocs, ETF tier (primary): EQ = {QQQ, IWM}, MET = {GLD, SLV, CPER}, OIL = {USO, BNO}. Futures tier (frequency /
+  #     persistence only): EQ = {NQ=F, ES=F}, MET = {GC=F, SI=F, HG=F}, OIL = {CL=F, BZ=F}. FRED tier (1986+, partial,
+  #     descriptive): EQ = NASDAQCOM, OIL = DCOILWTICO, no metals.
+  #   Regime definitions at close t:
+  #     A (primary): Z63_EQ > 0 and Z63_MET > 0 and Z63_OIL < 0.
+  #     B (strict multi-horizon): M_B = mean(Z21, Z63, Z126); M_EQ > 0.5 and M_MET > 0.5 and M_OIL < -0.5.
+  #     C (correlation): rho63(EQ, MET) > 0.2 on bloc daily standardised returns (mean of r_{i,t}/sigma_{i,t-1}) and
+  #       Z63_EQ + Z63_MET > 0 and Z63_OIL < 0.
+  #     D (PCA): rolling 252-day correlation matrix of the live ETF assets' standardised daily returns; PC1 oriented so the
+  #       mean EQ loading > 0; ON iff mean MET loading > 0 and the PC1 portfolio's trailing 63-day standardised return > 0
+  #       and Z63_OIL < 0.
+  #   Execution: signals at close t, positions earn returns from close t+1 to t+2 (one full day of implementation lag);
+  #     weekly rebalance (signals on the last trade date of each week); 10% annualised ex-ante vol target from an EWMA
+  #     covariance (com 60, 252-day window, 20% shrink to diagonal), gross leverage cap 4. Costs per unit notional traded,
+  #     one way (conservative vs Bybit TradFi taker 2.75 + 2 bp slippage): QQQ 5, IWM 5, GLD 5, SLV 8, CPER 20, USO 8,
+  #     BNO 15, BTC 15 bp.
+  #   Trend T_i = mean over (f, s) in {(8,24), (16,48), (32,96)} of sign(EMA_f(ln P) - EMA_s(ln P)) in [-1, 1].
+  #   Strategies (fixed, nothing fitted):
+  #     S1 TSMOM-LO: long-only trend on EQ+MET: w_i ∝ max(T_i, 0) / sigma_i.
+  #     S2 GLD/USO spread trend: signal = T on ln(P_GLD/P_USO); legs w_GLD = +s/sigma_GLD, w_USO = -s/sigma_USO.
+  #     S3 RP + oil overlay: w_i = 1/sigma_i for EQ+MET (always long); w_USO = -1/sigma_USO when T_USO < 0, else 0.
+  #     S4 XS momentum: the 7 ETFs ranked by z126; long the top 2, short the bottom 2, w = ±1/sigma.
+  #     S5 oil short-only trend: w_USO = -max(-T_USO, 0)/sigma_USO.
+  #   Gated strategy S_k|R = S_k positions x 1[R ON at the signal date] (vol-targeted the same way). "ON-day mean" =
+  #     mean daily net return of S_k on days whose position was set while R was ON.
+  #   Inference: NW/HAC t (lag 10 for daily P&L; lag = horizon for overlapping forward returns), one-sided.
+  #   Segments: llm_in_sample < 2026-07-01 <= clean_holdout. A hypothesis supports iff in-sample passes (family Holm, 5%)
+  #     AND the holdout keeps the sign with one-sided p < 0.05 (unadjusted); right sign without the test = inconclusive.
+  #
+  # Families: RGM_S = H-RGM-1..5 (Holm per segment); RGM_D = H-RGM-6..10 (Holm per segment); singles H-RGM-11, 12, 13;
+  # H-RGM-14 is a robustness grid (20 cells, BH 10%). Total trials counted: 5 + 5 + 1 + 1 + 1 + 20 = 33 (+ descriptive
+  # frequency / persistence tables on the futures and FRED tiers, not tested).
+  H-RGM-1:
+    title: "S1 long-only cross-asset trend (equities + metals) earns in regime A"
+    statement: "Mean daily net return of S1 on regime-A ON days > 0 (ETF tier)."
+    rationale: "When equities and metals both trend up, a long-only trend book is long both; continuation over weeks is the classic TSMOM result."
+    test: "NW(10) t on ON-day net returns, one-sided."
+    success: "In-sample Holm(RGM_S) p < 0.05 and holdout same sign with one-sided p < 0.05."
+    prior: 0.55
+    family: RGM_S
+    status: proposed
+  H-RGM-2:
+    title: "S2 GLD/USO log-ratio trend earns in regime A"
+    statement: "Mean daily net return of S2 on regime-A ON days > 0."
+    rationale: "Regime A has metals up / oil down by construction; if that divergence persists, the spread trend captures it."
+    test: "NW(10) t, one-sided."
+    success: "As H-RGM-1."
+    prior: 0.4
+    family: RGM_S
+    status: proposed
+  H-RGM-3:
+    title: "S3 risk parity long equities + metals with a trend-gated oil short earns in regime A"
+    statement: "Mean daily net return of S3 on regime-A ON days > 0."
+    rationale: "Static diversified long risk plus an oil short when oil trends down is the direct expression of the user's view."
+    test: "NW(10) t, one-sided."
+    success: "As H-RGM-1."
+    prior: 0.5
+    family: RGM_S
+    status: proposed
+  H-RGM-4:
+    title: "S4 cross-sectional momentum across the 7 ETFs earns in regime A"
+    statement: "Mean daily net return of S4 on regime-A ON days > 0."
+    rationale: "Dispersion between rising metals/equities and falling oil should favour XS momentum."
+    test: "NW(10) t, one-sided."
+    success: "As H-RGM-1."
+    prior: 0.35
+    family: RGM_S
+    status: proposed
+  H-RGM-5:
+    title: "S5 oil short-only trend earns in regime A"
+    statement: "Mean daily net return of S5 on regime-A ON days > 0."
+    rationale: "The oil-down leg of the regime; short-only trend avoids long-oil contango and the user's bearish oil view."
+    test: "NW(10) t, one-sided."
+    success: "As H-RGM-1."
+    prior: 0.35
+    family: RGM_S
+    status: proposed
+  H-RGM-6:
+    title: "Regime A adds to S1 (ON-day mean > OFF-day mean)"
+    statement: "Mean daily net return of S1 on A-ON days minus on A-OFF days > 0 (ungated S1, vol-targeted)."
+    rationale: "Tests whether the regime label carries information beyond the strategy's own trend signal."
+    test: "Difference of means with NW(10) SE (regression of daily P&L on a constant and the ON dummy), one-sided."
+    success: "In-sample Holm(RGM_D) p < 0.05 and holdout same sign with one-sided p < 0.05."
+    prior: 0.3
+    family: RGM_D
+    status: proposed
+  H-RGM-7:
+    title: "Regime A adds to S2"
+    statement: "As H-RGM-6 for S2."
+    rationale: "As H-RGM-6."
+    test: "As H-RGM-6."
+    success: "As H-RGM-6."
+    prior: 0.3
+    family: RGM_D
+    status: proposed
+  H-RGM-8:
+    title: "Regime A adds to S3"
+    statement: "As H-RGM-6 for S3."
+    rationale: "As H-RGM-6."
+    test: "As H-RGM-6."
+    success: "As H-RGM-6."
+    prior: 0.3
+    family: RGM_D
+    status: proposed
+  H-RGM-9:
+    title: "Regime A adds to S4"
+    statement: "As H-RGM-6 for S4."
+    rationale: "As H-RGM-6."
+    test: "As H-RGM-6."
+    success: "As H-RGM-6."
+    prior: 0.25
+    family: RGM_D
+    status: proposed
+  H-RGM-10:
+    title: "Regime A adds to S5"
+    statement: "As H-RGM-6 for S5."
+    rationale: "As H-RGM-6."
+    test: "As H-RGM-6."
+    success: "As H-RGM-6."
+    prior: 0.3
+    family: RGM_D
+    status: proposed
+  H-RGM-11:
+    title: "Regime A persists beyond the mechanical overlap of its 63-day windows"
+    statement: "P(A ON at t+63 | A ON at t) on the ETF tier exceeds the 95th percentile of the same statistic under an iid day-bootstrap null (500 resamples of whole cross-sectional days, which keeps cross-asset correlation and kills serial dependence)."
+    rationale: "The user's view is a multi-month regime; a 63-day sign mechanically persists for weeks even with iid returns, so the null must include that."
+    test: "Bootstrap percentile, llm_in_sample only (the holdout is too short for a 63-day transition statistic: descriptive)."
+    success: "Supports iff observed > null 95th pct in-sample; contradicts iff observed < null median; else inconclusive."
+    prior: 0.4
+    family: RGM_P
+    status: proposed
+  H-RGM-12:
+    title: "BTC does better after regime-A days"
+    statement: "BTC-USD forward 21-day vol-standardised log return (close t+1 to t+22) is higher on A-ON days than on A-OFF days (2014-09+)."
+    rationale: "The user's 'risk assets up' includes crypto; tests whether the equity/metals-up, oil-down state has carried over to BTC."
+    test: "Regression on an ON dummy, NW(21) t, one-sided."
+    success: "As H-RGM-1 (single test, no Holm)."
+    prior: 0.3
+    family: RGM_BTC
+    status: proposed
+  H-RGM-13:
+    title: "Purged walk-forward selector of the regime-gated strategy is positive out of sample"
+    statement: "Each year-end Y >= 2010, choose among S1..S5 gated by A the one with the highest ON-day Sharpe on data up to Y minus a 63-trading-day purge; hold that gated strategy through Y+1. The concatenated out-of-sample net daily P&L has mean > 0."
+    rationale: "Tests whether 'pick the strategy that worked in this regime' is itself robust, not only in hindsight."
+    test: "NW(10) t on the OOS P&L, one-sided; compared descriptively with the equal-weight blend of the five gated strategies."
+    success: "As H-RGM-1 (single test)."
+    prior: 0.4
+    family: RGM_WF
+    status: proposed
+  H-RGM-14:
+    title: "Robustness grid: regime definitions B, C, D"
+    statement: "For each of S1..S5 x definitions {A, B, C, D}, the gated ON-day mean is > 0; report the 20 cells with BH (10%) in-sample."
+    rationale: "A regime result that holds only for one threshold is a fitting artefact."
+    test: "NW(10) one-sided per cell, BH at 10% across 20 cells in-sample; holdout cells descriptive (ON days may be few)."
+    success: "Supports iff the H-RGM-1..5 winners (if any) also pass BH under at least 2 of B, C, D; contradicts iff none of B, C, D pass for them; inconclusive otherwise or if H-RGM-1..5 have no winner."
+    prior: 0.35
+    family: RGM_R
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # RGM forward block (appended 2026-12-17 ~11:20 UTC, AFTER H-RGM-1..14 were evaluated and recorded; first origin Friday
+  # 2026-12-18, so no forward week exists yet). Historical result: no regime-conditional edge, regime A not persistent
+  # (H-RGM-11 contradicts), regime OFF under A..D at the 2026-12-16 close. These ids test the user's discretionary view and
+  # the two leads directly, on the Bybit perps we can trade. Spec and scorer: src/ai_trader/research/rgm_forward.py
+  # (weekly clock: signal Friday UTC daily close, entry Monday close, exit next Monday close; 10% ex-ante vol; costs per
+  # config/fees.yaml + 2 bp slippage; funding charged). Research only: nothing is traded.
+  H-RGM-F1:
+    title: "FORWARD: XAU/CL log-ratio trend (S2 on XAUUSDT / CLUSDT) earns over 26 weeks"
+    statement: "Weekly net P&L of S2 mapped to Bybit (signal = trend of ln(XAU/CL), vol-balanced legs, 10% vol) over the first 26 completed weeks with Friday >= 2026-12-18 has mean > 0."
+    rationale: "Best risk-adjusted unconditional spread in RGM in-sample (S2 Sharpe 0.42, NW t 2.10, max DD -24%, 2007-2026), holdout -0.59 (118 days); the direct expression of 'metals up, oil down'. Paired baseline reported: static long XAU / short CL."
+    test: "NW(2) t on weekly net P&L, one-sided 5%."
+    success: "supports iff t > 1.645 after 26 weeks; contradicts iff mean < 0; else inconclusive."
+    prior: 0.25
+    family: RGM_F
+    status: proposed
+  H-RGM-F2:
+    title: "FORWARD: the user's 12-17 view basket (long QQQ, XAU, XAG, BTC; short CL; equal risk) earns over 13 weeks"
+    statement: "Weekly net P&L of +1/sigma QQQUSDT, XAUUSDT, XAGUSDT, BTCUSDT and -1/sigma CLUSDT at 10% ex-ante vol, rebalanced weekly, over the first 13 completed weeks from Friday 2026-12-18: cumulative net > 0 and NW(2) t > 1.645."
+    rationale: "Scores the discretionary regime call itself ('up over the next months, oil falls') with a fixed rule, so it enters the record like any other forecast. Historical analogue S3 (RP long EQ+MET + trend-gated oil short): in-sample Sharpe 0.48 (t 2.64, DD -39%), holdout -1.80."
+    test: "NW(2) t, one-sided; cumulative net > 0."
+    success: "supports iff both; contradicts iff mean < 0; else inconclusive."
+    prior: 0.3
+    family: RGM_F
+    status: proposed
+  H-RGM-F3:
+    title: "FORWARD (EXPLORATORY lead): BTC weekly return is higher after regime-D (PCA co-movement, oil down) weeks"
+    statement: "Over the first 52 Fridays >= 2026-12-18, the mean weekly vol-standardised BTCUSDT return (Monday close to Monday close) on weeks whose Friday regime D is ON minus OFF weeks is > 0."
+    rationale: "Read off the RGM grid: BTC forward 30-day vol-std return ON-OFF under D: in-sample t 1.44, holdout t 2.24 (29 overlapping ON days); under C: 1.61 / 1.92; under A (the registered test H-RGM-12): 0.37 / 1.28. Exploratory, hence the low prior."
+    test: "OLS on an ON dummy, NW(2) t, one-sided 5%; needs >= 4 ON weeks, else inconclusive."
+    success: "supports iff t > 1.645; contradicts iff diff < 0; else inconclusive."
+    prior: 0.15
+    family: RGM_F
+    status: proposed
