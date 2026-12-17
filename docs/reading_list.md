@@ -126,3 +126,18 @@ Verified against the arXiv API and/or Crossref on 2026-11-10. Design notes are i
 | arXiv 2006.14498, Buehler et al., A data-driven market simulator for small data environments | signature-VAE generator; path-law evaluation | reviewed |
 | arXiv 1901.01751, Koshiyama, Firoozye & Treleaven, GANs for trading strategy fine-tuning and combination (QF 21(5)) | selection on generated paths (H-SYN) | reviewed |
 | Arian, Norouzi Mobarekeh & Seco (2024), Backtest overfitting in the ML era, Knowledge-Based Systems 305 | CPCV vs walk-forward | reviewed |
+
+## Added 2026-12-17 (PAPERX: replicability classifier and low/mid-frequency candidates)
+
+Verified on 2026-12-17 (abstracts via publisher / RePEc / NBER; McLean-Pontiff and Hurst-Ooi-Pedersen first pages read). Notes in `docs/paper_notes/`, results in `research/reports/paperx_2026-12-17.md`.
+
+| Reference | Why it matters to us | Status |
+|---|---|---|
+| McLean & Pontiff (2016), Does academic research destroy stock return predictability?, JF 71(1) | post-publication decay (26 % / 58 %): classifier feature `decay` | reviewed |
+| Hou, Xue & Zhang (2020), Replicating anomalies, RFS 33(5) | replication base rate (65 % / 82 % fail): feature `hurdle` | reviewed |
+| Jensen, Kelly & Pedersen (2023), Is there a replication crisis in finance?, JF 78(5) | theme-level replication across 93 countries: features `replicated`, `mech` | reviewed |
+| Novy-Marx & Velikov (2016), A taxonomy of anomalies and their trading costs, RFS 29(1) | < 50 %/month turnover survives costs: feature `cost_ok` | reviewed |
+| Cederburg, O'Doherty, Wang & Yan (2020), On the performance of volatility-managed portfolios, JFE 138(1) | Moreira-Muir fails out of sample (agrees with R-SIG-1) | reviewed |
+| Hurst, Ooi & Pedersen (2017), A century of evidence on trend-following investing, JPM 44(1) | multi-asset TSMOM, 67 markets 1880-2016: H-PAPERX-1..4, F1 | reviewed |
+| McConnell & Xu (2008), Equity returns at the turn of the month, FAJ 64(2); Etula, Rinne, Suominen & Vaittinen (2020), Dash for cash, RFS 33(1) | turn of the month, payment-cycle mechanism: H-PAPERX-5..7, F3 | reviewed |
+| Frazzini & Pedersen (2014), Betting against beta, JFE 111(1); Novy-Marx & Velikov (2022), Betting against betting against beta, JFE | BAB and its construction critique: H-PAPERX-8..9, F2 | reviewed |

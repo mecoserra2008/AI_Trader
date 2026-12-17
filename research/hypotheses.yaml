@@ -14070,3 +14070,176 @@ hypotheses:
     prior: 0.15
     family: RGM_F
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block PAPERX (agent PAPERX, registered 2026-12-17 ~13:30 UTC, BEFORE any PAPERX return, signal or P&L was computed).
+  # User request 2026-12-17: "find papers with a higher chance of working out; classify which papers survive; confront
+  # them with our rules; continue researching the best; low-to-mid frequency; realistic costs and execution; no look-ahead".
+  # Phase 1 (replicability classifier, research/reports/paperx_2026-12-17.md) ranked three published, replicated, low-
+  # turnover effects that our registry has NOT tested in their published form on the instruments we can trade:
+  #   (1) multi-asset time-series momentum (Hurst, Ooi & Pedersen 2017 JPM; Moskowitz, Ooi & Pedersen 2012 JFE) on the
+  #       underlyings of the Bybit TradFi perps (+ BTC, ETH);
+  #   (2) the turn-of-the-month effect (McConnell & Xu 2008 FAJ; Etula, Rinne, Suominen & Vaittinen 2020 RFS) on the
+  #       underlyings of the Bybit equity-index perps (QQQ, IWM), with BTC as a mechanism placebo;
+  #   (3) betting against beta (Frazzini & Pedersen 2014 JFE; critique Novy-Marx & Velikov 2022 JFE) on the Bybit crypto
+  #       perps in the lake.
+  # Research only: no orders, no venue calls, no live/paper runner, live configs or config/schema.yaml touched. Never the
+  # SPY ticker or SPYUSDT. Heavy jobs under scripts/ops/governor.py (<= 1500 MB).
+  #
+  # Seen beforehand (prior evidence, not new; counts as earlier trials of the same families):
+  #   * crypto trend: the 21-variant zoo (H-TR1 flip, H-X2b contradicts), spec A/B (WS16, TR retest: medium 10-30 d leg
+  #     Sharpe 0.85 in-sample / 1.45 holdout, inconclusive), VOLTF, XSEW (all contradict) -> R-PX-3, P7.
+  #   * RGM (2026-12-17, same ETF tier for QQQ, IWM, GLD, SLV, USO, BNO): S2 GLD/USO log-ratio trend IS Sharpe 0.42 (t 2.10),
+  #     holdout negative; S3 RP long EQ+MET + gated oil short IS 0.48 (t 2.64), holdout -1.80. Plain per-asset TSMOM was
+  #     not run there. The holdout path of those ETFs (2026-07-01..12-16) is therefore partly seen through RGM.
+  #   * BAB: H-WS08-18 (FM on BTC beta, 23 perps, weekly): single-characteristic FM -0.11 (t -2.54), joint -0.04 (t -0.77),
+  #     low-minus-high beta book +0.74 %/wk net (t 1.91) in-sample, +1.18 %/wk (t 1.36) holdout; inconclusive.
+  #   * TOM: nothing in our data; R-GEO-5 (no drift at the intraday month-end London fix, a different window).
+  #
+  # Common definitions (point in time; signals on the full history, P&L split by segment at 2026-07-01):
+  #   Daily closes; r = log return on the asset's own dates; known_ts = the close (16:00 New York for US listings, 00:00
+  #   UTC next day for crypto). Execution: signal at close t, trade at close t+1, earn from t+1 (rgm_core.backtest lag 2).
+  #   Perp-equivalent excess return for ETFs = total-return ETF log return - DTB3/252 (perp funding ~ cash carry); FX spot
+  #   (EURUSD=X, JPY=X) without carry (stated limitation); crypto spot (yfinance BTC-USD, ETH-USD) minus realised Bybit
+  #   funding (lake, venue bybit, known_ts <= as_of) from its first day, minus cash before that. Lake crypto perps (BAB):
+  #   Bybit last-price daily bars, funding from the lake. Costs per side on turnover (config/fees.yaml): TradFi taker 2.75
+  #   + 2 slippage = 4.75 bp; crypto taker 5.5 + 2 = 7.5 bp. 2x-cost sensitivity reported for every book.
+  #   Inference: Newey-West (Bartlett, 10 lags daily); one-sided 5% in the registered direction; Holm within each block.
+  #   Holdout (2026-07-01..2026-12-16) read once, after the in-sample verdicts are recorded.
+  #
+  # Block PX-TS (multi-asset TSMOM). Universe U14 (underlying -> Bybit perp): GLD->XAUUSDT, SLV->XAGUSDT, USO->CLUSDT,
+  #   BNO->BZUSDT, GDX->GDXUSDT, XLE->XLEUSDT, QQQ->QQQUSDT, IWM->IWMUSDT, SMH->SMHUSDT, TLT->TLTUSDT, EURUSD=X->EURUSDUSDT,
+  #   JPY=X->USDJPYUSDT, BTC-USD->BTCUSDT, ETH-USD->ETHUSDT. Calendar = US trading days (crypto weekend returns roll into
+  #   Monday). Asset live after 252 returns. Signal (HOP 2017): s_i = mean_{k in 21, 63, 252} sign(sum of the last k daily
+  #   excess log returns); raw weight s_i / sigma_i (EWMA com 60, annualised); portfolio scaled to 10 % ex-ante vol (EWMA
+  #   covariance, 252 days; gross cap 4; rgm_core.vol_target). Rebalance on the last US trading day of each month.
+  H-PAPERX-1:
+    title: "Multi-asset TSMOM (HOP 2017) on the underlyings of the Bybit TradFi perps earns a positive net return"
+    statement: "Daily net P&L of the PX-TS monthly book on U14 has mean > 0."
+    rationale: "Most replicated low-frequency effect in the literature (67 markets, 1880-2016, HOP 2017); hedging-pressure / slow-diffusion mechanism; low turnover; never tested here on TradFi underlyings in its published form."
+    test: "NW(10) t of daily net P&L, one-sided; per segment."
+    success: "supports iff in-sample t > 1.645 and the holdout mean > 0 with one-sided p < 0.05; contradicts iff the in-sample mean <= 0; else inconclusive."
+    prior: 0.35
+    family: PAPERX_TS
+    status: proposed
+  H-PAPERX-2:
+    title: "The TradFi-only TSMOM book (U14 without BTC, ETH) earns a positive net return"
+    statement: "As H-PAPERX-1 on the 12 TradFi underlyings only."
+    rationale: "Transfer check: the edge must not come only from the crypto legs (where our own trend tests are thin)."
+    test: "As H-PAPERX-1."
+    success: "As H-PAPERX-1."
+    prior: 0.35
+    family: PAPERX_TS
+    status: proposed
+  H-PAPERX-3:
+    title: "TSMOM survives 2x costs and weekly rebalancing"
+    statement: "The H-PAPERX-1 book at 2x costs, and the same book rebalanced every Friday close (1x costs), both have daily net mean > 0."
+    rationale: "Novy-Marx & Velikov (2016): low-turnover anomalies survive costs; a robust effect should not hinge on the rebalance day."
+    test: "NW(10) t, one-sided, each; Holm over the two."
+    success: "supports iff both Holm-adjusted in-sample p < 0.05 and both holdout means > 0; contradicts iff either in-sample mean <= 0; else inconclusive."
+    prior: 0.3
+    family: PAPERX_TS
+    status: proposed
+  H-PAPERX-4:
+    title: "TSMOM is long convexity (crisis alpha) on the TradFi underlyings"
+    statement: "Monthly net return of the H-PAPERX-1 book regressed on the equal-risk long-only U14 monthly return and its square has a square coefficient > 0."
+    rationale: "Fung & Hsieh (2001), HOP (2017): trend pays in large up and down markets; R-PD-2 says the crypto trend book is long convexity."
+    test: "OLS with NW(3) SE on monthly data, one-sided on the square term; in-sample only (holdout = 5 months, descriptive)."
+    success: "supports iff in-sample t > 1.645; contradicts iff the coefficient <= 0; else inconclusive."
+    prior: 0.55
+    family: PAPERX_TS
+    status: proposed
+  #
+  # Block PX-TOM (turn of the month). TOM days = the last US trading day of a month and the first three of the next
+  #   (McConnell & Xu 2008: days -1..+3). Equity basket = equal-weight QQQ, IWM excess log returns (QQQ 1999+, IWM 2000+);
+  #   long history check = FRED NASDAQCOM price index (1971+, no dividends, minus DTB3/252 where available).
+  #   Strategy: long the basket at 1x notional over TOM days only: enter at the close of day -2, exit at the close of day
+  #   +3 (the TOM return days are -1..+3); 2 legs a month at 4.75 bp; flat otherwise (perps: no carry when flat).
+  H-PAPERX-5:
+    title: "Equity-index excess returns are higher on turn-of-the-month days"
+    statement: "Mean daily excess return of the QQQ/IWM basket on TOM days minus non-TOM days > 0."
+    rationale: "Payment-cycle liquidity demand (Etula et al. 2020) and TOM evidence in 31 of 35 countries, 1926-2005 (McConnell & Xu 2008)."
+    test: "OLS on a TOM dummy, NW(10) t, one-sided."
+    success: "supports iff in-sample t > 1.645 and the holdout difference > 0 with one-sided p < 0.05; contradicts iff the in-sample difference <= 0; else inconclusive."
+    prior: 0.35
+    family: PAPERX_TOM
+    status: proposed
+  H-PAPERX-6:
+    title: "A TOM-only long equity-index perp book earns a positive net return"
+    statement: "Daily net P&L of the TOM strategy (long basket on TOM days only, costs per month) has mean > 0, and its net Sharpe exceeds the always-long basket's."
+    rationale: "Tradable form on QQQUSDT / IWMUSDT; ~20% time in market, 24 legs a year."
+    test: "NW(10) t of daily net P&L, one-sided; Sharpe comparison descriptive (Jobson-Korkie-Memmel z reported)."
+    success: "supports iff in-sample t > 1.645 and the holdout mean > 0 with one-sided p < 0.05; contradicts iff the in-sample mean <= 0; else inconclusive."
+    prior: 0.3
+    family: PAPERX_TOM
+    status: proposed
+  H-PAPERX-7:
+    title: "Mechanism placebo: BTC shows no turn-of-the-month effect"
+    statement: "The H-PAPERX-5 regression on BTC-USD daily log returns (US calendar, 2014-09+) has |t| < 1.645."
+    rationale: "The payment-cycle mechanism runs through institutional equity/bond flows; a BTC TOM effect of the same size would point to a generic calendar artefact instead."
+    test: "As H-PAPERX-5, two-sided."
+    success: "supports iff |t| < 1.645 in-sample; contradicts iff t >= 1.645; holdout descriptive."
+    prior: 0.7
+    family: PAPERX_TOM
+    status: proposed
+  #
+  # Block PX-BAB (betting against beta, Frazzini-Pedersen construction). Universe: Bybit linear crypto perps with daily
+  #   lake bars (no PAXG/XAUT, no TradFi), live after 365 days of bars; market = equal-weight live universe daily log return.
+  #   beta_TS = rho(365 d of overlapping 3-day log returns) x sigma_i / sigma_m (365 d daily); beta = 0.6 beta_TS + 0.4.
+  #   Rebalance weekly at the Sunday 00:00 UTC daily close; trade one daily close later. Rank weights: z = rank(beta),
+  #   w_H ~ (z - mean z)+, w_L ~ (z - mean z)-, each leg sums to 1; BAB = (w_L r) / beta_L - (w_H r) / beta_H (perp returns
+  #   are already excess). Funding: longs pay, shorts receive realised funding. Costs 7.5 bp per side on turnover.
+  H-PAPERX-8:
+    title: "Frazzini-Pedersen BAB on the Bybit crypto perps earns a positive net return"
+    statement: "Daily net P&L of the PX-BAB book has mean > 0."
+    rationale: "Leverage-constraint mechanism (FP 2014) plus lottery demand for high-beta alts; H-WS08-18 hinted at an inverted SML (t 1.91 in-sample, holdout positive) but did not use the FP construction."
+    test: "NW(10) t of daily net P&L, one-sided."
+    success: "supports iff in-sample t > 1.645 and the holdout mean > 0 with one-sided p < 0.05; contradicts iff the in-sample mean <= 0; else inconclusive."
+    prior: 0.2
+    family: PAPERX_BAB
+    status: proposed
+  H-PAPERX-9:
+    title: "BAB survives the Novy-Marx-Velikov construction check"
+    statement: "An equal-weighted bottom-tercile minus top-tercile beta book, each leg scaled to beta 1, with beta from a single 365-day daily window (no rank weights, no mismatched windows), has daily net mean > 0."
+    rationale: "Novy-Marx & Velikov (2022): much of BAB's published alpha comes from rank weighting and the mismatched vol/correlation windows; an effect that exists only in the FP construction is fragile."
+    test: "NW(10) t, one-sided."
+    success: "supports iff in-sample t > 1.645 and the holdout mean > 0 with one-sided p < 0.05; contradicts iff the in-sample mean <= 0; else inconclusive."
+    prior: 0.15
+    family: PAPERX_BAB
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # PAPERX forward block (appended 2026-12-17 ~17:45 UTC, AFTER H-PAPERX-1..9 were evaluated and recorded; post-hoc, so the
+  # priors are low). Historical result: TSMOM and BAB support in-sample but lose in the 118 / 168-day holdout (|t| < 1.1);
+  # TOM is null in-sample on QQQ/IWM 1999-2026 (NASDAQCOM: strong 1971-2005, ~0 since 2006) but positive in the holdout.
+  # Scorer: `uv run python -m ai_trader.research.paperx_study forward <YYYY-MM-DD>` after refreshing the data
+  # (paperx_data fetch + lake); the frozen pipeline (no refit, same costs, funding and lags) is rerun and P&L is summed
+  # from the registered start. Underlying closes stand in for the Bybit perps (1:1 mapping in PAPERX.yaml; basis risk is
+  # a stated limitation). Research only: nothing is traded.
+  H-PAPERX-F1:
+    title: "FORWARD: multi-asset TSMOM (H-PAPERX-1 book, U14 -> Bybit TradFi perps + BTC/ETH) earns over 12 months"
+    statement: "Daily net P&L of the frozen M_all book from 2027-01-05 (first month-end signal 2026-12-31) to 2027-12-31 has mean > 0."
+    rationale: "Highest-replicability low-frequency effect in the literature; in-sample net Sharpe 0.33 (t 1.77, 2000-2026), holdout -1.11 (t -0.72, 118 days, noise-sized). Paired baseline: the long-only risk-parity book on the same U14 (reported, not part of the verdict)."
+    test: "NW(10) t of daily net P&L, one-sided 5 %."
+    success: "supports iff t > 1.645; contradicts iff mean < 0; else inconclusive."
+    prior: 0.25
+    family: PAPERX_F
+    status: proposed
+  H-PAPERX-F2:
+    title: "FORWARD: Frazzini-Pedersen BAB on the Bybit crypto perps earns over 26 weeks, beyond BTC dominance"
+    statement: "Daily net P&L of the frozen FP book from 2026-12-22 over 26 weeks has mean > 0, and its intercept in a regression on the equal-weight market and BTC-minus-market is > 0."
+    rationale: "In-sample net Sharpe 1.29 (t 2.82, 2022-03..2026-06; dominance-controlled intercept t 2.2, dominance loading t 6.1), holdout -1.32 (t -0.97, 168 days)."
+    test: "NW(10) t, one-sided, on the mean and on the intercept."
+    success: "supports iff both t > 1.645; contradicts iff mean < 0; else inconclusive."
+    prior: 0.15
+    family: PAPERX_F
+    status: proposed
+  H-PAPERX-F3:
+    title: "FORWARD: turn-of-the-month long QQQ/IWM perps earns over 12 month turns"
+    statement: "Daily net P&L of the TOM book (long the equal-weight QQQ/IWM basket on days -1..+3, 2 legs a month) from 2026-12-31 over 12 month turns has mean > 0."
+    rationale: "Payment-cycle mechanism (Etula et al. 2020) and 31/35 countries (McConnell-Xu 2008), but decayed on NASDAQCOM since 2006 (t 0.09 / 0.37) and null on QQQ/IWM in-sample (t 0.69); holdout +24.5 vs -23.4 bp/day (t 2.05, 24 TOM days) with GLD showing the same holdout pattern (t 2.13), i.e. probably not the mechanism."
+    test: "NW(10) t, one-sided."
+    success: "supports iff t > 1.645; contradicts iff mean < 0; else inconclusive."
+    prior: 0.1
+    family: PAPERX_F
+    status: proposed
