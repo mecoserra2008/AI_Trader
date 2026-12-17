@@ -176,7 +176,10 @@ def rec_rows(syms: list[str], t0: int, t1: int) -> pd.DataFrame:
         # filter per file in Arrow (no pandas copy of rows we drop)
         m = pc.and_(pc.is_in(tb["symbol"], value_set=pa.array(syms)),
                     pc.and_(pc.greater_equal(tb["t"], t0), pc.less(tb["t"], t1)))
-        tables.append(tb.filter(m))
+        tb = tb.filter(m)
+        # float32 halves the footprint (prices ~1e-7 relative, i.e. < 0.001 bp); t stays int64
+        tb = tb.cast(pa.schema([pa.field(f.name, pa.float32()) if pa.types.is_floating(f.type) else f for f in tb.schema]))
+        tables.append(tb)
     if not tables:
         return pd.DataFrame()
     tb = pa.concat_tables(tables, promote_options="default")
@@ -207,8 +210,17 @@ def to_3s(r: pd.DataFrame, spec: dict, l1ratio: float) -> pd.DataFrame:
 def forward_frame(pair: str, fwd_from: int, now: int) -> pd.DataFrame:
     """Lake flow_3s warm-up (2 days before forward_from, known at `now`) + recorder 3 s candles from forward_from."""
     p = D.PAIRS[pair]
-    warm = D.load_pair(pair, pd.Timestamp(fwd_from - 2 * 86400, unit="s", tz="UTC").isoformat(),
-                       pd.Timestamp(fwd_from, unit="s", tz="UTC").isoformat(), as_of=pd.Timestamp(now, unit="s", tz="UTC").isoformat())
+    # the warm-up window ends at forward_from (fixed), so it is loaded from the lake once and cached:
+    # the DuckDB read peaks at ~1.5 GB and was what broke the scorer's memory cap
+    wc = FWD / "warm" / f"{pair}_{fwd_from}.pkl"
+    if wc.exists():
+        warm = pd.read_pickle(wc)
+    else:
+        warm = D.load_pair(pair, pd.Timestamp(fwd_from - 2 * 86400, unit="s", tz="UTC").isoformat(),
+                           pd.Timestamp(fwd_from, unit="s", tz="UTC").isoformat(), as_of=pd.Timestamp(now, unit="s", tz="UTC").isoformat())
+        if len(warm) and now > fwd_from + 3600:  # lake complete for the window
+            wc.parent.mkdir(parents=True, exist_ok=True)
+            warm.to_pickle(wc)
     sp = warm.attrs["specs"]
     l1c = D.load_l1cal()
     legs = []
