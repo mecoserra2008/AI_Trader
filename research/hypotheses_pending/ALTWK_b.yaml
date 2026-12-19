@@ -1,0 +1,69 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block ALTWK_b (agent ALTWK, registered 2026-12-18 ~22:48 UTC, AFTER the fixed books H-ALTWK-S1..S4 were run and
+  # recorded (all four lose net in-sample; research/hypotheses_results.jsonl) and BEFORE any grid variant below was
+  # simulated). Trigger: user requirement relayed ~22:45 UTC: validate with multiple train/test splits (purged + embargoed
+  # k-fold, CPCV, anchored and rolling walk-forward) with every parameter choice made inside the training folds, keeping
+  # the llm_in_sample vs clean_holdout split untouched as the final check. Because S1..S4 were seen, these are NEW ids and
+  # count as additional trials (92 grid variants below). Same data, windows, eligibility, execution and cost model as
+  # block ALTWK (fill at the next 15m close, taker 5.5 bp + 1.5x fitted half-spread + sqrt impact + 2 bp, funding,
+  # $300 per name, 2x-cost sensitivity).
+  #
+  # Grid (fixed now; 92 variants):
+  #   A event book (S1/S2 family), 72 = side {long, short (fade)} x surge threshold {log 2, log 3, log 5} x breakout
+  #     {required, not required} x age {all, NEW < 90 d} x hold {8, 16, 32 bars}; trigger also needs trend > 0; max 5
+  #     concurrent names, one per token, ranked by surge; entries only while the fill is before the window end.
+  #   B weekend-start rank book (S3 family), 12 = side {short, long} x K {3, 5, 10} x rank variable {max 1h return over
+  #     24 h, 24 h return}; enter at s (fill at the next close), hold to Sunday 20:00 ET.
+  #   C cross-sectional L/S (S4 family), 8 = k {3, 5} x score {rg(surge)+rg(trend), rg(trend), rg(surge), -rg(trend)};
+  #     4h blocks, trade only the changes.
+  # Selection rule inside every training set: the variant with the highest annualised Sharpe of weekend net P&L (1x cost);
+  # ties by lower turnover. Selection is done per family (A, B, C) and globally (ALL).
+  # Schemes (all on llm_in_sample weekends only, 78; weekend = the unit; purge is automatic because every trade opens and
+  # closes inside one weekend window; embargo 1 weekend on each side of a test block, >= the longest hold of 48 h):
+  #   K5, K10   purged + embargoed blocked k-fold (contiguous weekend blocks), OOS series = concatenated test blocks.
+  #   CPCV      N = 10 contiguous groups, k = 2 test groups -> 45 splits, 9 OOS paths; report median / 5th / 95th pct of
+  #             path Sharpe; PBO by CSCV (16 blocks) on the in-sample variant matrix.
+  #   WF-A26/4, WF-A52/8   anchored walk-forward (first train 26 / 52 weeks, test 4 / 8 weeks, roll by 4 / 8).
+  #   WF-R26/4, WF-R52/8   rolling walk-forward (train window 26 / 52 weeks, test 4 / 8 weeks, roll by 4 / 8).
+  #   FINAL     the variant selected on all 78 in-sample weekends, evaluated once on the 24 clean_holdout weekends.
+  # Metrics per scheme (OOS series): annualised Sharpe (x sqrt 52) with Lo (2002) SE, NW(1) t, deflated Sharpe (N = 92
+  # trials), Sortino, max drawdown depth (USD) and duration (weekends), Calmar, annualised return and vol on the book's
+  # capital (A: 5 x $300; B: K x $300; C: 2k x $300), CAGR, hit rate, average win / loss, payoff ratio, trade-P&L skew and
+  # kurtosis, trades and notional per weekend, average holding time, exposure, cost share of gross, 1x and 2x costs;
+  # equity + drawdown PNGs in research/figures/altwk/.
+  H-ALTWK-CV1:
+    title: "Fold-selected event book (family A) earns net out of sample across splits"
+    statement: "The OOS weekend net P&L of the family-A variant selected inside each training set has mean > 0 under K5 (one-sided NW(1) t > 1.645), the CPCV median path Sharpe > 0, and PBO < 0.5; and the FINAL variant earns > 0 on the holdout (one-sided p < 0.05)."
+    rationale: "Gives the user's attention-breakout idea its best shot: thresholds, hold, side and age filter chosen in-fold."
+    test: "As statement; WF and K10 reported for stability."
+    success: "In-sample part (K5, CPCV, PBO) and holdout part as stated; holdout right sign without p < 0.05 = inconclusive."
+    prior: 0.08
+    family: ALTWK_CV
+    status: proposed
+  H-ALTWK-CV2:
+    title: "Fold-selected weekend-start rank book (family B) earns net out of sample across splits"
+    statement: "As H-ALTWK-CV1 for family B."
+    rationale: "Lottery fade / momentum at the weekend start with K and side chosen in-fold; S3 gross was positive but funding ate it."
+    test: "As H-ALTWK-CV1."
+    success: "As H-ALTWK-CV1."
+    prior: 0.1
+    family: ALTWK_CV
+    status: proposed
+  H-ALTWK-CV3:
+    title: "Fold-selected cross-sectional L/S (family C) earns net out of sample across splits"
+    statement: "As H-ALTWK-CV1 for family C."
+    rationale: "Dollar-neutral surge/trend ranks, reversal variant included."
+    test: "As H-ALTWK-CV1."
+    success: "As H-ALTWK-CV1."
+    prior: 0.05
+    family: ALTWK_CV
+    status: proposed
+  H-ALTWK-CV4:
+    title: "Fold-selected best variant over the whole grid (ALL) earns net out of sample across splits"
+    statement: "As H-ALTWK-CV1 with selection over all 92 variants."
+    rationale: "Upper bound of what selection can extract; most exposed to selection bias, hence DSR / PBO."
+    test: "As H-ALTWK-CV1."
+    success: "As H-ALTWK-CV1."
+    prior: 0.08
+    family: ALTWK_CV
+    status: proposed

@@ -14243,3 +14243,342 @@ hypotheses:
     prior: 0.1
     family: PAPERX_F
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block ALTWK (agent ALTWK, registered 2026-12-18 ~21:20 UTC, BEFORE any ALTWK return, skew, KPI value or P&L was
+  # computed). User idea (2026-12-18, translated): "look for altcoins trending over the weekend, scanning cross-sectionally
+  # every 5-15 minutes, and trade according to studies of where they go in that environment. Some trend lower, some higher;
+  # the ones that trend higher usually go up in a specific, more explosive structure. Older tokens should move sideways;
+  # newer tokens have narratives, are sometimes very illiquid, and when attention and volume arrive the moves can be
+  # disproportionate: the structure depends on attention relative to (potential market cap - current market cap). Look for
+  # cross-sectional KPIs of token 'quality' and test whether they relate to skew in the return distributions."
+  # Research only: no orders, no live config, no config/schema.yaml. SPYUSDT / SPY never read.
+  #
+  # Seen beforehand: only data coverage (universe.json: 778 Bybit USDT crypto perps overlapping 2024-12-01..2026-12-18,
+  # 502 Trading incl. 111 Innovation Zone, 276 Closed/delisted with klines still served) and earlier registry results on
+  # related families: R-XS-2/3 (relative momentum ranks backwards over 4-24h in universe L; top-minus-bottom quintile net
+  # negative), P5 (weekend direction unpredictable from price/volume, majors), R-AVOID-1 (funding / OI direction calls
+  # failed), V1/V3 (weekends quieter but jump-prone), MN2 (leader-flow -> alt next minute, tiny). None of these looked at
+  # token age, attention/market cap, supply overhang or realised skewness. LLM contamination: Claude knows the 2025-26
+  # alt-season narratives and the crypto lottery/MAX literature (Bali-Cakici-Whitelaw 2011 JFE; Li, Urquhart & Wang 2021
+  # on crypto MAX; Liu-Tsyvinski-Wu 2022 crypto factors), so llm_in_sample is weak evidence.
+  # PAPERX checklist ex ante (research/reports/paperx_2026-12-17.md): the skew/explosiveness claims H-ALTWK-1..9 are
+  # second-moment (+1), venue-matched (+1), few DoF (+1), plausible mechanism (attention/lottery flow, +1), no t>=3 source
+  # (0), not replicated on perps (0): score 4 -> base survival ~8-15 %. The strategies H-ALTWK-S1..S4 are direction claims
+  # with sub-hour timing (hf -1) on illiquid names at taker costs (cost_ok 0): score ~1-2 -> base survival ~0-5 %.
+  #
+  # Data (src/ai_trader/research/altwk_data.py, data/research/altwk/):
+  #   Bybit public REST: 15m last-price klines from max(listing, 2024-12-01) to min(delisting, now), 4h OI, funding history,
+  #   for every USDT LinearPerpetual crypto perp (symbolType '' or 'innovation'; stock/ETF/commodity/forex perps, XAUT,
+  #   PAXG, stablecoin perps and SPYUSDT excluded), Trading AND Closed (delisted perps included: no Bybit survivorship).
+  #   BTCUSDT and ETHUSDT are excluded from the alt universe (reported as market context only).
+  #   CoinGecko public API: /coins/markets snapshot (market cap, FDV, circulating / total / max supply, taken 2026-12-18)
+  #   and /coins/{id}/market_chart daily market caps for the last 365 days only (public-API limit, from ~2025-12-19).
+  #   Bybit symbol -> CoinGecko coin by ticker (largest market cap among same-ticker coins; 1000X prefixes stripped).
+  #
+  # Point in time: a 15m bar is known at its close; OI (4h bucket start ts) after ts + 4h; funding after settlement; a
+  # CoinGecko daily market cap from the next UTC day. Supply caveats (stated, never hidden):
+  #   * mcap_t: CoinGecko daily (lagged 1 day) when within its 365-day window, else (all of 2025 and the in-sample part
+  #     before 2025-12-19) mcap at the first CoinGecko observation x P_t / P_first, i.e. circulating supply BACKFILLED
+  #     (look-ahead on unlocks). The attention/mcap KPI is therefore partly backfilled in-sample and PIT in the holdout.
+  #   * FDV overhang ovh = log(S_cap / circ_t), S_cap = max_supply if set else total_supply AS OF 2026-12-18 (static);
+  #     circ_t = mcap_t / CoinGecko price_t. S_cap is a current snapshot in BOTH segments, so every ovh claim is
+  #     exploratory: H-ALTWK-5 may support only in-sample; its holdout read is capped at "inconclusive". A PIT version is
+  #     registered forward (H-ALTWK-F3: the shadow scanner snapshots supply every Friday).
+  #   * Token age = days since the Bybit perp launchTime (listing), not token genesis.
+  #
+  # Windows: weekend W = Fri 20:00 America/New_York -> Sun 20:00 America/New_York (48 h = 192 bars of 15m, DST-aware);
+  # weekend id = the Friday date. Weekday control V = Tue 20:00 ET -> Thu 20:00 ET (48 h). Studied: weekends with Friday
+  # 2025-01-03 .. 2026-12-11. Segments by window start: llm_in_sample < 2026-07-01 <= clean_holdout (Fri 2026-07-03 ..
+  # 2026-12-11, ~24 weekends; read once). Also reported (descriptive only): Saturday and Sunday UTC calendar days.
+  #
+  # Eligibility at window start s (all trailing): age >= 2 days, trailing-24h turnover >= $300k (strategies: >= $1M), >= 90 %
+  # of the last 96 bars with non-zero turnover, not BTC/ETH. A delisting during the window ends the window at the last bar.
+  #
+  # KPIs at time t (bar close; trailing only; cross-sectional ranks within the same timestamp):
+  #   age_d; AGE group NEW age < 90 d, MID 90-365 d, OLD >= 365 d.
+  #   turn24 = sum of 15m turnover (USD) over the last 96 bars.
+  #   surge = log( turnover of last 16 bars / (turnover of the 7 d before those 16 bars / 41) ) (>= 2 d of history).
+  #   att = log(turn24 / mcap_t); ovh as above; amihud = log(mean_96 |r| / turnover x 1e6).
+  #   sigma15 = sd of 15m log returns over the last 672 bars (>= 192); sigma_d = sigma15 sqrt(96).
+  #   trend = (EMA_16(log C) - EMA_96(log C)) / sigma_d (EMA span in bars); brk = +1 if C_t > max(high of the previous
+  #   96 bars), -1 if C_t < min(low of the previous 96 bars), else 0.
+  #   fund = last settled funding rate; doi = log(OI_known_t / OI_known_{t-24h}); dd7 = log(C_t / max close of last 672
+  #   bars); r24 = log(C_t / C_{t-96}).
+  #   Trend terciles UP / FLAT / DOWN = cross-sectional terciles of trend at s among eligible tokens.
+  #
+  # Token-window outcomes (window [s, e], 15m log returns r_j):
+  #   RSK = sqrt(n) sum r^3 / (sum r^2)^1.5 (realised skewness, Amaya et al. 2015), n >= 150 bars with data.
+  #   MFE = log(max high / C_s), MAE = log(min low / C_s); sigma_W = sigma15(s) sqrt(192).
+  #   EXPL_UP = 1[MFE >= 3 sigma_W], EXPL_DN = 1[MAE <= -3 sigma_W] (vol-standardised, primary); raw variants 1[MFE >= 20 %]
+  #   reported. VR = sum of squared 4h log returns / sum of squared 1h log returns inside the window (1 under a random
+  #   walk; < 1 mean reversion; 1h base avoids 15m bid-ask bounce).
+  #
+  # Inference: OLS / linear probability on token-window rows with two-way clustered SEs (window, token; Cameron-Gelbach-
+  # Miller), one-sided in the registered direction. KPI regressors enter as cross-sectional rank-gauss scores within the
+  # window (Van der Waerden), so a coefficient is "per 1 sd of cross-sectional rank". Family ALTWK_D = H-ALTWK-1..9,
+  # Holm per segment (9 tests). A hypothesis supports iff in-sample Holm p < 0.05 AND the holdout keeps the sign with
+  # unadjusted one-sided p < 0.05; right sign without the test = inconclusive; wrong sign = contradicts.
+  #
+  # Strategies (family ALTWK_S, Holm per segment over 4; nothing fitted; weekend windows only; scan every 15m bar close):
+  #   Eligible: strategy eligibility (turn24 >= $1M) at the signal bar. Signal at the close of bar t; FILL AT THE CLOSE OF
+  #   BAR t+1 (one full bar of delay); exit at the close of bar t+1+16 (4h hold) or the window's last bar.
+  #   Notional Q = $300 per name (consistent with live limits), dollar P&L with simple returns.
+  #   Cost per side = taker 5.5 bp + half-spread hs(turn24) + impact sigma_d sqrt(Q / turn24) + 2 bp slippage, where
+  #   hs = 1.5 x the fitted quoted half-spread from a cross-sectional OLS of log(quoted spread) on log(turn24) over the
+  #   2026-12-18 Bybit tickers snapshot (a current snapshot applied to history: stated; the 1.5 x is the off-hours
+  #   haircut). Funding charged at each settlement crossed (long pays positive funding). 2x-cost sensitivity: every cost
+  #   component doubled.
+  #   S1 ATT-BRK long, all ages: enter long when surge >= log 3 AND brk = +1 AND trend > 0; max 5 concurrent positions, one
+  #      per token, ties by surge; no re-entry in a token while held.
+  #   S2 = S1 restricted to NEW tokens (age < 90 d).
+  #   S3 lottery fade: at s, short the 5 eligible tokens with the largest max 1h log return over the previous 24 h; hold to
+  #      e (Bali-Cakici-Whitelaw MAX; crypto: Li-Urquhart-Wang 2021).
+  #   S4 cross-sectional L/S: at s and every 4h inside W, score = rank-gauss(surge) + rank-gauss(trend); long top 3, short
+  #      bottom 3, hold 4h, trade only the changes.
+  #   Unit: net P&L per weekend (USD). Metrics: mean, Sharpe (x sqrt 52), NW(1) t, one-sided p, max drawdown, trades and
+  #   turnover per weekend, gross vs net, 2x cost. Deflated Sharpe over the 4 + 4 (2x cost) = 8 trials; PBO by CSCV
+  #   (8 blocks) on the in-sample weekend P&L matrix. Purged walk-forward is moot (no parameter is estimated); stability
+  #   is reported per half-year instead. 5m scan = sensitivity only on the IX 1m cache (198 survivors, 2026-06..12-05),
+  #   never a verdict.
+  #
+  # Trials counted: 9 (ALTWK_D) + 4 (ALTWK_S) + 4 (2x cost) + descriptive tables (not tests) + 4 forward.
+  H-ALTWK-1:
+    title: "New alt perps have more right-skewed weekend returns than old ones"
+    statement: "In RSK_iw = a + b1 NEW + b2 MID + e over token-weekends, b1 > 0."
+    rationale: "User view: new tokens with narratives and thin books make disproportionate moves when attention arrives; lottery-like positive skew."
+    test: "OLS, two-way clustered (weekend, token), one-sided."
+    success: "In-sample Holm(ALTWK_D) p < 0.05 and holdout b1 > 0 with one-sided p < 0.05."
+    prior: 0.55
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-2:
+    title: "New alt perps have a higher probability of an explosive weekend up-move (MFE >= 3 sigma_W)"
+    statement: "In the LPM EXPL_UP_iw = a + b1 NEW + b2 MID + e, b1 > 0."
+    rationale: "As H-ALTWK-1, measured on the upside excursion in units of the token's own trailing vol."
+    test: "LPM, two-way clustered, one-sided."
+    success: "As H-ALTWK-1."
+    prior: 0.45
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-3:
+    title: "Higher attention (turnover / market cap) at the weekend start raises weekend right skew"
+    statement: "In RSK_iw = a + c z_att + b1 NEW + b2 MID + e (z_att = rank-gauss of att within the weekend), c > 0."
+    rationale: "User view: disproportionate moves come when volume is large relative to the token's size."
+    test: "OLS, two-way clustered, one-sided."
+    success: "As H-ALTWK-1."
+    prior: 0.45
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-4:
+    title: "Higher attention raises the probability of an explosive weekend up-move"
+    statement: "In EXPL_UP_iw = a + c z_att + b1 NEW + b2 MID + e, c > 0."
+    rationale: "As H-ALTWK-3 on the upside excursion."
+    test: "LPM, two-way clustered, one-sided."
+    success: "As H-ALTWK-1."
+    prior: 0.45
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-5:
+    title: "Attention matters more when the FDV overhang (room to FDV) is large (EXPLORATORY: static supply)"
+    statement: "In EXPL_UP_iw = a + c z_att + d z_ovh + g z_att z_ovh + b1 NEW + b2 MID + e (tokens with CoinGecko supply), g > 0."
+    rationale: "User view: the structure depends on attention relative to (potential market cap - current market cap)."
+    test: "LPM, two-way clustered, one-sided on g."
+    success: "In-sample Holm(ALTWK_D) p < 0.05; the holdout read is reported but capped at inconclusive (S_cap is a 2026-12-18 snapshot). PIT confirmation only via H-ALTWK-F3."
+    prior: 0.3
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-6:
+    title: "Old alt perps (listed >= 365 d) are mean-reverting / sideways on weekends"
+    statement: "Mean of (VR_iw - 1) over OLD token-weekends < 0."
+    rationale: "User view: older tokens should be expected to move sideways on weekends."
+    test: "Intercept-only OLS on VR - 1 (OLD rows), two-way clustered, one-sided (< 0)."
+    success: "As H-ALTWK-1 with the sign reversed."
+    prior: 0.4
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-7:
+    title: "Up-trends are more right-skewed than down-trends are left-skewed (asymmetric structure)"
+    statement: "With UP / DOWN = top / bottom cross-sectional tercile of trend at s, E[RSK | UP] + E[RSK | DOWN] > 0."
+    rationale: "User view: tokens that trend higher go up in a more explosive structure; trends down grind."
+    test: "OLS of RSK on UP and DOWN dummies without constant (FLAT excluded), two-way clustered; one-sided test of b_UP + b_DOWN > 0."
+    success: "As H-ALTWK-1."
+    prior: 0.4
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-8:
+    title: "Explosive moves in the trend direction are more frequent for up-trends than for down-trends"
+    statement: "P(EXPL_UP | UP) - P(EXPL_DN | DOWN) > 0."
+    rationale: "As H-ALTWK-7 on tail exceedances in units of own vol."
+    test: "LPM of y = EXPL_UP (UP rows) or EXPL_DN (DOWN rows) on an UP dummy, two-way clustered, one-sided."
+    success: "As H-ALTWK-1."
+    prior: 0.4
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-9:
+    title: "The new-minus-old skew gap is larger on weekends than on weekday control windows"
+    statement: "In RSK = a + b1 NEW + b2 MID + w WKND + g1 NEW x WKND + g2 MID x WKND + e over weekend W and weekday V windows, g1 > 0."
+    rationale: "User framing is weekend-specific (thin books, retail attention); the alternative is that age-skew is unconditional."
+    test: "OLS, two-way clustered (window, token), one-sided on g1."
+    success: "As H-ALTWK-1."
+    prior: 0.25
+    family: ALTWK_D
+    status: proposed
+  H-ALTWK-S1:
+    title: "S1 attention-breakout long (all ages, 15m scan, 4h hold) earns net on weekends"
+    statement: "Mean weekend net P&L of S1 (costs as registered) > 0."
+    rationale: "If attention surges plus upside breakouts start the explosive up structure, buying the breakout one bar late still captures part of it."
+    test: "NW(1) t on weekend net P&L, one-sided."
+    success: "In-sample Holm(ALTWK_S) p < 0.05 and holdout mean > 0 with one-sided p < 0.05."
+    prior: 0.1
+    family: ALTWK_S
+    status: proposed
+  H-ALTWK-S2:
+    title: "S2 attention-breakout long on NEW tokens only earns net on weekends"
+    statement: "Mean weekend net P&L of S2 > 0."
+    rationale: "As S1, restricted to where the user expects the explosive structure."
+    test: "As H-ALTWK-S1."
+    success: "As H-ALTWK-S1."
+    prior: 0.1
+    family: ALTWK_S
+    status: proposed
+  H-ALTWK-S3:
+    title: "S3 lottery fade (short the 5 largest 24h MAX at the weekend start, hold to Sunday 20:00 ET) earns net"
+    statement: "Mean weekend net P&L of S3 > 0."
+    rationale: "Lottery demand overprices positively skewed assets (MAX effect); funding on shorts of hot alts is usually received."
+    test: "As H-ALTWK-S1."
+    success: "As H-ALTWK-S1."
+    prior: 0.15
+    family: ALTWK_S
+    status: proposed
+  H-ALTWK-S4:
+    title: "S4 cross-sectional L/S on surge + trend (4h rebalance inside the weekend) earns net"
+    statement: "Mean weekend net P&L of S4 > 0."
+    rationale: "The user's 'long top-k by attention x trend, short the weakest' in a dollar-neutral form."
+    test: "As H-ALTWK-S1."
+    success: "As H-ALTWK-S1."
+    prior: 0.08
+    family: ALTWK_S
+    status: proposed
+  H-ALTWK-F1:
+    title: "FORWARD: S1 shadow (15m scanner, no orders) earns net over 12 weekends from 2026-12-18"
+    statement: "Weekend net P&L of the frozen S1 book as logged by the ALTWK shadow scanner (fill = the first 15m close after the logged signal, registered costs) has mean > 0 over the 12 weekends from Fri 2026-12-18."
+    rationale: "Pure forward evidence on the user's main idea; scanner logs picks before outcomes exist."
+    test: "NW(1) t on weekend net P&L, one-sided 5 %."
+    success: "supports iff t > 1.645; contradicts iff mean < 0; else inconclusive."
+    prior: 0.1
+    family: ALTWK_F
+    status: proposed
+  H-ALTWK-F2:
+    title: "FORWARD: S2 (NEW-token) and S4 shadows earn net over 12 weekends"
+    statement: "As H-ALTWK-F1 for S2 and S4 separately (Holm over 2)."
+    rationale: "Same scanner, the other two scanned variants."
+    test: "NW(1) t, one-sided, Holm over 2."
+    success: "supports iff Holm p < 0.05 for that book; contradicts iff mean < 0; else inconclusive."
+    prior: 0.08
+    family: ALTWK_F
+    status: proposed
+  H-ALTWK-F3:
+    title: "FORWARD (PIT supply): attention x FDV-overhang raises explosive weekend up-moves over 12 weekends"
+    statement: "H-ALTWK-5's g > 0 on the 12 forward weekends, with ovh computed from the CoinGecko supply snapshot the scanner saves each Friday before the window (point in time)."
+    rationale: "Removes the static-supply look-ahead of H-ALTWK-5."
+    test: "LPM, clustered by token (12 weekends too few for two-way), one-sided."
+    success: "supports iff p < 0.05; contradicts iff g < 0; else inconclusive."
+    prior: 0.2
+    family: ALTWK_F
+    status: proposed
+  H-ALTWK-F4:
+    title: "FORWARD: new alts have more right-skewed weekend returns than old alts over 12 weekends"
+    statement: "H-ALTWK-1's b1 > 0 on the 12 forward weekends from 2026-12-18 (scanner universe)."
+    rationale: "Forward replication of the descriptive core claim."
+    test: "OLS, clustered by token, one-sided."
+    success: "supports iff p < 0.05; contradicts iff b1 < 0; else inconclusive."
+    prior: 0.4
+    family: ALTWK_F
+    status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block ALTWK_b (agent ALTWK, registered 2026-12-18 ~22:48 UTC, AFTER the fixed books H-ALTWK-S1..S4 were run and
+  # recorded (all four lose net in-sample; research/hypotheses_results.jsonl) and BEFORE any grid variant below was
+  # simulated). Trigger: user requirement relayed ~22:45 UTC: validate with multiple train/test splits (purged + embargoed
+  # k-fold, CPCV, anchored and rolling walk-forward) with every parameter choice made inside the training folds, keeping
+  # the llm_in_sample vs clean_holdout split untouched as the final check. Because S1..S4 were seen, these are NEW ids and
+  # count as additional trials (92 grid variants below). Same data, windows, eligibility, execution and cost model as
+  # block ALTWK (fill at the next 15m close, taker 5.5 bp + 1.5x fitted half-spread + sqrt impact + 2 bp, funding,
+  # $300 per name, 2x-cost sensitivity).
+  #
+  # Grid (fixed now; 92 variants):
+  #   A event book (S1/S2 family), 72 = side {long, short (fade)} x surge threshold {log 2, log 3, log 5} x breakout
+  #     {required, not required} x age {all, NEW < 90 d} x hold {8, 16, 32 bars}; trigger also needs trend > 0; max 5
+  #     concurrent names, one per token, ranked by surge; entries only while the fill is before the window end.
+  #   B weekend-start rank book (S3 family), 12 = side {short, long} x K {3, 5, 10} x rank variable {max 1h return over
+  #     24 h, 24 h return}; enter at s (fill at the next close), hold to Sunday 20:00 ET.
+  #   C cross-sectional L/S (S4 family), 8 = k {3, 5} x score {rg(surge)+rg(trend), rg(trend), rg(surge), -rg(trend)};
+  #     4h blocks, trade only the changes.
+  # Selection rule inside every training set: the variant with the highest annualised Sharpe of weekend net P&L (1x cost);
+  # ties by lower turnover. Selection is done per family (A, B, C) and globally (ALL).
+  # Schemes (all on llm_in_sample weekends only, 78; weekend = the unit; purge is automatic because every trade opens and
+  # closes inside one weekend window; embargo 1 weekend on each side of a test block, >= the longest hold of 48 h):
+  #   K5, K10   purged + embargoed blocked k-fold (contiguous weekend blocks), OOS series = concatenated test blocks.
+  #   CPCV      N = 10 contiguous groups, k = 2 test groups -> 45 splits, 9 OOS paths; report median / 5th / 95th pct of
+  #             path Sharpe; PBO by CSCV (16 blocks) on the in-sample variant matrix.
+  #   WF-A26/4, WF-A52/8   anchored walk-forward (first train 26 / 52 weeks, test 4 / 8 weeks, roll by 4 / 8).
+  #   WF-R26/4, WF-R52/8   rolling walk-forward (train window 26 / 52 weeks, test 4 / 8 weeks, roll by 4 / 8).
+  #   FINAL     the variant selected on all 78 in-sample weekends, evaluated once on the 24 clean_holdout weekends.
+  # Metrics per scheme (OOS series): annualised Sharpe (x sqrt 52) with Lo (2002) SE, NW(1) t, deflated Sharpe (N = 92
+  # trials), Sortino, max drawdown depth (USD) and duration (weekends), Calmar, annualised return and vol on the book's
+  # capital (A: 5 x $300; B: K x $300; C: 2k x $300), CAGR, hit rate, average win / loss, payoff ratio, trade-P&L skew and
+  # kurtosis, trades and notional per weekend, average holding time, exposure, cost share of gross, 1x and 2x costs;
+  # equity + drawdown PNGs in research/figures/altwk/.
+  H-ALTWK-CV1:
+    title: "Fold-selected event book (family A) earns net out of sample across splits"
+    statement: "The OOS weekend net P&L of the family-A variant selected inside each training set has mean > 0 under K5 (one-sided NW(1) t > 1.645), the CPCV median path Sharpe > 0, and PBO < 0.5; and the FINAL variant earns > 0 on the holdout (one-sided p < 0.05)."
+    rationale: "Gives the user's attention-breakout idea its best shot: thresholds, hold, side and age filter chosen in-fold."
+    test: "As statement; WF and K10 reported for stability."
+    success: "In-sample part (K5, CPCV, PBO) and holdout part as stated; holdout right sign without p < 0.05 = inconclusive."
+    prior: 0.08
+    family: ALTWK_CV
+    status: proposed
+  H-ALTWK-CV2:
+    title: "Fold-selected weekend-start rank book (family B) earns net out of sample across splits"
+    statement: "As H-ALTWK-CV1 for family B."
+    rationale: "Lottery fade / momentum at the weekend start with K and side chosen in-fold; S3 gross was positive but funding ate it."
+    test: "As H-ALTWK-CV1."
+    success: "As H-ALTWK-CV1."
+    prior: 0.1
+    family: ALTWK_CV
+    status: proposed
+  H-ALTWK-CV3:
+    title: "Fold-selected cross-sectional L/S (family C) earns net out of sample across splits"
+    statement: "As H-ALTWK-CV1 for family C."
+    rationale: "Dollar-neutral surge/trend ranks, reversal variant included."
+    test: "As H-ALTWK-CV1."
+    success: "As H-ALTWK-CV1."
+    prior: 0.05
+    family: ALTWK_CV
+    status: proposed
+  H-ALTWK-CV4:
+    title: "Fold-selected best variant over the whole grid (ALL) earns net out of sample across splits"
+    statement: "As H-ALTWK-CV1 with selection over all 92 variants."
+    rationale: "Upper bound of what selection can extract; most exposed to selection bias, hence DSR / PBO."
+    test: "As H-ALTWK-CV1."
+    success: "As H-ALTWK-CV1."
+    prior: 0.08
+    family: ALTWK_CV
+    status: proposed
+
+  # Block ALTWK_c (agent ALTWK, 2026-12-18 ~22:55 UTC, AFTER the ALTWK_b results): one forward-only test for the only
+  # lead. The family-A variant selected on all 78 in-sample weekends, A_S_s3_brk_new_h32 (SHORT a NEW token (< 90 d)
+  # one 15m bar after a 4h turnover surge >= 3x its 7-day pace with an upside 24h breakout and trend > 0; hold 8 h or to
+  # Sunday 20:00 ET; max 5 names), earned in the 24 holdout weekends (Sharpe 4.8, NW t 3.0, $13 per weekend, 40 trades) but
+  # failed every in-sample cross-validation (K5 OOS Sharpe -0.19, CPCV median path -0.52 [p05 -1.69, p95 -0.06]): selection
+  # among 72 variants was unstable in-sample, so the holdout success is a lead, not a result.
+  H-ALTWK-F5:
+    title: "FORWARD: fading attention breakouts in NEW alts (A_S_s3_brk_new_h32, 8h hold) earns net over 16 weekends"
+    statement: "Weekend net P&L of the frozen A_S_s3_brk_new_h32 book logged by the ALTWK shadow scanner (book F5; fill = first 15m close after the signal; registered costs and funding) has mean > 0 over the 16 weekends from Fri 2026-12-25 (the 12-18 weekend is logged too but not counted: the rule was frozen on 12-18 after this weekend's data started)."
+    rationale: "Holdout t 3.0 on 24 weekends, but in-sample CV negative and PBO 0.16 for the family; lottery-fade mechanism (MAX effect) is plausible, and shorts of hot new alts pay funding (charged)."
+    test: "NW(1) t on weekend net P&L, one-sided 5 %."
+    success: "supports iff t > 1.645; contradicts iff mean < 0; else inconclusive."
+    prior: 0.15
+    family: ALTWK_F
+    status: proposed
