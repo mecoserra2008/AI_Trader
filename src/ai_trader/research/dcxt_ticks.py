@@ -2,6 +2,7 @@
 
     PYTHONIOENCODING=utf-8 uv run python -m ai_trader.research.dcxt_ticks status            -> which symbols are complete
     ... build NAS100 [--force]                                                               -> data/research/dcxt/bars/NAS100/<tf>.parquet
+    ... extract NAS100 --file "<extract.csv>"     (headerless date,time,bid,ask; read in place, never modified)
 
 Input: data/raw/blackbull_ticks/<SYMBOL>/<yyyyMMdd>.csv, header time_utc,bid,ask (UTC, ms), written by the user's read-only
 cBot (scripts/ctrader/TickExporter.cs). Registered rules (research/hypotheses_pending/DCXT.yaml):
@@ -191,6 +192,51 @@ def rollovers(t0: int, t1: int) -> pl.DataFrame:
     return pl.DataFrame({"ts": ts, "rate": rate}, schema={"ts": pl.Int64, "rate": pl.Float64})
 
 
+def ingest_extract(path: Path, sym: str, batch_rows: int = 1_000_000) -> dict:
+    """A single headerless cTrader extract 'date,time,bid,ask' (UTC; e.g. 2023-05-03,12:37:45.327,13145,13146.5), read in
+    place in batches (never modified) -> per-minute aggregates -> the same bars as `build`. Adjacent duplicate rows are
+    dropped (a re-run appends ranges, so duplicates are adjacent when time is monotonic; backward time steps are counted)."""
+    lf = pl.scan_csv(path, has_header=False, new_columns=["date", "time", "bid", "ask"],
+                     schema_overrides={"date": pl.Utf8, "time": pl.Utf8, "bid": pl.Float64, "ask": pl.Float64})
+    parts, info, prev, tick = [], {"files": 1, "rows": 0, "ticks": 0, "dupes": 0, "bad": 0, "backward": 0}, None, None
+    for bs in [lf.collect_batches(chunk_size=batch_rows, maintain_order=True)]:
+        for b in bs:
+            info["rows"] += b.height
+            d = b.with_columns((pl.col("date") + "T" + pl.col("time")).str.to_datetime("%Y-%m-%dT%H:%M:%S%.3f", time_zone="UTC", strict=False)
+                               .dt.epoch("ms").alias("t")).select("t", "bid", "ask").drop_nulls()
+            t = d["t"]
+            info["backward"] += int((t.diff() < 0).sum()) + int(prev is not None and d.height > 0 and t[0] < prev[0])
+            same = (t == t.shift(1)) & (d["bid"] == d["bid"].shift(1)) & (d["ask"] == d["ask"].shift(1))
+            if prev is not None and d.height:
+                same = same.fill_null(t[0] == prev[0] and d["bid"][0] == prev[1] and d["ask"][0] == prev[2])
+            same = same.fill_null(False)
+            n0 = d.height
+            d = d.filter(~same)
+            info["dupes"] += n0 - d.height
+            ok = (pl.col("bid") > 0) & (pl.col("ask") >= pl.col("bid"))
+            info["bad"] += d.filter(~ok).height
+            d = d.filter(ok).sort("t", maintain_order=True)
+            if d.height == 0:
+                continue
+            if tick is None:
+                v = np.unique(np.round(d["bid"].to_numpy()[:200_000], 6))
+                dv = np.diff(v)
+                tick = float(np.min(dv[dv > 1e-9])) if np.any(dv > 1e-9) else 1e-8
+            prev = (d["t"][-1], d["bid"][-1], d["ask"][-1])
+            info["ticks"] += d.height
+            parts.append(minute_agg(d))
+    m = pl.concat(parts).sort("ts")
+    if m["ts"].n_unique() != m.height:           # minutes split across batches -> merge (median of the parts' medians, max of p90s)
+        m = m.group_by("ts", maintain_order=True).agg(pl.col("open").first(), pl.col("high").max(), pl.col("low").min(), pl.col("close").last(),
+                                                      pl.col("n").sum(), pl.col("t_first").min(), pl.col("t_last").max(), pl.col("hs_first").first(),
+                                                      pl.col("hs_last").last(), pl.col("hs_med").median(), pl.col("hs_p90").max())
+    days = m.select((pl.col("ts") // 86_400_000).unique().sort())["ts"].to_numpy()
+    st = path.stat()
+    sig = [f"{path.name}:{st.st_size}:{int(st.st_mtime)}"]
+    f = lambda d: datetime.fromtimestamp(int(d) * 86_400, UTC).strftime("%Y%m%d")
+    return build_from_minutes(sym, m, {**info, "source": str(path.name), "tick": tick}, sig, len(days), f(days[0]), f(days[-1]))
+
+
 def build(sym: str, force: bool = False) -> dict:
     out = BARS / sym
     meta_p = out / "meta.json"
@@ -203,14 +249,21 @@ def build(sym: str, force: bool = False) -> dict:
     m, info = minutes(sym)
     if m.height == 0:
         return {"symbol": sym, "error": "no ticks"}
+    tick_days = sorted({f.stem for f in fs})
+    return build_from_minutes(sym, m, info, sig, len(tick_days), tick_days[0], tick_days[-1])
+
+
+def build_from_minutes(sym: str, m: pl.DataFrame, info: dict, sig: list[str], n_days: int, first_day: str, last_day: str) -> dict:
+    out = BARS / sym
+    meta_p = out / "meta.json"
     m1 = session_minutes(m)
     out.mkdir(parents=True, exist_ok=True)
+    m.write_parquet(out / "minutes_raw.parquet")
     meta = {"symbol": sym, "sig": sig, **info, "first_tick": int(m["t_first"].min()), "last_tick": int(m["t_last"].max()),
             "tick_minutes": m.height, "session_minutes": m1.height, "sessions": int(m1["sess"].n_unique()), "bars": {},
             "spread_bp": {}, "contract": CONTRACT.get(sym, 1.0), "contract_assumed": sym not in CONTRACT}
-    tick_days = sorted({f.stem for f in fs})
-    meta["tick_days"] = len(tick_days)
-    meta["first_day"], meta["last_day"] = tick_days[0], tick_days[-1]
+    meta["tick_days"] = n_days
+    meta["first_day"], meta["last_day"] = first_day, last_day
     for tf, k in TFS.items():
         b = finish(aggregate(m1, k), sym)
         b.write_parquet(out / f"{tf}.parquet")
@@ -230,12 +283,17 @@ def build(sym: str, force: bool = False) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["status", "build"])
+    ap.add_argument("cmd", choices=["status", "build", "extract"])
     ap.add_argument("symbols", nargs="*")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--file", help="extract: a headerless date,time,bid,ask CSV (read in place)")
     a = ap.parse_args()
     if a.cmd == "status":
         print(json.dumps(status(), indent=1))
+        return
+    if a.cmd == "extract":
+        m = ingest_extract(Path(a.file), a.symbols[0])
+        print(json.dumps({k: v for k, v in m.items() if k != "sig"}))
         return
     for s in a.symbols:
         m = build(s, a.force)

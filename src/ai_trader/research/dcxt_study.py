@@ -142,7 +142,19 @@ def tick_size(sym: str) -> float:
     return float(np.min(dv)) if len(dv) else 1e-8
 
 
+HOLE_MS = 5 * DAY          # a data hole longer than this splits a CFD history into independent engine segments
+SEG_WARM_DAYS = 2          # per segment: no signals in its first 2 calendar days (engine / overshoot warm-up)
+
+
+def segments(ts: np.ndarray) -> list[tuple[int, int]]:
+    """(first_ms, last_ms) of each contiguous stretch of bars; holes > 5 days (export gaps, not weekends / holidays) split."""
+    g = np.flatnonzero(np.diff(ts) > HOLE_MS)
+    return list(zip(np.r_[ts[0], ts[g + 1]].tolist(), np.r_[ts[g], ts[-1]].tolist()))
+
+
 def run_cfd(sym: str, tf: str, comm: str, threads: int = 1) -> Path | None:
+    """Each data segment runs as its own engine series (pseudo-symbol SYM#k, same tier): the engine never carries state
+    or a position across an export hole; day-level evaluation keeps only the segments' calendar days."""
     base = K.BARS / sym
     meta = json.loads((base / "meta.json").read_text(encoding="utf-8"))
     sp = cfd_split(meta)
@@ -152,15 +164,29 @@ def run_cfd(sym: str, tf: str, comm: str, threads: int = 1) -> Path | None:
         return None
     b = b.with_columns((pl.col("comm6") if comm == "C6" else pl.lit(0.0)).alias("comm")).select(
         "ts", "open", "high", "low", "close", "volume", "turnover", "hs_fill", "hs_med", "hs_p90", "comm")
-    vp = base / f"{tf}_{comm}.parquet"
-    b.write_parquet(vp)
+    segs = segments(pl.read_parquet(base / "1m.parquet", columns=["ts"])["ts"].to_numpy())
     stem = RUNS / f"B_{sym}_{comm}_{tf}"
     RUNS.mkdir(parents=True, exist_ok=True)
-    np.ones((1, sp["n_days"]), dtype=np.uint8).tofile(stem.with_suffix(".tiers"))
     tick = meta.get("tick") or tick_size(sym)
-    man = {"tf": tf, "src": tf, "start_ms": sp["start_ms"], "cutoff_ms": sp["cutoff_ms"], "day0_ms": sp["day0_ms"], "n_days": sp["n_days"],
-           "n_weeks": sp["n_days"] // 7 + 1, "threads": threads, "tiers": str(stem.with_suffix(".tiers")),
-           "symbols": [{"sym": sym, "path": str(vp), "funding": str(base / "swap.parquet"), "tick": tick}], "cost": cfd_cost(), "split": sp}
+    rows, tiers = [], []
+    for k, (lo, hi) in enumerate(segs):
+        part = b.filter((pl.col("ts") >= lo) & (pl.col("ts") <= hi))
+        if part.height < 200:
+            continue
+        vp = base / f"{tf}_{comm}_s{k}.parquet"
+        part.write_parquet(vp)
+        rows.append({"sym": f"{sym}#{k}", "path": str(vp), "funding": str(base / "swap.parquet"), "tick": tick})
+        t = np.zeros(sp["n_days"], dtype=np.uint8)
+        d0 = (lo - sp["day0_ms"]) // DAY + SEG_WARM_DAYS
+        d1 = (hi - sp["day0_ms"]) // DAY
+        t[max(d0, 0):d1 + 1] = 1
+        tiers.append(t)
+    if not rows:
+        return None
+    np.ascontiguousarray(np.vstack(tiers)).tofile(stem.with_suffix(".tiers"))
+    man = {"tf": tf, "src": tf, "start_ms": sp["day0_ms"], "cutoff_ms": sp["cutoff_ms"], "day0_ms": sp["day0_ms"], "n_days": sp["n_days"],
+           "n_weeks": sp["n_days"] // 7 + 1, "threads": threads, "tiers": str(stem.with_suffix(".tiers")), "symbols": rows,
+           "cost": cfd_cost(), "split": {**sp, "segments": segs, "seg_warm_days": SEG_WARM_DAYS}}
     return _run(stem, man)
 
 

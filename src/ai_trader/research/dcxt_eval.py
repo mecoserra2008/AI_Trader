@@ -86,17 +86,44 @@ def day_index(man: dict, end_ms: int | None = None) -> tuple[int, int, int]:
     return int(sd), int(cd), int(min(ed, man["n_days"] - 1))
 
 
+def active_days(man: dict) -> np.ndarray | None:
+    """CFD runs with export holes: only the calendar days inside a data segment count (None = every day counts)."""
+    segs = man.get("split", {}).get("segments")
+    if not segs:
+        return None
+    a = np.zeros(man["n_days"], bool)
+    for lo, hi in segs:
+        a[max((lo - man["day0_ms"]) // D.DAY, 0):(hi - man["day0_ms"]) // D.DAY + 1] = True
+    return a
+
+
+def _days(lo: int, hi: int, active: np.ndarray | None) -> np.ndarray:
+    d = np.arange(lo, hi)
+    return d if active is None else d[active[lo:hi]]
+
+
+def split_x(x: np.ndarray, sd: int, cd: int, ed: int, active: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    """x [book, 2 seg, day, NS] -> (in-sample days, holdout days); in-sample trades exiting after the cutoff go on the last IS day."""
+    di, dh = _days(sd, cd, active), _days(cd, ed + 1, active)
+    ins = x[:, 0, di].copy()
+    if ins.shape[1]:
+        ins[:, -1] += x[:, 0, cd:].sum(1)
+    return ins, x[:, 1, dh]
+
+
+def late_x(xx: np.ndarray, sd: int, ed: int, active: np.ndarray | None) -> tuple[np.ndarray, np.ndarray, int]:
+    """xx [book, day, NS] (both entry segments) -> the first 75 % / latest 25 % of the (active) days."""
+    d = _days(sd, ed + 1, active)
+    k = int(0.75 * len(d))
+    return xx[:, d[:k]], xx[:, d[k:]], int(d[k]) if k < len(d) else ed
+
+
 def cell_stats(Dd: dict, ti: list[int], sd: int, cd: int, ed: int) -> tuple[np.ndarray, np.ndarray]:
-    x = Dd["daily"][:, ti].sum(1)
-    ins = x[:, 0, sd:cd].copy()
-    ins[:, -1] += x[:, 0, cd:].sum(1)
-    return ins, x[:, 1, cd:ed + 1]
+    return split_x(Dd["daily"][:, ti].sum(1), sd, cd, ed, active_days(Dd["man"]))
 
 
 def late25_stats(Dd: dict, ti: list[int], sd: int, ed: int) -> tuple[np.ndarray, np.ndarray, int]:
-    x = Dd["daily"][:, ti].sum(1).sum(1)                    # both entry segments, by exit day
-    split = sd + int(0.75 * (ed - sd + 1))
-    return x[:, sd:split], x[:, split:ed + 1], split
+    return late_x(Dd["daily"][:, ti].sum(1).sum(1), sd, ed, active_days(Dd["man"]))
 
 
 def fixed_books(books: list[dict]) -> dict:
@@ -172,7 +199,7 @@ def eval_single(prefix: str, tf: str) -> dict | None:
     Dd = load(stem)
     sp = Dd["man"].get("split", {})
     sd, cd, ed = day_index(Dd["man"])
-    n_is = int(np.sum(Dd["tiers"][0, sd:cd] > 0))
+    n_is = int(np.sum((Dd["tiers"][:, sd:cd] > 0).any(0)))
     r = evaluate_cell(Dd, "SYM", [0], 1.0, n_is >= MIN_IS_DAYS)
     r["split"] = sp
     r["day0_ms"] = Dd["man"]["day0_ms"]

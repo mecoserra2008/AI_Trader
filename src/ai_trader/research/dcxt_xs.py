@@ -189,17 +189,14 @@ def evaluate(stem: Path, cells: dict[str, list[int]], slots: dict[str, float], m
                 continue
             r0 = E.RISK / slots[cell]
             ew = vn.index("LEW_k0")
-            ins = x[:, 0, sd:cd].copy()
-            ins[:, -1] += x[:, 0, cd:].sum(1)
-            ho = x[:, 1, cd:ed + 1]
-            n_is = V.is_days_with_member(Dd, cells[cell][0]) if cell != "SYM" else int((cd - sd))
+            act = V.active_days(man)
+            ins, ho = V.split_x(x, sd, cd, ed, act)
+            n_is = V.is_days_with_member(Dd, cells[cell][0]) if cell != "SYM" else int(np.sum((Dd["tiers"][:, sd:cd] > 0).any(0)))
             r = {"variants": vn, "ids": ids, "with_is": n_is >= V.MIN_IS_DAYS}
             if r["with_is"]:
                 r.update(E.family_cv(ins, ho, ids, r0, man["tf"], e))
                 r["ew"] = E.fixed_book(ins, ho, ew, r0, man["tf"])
-            xx = x.sum(1)
-            split = sd + int(0.75 * (ed - sd + 1))
-            a, b = xx[:, sd:split], xx[:, split:ed + 1]
+            a, b, _ = V.late_x(x.sum(1), sd, ed, act)
             r["late25"] = E.family_cv(a, b, ids, r0, man["tf"], e)
             r["late25_ew"] = E.fixed_book(a, b, ew, r0, man["tf"])
             res[cell] = r

@@ -122,3 +122,20 @@ def test_short_walk_forward_is_causal():
             assert len(np.intersect1d(tr, te)) == 0
             if name.startswith("WF"):
                 assert tr.max() < te.min()
+
+
+def test_extract_ingest_headerless_dedupes(tmp_path, monkeypatch):
+    monkeypatch.setattr(K, "BARS", tmp_path / "bars")
+    p = tmp_path / "extract.csv"
+    t0 = _ms(2026, 12, 14, 10, 0)
+    lines = []
+    for k in range(600):
+        t = t0 + k * 10_000 + 327
+        s = datetime.fromtimestamp(t / 1000, UTC)
+        lines.append(f"{s:%Y-%m-%d},{s:%H:%M:%S}.{t % 1000:03d},{13145 + 0.5 * (k % 3)},{13146.5 + 0.5 * (k % 3)}")
+    lines = lines[:300] + lines[299:300] * 3 + lines[300:]          # adjacent duplicates
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    meta = K.ingest_extract(p, "NAS100", batch_rows=250)
+    assert meta["ticks"] == 600 and meta["dupes"] == 3 and meta["backward"] == 0
+    assert abs(meta["tick"] - 0.5) < 1e-9 and meta["bars"]["1m"] == 100 and meta["first_day"] == "20261214"
+    assert p.read_text(encoding="utf-8").count("\n") == 603                # the source file is never modified

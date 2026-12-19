@@ -426,11 +426,15 @@ def venue_pair(cfd: str, comm: str, tf: str) -> dict | None:
     days = np.arange(lo - lo % D.DAY, hi, D.DAY)
     ib, ip = (days - d0b) // D.DAY, (days - d0p) // D.DAY
     ok = (ib >= 0) & (ib < xb.shape[0]) & (ip >= 0) & (ip < xp.shape[0])
+    act = V.active_days(mb)
+    if act is not None:
+        ok &= act[np.clip(ib, 0, len(act) - 1)]
     days, ib, ip = days[ok], ib[ok], ip[ok]
     B, P = xb[ib], xp[ip]
     r0 = E.RISK
     seg = (days >= mb["cutoff_ms"]).astype(int)
-    out = {"perp": perp, "proxy": perp == "SPXLUSDT", "common_days": int(len(days)), "split": mb["split"]["split"], "segments": {}}
+    out = {"perp": perp, "proxy": perp == "SPXLUSDT", "common_days": int(len(days)), "split": mb["split"]["split"], "segments": {},
+           "first_common": int(days[0]) if len(days) else None, "last_common": int(days[-1]) if len(days) else None}
     for s, name in ((0, "is"), (1, "ho")):
         m = seg == s
         if m.sum() < 5:
@@ -495,8 +499,11 @@ def tests_B(Rs: dict[str, dict]) -> dict:
     res = {}
     cells = [(s, k, c) for s, R in Rs.items() for k, c in R["cells"].items() if k.startswith("C6_")]
 
-    def series(c, fam, seg):
-        src = c if c["with_is"] else c["late25"]
+    def series(c, fam, seg, late=False):
+        src = c["late25"] if (late or not c["with_is"]) else c
+        if late and fam == "LMOM":
+            x = c.get("xs")
+            return x["late25"]["series"]["k5_oos" if seg == "is" else "final_ho"] if x else None
         if fam == "E0":
             return src["fixed"]["II"]["series_is" if seg == "is" else "series_ho"]
         if fam == "LMOM":
@@ -508,6 +515,7 @@ def tests_B(Rs: dict[str, dict]) -> dict:
         return src["families"][fam]["series"]["k5_oos" if seg == "is" else "final_ho"]
     for name, fam in (("H14", "II"), ("H14a", "E0"), ("H14m", "LMOM")):
         res[name] = {seg: {**tstat(meta([series(c, fam, seg) for _, _, c in cells])), "n_cells": len(cells)} for seg in ("is", "ho")}
+        res[name + "_late25"] = {seg: {**tstat(meta([series(c, fam, seg, True) for _, _, c in cells])), "n_cells": len(cells)} for seg in ("is", "ho")}
     d = {"is": [], "ho": []}
     for _, k, c in cells:
         v = c.get("venue")
@@ -523,7 +531,8 @@ def report_B(syms: list[str], record: bool = False) -> dict:
     Rs = {s: gather_B(s) for s in syms}
     out = {"symbols": {}, "tests": tests_B(Rs)}
     for s, R in Rs.items():
-        out["symbols"][s] = {"meta": R["meta"], "cells": {k: summary_line(c) for k, c in R["cells"].items()},
+        late = lambda c: summary_line({**c, "with_is": False, "xs": ({**c["xs"], "with_is": False} if c.get("xs") else None)})
+        out["symbols"][s] = {"meta": R["meta"], "cells": {k: {"cutoff": summary_line(c), "late25": late(c)} for k, c in R["cells"].items()},
                              "venue": {k: {kk: vv for kk, vv in (c.get("venue") or {}).items() if kk != "series"} for k, c in R["cells"].items()}}
     (EVAL / "summary_B.json").write_text(json.dumps(out, default=float, indent=1), encoding="utf-8")
     if record:
