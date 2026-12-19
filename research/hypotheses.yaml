@@ -14815,3 +14815,213 @@ hypotheses:
     prior: 0.12
     family: DCX_F
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DCXT (agent DCXT, registered 2026-12-19 ~13:40 UTC, BEFORE any DCXT bar, leg, trade or P&L was computed; no
+  # TradFi kline or BlackBull tick had been read). User (2026-12-19): "what if we test the same strategy on TradFi perps and
+  # TradFi CFDs? Download S&P 500, Nasdaq, Gold, Oil, etc. tick-level data from BlackBull Markets." "The same strategy" =
+  # the DCX battery (research/reports/dcx_2026-12-19.md; registration research/hypotheses_pending/DCX.yaml): the user's
+  # Market Precision Engine (DC_H + CUSUM + overshoot law, Type I limits / Type II confirmed turns / GPS) in crates/at-dcx,
+  # plus the long-only XS momentum baseline. On 777 Bybit crypto perps it had no edge after realistic costs (H-DCX-2/2a
+  # contradict; nu/delta excess over the sign-randomised null <= 0.1; Type I forecast worse than Exp(delta); only the
+  # CUSUM-before-DC_H detection claim replicated). Those results ARE the prior here: priors are low.
+  # Research only: no orders, no live config, no config/schema.yaml, no cTrader files touched; SPYUSDT and any symbol
+  # containing "SPY" refused at every entry point.
+  #
+  # Seen beforehand: instrument metadata only. Bybit TradFi perps (instruments-info 2026-12-19): 339 linear USDT perps with
+  # symbolType stock (257) / ETF (70) / commodity (8) / forex (4), none Closed (no delisted TradFi perp exists, so no
+  # survivorship issue). Listings: XAUUSDT / XAGUSDT 2026-03-09 (first), CLUSDT 2026-03-24, BZUSDT 2026-05-13, stocks from
+  # 2026-04-21 (median 2026-08-03), ETFs from 2026-05-07 (median 2026-08-10), FX 2026-09-08..11-03. So the llm_in_sample
+  # segment is at most 2026-03-09..06-30 (<= 113 days, few names) and most perps exist only in clean_holdout.
+  # BlackBull CFD ticks: none exported yet (data/raw/blackbull_ticks empty at registration). Ticker snapshot 2026-12-18
+  # 21:07 UTC (data/research/altwk/tickers_20261218T2107.json, includes TradFi perps) used ONLY for the spread model below.
+  # Prior registry results: DCX (above), WKMM (weekend TradFi MM null), TP1/TF1-5 (TradFi session study), RGM, XT (CFD vs
+  # perp arbitrage: venue prices co-move within costs). LLM contamination: as DCX (DC literature, CUSUM, GPS); llm_in_sample
+  # is weak evidence and here also tiny.
+  #
+  # ===== PART A: Bybit TradFi perps (src/ai_trader/research/dcxt_data.py, dcxt_study.py, dcxt_eval.py) =====
+  # UNIVERSE: every Bybit linear USDT perp with symbolType stock / ETF / commodity / forex (Trading or Closed), SPY refused.
+  #   Gold tokens (PAXG, XAUT) and xStocks token perps are crypto and excluded. ETHBTC-like ratios: none.
+  # DATA: Bybit public 5m klines from listing to 2026-12-18 21:00 UTC (the DCX right edge = the Friday US close) for all;
+  #   1m klines for every perp that is ever in tier TT1; 15m / 1h / 4h = exact UTC-aligned aggregation of 5m (complete
+  #   buckets only; 1m source for TT1 at 1m and 5m as in DCX); funding history (signed, each settlement crossed).
+  #   Day grid from 2026-03-09 (first listing). Signals start 2026-03-12 00:00 UTC; each series runs on its full history.
+  # SEGMENTS (primary, protocol): llm_in_sample = entries < 2026-07-01 00:00 UTC <= clean_holdout (2026-07-01..12-18, read
+  #   once per hypothesis). SECONDARY (flagged, NOT a verdict): "late25" = the whole sample split by calendar day at the
+  #   75 % point (2026-03-12..2026-10-09 selection / 2026-10-10..12-18 test), because most perps listed after the cutoff.
+  # LIQUIDITY TIERS (point in time, daily): day-d turnover = sum of 5m turnover over the UTC day; score = median daily
+  #   turnover over the last 30 complete days before d (>= 7 days); ranked among TradFi perps live on d: TT1 = ranks 1-5,
+  #   TT2 = 6-15, TT3 = 16-40, TT4 = 41+ (tier codes 1..4). N_slots for capital metrics: 5 / 10 / 25 / median TT4 count.
+  #   Entry eligibility as DCX: trailing 24h turnover >= $300k and a non-zero-volume signal bar.
+  # SESSIONS (registered calendars; a bar is "in session" iff its whole interval lies inside the underlying's session):
+  #   US stocks / ETFs (marketRegion US or blank): NYSE regular 09:30-16:00 ET on NYSE trading days (13:00 early closes),
+  #   hard-coded 2026 NYSE holidays (tradfi_session_study.NYSE_HOLIDAYS). KR: 09:00-15:30 KST Mon-Fri; HK: 09:30-16:00
+  #   HKT incl. lunch; CN: 09:30-15:00 CST incl. lunch (no Asian holiday calendars: stated approximation, few names).
+  #   Metals / oil / gas (commodity): CME Globex Sun 18:00 ET - Fri 17:00 ET with the daily 17:00-18:00 ET break (Brent on
+  #   the same calendar: approximation). FX: Sun 17:00 ET - Fri 17:00 ET.
+  #   Two series variants per perp: S24 = every 24/7 bar (as traded on Bybit); SESS = only in-session source bars (the engine
+  #   never sees off-session bars; the overnight / weekend move arrives as a gap between consecutive bars; buckets that
+  #   straddle a session edge are dropped, so bars never span a gap). Positions may be held across closes in both (funding
+  #   charged). Descriptive: share of S24 E0 entries signalled on off-session / weekend bars and their mean R.
+  # COSTS per side (market): Bybit TradFi taker 2.75 bp (config/fees.yaml class tradfi) + half-spread + impact
+  #   sigma_d sqrt($300 / turnover24h) + 2 bp slippage; limits (Type I entries, TP exits): maker 0 bp, fill only if price
+  #   trades THROUGH by max(1 tick, half-spread). Half-spread model (fixed now, before any result): OLS of ln(quoted spread
+  #   bp) on ln(turnover24h) over the TradFi perps in the 2026-12-18 21:07 UTC ticker snapshot (Friday, 7 min after the US
+  #   close: off-session, so conservative for in-session bars), half of exp(a + b ln turn24), floored at one tick. 2x costs
+  #   double fees, spread, impact and slippage. Funding signed at each settlement crossed.
+  # ENGINE, BOOKS, UNITS, GRIDS: identical to DCX (108 Type II, 27 Type I, 9 GPS, E0 + TP q75, leg statistics with the
+  #   sign-randomised null twin, detection lags); the only code change is that crates/at-dcx takes the fee / spread / min
+  #   turnover / per-bar spread columns from the manifest (DCX defaults unchanged, checked by the DCX Rust tests).
+  #   XS momentum (6-grid, k < tier size), equal-weight tier long reference: as DCX, same TradFi costs.
+  # VALIDATION per tier x timeframe x series variant x family, on in-sample days: purged blocked K=5 and K=10, CPCV
+  #   (N 10, k 2; 9 paths) + PBO (CSCV 16 blocks); walk-forward anchored and rolling with SHORTENED windows (60/20 and
+  #   90/30 days; DEVIATION from DCX's 180/30 and 270/60, which do not fit <= 113 in-sample days); FINAL = selected on all
+  #   in-sample days, run once on clean_holdout. A cell needs >= 30 in-sample days with >= 1 eligible name, else it is
+  #   reported "holdout-only": its only evaluation is the secondary late25 split. Cells: TT1 x {1m, 5m, 15m, 1h, 4h},
+  #   TT2..TT4 x {5m, 15m, 1h, 4h} = 17 per variant. Meta-book = equal-weight average of the cells' daily series.
+  #
+  # ===== PART B: BlackBull CFD ticks (src/ai_trader/research/dcxt_ticks.py) =====
+  # DATA: data/raw/blackbull_ticks/<SYMBOL>/<yyyyMMdd>.csv (time_utc,bid,ask; UTC ms), exported by the user's read-only
+  #   cBot (scripts/ctrader/TickExporter.cs, cTrader backtest "tick data from server"). A symbol is used once no file in
+  #   its folder changed for 10 min; a file modified < 2 min ago is never read. Duplicate (time, bid, ask) rows are dropped
+  #   (the exporter appends on re-runs); crossed / non-positive quotes dropped. Mid = (bid+ask)/2.
+  #   Session gaps: a gap = no tick for > 15 min (CFD daily breaks, weekends, holidays). 1m mid bars on the UTC minute grid
+  #   for every minute inside a session (minutes without a tick carry the last mid); higher timeframes (5m, 15m, 1h, 4h)
+  #   are UTC-aligned buckets kept only if every minute is inside a session: bars never span a gap. Per bar: half-spread at
+  #   the bar's first quote (= the quote a market order sent at the previous bar's close meets), median and p90 half-spread.
+  # COSTS (from the REAL tick spread): market orders (Type II, GPS, all exits, momentum) pay the ask (long) / bid (short) at
+  #   the first quote after the signal bar's close + 0.5 bp slippage; the entry hurdle uses the signal bar's median spread
+  #   (known at its close). Limits fill only if the opposite side trades through (mid through the level by the bar's p90
+  #   half-spread), at no spread cost. Commission: BlackBull's schedule is not confirmed here, so two variants: C0 = none
+  #   (Standard account: spread only) and C6 = $6 per standard lot round turn ($3 per side) with assumed contract sizes
+  #   (indices 1 x index, XAU 100 oz, XAG 5000 oz, oil 100 bbl; bp = 3 / (size x price)). Overnight swap: a conservative
+  #   2.0 bp of notional per side per calendar night for any position held across the daily rollover (17:00 ET), charged
+  #   on longs AND shorts (weekend holds = 3 nights). No funding.
+  # SEGMENTS: knowledge cutoff if the symbol's history has >= 60 in-sample days; otherwise (flagged) the latest 25 % of its
+  #   tick days is the holdout and everything is post-cutoff ("late25": post-cutoff throughout, so LLM-clean, but
+  #   shorter and chosen after the cutoff split was found too short). Same engine, grids and validation (in-fold selection; WF 60/20, 90/30 when the
+  #   training span allows). Tier = the symbol itself (one cell per symbol x timeframe x commission variant).
+  # VENUE COMPARISON (overlapping instruments, common UTC days only): NAS100 vs QQQUSDT; XAUUSD vs XAUUSDT; XAGUSD vs
+  #   XAGUSDT; USOIL.F vs CLUSDT; UKBRENT.F vs BZUSDT; US500 / SPX500 vs SPXLUSDT (3x levered ETF: a flagged proxy; SPY is
+  #   never used); GER30: no Bybit counterpart. The perp side is re-run per symbol on its S24 series with tier = itself.
+  #
+  # VERDICT RULES as DCX: supports iff in-sample p < 0.05 (one-sided in the registered direction unless two-sided) AND
+  # holdout same sign with p < 0.05; right sign without the test = inconclusive; wrong sign = contradicts. Part A pooled
+  # tests use the S24 cells that have an in-sample (holdout-only cells enter the holdout pool only if they are evaluated
+  # by the FINAL rule, i.e. never). Part B pooled tests use all completed symbols x {1m..4h} with C6 costs (C0 reported).
+  H-DCXT-1:
+    title: "TradFi perps: with-trend DC legs overshoot more than the sign-randomised null"
+    statement: "As H-DCX-1 on the Part A S24 cells: pooled mean over cells of (nu_real - nu_null) on aligned legs (a1+a2) at kL 1.5, conservative SE = mean of cell SEs."
+    rationale: "DCX found +0.08 (z 0.89) in-sample and ~0 in the holdout on crypto; TradFi underlyings have different microstructure (sessions, gaps)."
+    test: "Weekly block bootstrap SEs per cell; one-sided."
+    success: "Pooled in-sample z > 1.645 and holdout pooled difference > 0 with z > 1.645."
+    prior: 0.15
+    family: DCXT
+    status: proposed
+  H-DCXT-2:
+    title: "TradFi perps: Type II (in-fold selected) earns positive net returns (S24)"
+    statement: "Meta-book of the per-cell Type II books on S24 series (variant selected in training folds among the 108-grid): in-sample = purged K=5 OOS days; holdout = FINAL variant per cell."
+    rationale: "Replication of H-DCX-2 on TradFi perps with TradFi fees (taker 2.75 bp, maker 0)."
+    test: "NW(5) t on the meta-book daily series, one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.05
+    family: DCXT
+    status: proposed
+  H-DCXT-2a:
+    title: "TradFi perps: Type II at the page defaults (E0, no selection) earns positive net returns (S24)"
+    statement: "Meta-book of the E0 Type II books on S24 series has a positive mean daily net return."
+    rationale: "No-selection version."
+    test: "NW(5) t, one-sided, each segment."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.05
+    family: DCXT
+    status: proposed
+  H-DCXT-2s:
+    title: "TradFi perps: Type II (in-fold selected) on session-only series earns positive net returns (SESS)"
+    statement: "As H-DCXT-2 on the SESS series variant (underlying-session bars only)."
+    rationale: "Off-session perp bars may be noise (no underlying price discovery); the engine on session bars only is the 'cash-market' version."
+    test: "NW(5) t, one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.05
+    family: DCXT
+    status: proposed
+  H-DCXT-3:
+    title: "TradFi perps: Type I limit entries have a negative net mean (S24)"
+    statement: "As H-DCX-3 on S24 cells: mean net R per Type I trade of the FINAL / K5-selected variant per cell, pooled, is negative."
+    rationale: "Maker 0 bp on TradFi perps helps limits; pullbacks still unforecastable (DCX: skill < 0)."
+    test: "Mean R per trade, SE clustered by exit day, one-sided (< 0)."
+    success: "In-sample t < -1.645 and holdout t < -1.645; positive mean in either = contradicts."
+    prior: 0.45
+    family: DCXT
+    status: proposed
+  H-DCXT-6:
+    title: "TradFi perps: the conditional overshoot model beats Exp(delta) in pinball loss"
+    statement: "As H-DCX-6 on S24 cells, kL 1.5, aligned legs."
+    rationale: "DCX: worse than Exp(delta) in 40 of 42 cell-segments."
+    test: "Per leg PB_null - PB_model, pooled over cells (conservative SE), one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.10
+    family: DCXT
+    status: proposed
+  H-DCXT-8:
+    title: "TradFi perps: CUSUM alarm before the DC_H confirmation"
+    statement: "As H-DCX-8 on S24 cells (sign test on legs where the CUSUM fired, pooled)."
+    rationale: "The one DCX claim that replicated (81-83 % CUSUM first)."
+    test: "Sign test, one-sided."
+    success: "In-sample p < 0.05 and holdout p < 0.05."
+    prior: 0.75
+    family: DCXT
+    status: proposed
+  H-DCXT-11:
+    title: "TradFi perps: long-only XS momentum among trend-intact names (in-fold selected) earns positive net returns (S24)"
+    statement: "As H-DCX-11 on the Part A S24 cells (6-grid, k < tier size)."
+    rationale: "The user's momentum idea on TradFi perps; 2026 equities/metals trended (RGM), but DCX XS lost everywhere except T1 4h."
+    test: "NW(5) t, one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.10
+    family: DCXT
+    status: proposed
+  H-DCXT-13:
+    title: "TradFi perps: dropping off-session bars changes E0 Type II net returns (two-sided)"
+    statement: "Meta-book daily return of E0 Type II on SESS minus on S24 (same cells) is non-zero."
+    rationale: "Session handling question asked by the user."
+    test: "NW(5) t on the daily difference, two-sided."
+    success: "In-sample |t| > 1.96 and holdout same sign with |t| > 1.96."
+    prior: 0.30
+    family: DCXT
+    status: proposed
+  H-DCXT-14:
+    title: "BlackBull CFDs: Type II (in-fold selected) earns positive net returns after the real tick spread (C6)"
+    statement: "Pooled over completed CFD symbols x timeframes {1m, 5m, 15m, 1h, 4h}: meta-book of the per-cell selected Type II books (C6 costs, swap charged); in-sample = purged K=5 OOS days; holdout = FINAL variant (knowledge cutoff or the flagged late25 split per symbol)."
+    rationale: "Index / metal / oil CFDs have tight spreads (no taker fee) and session structure; does the engine work where costs are lower?"
+    test: "NW(5) t on the meta-book daily series, one-sided; C0 reported alongside."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.06
+    family: DCXT
+    status: proposed
+  H-DCXT-14a:
+    title: "BlackBull CFDs: Type II at E0 (no selection) earns positive net returns (C6)"
+    statement: "As H-DCXT-14 for the E0 books."
+    rationale: "No-selection version."
+    test: "NW(5) t, one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.06
+    family: DCXT
+    status: proposed
+  H-DCXT-14m:
+    title: "BlackBull CFDs: long trend-intact momentum (in-fold selected) earns positive net returns (C6)"
+    statement: "Per symbol the XS rule degenerates to 'long when close > EMA50 and EMA20 > EMA50 at the 25-bar grid, held 25 bars' (L irrelevant with one name); pooled over completed symbols x timeframes."
+    rationale: "The user's momentum baseline on CFDs."
+    test: "NW(5) t, one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.10
+    family: DCXT
+    status: proposed
+  H-DCXT-15:
+    title: "Venue: E0 Type II net returns differ between a CFD and its Bybit TradFi perp counterpart (two-sided)"
+    statement: "Over the common UTC days of each overlapping pair (NAS100/QQQUSDT, XAUUSD/XAUUSDT, XAGUSD/XAGUSDT, USOIL.F/CLUSDT, UKBRENT.F/BZUSDT; SPXL proxy flagged), pooled over pairs x timeframes 5m-4h: mean daily (CFD C6 - perp) E0 Type II return, each book at risk r0 = 1 % per trade. Descriptive alongside: gross R per trade, cost bp per trade, cost share, on each venue."
+    rationale: "Does the (lack of) edge depend on venue costs / microstructure? If gross R per trade is ~0 on both venues, costs only set how negative it is."
+    test: "NW(5) t on the pooled daily difference, two-sided; segment = the CFD symbol's split."
+    success: "In-sample |t| > 1.96 and holdout same sign with |t| > 1.96."
+    prior: 0.35
+    family: DCXT
+    status: proposed
