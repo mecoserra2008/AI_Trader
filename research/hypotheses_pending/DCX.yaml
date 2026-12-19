@@ -1,0 +1,233 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DCX (agent DCX, registered 2026-12-19 ~11:15 UTC, BEFORE any DCX leg, overshoot, forecast, trade or P&L was
+  # computed on real data). User request (2026-12-19): "backtest this on real data for different time-frames, starting
+  # with the most liquid and then going into the least liquid tokens". "This" = the user's Market Precision Engine
+  # (repo root, "Market Precision Engine - real-time simulation.html", the user's file, read-only, not committed): a
+  # vol-scaled directional-change (DC) trend engine with a CUSUM drift alarm, a learned overshoot law vs Exp(delta), a
+  # Type I forecast of the swing extreme (pi(D) atom + overshoot excess law) and Type II confirmed-turn entries. Its
+  # synthetic results (nu/delta 1.28 on with-trend legs vs 1.00 for a random walk; Type II +19 bp/trade t 7.9 on
+  # trending data, -4 bp on a random walk; Type I ~0 with 34 % stop-outs; TP at q75 hurts; CUSUM ~110 bars vs DC_H ~200
+  # to switch) are the hypotheses below, not evidence. Research only: no orders, no live config, no config/schema.yaml,
+  # SPYUSDT / SPY never read.
+  #
+  # Seen beforehand: data coverage only (ALTWK universe: 778 Bybit USDT crypto perps overlapping 2024-12-01..2026-12-18,
+  # 276 delisted; 15m klines, funding, 4h OI cached in data/research/altwk/raw; a 5m cache for 23 survivors in
+  # data/research/bos; a 1m flow cache for 196 survivors covering only 2026-11-07..12-05 in data/research/ix). Prior
+  # registry results on related families: P4 (DC swing pivots / levels do not hold; price goes through them slightly
+  # more often, 0.52-0.55), P7 / R-TREND-1 (simple trend thin before the cutoff, negative Jul-Nov 2026), R-BOS-1
+  # (intraday 5m/15m breakouts lose net), R-XS-2/3 (relative 4-24h momentum ranks backwards in universe L), R-PD-6
+  # (trend trades give back ~2/3 of MFE), ALTWK (weekend breakout longs lose net; up-spikes give back ~40 %; the 24h
+  # momentum family selected in-sample loses in the holdout). LLM contamination: Claude knows the DC literature
+  # (Guillaume et al. 1997; Glattfelder-Dupuis-Olsen 2011 "overshoot scaling law"; Tsang 2010+), CUSUM (Page 1954),
+  # the Taylor (1975) / Lehoczky (1977) drawdown laws and Graversen-Peskir-Shiryaev (2001), and the 2025-26 crypto
+  # trend narratives, so llm_in_sample is weak evidence. PAPERX checklist ex ante: Type II / XS momentum = direction
+  # claims at taker costs, intraday on part of the grid (hf -1), cost_ok 0, many DoF (-1): score ~1-2 -> base survival
+  # ~0-5 %; the overshoot law (H-DCX-1) is a distributional claim with a closed-form null (+1 second-moment-like, +1 few
+  # DoF, +1 mechanism): score ~4 -> ~10-15 %.
+  #
+  # DATA (src/ai_trader/research/dcx_data.py; data/research/dcx/; data/research/altwk/raw):
+  #   Universe = the ALTWK universe (Trading AND Closed instruments, crypto only; stock/ETF/commodity/FX perps, gold
+  #   tokens, stablecoins and SPYUSDT excluded), BTCUSDT and ETHUSDT included (they are T1). ETHBTCUSDT excluded (ratio).
+  #   Bars: 1m = Bybit 1m klines downloaded for T1 only (BTC, ETH; 2024-12-01..2026-12-18). No other 1m cache spans the
+  #   period (IX flow 1m: 4 weeks, survivors only), so 1m is SKIPPED for T2-T5. 5m = Bybit 5m klines downloaded for all
+  #   778 perps. 15m = the ALTWK cache. 1h and 4h = exact OHLC aggregation of the 15m bars (UTC-aligned; a bar exists only
+  #   once all its 15m parts are closed). A bar is known at its close.
+  #   Study window: signals from 2025-01-01 00:00 UTC (Dec 2024 = warm-up) to 2026-12-18 21:00 UTC; each series runs on
+  #   its full history (indicator state is never restarted at the segment split). Segments by ENTRY time:
+  #   llm_in_sample < 2026-07-01 00:00 UTC <= clean_holdout (2026-07-01..2026-12-18, read once per hypothesis).
+  #
+  # LIQUIDITY TIERS (point in time, daily): day-d turnover = sum of 15m turnover over the UTC day; tier score on day d =
+  #   median daily turnover over the last 30 complete days before d (>= 7 days required). Alts (not BTC/ETH) ranked by
+  #   score among perps live on d: T1 = BTCUSDT, ETHUSDT; T2 = alt ranks 1-8 (overall 3-10); T3 = 9-28 (11-30);
+  #   T4 = 29-98 (31-100); T5 = 99+. Innovation Zone (universe symbolType 'innovation', a CURRENT status, not point in
+  #   time) is flagged and reported separately inside T5. A trade belongs to the tier of its symbol on its entry day.
+  #   Entry eligibility: trailing 24h turnover >= $300k at the signal bar and a non-zero-volume signal bar.
+  #
+  # ENGINE (port of the page's core.js createEngine; crates/at-dcx, atx-dcx run): per symbol x timeframe on log closes X.
+  #   sigma_hat = sqrt(EWMA_0.97(r^2)); delta_L = kL * sigma_hat * sqrt(25); delta_H = hMult * delta_L, each frozen when
+  #   its leg starts; delta_eff = delta_L + 0.5826 sigma_hat (Siegmund). Two DC machines (L, H), high scale updated first.
+  #   CUSUM on z = r / sigma_prev: S+ = max(0, S+ + z - 0.04), S- = max(0, S- - z - 0.04); alarm at cusumH sets the
+  #   CUSUM state and resets both. Overshoot model: omega / delta_eff of completed DC_L legs in three buckets (a2 =
+  #   leg aligned with DC_H and CUSUM agrees, a1 = aligned only, c = counter-trend), a rolling buffer of the last 300 legs
+  #   per bucket per symbol-timeframe with a 20-point Exp(1) pseudo-sample prior (mean exactly 1), learned online from
+  #   completed legs only (after a 150-bar warm-up) -> point in time by construction.
+  #   Type I forecast of the current leg's extreme (5 quantiles 0.1/0.25/0.5/0.75/0.9, units of delta_eff): atom pi(D) at
+  #   "no further extension", pi = expm1(x Dn) / expm1(x), x = solveG(nu/delta of the leg's bucket), Dn = retracement /
+  #   delta_L; otherwise the empirical excess law beyond the overshoot already made (Exp with shrunk mean if < 10 tail
+  #   points). Baselines: (N) random-walk Exp(delta_eff), pi = Dn; (CF) drift-adjusted closed form: pi(gamma) as above,
+  #   remainder Exp(nu) (memoryless).
+  #   Type II ('confirm'): at a DC_L confirmation whose new leg is aligned with the DC_H mode (DC_H defined, warm),
+  #   enter in the new direction iff the bucket's model edge (mean(omega/delta_eff) - 1) * delta_eff exceeds the
+  #   predicted round-trip cost of that trade (DEVIATION from the page: a per-trade cost, not a fixed 1 bp). Exit: the
+  #   next opposite DC_L confirmation (= stop at the confirmed extreme, then the trailing flip level ext -/+ delta_L), or
+  #   a DC_H flip against the position, or (TP variant only) the TP level.
+  #   Type I ('anticipate'): during a DC_L pullback leg against DC_H, a resting limit in the DC_H direction at the
+  #   limQ-quantile forecast of the pullback's extreme, re-quoted only toward price, placed only if the aligned bucket's
+  #   edge > cost; hard stop stopMult * delta_L from the fill (stopMult 1.0); when the pullback leg ends the stop is
+  #   removed and the position is managed as Type II.
+  #   GPS entry: during a pullback leg against DC_H, starting at its confirmation t0, enter in the DC_H direction at the
+  #   first close with d*(X_t - I_t) >= z* sigma_hat sqrt(T - (t - t0)), z* = 1.12, T = 25 bars (forced at T); then as Type II.
+  #
+  # EXECUTION (DEVIATIONS from the page, which fills at the signal close with a fixed cost): signal at bar close, market
+  #   fill at the NEXT bar's open; per side taker 5.5 bp + half-spread (half of exp(6.21 - 0.309 ln turnover24h) bp,
+  #   the ALTWK spread model) + impact sigma_d sqrt($300 / turnover24h) + 2 bp slippage. Type I limits: maker 2 bp, fill
+  #   only if a later bar trades THROUGH the level by max(1 tick, half-spread) (queue haircut), at the level (or the open
+  #   if it gaps through); exits are market. TP (variant) = resting limit, same through rule. Stops / trails / flips are
+  #   evaluated on closes (as on the page) and filled at the next open (gaps included). Funding: signed, at every
+  #   settlement crossed between fill and exit. 2x costs = all fees, spreads, impact, slippage doubled (funding not).
+  #   No survivorship: delisted perps run until their last bar; an open position at delisting exits at the last close.
+  #
+  # UNITS AND BOOKS: per trade net log return R and risk units R / delta_L(entry). A book (tier x timeframe x variant)
+  #   = daily sum of R-units of its trades booked on the EXIT day (UTC); capital metrics use risk r0 = 1 % / N_slots per
+  #   trade (N_slots = 2, 8, 20, 70, median T5 count). Sharpe = mean/sd of the calendar-daily series x sqrt(365); HAC
+  #   (Newey-West, 5 lags) t; deflated Sharpe with N = variants in the family; Sortino, max DD depth / duration, Calmar,
+  #   CAGR/vol, hit, payoff, avg win/loss, trade skew/kurtosis, turnover, holding, n, cost share of gross, 1x and 2x cost.
+  #
+  # PARAMETER GRIDS (fixed now; parameters chosen only inside training folds, by max training Sharpe, ties -> fewer trades):
+  #   Type II (108): kL {1.0, 1.5, 2.0} x hMult {2, 3, 4} x cusumH {8, 14, 20} x filter {aligned, agree (aligned AND
+  #   CUSUM state = new direction)} x trail {dc (page), half (exit when the close retraces 0.5 delta_L from the running
+  #   extreme since entry)}. Engine default E0 = kL 1.5, hMult 3, cusumH 14, aligned, dc, no TP.
+  #   Type I (27): kL x hMult x limQ {0.25, 0.5, 0.75}, cusumH 14. GPS (9): kL x hMult, cusumH 14.
+  #   XS momentum baseline (6): every 25 bars, among the tier's eligible names with close > EMA50 and EMA20 > EMA50
+  #   ("trend intact"), long the top k by trailing L-bar log return, L {25, 100} x k {1, 3, 5} (k < tier size; T1 k = 1),
+  #   held 25 bars, equal risk; same costs, fills at the next open, funding charged. Reference: tier equal-weight long.
+  #
+  # VALIDATION per tier x timeframe x family on in-sample days (2025-01-01..2026-06-30): blocked K-fold K=5 and K=10,
+  #   purged + embargoed (embargo = ceil(p95 holding days), >= 1 day, removed from training on both sides of each test
+  #   block); CPCV N=10 groups, k=2 (45 splits, 9 paths) -> distribution of OOS path Sharpes; PBO by CSCV (16 blocks);
+  #   walk-forward anchored and rolling with train/test (180 d / 30 d) and (270 d / 60 d), every origin. FINAL: the variant
+  #   selected on all in-sample days, run once on clean_holdout. Order of work: T1, T2, T3, T4, T5.
+  #
+  # VERDICTS: each hypothesis has ONE primary pooled test per segment (below); per-tier and per-cell numbers go in the
+  # record's metrics and the report, with Holm across the 5 tiers noted (not a verdict). supports iff in-sample p < 0.05
+  # (one-sided in the registered direction unless two-sided is stated) AND holdout same sign with p < 0.05; right sign
+  # without the test = inconclusive; wrong sign = contradicts. Cells: T1 x {1m, 5m, 15m, 1h, 4h}, T2..T5 x {5m, 15m, 1h,
+  # 4h} = 21. "Meta-book" = the equal-weight average of the 21 cell daily series.
+  H-DCX-1:
+    title: "Overshoot law: with-trend DC legs overshoot more than the random-walk / sign-randomised null (nu/delta > null)"
+    statement: "At engine defaults, for DC_L legs aligned with DC_H (buckets a1+a2), mean(omega / delta_eff) on real bars exceeds the same statistic from the engine run on the sign-randomised series (r*_t = s_t |r_t|, s_t iid +-1, seeded; keeps the vol path and tails, removes drift and autocorrelation). Pooled = mean over the 21 cells of (nu_real - nu_null) with a conservative SE = mean of the cell SEs."
+    rationale: "Page: nu/delta 1.28 on with-trend legs in trending synthetic markets vs 1.00 on a random walk; Glattfelder et al. scaling laws. Against: P4 (levels / swings carry no structure beyond a random walk). Also reported: nu/delta vs the theoretical 1 (Exp(delta_eff)), a2 vs a1 vs c, multi-scale kL {1, 1.5, 2}."
+    test: "Per cell: difference of means, SEs by weekly block bootstrap (1000 draws) of each mean; one-sided."
+    success: "Pooled in-sample z > 1.645 and holdout pooled difference > 0 with z > 1.645."
+    prior: 0.30
+    family: DCX
+    status: proposed
+  H-DCX-2:
+    title: "Type II confirmed-turn trend entries (in-fold selected) earn positive net returns after realistic costs"
+    statement: "Meta-book of the per-cell Type II books (variant selected inside training folds among the 108-grid) has a positive mean daily net return: in-sample = concatenated purged K=5 OOS days; holdout = FINAL variant per cell."
+    rationale: "Page: +19 bp/trade (t 7.9) on trending synthetic data, -4 bp on a random walk. Against: P7, R-BOS-1, R-PD-6, ALTWK momentum."
+    test: "NW(5) t on the meta-book daily series, one-sided; per cell all schemes + DSR + PBO reported."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.08
+    family: DCX
+    status: proposed
+  H-DCX-2a:
+    title: "Type II at the page's default parameters (no selection) earns positive net returns"
+    statement: "Meta-book of the E0 (kL 1.5, hMult 3, cusumH 14, aligned, dc trail, no TP) Type II books has a positive mean daily net return."
+    rationale: "No-selection version of H-DCX-2: immune to selection bias."
+    test: "NW(5) t, one-sided, each segment."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.07
+    family: DCX
+    status: proposed
+  H-DCX-3:
+    title: "Type I limit entries at the forecast pullback extreme have no positive edge (negative net mean)"
+    statement: "Pooled over cells, the mean net R-units per Type I trade (FINAL in-fold-selected variant per cell; in-sample K=5 OOS trades) is negative."
+    rationale: "Page: Type I ~0 edge with 34 % stop-outs (pullbacks not forecastable); maker fills are adversely selected (R-EXE / H-F5 lessons)."
+    test: "Mean net R-units per trade, SE clustered by entry day, one-sided (< 0)."
+    success: "supports iff in-sample t < -1.645 and holdout t < -1.645; positive mean in either = contradicts."
+    prior: 0.55
+    family: DCX
+    status: proposed
+  H-DCX-4:
+    title: "Type II edge changes monotonically from liquid to illiquid tiers (two-sided)"
+    statement: "Slope b of mean E0 Type II net R-units per trade on tier index (T1=1..T5=5), pooled over timeframes 5m-4h, is non-zero. Secondary (not a verdict): the same slope for gross R-units and for nu_real - nu_null."
+    rationale: "Thin names may trend more (slower information diffusion) but pay more; direction unclear, so two-sided."
+    test: "WLS of trade R-units on tier index with timeframe fixed effects, SEs clustered by entry day; two-sided."
+    success: "In-sample |t| > 1.96 and holdout same sign with |t| > 1.96 (direction then stated)."
+    prior: 0.50
+    family: DCX
+    status: proposed
+  H-DCX-5:
+    title: "CUSUM + DC agreement improves Type II"
+    statement: "Pooled over cells, the meta-book daily return of E0 with filter = agree minus E0 with filter = aligned is positive."
+    rationale: "Page: combining CUSUM agreement with DC_H helped slightly on synthetic data."
+    test: "NW(5) t on the daily difference series, one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.30
+    family: DCX
+    status: proposed
+  H-DCX-6:
+    title: "Type I forecast skill: the conditional overshoot model beats Exp(delta) in pinball loss"
+    statement: "Pooled over cells at engine defaults, the per-leg bar-averaged 5-quantile pinball loss of the page's model is below the Exp(delta_eff) random-walk baseline (skill = 1 - PB_model / PB_null > 0). Also reported vs the drift-adjusted closed form (pi(gamma) + Exp(nu))."
+    rationale: "Page: edge exists only where the learned overshoot departs from Exp(delta); Type I skill = pinball improvement."
+    test: "Per leg PB_null - PB_model, mean over legs, SE clustered by leg end day; pooled over cells (conservative SE); one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.35
+    family: DCX
+    status: proposed
+  H-DCX-7:
+    title: "A take-profit at the 75th overshoot percentile lowers Type II E[R]"
+    statement: "Pooled over cells, the mean net R-units per trade of E0 + TP(q75) is below E0 without TP."
+    rationale: "Page: TP at q75 hurt; E[R] rises with target distance (a trailing exit keeps the right tail)."
+    test: "Difference of per-trade means, SE clustered by entry day; one-sided (< 0)."
+    success: "In-sample t < -1.645 and holdout t < -1.645."
+    prior: 0.50
+    family: DCX
+    status: proposed
+  H-DCX-8:
+    title: "The CUSUM alarm detects a new high-scale trend earlier than the DC_H confirmation"
+    statement: "For DC_H legs (engine defaults), measured from the ex-post DC_H extreme theta (the true turn in hindsight), the first CUSUM alarm in the new direction comes before the DC_H confirmation rho: median paired (lag_CUSUM - lag_DC) < 0. Reported: lags in bars, CUSUM miss rate, share of bars on the wrong side for each."
+    rationale: "Page: CUSUM ~110 bars vs DC_H ~200 to switch on synthetic regimes."
+    test: "Sign test on legs where the CUSUM fired, pooled over cells; one-sided."
+    success: "In-sample p < 0.05 and holdout p < 0.05."
+    prior: 0.65
+    family: DCX
+    status: proposed
+  H-DCX-9:
+    title: "GPS stopping-rule entries differ from DC-confirmation entries in net E[R] (two-sided)"
+    statement: "Meta-book daily return of GPS-entry books (E0 kL, hMult; z* 1.12, T 25) minus E0 Type II books is non-zero."
+    rationale: "Graversen-Peskir-Shiryaev: the L2-optimal rule to stop near the ultimate minimum; drawup threshold shrinks as the horizon nears."
+    test: "NW(5) t on the daily difference, two-sided."
+    success: "In-sample |t| > 1.96 and holdout same sign with |t| > 1.96."
+    prior: 0.40
+    family: DCX
+    status: proposed
+  H-DCX-10:
+    title: "DESCRIPTIVE: DC confirmations, CUSUM alarms and GPS triggers co-occur ('the same object')"
+    statement: "Share of DC_L confirmations with a same-sign CUSUM alarm within +-25 bars vs the share at circularly shifted (random) times; GPS trigger timing vs DC confirmation timing."
+    rationale: "Framework claim: the CUSUM statistic for a drift change is the drawup, so DC threshold, CUSUM alarm and GPS boundary coincide."
+    test: "Ratio real / shifted, descriptive (no verdict)."
+    success: "Descriptive only."
+    prior: 0.70
+    family: DCX_D
+    status: proposed
+  H-DCX-11:
+    title: "Long-only cross-sectional momentum among trend-intact names (in-fold selected) earns positive net returns"
+    statement: "Meta-book (cells 5m-4h for T2..T5 plus T1) of XS momentum books (6-grid, selected in training folds) has a positive mean daily net return; same tests as H-DCX-2."
+    rationale: "The user's current idea. Against: R-XS-2/3 (relative momentum ranks backwards 4-24h), ALTWK B family lost in the holdout."
+    test: "NW(5) t, one-sided."
+    success: "In-sample t > 1.645 and holdout t > 1.645."
+    prior: 0.10
+    family: DCX
+    status: proposed
+  H-DCX-12:
+    title: "The DC Type II engine and plain XS momentum differ in net daily returns (two-sided)"
+    statement: "Meta-book daily return of the selected Type II books minus the selected XS momentum books is non-zero (risk-scaled: each book scaled to 10 % annualised vol in-sample before differencing)."
+    rationale: "Does the DC machinery add anything over plain momentum?"
+    test: "NW(5) t, two-sided."
+    success: "In-sample |t| > 1.96 and holdout same sign with |t| > 1.96."
+    prior: 0.40
+    family: DCX
+    status: proposed
+  # FORWARD (registered before the paper book's first cycle; paper only, NO ORDERS; live entries are refused by the risk
+  # engine: net E[R] gate 0.10 and no evidence). User wish 2026-12-19: trade momentum over 2026-12-19..21 with an upside bias.
+  H-DCX-F1:
+    title: "FORWARD: the paper momentum book (dcx_paper_v1) earns positive net R per trade"
+    statement: "Every 15m bar close + 30 s (public REST only): universe = Bybit USDT crypto perps, status Trading, not Innovation Zone, not BTC/ETH, not stock/ETF/commodity/FX/stablecoin/gold, 24h turnover >= $5M. Filters (all on closed bars): close > EMA20(15m); close > EMA50(1h); 4h log return > 0; (4h high - close)/close <= 0.5 sigma_4h; 24h simple return < +25 %. Rank by r_24h / sigma_24h (sigma from 15m log returns over the last 96 bars). Hold up to 3 longs ($300 notional each, paper), no re-entry in the same name for 4 h. Entry at the cycle's last price + per-side cost (taker 5.5 bp + half-spread from the ALTWK model + impact sigma_d sqrt(300/turnover24h) + 2 bp). Stop = entry * exp(-2.5 sigma_4h), target = entry * exp(+5 sigma_4h) (2R), 24h time stop; stop/target checked on 1m bars after the entry minute, a bar touching both counts as the stop; exits pay the same per-side cost; funding charged at each settlement crossed."
+    rationale: "The user's 2-day momentum view with an upside bias, logged before outcomes. Against: R-XS-2/3, ALTWK B (24h momentum lost in the holdout), R-BOS-1."
+    test: "Mean net R per closed trade (R = net log return / (2.5 sigma_4h)), t clustered by entry day; one-sided. Descriptive read at 2026-12-21 24:00 UTC (the user's window, not a verdict); confirmatory read at >= 60 closed trades or 2027-01-31, whichever comes first."
+    success: "supports iff t > 1.645 at the confirmatory read; contradicts iff mean < 0; else inconclusive."
+    prior: 0.12
+    family: DCX_F
+    status: proposed
