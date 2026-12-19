@@ -1,0 +1,420 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FUNDX (agent FUNDX, registered 2026-12-19 ~20:00 UTC, BEFORE any FUNDX return, IC, factor premium or P&L was
+  # computed; only schemas, row counts, date ranges and coverage of the STOCK SCANNER lake were inspected).
+  # User request 2026-12-19 (PT, translated): "use the company filings we have in the database to find models that predict
+  # abnormal returns; we already have DCFs, moat, everything; dig through the data; use the scanner's news and all info on
+  # the US stocks that are on Bybit; think about macro scenarios: in which scenarios would certain stocks do better, and
+  # what is the best portfolio for each scenario?"
+  # Research only: no orders, no venue calls beyond the public instruments list (data/research/dcxt/universe.json,
+  # 2026-12-19), no live/paper configs. Never SPY / SPYUSDT. The STOCK SCANNER folder is read-only (parquet via DuckDB).
+  #
+  # Data and point-in-time rules (scanner docs/ARCHITECTURE.md section 7):
+  #   * fundamentals_wide (USD basis; FY / Q / TTM; several versions per period, each with knowledge_date = SEC `filed`
+  #     date) read as-of: per (issuer, period) the version with max(knowledge_date) <= D - 2 calendar days.
+  #   * company_debt, short_interest, fails_to_deliver, activist_filings, insider_signals: knowledge_date <= D - 2 d.
+  #   * scanner moat (scores/moat): year-end as_of 2021-12-31 .. 2025-12-31 plus weekly 2026-10 .. 2026-12, all COMPUTED in
+  #     2026-10 .. 2026-12 from the PIT FY panel (fy_asof), but with current sector classification, the current issuer
+  #     universe (survivors) for peer percentiles and thresholds calibrated on 2026 data -> "PIT fundamentals, current
+  #     taxonomy"; usable from D >= 2022-01-31 with that caveat.
+  #   * scanner DCF (scores/forecast_valuation): as_of 2026-10-09 .. 2026-11-16 only -> no history; clean-holdout preview
+  #     plus a forward test only. Not recomputed historically (the 1,250-line driver model with peer distributions and
+  #     current WACC inputs cannot be re-run PIT without writing into the scanner; FCF / earnings yields from PIT
+  #     fundamentals are the historical valuation proxies).
+  #   * Survivorship: US delisted names exist only from 2024-11 (Polygon, ~880 securities); before that the universe is
+  #     today's survivors plus those delisted since 2024-11. All historical cross-sectional results carry this bias
+  #     (biases value / distress / small-cap signals upwards). Sector classification is current-only.
+  #   * U_BY = US underlyings of the 228 Bybit US stock perps listed on 2026-12-19: a 2026 attention / survivor selection;
+  #     historical results on U_BY are biased (relative / long-short comparisons only).
+  #
+  # Common definitions:
+  #   Universe U_US: scanner US common stocks (primary listing XNYS / XNAS / XASE, incl. inactive), month-ends D from
+  #   2011-01-31 to 2026-11-30; eligible at D iff close >= 5 USD, PIT market cap (PIT shares_outstanding x close) >= 300 M
+  #   USD, >= 250 trading days of history and median 21-day dollar volume >= 1 M USD.
+  #   Returns: total-return log returns of adj_close = close x adj_factor. Period m runs close(first trading day after
+  #   D_m) -> close(first trading day after D_m+1) (one-day skip, as the scanner's label rule). h21 = 1 period, h63 = 3
+  #   periods (overlapping, NW lags 3), h5 = close(D+1) -> close(D+6).
+  #   Abnormal returns: AR_sec = r_i - equal-weight mean r of the same scanner sector within U_US (primary); AR_ff = r_i -
+  #   rf - beta_i' F, F = in-house PIT {MKT, SMB, HML, UMD, RMW, CMA} (value-weight 2x3 sorts on U_US, size median, 30/70
+  #   breakpoints), beta from OLS on the trailing 36 periods (min 24) (secondary). rf = 3-month T-bill (DGS3MO, PIT).
+  #   Inference: monthly rank IC (Spearman of the signal vs AR_sec h21) with Newey-West t (lag 3); Fama-MacBeth slope on
+  #   the rank-gauss signal with log size control, NW(3); D10 - D1 equal-weight spread; one-sided in the registered
+  #   direction. Holm across the primary family F1 (S1-S9, S12-S16) at 5 %; BH reported too.
+  #   Segments: llm_in_sample = periods starting before 2026-07-01; clean_holdout = periods starting on/after 2026-07-01
+  #   (about 5 monthly cross-sections at h21) read once, after the in-sample verdicts are recorded.
+  #   Verdict: supports iff in-sample Holm-adjusted one-sided p < 0.05 AND holdout same sign with one-sided p < 0.05;
+  #   contradicts iff the in-sample IC has the wrong sign; else inconclusive. PAPERX checklist score / prior per item.
+  #
+  # Signals at D (characteristics; high value = predicted HIGHER abnormal return):
+  H-FUNDX-1:
+    title: "Book-to-market predicts higher sector-adjusted returns (value)"
+    statement: "S1 = PIT book equity / market cap; monthly rank IC vs AR_sec h21 > 0."
+    rationale: "Fama-French 1992; replicated worldwide (JKP 2023) but decayed after 2007. PAPERX score 5 (mech, hurdle, replicated, cost_ok, venue, dof; decay -1)."
+    test: "IC NW(3) t, one-sided; FM slope; D10-D1; h63 and AR_ff secondary; U_BY subset secondary."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.20
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-2:
+    title: "Earnings yield predicts higher sector-adjusted returns"
+    statement: "S2 = PIT TTM net income / market cap; IC > 0."
+    rationale: "Basu 1977; value family; PAPERX 5 with decay."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.20
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-3:
+    title: "Free-cash-flow yield predicts higher sector-adjusted returns (historical proxy for DCF upside)"
+    statement: "S3 = PIT TTM FCF / market cap; IC > 0."
+    rationale: "Cash-flow yield is the PIT-computable core of a DCF margin of safety; Lakonishok-Shleifer-Vishny 1994. PAPERX 5."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.22
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-4:
+    title: "Gross profitability predicts higher sector-adjusted returns (quality)"
+    statement: "S4 = PIT TTM gross profit / total assets; IC > 0."
+    rationale: "Novy-Marx 2013 (t > 3), RMW factor; quality replicated (JKP 2023), less decay than value. PAPERX 6."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.28
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-5:
+    title: "ROIC predicts higher sector-adjusted returns (moat proxy, PIT)"
+    statement: "S5 = PIT TTM EBIT x (1 - 0.21) / invested capital; IC > 0."
+    rationale: "Profitability / quality family; the scanner's moat uses ROIC - WACC as its main component. PAPERX 5."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.22
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-6:
+    title: "Gross-margin stability predicts higher sector-adjusted returns"
+    statement: "S6 = - standard deviation of quarterly gross margin over the last 12 known quarters (>= 8); IC > 0."
+    rationale: "Earnings-stability / moat proxy (scanner gm_stability); weak published evidence. PAPERX 3."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.15
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-7:
+    title: "Low accruals predict higher sector-adjusted returns"
+    statement: "S7 = - (TTM net income - TTM CFO) / average total assets; IC > 0."
+    rationale: "Sloan 1996; documented decay (Green-Hand-Soliman 2011). PAPERX 4."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.15
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-8:
+    title: "Low asset growth predicts higher sector-adjusted returns (investment)"
+    statement: "S8 = - (total assets / total assets four quarters earlier - 1); IC > 0."
+    rationale: "Cooper-Gulen-Schill 2008; CMA factor; q-theory mechanism; decayed. PAPERX 5."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.20
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-9:
+    title: "A low near-term refinancing share predicts higher returns, more so after policy-rate rises (debt maturity wall)"
+    statement: "S9 = - refi_share_24m (company_debt, debt maturing within 24 months / total debt, PIT); IC > 0; interaction: the IC is larger in months when the Fed policy rate is >= 100 bp above its level 24 months earlier."
+    rationale: "Refinancing risk is priced when rates reset higher (Almeida et al. 2012, maturity structure in 2007-08); novel here. PAPERX 4. The interaction is registered here, not searched."
+    test: "IC NW(3) t one-sided; interaction = difference of mean IC (rate-up months minus others), NW t one-sided."
+    success: "Common verdict rule (Holm in F1) for the main effect; interaction reported in-sample only."
+    prior: 0.12
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-10:
+    title: "The scanner's moat score predicts higher sector-adjusted returns (2022-2026)"
+    statement: "S10 = scanner moat_score (latest as_of <= D, D >= 2022-01-31); IC > 0."
+    rationale: "The user's moat model; PIT fundamentals but current taxonomy and calibration (caveat above); about 54 in-sample months. PAPERX 3 (no published hurdle, many degrees of freedom)."
+    test: "As H-FUNDX-1 (not in the Holm family F1: shorter sample; Holm within F2 = {S10, S17, S18, S19})."
+    success: "In-sample Holm(F2) one-sided p < 0.05 and holdout same sign with one-sided p < 0.05."
+    prior: 0.15
+    family: FUNDX_SIG2
+    status: proposed
+  H-FUNDX-11:
+    title: "The scanner's DCF base-case upside predicts higher sector-adjusted returns (forward only)"
+    statement: "S11 = forecast_valuation scenario 'base' upside_pct at its first as_of (2026-10-09) and later as_of dates; IC > 0 vs AR_sec over the following 21 / 63 trading days."
+    rationale: "The user's DCF model. No history exists (as_of 2026-10-09 .. 2026-11-16), so the only sample is in the clean holdout: one to two overlapping cross-sections now (preview, descriptive), then the forward test H-FUNDX-F2. PAPERX 3."
+    test: "Spearman IC per as_of date, cross-sectional bootstrap SE (clustered by sector); preview only."
+    success: "Preview is never a verdict above inconclusive; the forward test decides."
+    prior: 0.12
+    family: FUNDX_SIG2
+    status: proposed
+  H-FUNDX-12:
+    title: "Post-earnings-announcement drift: the 3-day earnings reaction predicts the same-signed abnormal return over the next 1-3 months"
+    statement: "S12 = sector-adjusted log return over trading days [-1, +1] around the latest earnings reaction_date within the 63 trading days before D (earnings_events; reaction known at close of day +1, used only if day +1 <= D); IC > 0. Event-time secondary: CAR(+2, +21) and CAR(+2, +63) of top minus bottom EAR tercile, events clustered by month."
+    rationale: "Ball-Brown 1968, Chan-Jegadeesh-Lakonishok 1996 (EAR); decayed in large caps (Martineau 2022). PAPERX 5."
+    test: "As H-FUNDX-1; event-time NW."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.20
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-13:
+    title: "Standardised unexpected earnings (filing-dated) predict higher sector-adjusted returns"
+    statement: "S13 = (EPS_q - EPS_q-4) / sd of the last 8 such differences (first-reported diluted EPS, fundamentals_wide Q), dated at the 10-Q / 10-K knowledge_date; latest within 126 days of D; IC > 0."
+    rationale: "Bernard-Thomas 1989; dating at the filing (not the press release) is conservative. PAPERX 5 with decay."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.18
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-14:
+    title: "Opportunistic insider net buying predicts higher sector-adjusted returns"
+    statement: "S14 = scanner insider_signals net_buy_mcap_bps_90d (open-market Form-4 buys minus sells / market cap, filing-dated; raw input, never the scanner's XGB probability) at the latest as_of <= D; IC > 0."
+    rationale: "Seyhun 1986; Cohen-Malloy-Pomorski 2012. PAPERX 6."
+    test: "As H-FUNDX-1 (2017-01 onward)."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.22
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-15:
+    title: "High short interest predicts lower sector-adjusted returns"
+    statement: "S15 = - short interest / shares outstanding (FINRA settlement, knowledge_date <= D - 2 d); IC > 0 (2023-07 onward)."
+    rationale: "Asquith-Pathak-Ritter 2005, Boehmer-Huszar-Jordan 2010; short-sale-constraint mechanism. PAPERX 5. About 35 in-sample months."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.20
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-16:
+    title: "High fails-to-deliver predict lower sector-adjusted returns"
+    statement: "S16 = - mean daily fails-to-deliver / shares outstanding over the latest published half-month file (knowledge_date <= D - 2 d); IC > 0 (2022-10 onward)."
+    rationale: "Settlement-failure / short-squeeze literature is thin (Stratmann-Welborn 2013). PAPERX 3."
+    test: "As H-FUNDX-1."
+    success: "Common verdict rule (Holm in F1)."
+    prior: 0.10
+    family: FUNDX_SIG
+    status: proposed
+  H-FUNDX-17:
+    title: "Initial activist Schedule 13D filings are followed by positive abnormal returns"
+    statement: "Event study on initial (non-amendment) SC 13D filings with a mapped US issuer (2022-2026): CAR(0, +1) > 0 and drift CAR(+2, +63) > 0, sector-adjusted; panel signal S17 = 1 if an initial 13D was filed in (D - 30 d, D]."
+    rationale: "Brav-Jiang-Partnoy-Thomas 2008 (+7 % announcement, no reversal). Drift after filing is weaker. PAPERX 6. Few targets are in U_BY."
+    test: "CAR mean with t clustered by filing month; one-sided."
+    success: "In-sample Holm(F2) on the drift and holdout same sign one-sided p < 0.05."
+    prior: 0.20
+    family: FUNDX_SIG2
+    status: proposed
+  H-FUNDX-18:
+    title: "News sentiment (scanner FinBERT 30-day z) predicts higher next-month sector-adjusted returns"
+    statement: "S18 = sentiment_daily sentiment_z at D - 1 (publication-dated news; 2025-10 onward); IC vs AR_sec h21 > 0; h5 secondary."
+    rationale: "Tetlock 2007 / Tetlock-Saar-Tsechansky-Macskassy 2008; short sample (about 8 in-sample months). ccnews_articles cover only 2026-08-04 .. 2026-10-01 and are descriptive only. PAPERX 3."
+    test: "As H-FUNDX-1."
+    success: "In-sample Holm(F2) and holdout one-sided p < 0.05."
+    prior: 0.10
+    family: FUNDX_SIG2
+    status: proposed
+  H-FUNDX-19:
+    title: "Conformal peer breakaways revert"
+    statement: "S19 = - breakaway_z of the breakaway member of each scanner conformal peer group at the latest as_of <= D (2025-08 onward); IC vs AR_sec h5 and h21 > 0 (members that broke away from their peers underperform them next)."
+    rationale: "Industry-relative short-term reversal (Da-Liu-Schaumburg 2014); scanner-specific construction. PAPERX 2."
+    test: "As H-FUNDX-1 on the members flagged."
+    success: "In-sample Holm(F2) and holdout one-sided p < 0.05."
+    prior: 0.08
+    family: FUNDX_SIG2
+    status: proposed
+  # Model-selection block (all in-sample only; holdout read once for the selected configuration):
+  H-FUNDX-20:
+    title: "A linear composite of the F1 signals beats every single signal out of sample, and nonlinear challengers do not beat it"
+    statement: "CPCV (8 time groups, 2 test groups -> 28 splits / 7 paths; purge 3 months, embargo 1 month) on U_US 2011-2026H1: ridge on rank-gauss F1 signals vs equal-weight composite vs HistGradientBoosting (depth 3) vs MLP(16): mean OOS rank IC; PBO (CSCV, 16 blocks) over all configurations; deflated Sharpe of the selected long-short decile book with the FUNDX trial count."
+    rationale: "ARCHITECTURE 1.6 complexity budget; Bailey et al. 2014 / 2017."
+    test: "OOS IC per path; PBO < 0.5; DSR > 0.95."
+    success: "Supports iff the composite has the highest median path IC among linear models, PBO < 0.5 and DSR > 0.95, and the holdout IC of the selected model > 0 with one-sided p < 0.05; nonlinear challengers adopted only if OOS IC beats ridge by >= 0.005 in >= 5 of 7 paths."
+    prior: 0.15
+    family: FUNDX_SIG
+    status: proposed
+  #
+  # Block FUNDX-M (macro scenarios). Macro state monthly at month-end D (1995-01 .. 2026-11), US, PIT: vintage values
+  # (macro_observations knowledge_date <= D) where ALFRED vintages exist (INDPRO, PAYEMS, UNRATE, CPIAUCSL, CPILFESL,
+  # PCEPILFE, RRSFS), release-lag-dated latest values otherwise (revision look-ahead stated); scanner cb_policy_rates /
+  # cb_rate_cycle (fed) / cb_stance (2000+); cb_tone and cb_implied_paths (2024-11+) only for the current read.
+  # Variables: growth (INDPRO yoy, PAYEMS 6m annualised, -UNRATE 12m change, CFNAIMA3, real retail sales yoy), inflation
+  # (CPI yoy, core CPI 6m annualised, core PCE yoy, Michigan 1y expectations), rates (policy-rate 12m change, DGS2,
+  # 10y - 3m slope), credit / stress (BAA - 10y, NFCI, STLFSI4), USD (BIS broad NEER yoy), oil (WTI 12m log change).
+  # Stationarity: ADF + KPSS per variable; compression: hierarchical clustering (average linkage, 1 - |rho|, cut 0.5) ->
+  # block PC1 per cluster; VIF and condition number before / after; global PCA factor count (Bai-Ng ICp2, parallel
+  # analysis) reported. Block z-scores are expanding-window (min 60 months) so the state at D uses data <= D only.
+  # Scenarios at D (pre-defined):
+  #   Q (quadrant): growth block z >= 0 / < 0 x inflation block z >= 0 / < 0 -> Goldilocks (g+ i-), Overheat (g+ i+),
+  #     Stagflation (g- i+), Slowdown (g- i-).
+  #   C (Fed cycle): cb_rate_cycle phase for 'fed' at D -> easing / tightening / hold (pausing + other).
+  #   E (energy shock): WTI 12m log change > +1.5 trailing sd (expanding, min 60 m).
+  #   R (risk-off): credit / stress block z > 1.
+  #   HMM challenger: 3-state Gaussian HMM on block scores, refit each December on data <= D, filtered probabilities.
+  # Outcomes: next-period returns (D -> D + 1 month) of Ken French factors (Mkt-RF, SMB, HML, RMW, CMA, UMD) and 12
+  # industry portfolios (used only as realised outcomes), in-house factor / signal long-short returns (2011+), U_BY stock
+  # abnormal returns. NW(3) t; Holm across H-FUNDX-M1..M7 at 5 %; samples per regime are small and are reported.
+  # Holdout = periods starting on/after 2026-07-01 (about 5 months; inconclusive is the expected verdict).
+  H-FUNDX-M1:
+    title: "Value (HML) earns more in inflation-up quadrants (Overheat + Stagflation) than in inflation-down quadrants"
+    statement: "Mean next-month HML in {Overheat, Stagflation} minus mean in {Goldilocks, Slowdown} > 0."
+    rationale: "Value firms are short-duration / real-asset heavy; 2022 episode; Asness et al. inflation evidence mixed. PAPERX 4."
+    test: "Regression of HML_t+1 on the regime dummy, NW(3) t, one-sided."
+    success: "In-sample Holm(M) one-sided p < 0.05 and holdout same sign (one-sided p < 0.05 if there are >= 3 holdout months in each state, else inconclusive)."
+    prior: 0.30
+    family: FUNDX_MACRO
+    status: proposed
+  H-FUNDX-M2:
+    title: "Next-month market excess return differs in risk-off states (two-sided)"
+    statement: "Mean next-month Mkt-RF when R = risk-off minus otherwise != 0."
+    rationale: "Risk premia rise in stress (higher expected return) but crises cluster (momentum of losses); sign not registered. PAPERX 3."
+    test: "As M1, two-sided."
+    success: "In-sample Holm(M) two-sided p < 0.05 and holdout same sign."
+    prior: 0.25
+    family: FUNDX_MACRO
+    status: proposed
+  H-FUNDX-M3:
+    title: "Defensive minus cyclical industries earn more when growth is falling"
+    statement: "Mean next-month (Utils + NoDur + Hlth)/3 - (Durbl + Manuf + BusEq)/3 in {Stagflation, Slowdown} minus in {Goldilocks, Overheat} > 0."
+    rationale: "Sector rotation over the business cycle (Stangl-Jacobsen-Visaltanachoti 2009 find it weak in real time). PAPERX 4."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.25
+    family: FUNDX_MACRO
+    status: proposed
+  H-FUNDX-M4:
+    title: "Energy stocks earn more in energy-shock states"
+    statement: "Mean next-month Enrgy - Mkt when E = shock minus otherwise > 0."
+    rationale: "Oil momentum spills into producer equities (Driesprong-Jacobsen-Maat 2008 find the opposite for the market). PAPERX 4."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.30
+    family: FUNDX_MACRO
+    status: proposed
+  H-FUNDX-M5:
+    title: "Long-duration tech (BusEq) underperforms the market in Fed tightening phases relative to easing phases"
+    statement: "Mean next-month BusEq - Mkt in C = tightening minus in C = easing < 0."
+    rationale: "Duration of growth cash flows; 2022 episode. PAPERX 3."
+    test: "As M1, one-sided negative."
+    success: "As M1."
+    prior: 0.20
+    family: FUNDX_MACRO
+    status: proposed
+  H-FUNDX-M6:
+    title: "Quality (RMW) earns more when growth is falling"
+    statement: "Mean next-month RMW in {Stagflation, Slowdown} minus in {Goldilocks, Overheat} > 0."
+    rationale: "Flight to quality (Asness-Frazzini-Pedersen 2019). PAPERX 4."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.30
+    family: FUNDX_MACRO
+    status: proposed
+  H-FUNDX-M7:
+    title: "Momentum (UMD) underperforms in the 6 months after a risk-off state ends"
+    statement: "Mean next-month UMD in months 1-6 after the last R = risk-off month minus other non-risk-off months < 0."
+    rationale: "Momentum crashes in rebounds (Daniel-Moskowitz 2016). PAPERX 5. Few episodes."
+    test: "As M1, one-sided negative."
+    success: "As M1."
+    prior: 0.25
+    family: FUNDX_MACRO
+    status: proposed
+  H-FUNDX-M8:
+    title: "The pre-defined scenarios are persistent (monthly stay probability >= 0.8)"
+    statement: "For Q, C, E and R the empirical monthly self-transition probability of every state with >= 12 months is >= 0.8 (expected duration >= 5 months)."
+    rationale: "Smoothed macro aggregates persist; needed for scenario-conditional portfolios to be usable. Second-moment-type claim, PAPERX 6."
+    test: "Transition-count matrix; bootstrap (block 12) 90 % CI of the stay probability."
+    success: "Supports iff every state's lower CI bound >= 0.7 and point estimate >= 0.8 in-sample; holdout descriptive."
+    prior: 0.65
+    family: FUNDX_MACRO_D
+    status: proposed
+  H-FUNDX-M9:
+    title: "The value-signal IC is higher in inflation-up quadrants"
+    statement: "Mean monthly IC of S1 (book-to-market, U_US, 2011+) in {Overheat, Stagflation} minus in {Goldilocks, Slowdown} > 0."
+    rationale: "Signal x regime interaction registered up front (macro-modelling rule: interactions registered, not searched). PAPERX 3."
+    test: "NW(3) t one-sided."
+    success: "In-sample one-sided p < 0.05 and holdout same sign; else inconclusive."
+    prior: 0.20
+    family: FUNDX_MACRO_D
+    status: proposed
+  #
+  # Block FUNDX-P (scenario portfolios on Bybit-tradable underlyings; research only). Universe: U_BY stocks + unlevered
+  # US ETF perps underlyings (QQQ, IWM, SMH, SOXX, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XBI, IGV, TLT, GDX, URNM, ARKK; never
+  # SPY, no leveraged / inverse ETFs). Expected excess return of asset i in scenario s: mu_i(s) = B_i lambda(s), B_i =
+  # PIT betas (trailing 60 months, min 36) on Ken French factors + 12 industries collapsed to the asset's own industry,
+  # lambda(s) = scenario-conditional mean premia shrunk to the unconditional mean with w = n_s / (n_s + 60). Covariance:
+  # Ledoit-Wolf on the trailing 252 daily returns. Books: L/S mean-variance (|w_i| <= 5 %, gross <= 2, |net| <= 0.10,
+  # ex-ante vol 10 %), long-only MV (0 <= w_i <= 8 %, sum 1) and long-only inverse-vol risk parity (baseline).
+  # Costs per side: Bybit TradFi taker 2.75 bp + modelled half-spread (dcxt spread_model by turnover) ; funding: realised
+  # Bybit average since listing (proxy = cash carry before perps existed). Walk-forward PIT: at each month-end D the book
+  # of the scenario prevailing at D is built from data <= D and held one period.
+  H-FUNDX-P1:
+    title: "The scenario-conditional long/short book earns a positive net return"
+    statement: "Monthly net return of the walk-forward L/S MV book (scenario Q) has mean > 0."
+    rationale: "Combines M1-M7 premia into a tradable book; prior low (direction claim built from weak conditional premia). PAPERX 3."
+    test: "NW(3) t one-sided, 2001-2026H1 (needs 60 months of betas); holdout 2026-07 .. 2026-11."
+    success: "In-sample t > 1.645 and holdout mean > 0 with one-sided p < 0.05; contradicts iff the in-sample mean <= 0."
+    prior: 0.15
+    family: FUNDX_PORT
+    status: proposed
+  H-FUNDX-P2:
+    title: "The scenario-conditional long-only book beats the equal-weight U_BY long-only basket"
+    statement: "Monthly net return of the long-only MV book minus the equal-weight basket of the same universe has mean > 0."
+    rationale: "Relative test removes most of the U_BY selection bias. PAPERX 3."
+    test: "As P1."
+    success: "As P1."
+    prior: 0.15
+    family: FUNDX_PORT
+    status: proposed
+  # AMENDMENT FUNDX-A1 (2026-12-19 ~20:20 UTC, BEFORE any FUNDX-M / FUNDX-P outcome was viewed; only the state labels by
+  # year, the cluster composition and the persistence table had been printed). Problem found: with macro history from
+  # 1960, EXPANDING-window block z-scores put the inflation block below zero for almost every month from 1983 to 2020
+  # (the 1970s dominate the mean), so the registered quadrant labelled 1983-2020 as Goldilocks / Slowdown only (Overheat
+  # 33 / Stagflation 33 months in-sample). Amended scenario definition (primary for H-FUNDX-M1..M7, M9, P1, P2): block
+  # z-scores over a ROLLING 120-month window (min 60) of data <= D ("above / below its own decade norm"); everything
+  # else unchanged (blocks fixed by hierarchical clustering on data <= 2005, loadings refit each December, R = credit
+  # block z > 1, E = oil z > 1.5 on the same rolling window). The registered expanding-window labels are reported
+  # alongside as a robustness variant and counted as additional trials. Data-driven blocks (cut 0.5, pairwise
+  # correlations 1960-2005): growth = {IP, payrolls, -dUR, CFNAI, policy-rate 12m change}; inflation = {CPI, core CPI 6m,
+  # core PCE, Michigan, NFCI}; credit = {BAA-10y, STLFSI}; rates = {real retail sales, 2y 12m change}; rates2 = {10y-3m,
+  # USD NEER}; oil = {WTI yoy}.
+  # Block FUNDX-F (forward-only; registered 2026-12-19 ~20:35 UTC AFTER every FUNDX in-sample and holdout statistic had
+  # been seen, so only month-ends D >= 2026-12-31 can confirm them). Universe, returns, sector adjustment and PIT rules as
+  # the FUNDX common block; evaluator = the FUNDX code with the panel extended forward (scanner data read-only). No trading.
+  H-FUNDX-F1:
+    title: "FORWARD: an equal-weight quality / cash-flow composite predicts sector-adjusted 21d returns"
+    statement: "Q-composite = mean of the per-month rank-gauss scores of S3 (FCF yield), S4 (gross profitability) and S6 (gross-margin stability), missing -> 0; mean monthly Spearman IC vs AR_sec h21 over the 9 month-ends 2026-12-31 .. 2027-08-31 > 0 on U_US; U_BY subset reported."
+    rationale: "In-sample (corrected panel) IC +0.010 / +0.011 / +0.014 (t 1.6 / 1.5 / 2.6, none Holm-significant); clean holdout (5 months) IC +0.125 / +0.098 / +0.088, one common 'quality / anti-junk' episode. Fixed weights, no fitting."
+    test: "NW(1) t of the monthly IC, one-sided 5 %."
+    success: "supports iff t > 1.645 after >= 9 months; contradicts iff mean IC <= 0; else inconclusive."
+    prior: 0.30
+    family: FUNDX_F
+    status: proposed
+  H-FUNDX-F2:
+    title: "FORWARD: the scanner's DCF base-case upside predicts sector-adjusted 21d returns"
+    statement: "Monthly Spearman IC of forecast_valuation 'base' upside_pct (latest as_of within 21 days of D, as_of <= D) vs AR_sec h21 over the 9 month-ends 2026-12-31 .. 2027-08-31 > 0 (U_US; U_BY reported)."
+    rationale: "No history exists (as_of 2026-10-09 ..); the one clean-holdout preview (D 2026-10-30) had IC -0.086. Prior kept low."
+    test: "NW(1) t, one-sided."
+    success: "supports iff t > 1.645 after >= 9 months; contradicts iff mean IC <= 0; else inconclusive."
+    prior: 0.12
+    family: FUNDX_F
+    status: proposed
+  H-FUNDX-F3:
+    title: "FORWARD: the frozen GBR(d3) model on the 14 F1 signals predicts sector-adjusted 21d returns"
+    statement: "Model frozen 2026-12-19 in data/models/fundx/gbr_d3_F3.pkl (sha256 in gbr_d3_F3.json; trained on D <= 2026-05-29). Mean monthly Spearman IC of its prediction vs AR_sec h21 over the 9 month-ends 2026-12-31 .. 2027-08-31 > 0; paired baseline: the F1 composite and ridge (reported)."
+    rationale: "Corrected panel: CPCV in-sample OOS IC +0.016 (t 3.1; beat ridge by >= 0.005 in only 15/28 splits, so NOT adopted under H-FUNDX-20; PBO 0.37; DSR 0.71); holdout IC +0.074 (t 4.1, 5 months; ridge +0.103). Kept as a forward challenger with ridge as the paired baseline."
+    test: "NW(1) t, one-sided; plus IC(GBR) - IC(F1 composite) reported."
+    success: "supports iff t > 1.645 after >= 9 months; contradicts iff mean IC <= 0; else inconclusive."
+    prior: 0.20
+    family: FUNDX_F
+    status: proposed
+  H-FUNDX-F4:
+    title: "FORWARD: initial Schedule 13D filings are followed by NEGATIVE sector-adjusted drift (reverse of H-FUNDX-17)"
+    statement: "Initial SC 13D filings with filed_date in 2026-12-21 .. 2027-09-30 on U_US names (price >= 5 USD before filing): mean CAR(+2, +63), clustered by filing month, < 0."
+    rationale: "In-sample 2022-2026H1 CAR(+2,+63) -6.0 % (t -4.7; winsorised -6.3 %, monthly median -3.3 %), holdout -9.3 % (31 events); filers are dominated by biotech specialists (OrbiMed, RA Capital, Fairmount, Samsara): 13D at PIPE / financing rounds = dilution. Found, not registered: forward-only."
+    test: "Monthly-clustered mean, NW(3) t, one-sided negative; winsorised 1/99 reported."
+    success: "supports iff t < -1.645 with >= 100 events; contradicts iff mean >= 0; else inconclusive."
+    prior: 0.35
+    family: FUNDX_F
+    status: proposed
+  H-FUNDX-F5:
+    title: "FORWARD: the probability-blended scenario L/S book on Bybit-tradable underlyings earns a positive net return"
+    statement: "Monthly book of fundx_portfolio (mu = B x sum_s p_s lambda(s), p_s = current quadrant probabilities at each month-end, L/S MV, 10 % ex-ante vol), net of 2.75 bp + modelled half-spread + funding; month-ends 2026-12-31 .. 2027-11-30 (12 months): mean > 0."
+    rationale: "Walk-forward 2001-2026H1 L/S net Sharpe 0.22 (t 1.21); holdout -1.0 %/month (6 months). Prior low; paired baseline = equal-weight U_BY long-only and inverse-vol (reported)."
+    test: "NW(3) t one-sided."
+    success: "supports iff t > 1.645 after 12 months; contradicts iff mean <= 0; else inconclusive."
+    prior: 0.12
+    family: FUNDX_F
+    status: proposed
