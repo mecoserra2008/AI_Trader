@@ -1,6 +1,6 @@
 //! `atx-dcx run --manifest M.json`: replay the DCX engine grid over every symbol of one timeframe (research only).
 //!
-//! Manifest: {"tf", "src", "start_ms", "cutoff_ms", "day0_ms", "n_days", "n_weeks", "threads", "tiers": path (u8, n_sym x n_days),
+//! Manifest: {"tf", "src", ["cost": {taker, maker, slip, hs_a, hs_b, q_usd, min_turn, swap_abs}],"start_ms", "cutoff_ms", "day0_ms", "n_days", "n_weeks", "threads", "tiers": path (u8, n_sym x n_days),
 //!            "symbols": [{"sym", "path", "funding", "tick"}], "engines": [{"kl", "hmult", "cusum_h", "legs", "detect", "null",
 //!            "books": [{"id", "kind": "I"|"II"|"GPS", "agree", "half", "tp_q", "lim_q", "stop_mult", "emit"}]}], "out": stem}
 //! Outputs (stem.*): daily.bin f64 [n_books, 6 tiers, 2 segments, n_days, NS] (trades booked on the exit day, segment by
@@ -80,6 +80,14 @@ fn run(m: &Value) -> Result<()> {
     let n_days = m["n_days"].as_u64().context("n_days")? as usize;
     let n_weeks = m["n_weeks"].as_u64().context("n_weeks")? as usize;
     let threads = m["threads"].as_u64().unwrap_or(2).max(1) as usize;
+    // optional "cost": {taker, maker, slip, hs_a, hs_b, q_usd, min_turn, swap_abs}; missing keys keep the DCX defaults
+    let mut cost_cfg = CostCfg::default();
+    if let Some(c) = m.get("cost").filter(|c| c.is_object()) {
+        let f = |k: &str, d: f64| c[k].as_f64().unwrap_or(d);
+        cost_cfg = CostCfg { taker: f("taker", cost_cfg.taker), maker: f("maker", cost_cfg.maker), slip: f("slip", cost_cfg.slip),
+                             hs_a: f("hs_a", cost_cfg.hs_a), hs_b: f("hs_b", cost_cfg.hs_b), q_usd: f("q_usd", cost_cfg.q_usd),
+                             min_turn: f("min_turn", cost_cfg.min_turn), swap_abs: c["swap_abs"].as_bool().unwrap_or(false) };
+    }
     let tiers = std::fs::read(m["tiers"].as_str().context("tiers")?)?;
     let syms = m["symbols"].as_array().context("symbols")?;
     if tiers.len() != syms.len() * n_days {
@@ -136,10 +144,10 @@ fn run(m: &Value) -> Result<()> {
                         return Ok(());
                     }
                     let row = &tiers[si * n_days..(si + 1) * n_days];
-                    let s = Series::new(bars, fund, sv["tick"].as_f64().unwrap_or(1e-8), bar_ms, start_ms, |dms| {
+                    let s = Series::with_costs(bars, fund, sv["tick"].as_f64().unwrap_or(1e-8), bar_ms, start_ms, |dms| {
                         let d = (dms - day0).div_euclid(DAY_MS);
                         if d < 0 || d as usize >= n_days { 0 } else { row[d as usize] }
-                    });
+                    }, &cost_cfg);
                     for (ei, e) in engines.iter().enumerate() {
                         let seed = if e.null { Some((si as u64 + 1) * 1_000_003 + ei as u64) } else { None };
                         let p = run_pass(&s, &e.cfg, &e.books, e.legs.is_some() && !e.null, e.detect && !e.null, seed);

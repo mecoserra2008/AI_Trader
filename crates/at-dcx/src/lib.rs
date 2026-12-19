@@ -14,6 +14,11 @@
 //! * limit orders (Type I entries, TP exits) fill only if a later bar trades THROUGH the level by a haircut;
 //! * delta_L is floored at 3 ticks (tick-quantised flat prices would otherwise create zero-width legs);
 //! * MAE / MFE use bar highs / lows (the page uses closes); funding is charged at each settlement crossed.
+//!
+//! DCXT (2026-12-19): fees, the spread model and the eligibility turnover come from a [`CostCfg`] (defaults = DCX, unchanged);
+//! bars may carry per-bar quoted half-spreads (`hs_fill`, `hs_med`, `hs_p90`) and a commission column (`comm`), in which case
+//! market fills pay the REAL spread of the first quote after the signal bar (CFD ticks); `swap_abs` charges the funding file
+//! as a cost on longs and shorts alike (CFD overnight swap).
 
 #![allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 
@@ -488,6 +493,11 @@ pub struct Bars {
     pub c: Vec<f64>,
     pub turn: Vec<f64>,
     pub vol: Vec<f64>,
+    /// optional per-bar quoted half-spreads (fractions of price): at the bar's first quote, median, p90; commission per side
+    pub hs_fill: Option<Vec<f64>>,
+    pub hs_med: Option<Vec<f64>>,
+    pub hs_p90: Option<Vec<f64>>,
+    pub comm: Option<Vec<f64>>,
 }
 
 impl Bars {
@@ -505,6 +515,13 @@ fn col_f64(b: &arrow::record_batch::RecordBatch, n: &str) -> Result<Vec<f64>> {
     Ok((0..a.len()).map(|i| if a.is_null(i) { f64::NAN } else { a.value(i) }).collect())
 }
 
+fn col_opt(b: &arrow::record_batch::RecordBatch, n: &str) -> Result<Option<Vec<f64>>> {
+    if b.column_by_name(n).is_none() {
+        return Ok(None);
+    }
+    col_f64(b, n).map(Some)
+}
+
 fn col_i64(b: &arrow::record_batch::RecordBatch, n: &str) -> Result<Vec<i64>> {
     let c = b.column_by_name(n).with_context(|| format!("column {n}"))?;
     let a = c.as_any().downcast_ref::<Int64Array>().with_context(|| format!("{n} not i64"))?;
@@ -516,6 +533,7 @@ fn col_i64(b: &arrow::record_batch::RecordBatch, n: &str) -> Result<Vec<i64>> {
 pub fn read_bars(path: &Path, src_ms: i64, factor: usize) -> Result<Bars> {
     let rd = ParquetRecordBatchReaderBuilder::try_new(File::open(path).with_context(|| path.display().to_string())?)?.build()?;
     let mut s = Bars::default();
+    let mut ext: [Option<Vec<f64>>; 4] = [None, None, None, None];
     for b in rd {
         let b = b?;
         s.ts.extend(col_i64(&b, "ts")?);
@@ -525,15 +543,26 @@ pub fn read_bars(path: &Path, src_ms: i64, factor: usize) -> Result<Bars> {
         s.c.extend(col_f64(&b, "close")?);
         s.turn.extend(col_f64(&b, "turnover")?);
         s.vol.extend(col_f64(&b, "volume")?);
+        for (k, name) in ["hs_fill", "hs_med", "hs_p90", "comm"].iter().enumerate() {
+            if let Some(v) = col_opt(&b, name)? {
+                ext[k].get_or_insert_with(Vec::new).extend(v);
+            }
+        }
     }
     // sort by ts (files are sorted; be safe)
     let mut idx: Vec<usize> = (0..s.ts.len()).collect();
     idx.sort_by_key(|&i| s.ts[i]);
     let pick = |v: &Vec<f64>| idx.iter().map(|&i| v[i]).collect::<Vec<f64>>();
+    let pick_o = |v: &Option<Vec<f64>>| v.as_ref().map(pick);
+    let has_ext = ext.iter().any(|e| e.is_some());
     let s = Bars { ts: idx.iter().map(|&i| s.ts[i]).collect(), o: pick(&s.o), h: pick(&s.h), l: pick(&s.l), c: pick(&s.c),
-                   turn: pick(&s.turn), vol: pick(&s.vol) };
+                   turn: pick(&s.turn), vol: pick(&s.vol), hs_fill: pick_o(&ext[0]), hs_med: pick_o(&ext[1]), hs_p90: pick_o(&ext[2]),
+                   comm: pick_o(&ext[3]) };
     if factor <= 1 {
         return Ok(clean(s));
+    }
+    if has_ext {
+        bail!("per-bar spread columns need src == tf (build each timeframe's bars upstream)");
     }
     let bar = src_ms * factor as i64;
     let mut out = Bars::default();
@@ -565,7 +594,9 @@ fn clean(b: Bars) -> Bars {
         return b;
     }
     let p = |v: &Vec<f64>| keep.iter().map(|&i| v[i]).collect::<Vec<f64>>();
-    Bars { ts: keep.iter().map(|&i| b.ts[i]).collect(), o: p(&b.o), h: p(&b.h), l: p(&b.l), c: p(&b.c), turn: p(&b.turn), vol: p(&b.vol) }
+    let po = |v: &Option<Vec<f64>>| v.as_ref().map(p);
+    Bars { ts: keep.iter().map(|&i| b.ts[i]).collect(), o: p(&b.o), h: p(&b.h), l: p(&b.l), c: p(&b.c), turn: p(&b.turn), vol: p(&b.vol),
+           hs_fill: po(&b.hs_fill), hs_med: po(&b.hs_med), hs_p90: po(&b.hs_p90), comm: po(&b.comm) }
 }
 
 pub fn read_funding(path: &Path) -> Result<Vec<(i64, f64)>> {
@@ -593,6 +624,33 @@ pub fn funding_sum(f: &[(i64, f64)], lo: i64, hi: i64) -> f64 {
 
 pub fn half_spread(turn24: f64) -> f64 {
     0.5 * (6.21 - 0.309 * turn24.max(1.0).ln()).exp() * 1e-4
+}
+
+/// Execution-cost configuration (fractions of notional per side). `Default` = the DCX crypto schedule.
+#[derive(Clone, Debug)]
+pub struct CostCfg {
+    pub taker: f64,
+    pub maker: f64,
+    pub slip: f64,
+    /// half-spread model: 0.5 * exp(hs_a + hs_b ln turnover24h) bp
+    pub hs_a: f64,
+    pub hs_b: f64,
+    pub q_usd: f64,
+    pub min_turn: f64,
+    /// funding file charged as a cost regardless of direction (CFD swap)
+    pub swap_abs: bool,
+}
+
+impl Default for CostCfg {
+    fn default() -> Self {
+        CostCfg { taker: TAKER, maker: MAKER, slip: SLIP, hs_a: 6.21, hs_b: -0.309, q_usd: Q_USD, min_turn: MIN_TURN, swap_abs: false }
+    }
+}
+
+impl CostCfg {
+    pub fn half_spread(&self, turn24: f64) -> f64 {
+        0.5 * (self.hs_a + self.hs_b * turn24.max(1.0).ln()).exp() * 1e-4
+    }
 }
 
 // ------------------------------------------------------------------ books (execution layer)
@@ -753,7 +811,14 @@ impl Trade {
 pub struct Series {
     pub bars: Bars,
     pub x: Vec<f64>,
+    /// predicted per-side market cost at bar i's close (entry hurdle; DCX: also the fill cost at bar i+1's open)
     pub cost: Vec<f64>,
+    /// realised per-side cost of a market fill at bar i's open
+    pub fill: Vec<f64>,
+    /// per-side cost of a limit fill during bar i
+    pub maker: Vec<f64>,
+    pub min_turn: f64,
+    pub swap_abs: bool,
     pub hc: Vec<f64>,
     pub turn24: Vec<f64>,
     pub tier: Vec<u8>,
@@ -766,6 +831,14 @@ pub struct Series {
 impl Series {
     /// `tier_of_day(day_ms)` -> tier code 0..6 for the UTC day starting at day_ms.
     pub fn new(bars: Bars, funding: Vec<(i64, f64)>, tick: f64, bar_ms: i64, start_ms: i64, tier_of_day: impl Fn(i64) -> u8) -> Self {
+        Self::with_costs(bars, funding, tick, bar_ms, start_ms, tier_of_day, &CostCfg::default())
+    }
+
+    /// As `new` with an explicit cost configuration. With per-bar spread columns (CFD ticks): predicted cost = comm + median
+    /// half-spread of the signal bar + slip; fill at bar i's open = comm + half-spread of bar i's first quote + slip; limit
+    /// fill = comm; the limit / TP through-haircut = the bar's p90 half-spread (at least one tick).
+    pub fn with_costs(bars: Bars, funding: Vec<(i64, f64)>, tick: f64, bar_ms: i64, start_ms: i64, tier_of_day: impl Fn(i64) -> u8,
+                      cc: &CostCfg) -> Self {
         let n = bars.len();
         let x: Vec<f64> = bars.c.iter().map(|v| v.ln()).collect();
         let bpd = (DAY_MS as f64 / bar_ms as f64).max(1.0);
@@ -791,18 +864,32 @@ impl Series {
             var = if var.is_nan() { if r * r > 0.0 { r * r } else { 1e-6 } } else { 0.97 * var + 0.03 * r * r };
             let sig_d = var.sqrt() * bpd.sqrt();
             let t24 = turn24[i].max(1.0);
-            let hs = half_spread(t24);
-            cost[i] = TAKER + hs + sig_d * (Q_USD / t24).sqrt() + SLIP;
+            let hs = cc.half_spread(t24);
+            cost[i] = cc.taker + hs + sig_d * (cc.q_usd / t24).sqrt() + cc.slip;
             hc[i] = hs.max(tick / bars.c[i]);
+            if let (Some(hm), Some(hp)) = (&bars.hs_med, &bars.hs_p90) {
+                let cm = bars.comm.as_ref().map(|v| v[i]).unwrap_or(0.0);
+                cost[i] = cc.taker + cm + hm[i] + cc.slip;
+                hc[i] = hp[i].max(tick / bars.c[i]);
+            }
             floor_l[i] = 3.0 * tick / bars.c[i];
             let close = bars.ts[i] + bar_ms - 1;
             tier[i] = tier_of_day(close.div_euclid(DAY_MS) * DAY_MS);
         }
-        Series { bars, x, cost, hc, turn24, tier, floor_l, funding, bar_ms, start_ms }
+        let mut fill: Vec<f64> = (0..n).map(|i| cost[i.saturating_sub(1)]).collect();
+        let mut maker = vec![cc.maker; n];
+        if let Some(hf) = &bars.hs_fill {
+            for i in 0..n {
+                let cm = bars.comm.as_ref().map(|v| v[i]).unwrap_or(0.0);
+                fill[i] = cc.taker + cm + hf[i] + cc.slip;
+                maker[i] = cc.maker + cm;
+            }
+        }
+        Series { bars, x, cost, fill, maker, min_turn: cc.min_turn, swap_abs: cc.swap_abs, hc, turn24, tier, floor_l, funding, bar_ms, start_ms }
     }
 
     pub fn eligible(&self, i: usize) -> bool {
-        self.tier[i] > 0 && self.turn24[i] >= MIN_TURN && self.bars.vol[i] > 0.0 && self.bars.ts[i] >= self.start_ms
+        self.tier[i] > 0 && self.turn24[i] >= self.min_turn && self.bars.vol[i] > 0.0 && self.bars.ts[i] >= self.start_ms
     }
 }
 
@@ -842,7 +929,8 @@ fn close_pos(b: &mut Book, s: &Series, exit_px: f64, exit_i: usize, exit_ts: i64
     let Some(p) = b.pos.take() else { return };
     let d = p.dir as f64;
     let gross = d * (exit_px - p.entry);
-    let funding = d * funding_sum(&s.funding, p.entry_ts, exit_ts);
+    let fs = funding_sum(&s.funding, p.entry_ts, exit_ts);
+    let funding = if s.swap_abs { fs } else { d * fs };
     let net = gross - p.cost_e - cost_x - funding;
     let leg_low = p.leg_low.unwrap_or(p.entry);
     let a = p.best - d * leg_low;
@@ -898,11 +986,11 @@ pub fn run_pass(s: &Series, cfg: &EngineCfg, specs: &[BookSpec], track_pinball: 
             let (oi, hi, li) = (o[i].ln(), h[i].ln(), l[i].ln());
             for b in books.iter_mut() {
                 if let Some(why) = b.p_exit.take() {
-                    close_pos(b, s, oi, i, s.bars.ts[i], s.cost[i - 1], why, &mut out);
+                    close_pos(b, s, oi, i, s.bars.ts[i], s.fill[i], why, &mut out);
                 }
                 if let Some(pe) = b.p_enter.take()
                     && b.pos.is_none() {
-                        open_pos(b, s, i, pe.dir, oi, s.cost[i - 1], &pe, false, &mut out);
+                        open_pos(b, s, i, pe.dir, oi, s.fill[i], &pe, false, &mut out);
                     }
                 if b.pos.is_none()
                     && let Some(od) = b.order.clone() {
@@ -912,7 +1000,7 @@ pub fn run_pass(s: &Series, cfg: &EngineCfg, specs: &[BookSpec], track_pinball: 
                             let fill = if od.dir > 0 { oi.min(od.level) } else { oi.max(od.level) };
                             let pe = PendEnter { dir: od.dir, leg_low: None, tp: None, sig_i: od.sig_i, edge: od.edge, bucket: od.bucket,
                                                  agree: false, dl: od.dl, deff: od.deff };
-                            open_pos(b, s, i, od.dir, fill, MAKER, &pe, true, &mut out);
+                            open_pos(b, s, i, od.dir, fill, s.maker[i], &pe, true, &mut out);
                             b.order = None;
                         }
                     }
@@ -936,7 +1024,7 @@ pub fn run_pass(s: &Series, cfg: &EngineCfg, specs: &[BookSpec], track_pinball: 
                     }
                 }
                 if let Some(px) = tp_exit {
-                    close_pos(b, s, px, i, s.bars.ts[i], MAKER, reason::TP, &mut out);
+                    close_pos(b, s, px, i, s.bars.ts[i], s.maker[i], reason::TP, &mut out);
                 }
             }
         }
@@ -989,7 +1077,7 @@ pub fn run_pass(s: &Series, cfg: &EngineCfg, specs: &[BookSpec], track_pinball: 
             // leg statistics (overshoot law, Type I skill): leg start = its confirmation bar
             if eng.warm() {
                 let ci = ev.conf_t.min(n - 1);
-                if s.bars.ts[ci] >= s.start_ms && s.tier[ci] > 0 && s.turn24[ci] >= MIN_TURN {
+                if s.bars.ts[ci] >= s.start_ms && s.tier[ci] > 0 && s.turn24[ci] >= s.min_turn {
                     out.legs.push((s.tier[ci], s.bars.ts[ci], sc));
                 }
                 if detect && s.bars.ts[i] >= s.start_ms && s.tier[i] > 0 {
@@ -1036,7 +1124,7 @@ pub fn run_pass(s: &Series, cfg: &EngineCfg, specs: &[BookSpec], track_pinball: 
                         && eng.warm() && trend != 0 && f.d == -trend && b.pos.is_none() && b.p_enter.is_none() && s.eligible(i) {
                             let bk = eng.bucket_for(-f.d);
                             let anti = eng.est[bk].edge(f64::INFINITY) * f.de;
-                            if anti > MAKER + s.cost[i] {
+                            if anti > s.maker[i] + s.cost[i] {
                                 let mdl = &eng.est[eng.leg_bucket];
                                 let qlev = f.ext + f.d as f64 * remaining_q(f.pi, b.spec.lim_q, |qq| mdl.excess_q(f.o, qq)) * f.de;
                                 let same = b.order.as_ref().map(|od| od.leg_t == eng.dcl.conf_t).unwrap_or(false);
@@ -1281,6 +1369,42 @@ mod tests {
         // the null path keeps |r| and drops the sign
         let q = run_pass(&s, &EngineCfg::page(1.5, 3.0, 14.0), &[], false, false, Some(3));
         assert!(q.trades.is_empty() && !q.legs.is_empty());
+    }
+
+    #[test]
+    fn cost_cfg_default_is_dcx_and_cfd_spread_fills() {
+        // default config: fill at bar i's open costs the predicted cost of the signal bar (DCX behaviour)
+        let s = rw_series(3_000, 5, 0.0);
+        for i in 1..s.bars.len() {
+            assert_eq!(s.fill[i], s.cost[i - 1]);
+            assert_eq!(s.maker[i], MAKER);
+        }
+        // per-bar spread columns (CFD ticks): fills pay comm + the bar's first-quote half-spread + slip; limits pay comm
+        let mut b = s.bars.clone();
+        let n = b.len();
+        b.hs_fill = Some((0..n).map(|i| 1e-4 + 1e-6 * (i % 7) as f64).collect());
+        b.hs_med = Some(vec![0.8e-4; n]);
+        b.hs_p90 = Some(vec![1.5e-4; n]);
+        b.comm = Some(vec![0.2e-4; n]);
+        let cc = CostCfg { taker: 0.0, maker: 0.0, slip: 0.5e-4, min_turn: 0.0, swap_abs: true, ..CostCfg::default() };
+        let c = Series::with_costs(b, vec![(1_735_689_600_000 + 1_000 * 300_000, 2e-4)], 1e-8, 300_000, 0, |_| 1, &cc);
+        let hf = c.bars.hs_fill.as_ref().unwrap();
+        for i in 0..n {
+            assert!((c.fill[i] - (0.2e-4 + hf[i] + 0.5e-4)).abs() < 1e-15);
+            assert!((c.cost[i] - (0.2e-4 + 0.8e-4 + 0.5e-4)).abs() < 1e-15);
+            assert!((c.maker[i] - 0.2e-4).abs() < 1e-15);
+            assert!((c.hc[i] - 1.5e-4).abs() < 1e-15);
+        }
+        let specs = vec![BookSpec { id: 0, kind: Kind::TypeII, agree: false, half: false, tp_q: 0.0, lim_q: 0.5, stop_mult: 1.0, emit: true }];
+        let p = run_pass(&c, &EngineCfg::page(1.5, 3.0, 14.0), &specs, false, false, None);
+        let sw = 1_735_689_600_000 + 1_000 * 300_000;
+        for t in &p.trades {
+            let i = c.bars.ts.iter().position(|v| *v == t.entry_ts).unwrap();
+            assert!((t.cost_e - c.fill[i]).abs() < 1e-15);
+            // swap is a cost for longs and shorts alike
+            let crossed = t.entry_ts < sw && t.exit_ts >= sw;
+            assert!((t.funding - if crossed { 2e-4 } else { 0.0 }).abs() < 1e-15);
+        }
     }
 
     #[test]
