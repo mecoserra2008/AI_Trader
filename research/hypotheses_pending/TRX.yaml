@@ -1,0 +1,98 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TRX: simple trend strategies that work in particular periods, and ex-ante classification of those periods,
+  # including OLS-as-attention (written 2026-12-20 ~20:20 UTC, BEFORE any TRX statistic was computed).
+  # User request (EN): "test simple trend strategies and also OLS as attention mechanisms (it could help a lot with
+  # excessive complexity). Focus now on trend strategies that work in particular periods and then be able to classify
+  # correctly when those periods / regimes occur."
+  # OLS-as-attention: P. Goulet Coulombe (2025), "Ordinary Least Squares as an Attention Mechanism", arXiv:2504.09663
+  # (OLS prediction y_hat_q = sum_t w_qt y_t with w_qt = x_q' (X'X)^-1 x_t, i.e. a restricted attention module; the paper's
+  # nonlinear "Attention Regression" sharpens / re-weights these similarities).
+  #
+  # Priors on record (TRX must beat them, not repeat them):
+  #   * trend_zoo / H-TR1-2: equal-weight zoo positive in-sample only; walk-forward selection loses to EW.
+  #   * H-WS16: zoo_ew +0.317 R / trade [-0.004, +0.701], fragile, IC ~0.03, "no regime filter helps", SPA p 0.60.
+  #   * D7F: every trend unit FRAGILE after the stress fixes (zoo_ensemble +0.279 R, holdout +0.079 R on 131 trades).
+  #   * H-TR3 / H-TR4 (trend vs MR regime switch, 4h): not supported. H-X3: trailing RV does not predict trend returns.
+  #     H-VBOS: vol break-of-structure filter fails (DSR 0.22, PBO 0.84). VOLTF: vol-gated trend rule grid flat at 4h
+  #     (+0.018 R IS, +0.030 holdout), loses at <= 1h (costs). H-HFFX-12 / INTX-S1: cost / sigma decides; 4h / 1d only.
+  #
+  # Universes (PIT, incl. delisted where relevant):
+  #   C  crypto: Bybit USDT perps, DCX PIT tiers T1-T3, 4h and 1d bars from the existing kline stores (2021 onward where
+  #      available); costs taker 5.5 bp + spread model per side, funding charged.
+  #   F  TradFi CFDs: BlackBull cTrader cache (data/raw/blackbull_cache): XAUUSD, XAGUSD, USOIL.F, UKBRENT.F, EURUSD,
+  #      USDJPY, AUDUSD, NAS100, SPX500, US500, GER30 (1m / 15m / 30m / D1 aggregated to 4h and 1d); costs = DCXT Part B /
+  #      C (C0 and C6 commissions, hour-of-week spread model, swap).
+  #   P  Bybit TradFi perps (DCXT TT1-TT2): short history, holdout-heavy, reported separately.
+  # Never SPY / SPYUSDT. Splits llm_in_sample < 2026-07-01 <= clean_holdout (NAS100 / SPX500 / XAUUSD CFD bars end before
+  # the cutoff: in-sample only, flagged).
+  #
+  # Simple trend rules (fixed grid, 13 rules; long and short; vol-targeted size; entries at next bar open):
+  #   TSMOM sign(r_L), L in {20, 60, 120} bars; MA crossover (fast, slow) in {(10, 50), (20, 100), (50, 200)};
+  #   Donchian breakout N in {20, 55} with exit at the opposite N/2 channel; ATR channel break (k 2, 3) with 3 ATR trailing
+  #   stop; plus EW = equal-weight ensemble of the 12 (the baseline "trend book").
+  # Regime label (ex post, for training / evaluation only): GOOD_t = 1 iff the EW trend book's net return over the next
+  #   K bars (K 20 at 1d, 30 at 4h) > 0; magnitude target = that net return in vol units.
+  # Ex-ante state features (registered list, all known at t): efficiency ratio (10, 30), Lo-MacKinlay VR(4) and lag-1
+  #   autocorrelation over 60 bars, ADX14, trailing RV level (z vs 1y) and its 20-bar change (vol of vol), cross-asset
+  #   trend breadth (share of the class with |TSMOM60 z| > 1 in the same direction), cross-sectional dispersion, trailing
+  #   EW trend P&L over K bars (strategy momentum), drawdown of the asset from its 1y high, funding pct (C only), and the
+  #   v0 regime cell (C only, as one-hot).
+  # Inference: grouped purged walk-forward (embargo K bars), CPCV (N 10, k 2) for PBO, DSR counting all variants, Holm
+  #   within each hypothesis' cell family, HAC (NW lag K) SEs; calibrated probabilities (Brier, log loss, reliability).
+  # Complexity budget: linear first. Small transformer only as a challenger; kept only if it beats the linear models OOS.
+  # Stage-2 success ("std"): IS net mean > 0 with Holm p < 0.05 AND holdout same sign with t >= 1 AND DSR >= 0.95 AND
+  #   PBO < 0.5 AND beats the ungated EW book and the VOLTF-gated EW book; all results also at 1.5x costs.
+  H-TRX-1:
+    title: "Trend payoffs come in persistent good / bad periods (strategy momentum)"
+    statement: "For the EW trend book per class (C, F) at 4h and 1d, the trailing K-bar net return predicts the next K-bar net return with a positive slope, and the dispersion of rolling K-bar Sharpe exceeds an iid trade-bootstrap null."
+    rationale: "Precondition for 'trend works in particular periods': if trend P&L has no persistence, there are no regimes to classify."
+    test: "Non-overlapping K-bar blocks, OLS slope with HAC SEs; block-bootstrap null for rolling-Sharpe dispersion; Holm over class x TF."
+    success: "Supports iff slope > 0 with Holm p < 0.05 in >= half of the class x TF cells IS and the holdout slope > 0 in >= half; contradicts iff slope < 0 with p < 0.05 in >= half; else inconclusive."
+    prior: 0.4
+    family: TRX-S1
+    status: proposed
+  H-TRX-2:
+    title: "A linear ex-ante state classifier predicts trend-good periods"
+    statement: "A regularised logit on the registered state features predicts GOOD_t out of sample with AUC > 0.5 and Brier skill > 0 vs the base rate, per class x TF (4h, 1d)."
+    rationale: "The user's 'classify when the trend periods occur'; earlier single filters (RV, VBOS, trend-vs-MR) failed, a multi-feature calibrated classifier has not been tested."
+    test: "Purged walk-forward; DM on per-block Brier / log loss vs the expanding base rate; reliability curve; Holm over class x TF."
+    success: "Supports iff Brier skill > 0 with Holm p < 0.05 in >= half of the cells IS and the holdout skill > 0 in >= half; contradicts iff skill < 0 with p < 0.05 in >= half; else inconclusive."
+    prior: 0.3
+    family: TRX-S1
+    status: proposed
+  H-TRX-3:
+    title: "OLS-as-attention (and its sharpened Attention Regression) forecasts trend payoffs better than plain OLS, kNN analogs and the logit"
+    statement: "(a) The attention form w_qt = x_q'(X'X)^-1 x_t reproduces the OLS forecast of the next-K magnitude target (sanity, |diff| < 1e-8); (b) the sharpened variant (softmax over scaled OLS similarities with temperature and top-m selected in inner CV, per Goulet Coulombe 2025) beats OLS, a kNN analog model on standardised features and the H-TRX-2 logit in OOS MSE of the magnitude target and in Brier for GOOD_t."
+    rationale: "User: OLS as attention reduces excessive complexity; it also shows WHICH past periods each forecast leans on (interpretable regime analogs)."
+    test: "Purged walk-forward with inner CV for temperature / top-m; DM tests vs each comparator; Holm over comparator x class x TF. Report the top-weighted historical blocks for the latest forecasts (descriptive)."
+    success: "Supports iff (a) holds and (b) beats all three comparators with Holm p < 0.05 in >= half of the cells IS and keeps the sign in >= half of the holdout cells; contradicts iff it loses to plain OLS with p < 0.05 in >= half; else inconclusive."
+    prior: 0.25
+    family: TRX-S1
+    status: proposed
+  H-TRX-4:
+    title: "One pooled classifier generalises across asset classes"
+    statement: "The H-TRX-2 / H-TRX-3 best model trained pooled on C and F (class dummy only) is not worse than class-specific models in OOS Brier for each class, and still beats the base rate in each class."
+    rationale: "A regime notion that only works in one class is more likely overfit."
+    test: "DM pooled vs class-specific per class; Holm over class x TF."
+    success: "Supports iff pooled is not worse (p > 0.05 or better) AND beats the base rate (p < 0.05) in every class IS, holdout signs agree; contradicts iff pooled is worse with p < 0.05 in >= half; else inconclusive."
+    prior: 0.3
+    family: TRX-S1
+    status: proposed
+  H-TRX-S1:
+    title: "Regime-gated trend book beats the ungated and VOLTF-gated books net (stage 2)"
+    statement: "Trade the EW trend book only when P(GOOD) > theta (theta 0.5, 0.6) or with size proportional to P(GOOD) (clipped to [0, 1]), using the best stage-1 model; net Sharpe and net mean per trade beat the ungated EW book and the VOLTF-gated EW book at 4h and 1d, per class. Runs only if H-TRX-2 or H-TRX-3 supports."
+    rationale: "Monetise the classifier; must clear the 'no regime filter helps' prior (H-WS16)."
+    test: "Purged walk-forward, CPCV PBO, DSR over the gate variants; paired block-bootstrap Sharpe difference vs each baseline (block = K bars)."
+    success: "std"
+    prior: 0.15
+    family: TRX-S2
+    status: proposed
+  H-TRX-S2:
+    title: "Which simple trend rules survive net, by class and timeframe (stage 2, descriptive-plus-test)"
+    statement: "Each of the 13 rules at 4h and 1d, per class: net mean per trade > 0 with the std rule; the EW book reported as the reference. Runs regardless of stage 1 (it is the user's 'test simple trend strategies')."
+    rationale: "Refresh the trend evidence on the extended universe (CFD cache) with the current cost models."
+    test: "Purged walk-forward per rule (no selection), CPCV PBO across the 13, DSR counting 13 x 2 x classes; Holm over rules within class x TF."
+    success: "std (per rule); the family verdict supports iff >= 1 rule passes std in >= 2 classes."
+    prior: 0.2
+    family: TRX-S2
+    status: proposed
