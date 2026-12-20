@@ -1,0 +1,86 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SHMM: drift-skewed, Bollinger-informed dynamic grid / market making on low-cap ("shitcoin") perps, with a regime
+  # (pump / cascade) gate and drift-projected pivot entries (written 2026-12-20 ~16:10 UTC, BEFORE any SHMM statistic).
+  # User request (PT, translated): "market making on shitcoins assuming a GBM drift and a given volatility, a dynamic grid;
+  # build an objective function and find the hyperparameters for a Bollinger-band-informed grid; the drift gives the skew;
+  # a regime-switching model to stay out of pumps and enter at resistance using the negative drift for expected pivot
+  # levels; fit a log trend - most of them tend to 0, but the lower they go the more violent some liquidation moves are
+  # (open-interest drops)."
+  # Design source: research/reports/lit_shmm_2026-12-20.md (literature review, commit e2ab050; its section 8 drafts are
+  # adopted here with the success rules made explicit). Priors on record: WMM2 / WMQ / WMS / mm_replay / MMATTR (power-law
+  # fill intensity, exponential AS/GLFT lose, inside ~0.75 sigma loses to adverse selection, deep quotes revert but fill
+  # rarely, size skew adds nothing), ALTWK (attention breakouts are lotteries; funding turns negative in spikes).
+  #
+  # Universe: Bybit USDT linear perps in DCX PIT tiers T4-T5 (low cap / low turnover) incl. delisted perps with their
+  # delisting returns; innovation-zone names included in research (excluded from any live use). Data: ALTWK panel (778
+  # perps, 15m klines, funding, 4h OI), WMQ/WMS ob200 replays (2026-07 onward), flow_1m / liquidations (2026-11-07 onward,
+  # clean_holdout only). No new bulk download without the user (standing rule); reuse what exists.
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. Grouped purged CV by week; Holm within each hypothesis; HAC /
+  # token-and-week clustered SEs. Stage-2 replays: pessimistic queue (fill only after trade-through), fees maker 2.0 /
+  # taker 5.5 bp, measured markouts, funding charged / received, exchange-side stops; also at 1.5x costs.
+  # Objective functions (fixed now; the selection objective is O3, O1 / O2 reported): O1 Gueant model-B utility with
+  # funding E[X_T + q_T P_T - l q_T^2 - phi int sigma^2 P^2 q^2 dt - int f q P dt]; O2 Kelly growth under a drawdown cap
+  # (Busseti-Ryu-Boyd); O3 mean net P&L per symbol-day subject to CVaR95, max drawdown and the risk.yaml daily stop.
+  # Hyperparameters searched in tiers (a tier is added only if the previous tier's test passes): A {k first depth 0.75-2.5
+  # sigma, g spacing 0.5-1.5 sigma and >= break-even, J 1-4 levels, w_mu drift shrinkage 0-1}; B {inventory slope 0.1-0.5
+  # sigma/lot, band horizon tau 1-24 h, centre EMA half-life 1-24 h, re-centre 4 h-7 d, caps long 0-1 / short 1-5 lots,
+  # stop 1-3 sigma beyond the last level}; C pump / cascade gate; D pivots (ranges as in the literature note).
+  # Selection: CPCV median path on IS, DSR, PBO < 0.2; validated once on the holdout. Stage-2 success ("std"): IS net
+  # mean > 0 with Holm p < 0.05 AND holdout same sign with t >= 1 AND DSR >= 0.95 AND PBO < 0.2 AND beats baselines
+  # (WMQ D_m1.5 / D_xstar symmetric quotes, and the same grid with w_mu = 0).
+  # NOTE: a negative-drift skew implies a standing short bias. New live crypto shorts are paused by the user, so any
+  # positive result stays paper-only until the user decides.
+  H-SHMM-1:
+    title: "A PIT cross-sectional drift prior predicts low-cap forward returns"
+    statement: "mu_hat from PIT features (listing age, FDV overhang, funding, turnover trend, past 30d return, innovation-zone flag), fitted on the panel incl. delisted perps, has forward 30d log-return rank IC < 0 for the most negative-mu bucket vs the rest, and beats a no-feature random walk (DM on squared errors)."
+    rationale: "Per-coin drift cannot be estimated from its own history (Merton 1980); a cross-sectional prior can."
+    test: "Monthly rank IC with HAC t (NW 3), token-month units; DM vs random walk; IS and holdout."
+    success: "Supports iff IC significantly informative (p < 0.05) and DM p < 0.05 IS, holdout same sign; contradicts iff IC has the wrong sign with p < 0.05; else inconclusive."
+    prior: 0.4
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-2:
+    title: "Grid-scale mean reversion on the mid exceeds the break-even"
+    statement: "Mid-quote variance ratio VR(4h / 15m) < 1 on T4-T5 perps, and (1 - VR) sigma^2 / 2 exceeds the per-unit-time round-trip cost at the break-even spacing g >= 2 c_rt / (1 - VR) in > 50% of token-weeks."
+    rationale: "A grid on a pure GBM earns nothing (Perold-Sharpe; LVR); it needs 1 - VR > 0 big enough to pay costs."
+    test: "Lo-MacKinlay robust z per token-week (mid from ob200 where available, else trade bars flagged), token-clustered CI of the share; ADF / KPSS context."
+    success: "Supports iff the share's lower 95% bound > 0.5 IS and holdout share > 0.5; contradicts iff the upper bound < 0.5; else inconclusive."
+    prior: 0.3
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-3:
+    title: "Volatility rises as price falls, and OI cascades are more frequent at low price-to-listing ratios"
+    statement: "Within token, ln RV_1d on ln P has slope (beta - 1) < 0 controlling for ln turnover, ln depth / Amihud and ln OI, with token and week fixed effects; and the rate of OI-drop cascades (d log OI_4h < -3 sigma with |r| > 2 sigma) per token-week rises as ln(P / P_listing) falls."
+    rationale: "User: the lower they go, the more violent the liquidation moves; literature has this only for BTC / ETH."
+    test: "Panel FE regression, token-and-week clustered SEs; Poisson FE for cascade counts; one-sided."
+    success: "Supports iff both slopes have the predicted sign with p < 0.05 IS and holdout signs agree; contradicts iff either has the opposite sign with p < 0.05; else inconclusive."
+    prior: 0.5
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-4:
+    title: "A pump gate flags squeezes early enough to protect a short-biased ladder"
+    statement: "A filtered pump probability (2-3 state MS Student-t on returns with flow / OI / funding drivers, filtered not smoothed) or a CUSUM flags >= 3 sigma up-moves with median lead > 0 before the peak and false-alarm ARL >= 1 week per symbol, and removes > 50% of a short ladder's squeeze losses at < 20% of its non-pump P&L."
+    rationale: "Stay out of pumps (user); Dai-Zhang-Zhu (2010) threshold-on-filtered-probability template."
+    test: "Event-level lead times with bootstrap CI; ARL from non-event periods; ladder P&L with / without gate in replay."
+    success: "Supports iff all three criteria hold IS and the lead and loss-removal criteria hold in the holdout; contradicts iff median lead <= 0 IS; else inconclusive."
+    prior: 0.35
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-5:
+    title: "Asks just below qualified resistance have better markouts"
+    statement: "Asks placed a buffer below a qualified resistance (>= 2 of: swing high with >= 2 touches, ob200 depth peak, round number; resistance line descending with mu_hat) have higher 300 s markout e_300 than asks at the same sigma-depth away from levels."
+    rationale: "Osler (2003), Kavajecz-Odders-White (2004): S/R coincide with clustered limit orders."
+    test: "Paired by symbol-day in the replay probe; Wilcoxon signed-rank, day-clustered; one-sided."
+    success: "Supports iff p < 0.05 IS and holdout median difference > 0; contradicts iff significantly negative; else inconclusive."
+    prior: 0.35
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-S1:
+    title: "Drift-skewed Bollinger grid is profitable net (stage 2)"
+    statement: "Tier-A grid (centre = drift-projected EMA, first level max(0.75, k) sigma sqrt(tau), J levels spaced g >= break-even, q* from w_mu * mu_hat, caps long 0-1 / short 1-5 lots, exchange-side stops) has positive held net P&L per symbol-day after fees, markouts and funding under the pessimistic queue; tiers B-D (incl. the H-SHMM-4 gate and H-SHMM-5 pivots) added only if each passes its own test."
+    rationale: "The user's strategy; gated on H-SHMM-1 or H-SHMM-2 not contradicted."
+    test: "O3 selection on the CPCV median path (IS), DSR, PBO; single holdout evaluation; P&L decomposition (spread / markout / inventory drift / fees / funding) and P&L at 1 / 4 / 10 lots."
+    success: "std"
+    prior: 0.15
+    family: SHMM-S2
+    status: proposed
