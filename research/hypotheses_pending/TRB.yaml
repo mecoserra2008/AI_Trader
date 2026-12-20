@@ -1,0 +1,52 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TRB: unfiltered multi-pair crypto trend book at 4h and 1d - pair correlations, alpha vs beta / buy-and-hold,
+  # portfolio construction, and mixing with the other candidate strategy streams (written 2026-12-20 ~22:00 UTC, BEFORE
+  # any TRB statistic). User request (PT, translated): "what if we run a 4h and 1d book in crypto without a filter for many
+  # pairs? What would the correlation between the pairs be? How much alpha could we earn? ... and see how these strategies
+  # mix."
+  # Priors: TRX (commit bc46f8f): ungated EW trend book C4h +0.059 R / trade (Sharpe 0.62 IS, 0.45 HO), C1d Sharpe 0.23 IS
+  # / 0.56 HO; 0 of 10 rules pass std individually; VOLTF gating worse than none; CFD trend loses on costs. zoo_ew fragile
+  # (+0.28-0.32 R, CI includes 0). Forward leads (not results): TSMOM120 4h, MA(50,200) 4h.
+  #
+  # Universe: Bybit USDT perps, majors 2021-24 (survivor list, flagged) + DCX PIT T1-T3 from 2025 (incl. delisted). Per pair
+  # the trend stream = EW of the TRX rules (TSMOM 20 / 60 / 120, MA 10/50, 20/100, 50/200, Donchian 20 / 55, ATR 2 / 3)
+  # at 4h and 1d, vol-targeted, costs taker 5.5 bp + spread, funding charged (TRX code and data reused).
+  # Book: all eligible pairs, weights per construction rule below, rebalance at each bar, net of costs.
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. HAC SEs; stationary block bootstrap (block 20 bars); DSR counting
+  # TF x construction variants; std rule as in TRX (net > 0 Holm p < 0.05 IS, HO same sign t >= 1, DSR >= 0.95, PBO < 0.5).
+  H-TRB-1:
+    title: "Per-pair trend streams are much less correlated than the underlying returns (diversification)"
+    statement: "Median pairwise correlation of per-pair trend-stream returns is lower than the median pairwise correlation of the pairs' returns, and the effective number of independent bets (exp of the entropy of normalised PCA eigenvalues) of the trend streams is > 2x that of the returns, at 4h and 1d."
+    rationale: "A multi-pair trend book only adds value if the streams diversify each other."
+    test: "Paired difference of median correlations with block bootstrap over time; ENB ratio CI by block bootstrap; IS and HO."
+    success: "Supports iff both hold with p < 0.05 at both TFs IS and point estimates hold in HO; contradicts iff trend-stream correlation >= return correlation; else inconclusive."
+    prior: 0.6
+    family: TRB-S1
+    status: proposed
+  H-TRB-2:
+    title: "The unfiltered multi-pair trend book earns alpha over BTC beta and the EW buy-and-hold basket"
+    statement: "Regressing the EW-constructed book's net returns on BTC and on the EW long basket returns (HAC), the intercept (alpha) is > 0 at 4h and 1d, and the book's net Sharpe exceeds the basket's."
+    rationale: "User: how much alpha? Separates trend alpha from simply being long crypto."
+    test: "OLS with NW SEs; Holm over TF; std rule applied to the alpha series (book minus fitted beta exposure)."
+    success: "std on the alpha series at >= 1 TF, and the alpha point estimate > 0 at both TFs in HO."
+    prior: 0.3
+    family: TRB-S1
+    status: proposed
+  H-TRB-3:
+    title: "Risk-based construction beats equal weight"
+    statement: "Inverse-vol, equal-risk-contribution and HRP (correlation-clustered) weightings each have higher net Sharpe than EW for the same streams, at 4h and 1d."
+    rationale: "With low stream correlations, risk budgeting should help; with unstable correlations, EW often wins (DeMiguel et al.)."
+    test: "Paired block-bootstrap Sharpe differences; Holm over construction x TF."
+    success: "Supports iff >= 1 construction beats EW with Holm p < 0.05 IS and the HO difference > 0; contradicts iff all are worse with p < 0.05; else inconclusive."
+    prior: 0.35
+    family: TRB-S1
+    status: proposed
+  H-TRB-4:
+    title: "Mixing the trend book with the other candidate streams raises the portfolio Sharpe"
+    statement: "A daily portfolio of {trend book 4h, trend book 1d, low-vol XS ranking (XSD LV90 book), weekend continuation (H-INTX-11 rule, if a stream exists), VOLX vol stream (if produced), DCX paper momentum (descriptive)} with inverse-vol weights estimated on past data only has higher net Sharpe than the best single stream; the stream correlation matrix is reported (IS / HO, and on BTC-stress days)."
+    rationale: "User: see how the strategies mix; diversification across mechanisms rather than across pairs."
+    test: "Paired block bootstrap (portfolio minus best single, best chosen on IS only); report correlation matrices with CIs."
+    success: "Supports iff p < 0.05 IS and the HO difference > 0; contradicts iff the portfolio is worse than the best single with p < 0.05; else inconclusive."
+    prior: 0.4
+    family: TRB-S2
+    status: proposed

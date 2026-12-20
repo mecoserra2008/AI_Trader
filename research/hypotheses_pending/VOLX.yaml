@@ -1,0 +1,45 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block VOLX: volatility forecasts vs option-implied vol, and two-sided delta-hedged option trading with real Deribit
+  # fees and bid-ask (written 2026-12-20 ~22:00 UTC, BEFORE any VOLX statistic). User request (PT, translated): "we should
+  # also test volatility forecasting to trade volatility with delta-hedging, with real fees and bid-ask spreads."
+  # RESEARCH / PAPER ONLY: options trading is not authorised live (standing constraint); any result is informational until
+  # the user decides; the $2 / trade live limit is incompatible with option gap risk (audit2).
+  # Priors (audit2_vols_2026-12-08): DVOL sat 8-9 vol points above the ATM vol actually sold in 2021-22; at real Deribit
+  # prints an always-on delta-hedged weekly BTC ATM straddle (short) loses (-0.12 % / wk IS, Sharpe -0.52; -0.56 % HO,
+  # Sharpe -3.9); forecast-gated +0.81 % / wk IS (19 weeks, Holm p 0.09), gate fires once in HO; since 2025 the log-HAR
+  # forecast has run above realised and implied. VOLTF: HAR(+diurnal) forecasts beat EWMA; high-vol states revert.
+  #
+  # Data: lake alt_series source=deribit (prints / index), source=deribit_svi (SVI surfaces 2020-2026), bars venue=deribit;
+  # Bybit perps for the delta hedge. Underlyings BTC, ETH. Tenors: the listed expiry closest to 1d and to 7d.
+  # Option prices: real prints where available within +-5 min, else SVI mid + a half-spread model fitted on prints (by
+  # moneyness, tenor, IV level); Deribit fees: 0.03 % of underlying per option leg capped at 12.5 % of the option price,
+  # delivery / exercise fee; hedge: Bybit perp taker 5.5 bp + spread, funding; hedge frequency {4h, 1d}.
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. HAC SEs; Holm; DSR counting all variants; std rule (net > 0 Holm
+  # p < 0.05 IS, HO same sign t >= 1, DSR >= 0.95, PBO < 0.5) for trading books.
+  H-VOLX-1:
+    title: "The forecast-implied spread predicts the realised variance risk premium"
+    statement: "For tenor T in {1d, 7d}, regress realised VRP_T = IV_ATM - RV_realised(T) on (IV_ATM - RV_hat) with RV_hat from log-HAR(+diurnal); slope > 0 and OOS R^2 > 0 vs a model with IV_ATM alone, BTC and ETH."
+    rationale: "Precondition for two-sided vol trading: the forecast must tell when implied is rich or cheap."
+    test: "OLS with NW SEs (overlap-adjusted); OOS R^2 with DM vs IV-only; Holm over underlying x tenor."
+    success: "Supports iff slope > 0 and OOS R^2 gain > 0 with Holm p < 0.05 in >= half of the cells IS and HO signs agree; contradicts iff slope <= 0 in >= half; else inconclusive."
+    prior: 0.45
+    family: VOLX-S1
+    status: proposed
+  H-VOLX-2:
+    title: "Two-sided forecast-driven delta-hedged straddles are profitable net of real fees and spreads"
+    statement: "Buy the ATM straddle when RV_hat > IV_ATM + c, sell when RV_hat < IV_ATM - c (c in {2, 4, 6} vol points), hold to expiry, delta-hedge with the perp every {4h, 1d}; net P&L per trade (in % of notional) > 0, BTC and ETH, tenors 1d / 7d."
+    rationale: "Extends the audit2 one-sided gated test to both directions, two tenors, ETH, and real costs."
+    test: "Purged walk-forward, CPCV PBO, DSR over c x hedge x tenor x underlying; HAC t on weekly P&L."
+    success: "std"
+    prior: 0.15
+    family: VOLX-S2
+    status: proposed
+  H-VOLX-3:
+    title: "The short-vol branch's tail risk (descriptive and constraint check)"
+    statement: "Report CVaR95 / CVaR99 per trade and the worst week of the H-VOLX-2 short branch at the minimum Deribit size, and whether any variant fits the risk.yaml per-trade and daily limits."
+    rationale: "Short vol earns small and loses big; the live limits are hard."
+    test: "Descriptive with bootstrap CIs."
+    success: "Reported only (not counted)."
+    prior: null
+    family: VOLX-S2
+    status: proposed
