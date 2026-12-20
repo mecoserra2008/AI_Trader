@@ -15596,3 +15596,175 @@ hypotheses:
     prior: 0.05
     family: DCXT_C
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block HFFX (written 2026-12-20 ~05:00 UTC, BEFORE any HFFX statistic was computed). Source: the user's own coursework
+  # "High Frequency Finance and Algorithmic Trading - Portfolio Exam" (Aarhus, 2025-09-15, repo root 1757941698240.pdf).
+  # User request (EN): "see if there is any interesting idea, prepare the exact framework to be tested on lower and higher
+  # time-frames for multiple tokens and assets / asset pairs". Full design: research/plans/2026-12-20_hffx_framework.md.
+  # Research only. Never SPY / SPYUSDT. Splits: llm_in_sample < 2026-07-01 <= clean_holdout (CFD 1m bars of NAS100 /
+  # SPX500 / XAUUSD end before the cutoff -> in-sample only, flagged). Costs: Bybit taker 5.5 / maker 2.0 bp per side +
+  # DCX/DCXT spread models, trade-through fills; BlackBull C0 / C6 + swap; all results also at 1.5x costs.
+  # Common success rule ("std"): supports iff IS net mean > 0 with Holm p < 0.05 within the family AND holdout same sign
+  # with t >= 1 (or a registered forward test where the holdout is thin) AND DSR >= 0.95 AND PBO < 0.5 AND beats the
+  # random-entry, ungated and VOLTF-gated baselines; contradicts iff IS sign reversed with p < 0.05; else inconclusive.
+  # Gates: P2 tests of a family run only if its P1 test is not contradicted.
+  # HFFX operational clarifications (2026-12-20 05:20 UTC, at registration, BEFORE any HFFX statistic). They fix data
+  # paths, universe lists and the operational reading of ambiguous test wording; statements, tests and success rules
+  # above are unchanged.
+  # Data / universe (bounded compute; full battery = crypto T1-T3 + TradFi TT1-TT2 + CFDs + pairs; deeper tiers skipped):
+  #   crypto_T1 BTCUSDT, ETHUSDT: data/research/dcx/raw/k1 (1m) -> 1m..1d; crypto_T23: DCX PIT tiers
+  #   (data/research/dcx/tiers.npz codes 2-3; a bar counts only on days the perp is in T2/T3), data/research/dcx/raw/k5
+  #   -> 5m..1d (no alt 1m store: 1m cells are T1 only). Window 2025-01-01 .. 2026-12-18 21:00 UTC. Delisted names stay.
+  #   tradfi_TT12: DCXT PIT tiers (data/research/dcxt/tiers.npz codes 1-2), 24 h series data/research/dcxt/raw/k5
+  #   (+ k1 for the ever-TT1 names) -> 1m (k1 names only)..1d, 2026-03-12 .. 2026-12-18; never SPY / SPYUSDT.
+  #   cfd: the DCXT Part C BC_<SYM>_S1 bars (data/research/dcxt/cache, m1 bid -> mid via the symbol's own-tick NY
+  #   hour-of-week spread model; oil = assumed 5 bp) for NAS100, SPX500, XAUUSD, USOIL.F, UKBRENT.F, EURUSD; 4h / 1d are
+  #   aggregated from those 1m bars (UTC 4 h buckets / NY-17:00 trading days, >= 50 % of minutes present). NAS100,
+  #   SPX500, XAUUSD are llm_in_sample only (flagged). US500 (m1 bid, SPX500 spread model) is used in F2 only; GER30
+  #   (15m only, no spread model) and the CFD XAU/XAG pair (XAGUSD has no intraday bars) are not run.
+  #   pairs: s = ln(P_A / P_B) (beta = 1, dollar-neutral log ratio; the rolling-OLS hedge ratio is reported, not traded),
+  #   close-synchronous bars (high / low of s = max / min of its open / close), costs on both legs: BTC/ETH (1m..1d),
+  #   ETH/SOL, SOL/AVAX (5m..1d), XAUUSDT/XAGUSDT (1m..1d), CLUSDT/BZUSDT (5m..1d), USOIL.F/UKBRENT.F, NAS100/SPX500
+  #   (1m..1d). QQQUSDT/SOXLUSDT (descriptive only in the plan) is not run.
+  #   F0: BlackBull t1 (cache ticks: bid / ask only, no trade prices -> "trade/bid" = bid) for every symbol with >= 20 tick
+  #   days (EURUSD, XAUUSD, SPX500, NAS100, EURJPY, AUDUSD, EURCHF, GBPCHF, GBPJPY, GBPUSD, NZDUSD, USDJPY), <= 30 days per
+  #   symbol evenly spaced over its tick days, one-sided quotes forward-filled as dcxt_cache. Minimum bar per instrument
+  #   (no ticks: from its finest bars): smallest bar in {1m, 5m, 15m, 1h} with |RV(bar) / plateau - 1| <= 0.10, plateau
+  #   = mean of RV at 15m, 30m, 1h; cells below an instrument's minimum bar are dropped.
+  # Costs: at-dcx cost model (crypto: taker 5.5 bp + DCX half-spread(turnover 24h) + impact + 2 bp slip; maker 2.0 bp;
+  #   TradFi: DCXT spread model a, b; CFD: per-minute model half-spreads + C6 commission + swap as DCXT Part C).
+  #   Limit fills by trade-through of one tick; stops and window-end exits are taker; both-in-one-bar = stop first.
+  # Operational readings: H-HFFX-1 evaluation origins every W/4 bars (non-overlapping targets), models pooled per cell
+  #   (class x TF x W), IS predictions from an expanding 5-block purged walk-forward, holdout from the all-IS fit; cell p =
+  #   max of the four one-sided DM p-values (logit log score and OLS VR(4) MSE, each vs intercept-only and vs trailing
+  #   rho1); "worse than trailing rho1" = mean logit log-score differential favours trailing rho1. H-HFFX-3 market passes
+  #   if any L passes Holm; P2 gate per market x session x L on the IS point estimate (VR >= 1 skips); sessions: US 09:30
+  #   NY (NAS100, SPX500, US500, QQQUSDT*, NVDAUSDT, BTC, ETH, SOL*, BTC/ETH), Europe 08:00 London (XAUUSD, XAUUSDT, EURUSD,
+  #   BTC, ETH, XAU/XAG), Asia 00:00 UTC (BTC, ETH, SOL*), CME daily re-open 18:00 NY (XAUUSD, USOIL.F, UKBRENT.F, XAUUSDT,
+  #   CLUSDT); * = 5m bars (no 1m store; 30 / 55 / 120 min are multiples of 5). H-HFFX-4 placebo "previous-day clock time"
+  #   = the DST-naive fixed UTC clock (winter UTC time of the open all year, the paper's clock; n/a where it equals the
+  #   real open). H-HFFX-6 hit = take-profit exit (time stops count as misses); cells with < 30 trades are n/a. Fixed base
+  #   variants (paper-closest) for H-HFFX-8: SmartGrid n 2, c 1.0, alpha from the trailing 20-window median 60-bar sigma;
+  #   fade m 3, ADX > 45; one pooled daily book (all classes x TFs, equal risk per trade). VOLTF baseline = the VOLTF
+  #   persistence proxy (RV of the last 20 bars > RV of the last 100 bars), not the full VOLTF P2 model (flagged).
+  #   H-HFFX-9 states pooled per class x period with per-instrument edges; kappa grid {1, 3, 10, 30, 100, 300, 1000}.
+  #   H-HFFX-10 at P = 1d (DOW); HOD at 1h / 4h descriptive. Strategy P&L in R = net / risk at entry (SL distance; one-
+  #   period rules: sigma at entry); trades booked on the entry day; Sharpe from daily R sums (365 d).
+  H-HFFX-0:
+    title: "Tick-level anti-persistence is bid-ask bounce"
+    statement: "Per instrument with ticks, |VR(2) - 1| and (0.5 - DFA H) on trade/bid prices shrink by >= 80% on mid-quotes."
+    rationale: "Paper section 2 reports tick Hurst 0.007, LB Q 10,384 and TSRV 0 on XAG/USD: the signature of microstructure noise."
+    test: "Per instrument ratio with block-bootstrap CI (day blocks); binomial share of instruments meeting the 80% rule."
+    success: "Supports iff >= 80% of instruments meet it with the share's lower 95% bound > 0.5; contradicts iff the share < 0.2; else inconclusive."
+    prior: 0.9
+    family: HFFX-F0
+    status: proposed
+  H-HFFX-1:
+    title: "Null-calibrated rolling DFA Hurst forecasts the next window's autocorrelation sign"
+    statement: "Logit of sign(rho1 over next W/4 bars) and OLS of VR(4) on H_t beat intercept-only and trailing-rho1 models in OOS log score / MSE."
+    rationale: "Core claim of the paper's Hurst regime switch (sections 3-7); DFA on 100 points has SE ~0.1, so bands come from an AR(1)-GARCH-t surrogate null."
+    test: "DM on per-day loss differentials, NW lag 5, one-sided; Holm over W {100, 250, 500} x 6 timeframes within each universe class."
+    success: "Supports iff Holm p < 0.05 vs BOTH comparators in >= half of the cells IS and the holdout keeps the sign in >= half; contradicts iff H is worse than trailing rho1 in >= half; else inconclusive."
+    prior: 0.2
+    family: HFFX-F1
+    status: proposed
+  H-HFFX-2:
+    title: "Hurst-gated trend / mean-reversion rules are profitable net of costs"
+    statement: "Paper rules (trend: r > 0 and z20 > 1.5; MR: z10 < -2; mirrored shorts) with TP k*ATR14 (k 1, 2), SL 1.5*ATR14, time stop W/2: net mean per trade > 0."
+    rationale: "The paper's TP = 3*ATR*(H-0.5)^2 is below costs by construction; the ATR exit is the testable version."
+    test: "Purged walk-forward, CPCV PBO, DSR over the fixed grid (W 3 x k 2 x TF 6 x class); HAC t clustered by day."
+    success: "std"
+    prior: 0.1
+    family: HFFX-F1
+    status: proposed
+  H-HFFX-3:
+    title: "Within-window variance ratio < 1 at session opens (grid precondition)"
+    statement: "VR(1m -> L) < 1 for L in {30, 55, 120} min after the DST-correct US cash open (and Europe / Asia opens), per market."
+    rationale: "A grid is short gamma over the window; it can only earn if returns mean-revert inside it by more than costs."
+    test: "Lo-MacKinlay heteroskedasticity-robust z per market and L; Holm across markets x L within each session."
+    success: "Supports iff Holm p < 0.05 for VR < 1 in >= 1/3 of markets IS and the holdout keeps the sign; contradicts iff VR > 1 significant in >= 1/3; else inconclusive. Markets with VR >= 1 skip H-HFFX-4."
+    prior: 0.3
+    family: HFFX-F2
+    status: proposed
+  H-HFFX-4:
+    title: "Sigma-scaled session-open grid is profitable net of costs"
+    statement: "Geometric grid P0*(1+alpha)^(+-i), i 1..n (n 2, 3, 5), alpha = c*sigma_L (c 0.5, 1.0), TP one level back, flat at window end: net P&L per session > 0."
+    rationale: "Paper's US-open grid (PF 1.72 on 42 IS trades) with the DST bug fixed and spacing in sigma units."
+    test: "Bars with trade-through fills (bar-vs-tick fill error reported on tick days); placebos: random same-day window, previous-day clock window; CPCV, DSR."
+    success: "std, plus beats both placebos (block-bootstrap difference p < 0.05)."
+    prior: 0.15
+    family: HFFX-F2
+    status: proposed
+  H-HFFX-5:
+    title: "Reproduction of the paper's exact US-open grid (descriptive)"
+    statement: "SPX500 CFD, 14:30 UTC fixed, alpha 0.7%, n 2, 55 min, 2024-08-01..2025-05-01 and 2025-05-01..2025-08-06; then the DST-corrected open on the same dates."
+    rationale: "Check the paper's numbers with our fill and cost model; quantify the DST effect."
+    test: "Descriptive: trades, PF, net P&L, fills vs the paper; no p-value (not a discovery test)."
+    success: "Reported only; not counted in any family."
+    prior: null
+    family: HFFX-F2
+    status: proposed
+  H-HFFX-6:
+    title: "Extension fade beats its break-even hit rate in strong trends"
+    statement: "Fade P beyond max/min of the last 5 bars +- m*ATR14 (m 2, 3), TP 1.0*ATR, SL 1.5*ATR, time stop 20 bars: hit rate > (SL + c)/(TP + SL) when ADX14 > 45."
+    rationale: "Paper's 'Overshoot' component (sections 14-18) is contrarian; DCX/DCXT found DC continuation ~null, so this is a distinct test."
+    test: "Binomial on hit vs cost-adjusted break-even, day-clustered; Holm over m x TF x class."
+    success: "Supports iff Holm p < 0.05 in >= 1/3 of cells IS and holdout same sign; contradicts iff hit rate significantly below break-even in >= 1/3; else inconclusive."
+    prior: 0.2
+    family: HFFX-F3
+    status: proposed
+  H-HFFX-7:
+    title: "Extension fade is profitable net of costs"
+    statement: "Net mean per trade > 0 for the H-HFFX-6 rule (ADX > 45 and all-bucket contrast)."
+    rationale: "Hit rate alone ignores the time-stop exits and cost asymmetry."
+    test: "Purged walk-forward, CPCV PBO, DSR; HAC t clustered by day."
+    success: "std"
+    prior: 0.1
+    family: HFFX-F3
+    status: proposed
+  H-HFFX-8:
+    title: "SmartGrid + extension fade hybrid beats both components"
+    statement: "Sharpe(hybrid, ADX-sized 1.0 / 0.5 / 0.2 deterministic) > max(Sharpe(grid), Sharpe(fade))."
+    rationale: "Paper's diversification claim; the random execution filter is replaced by the equal-expectation deterministic size."
+    test: "Stationary block bootstrap of the Sharpe difference (block = 1 day), one-sided."
+    success: "Supports iff p < 0.05 IS and holdout difference > 0; contradicts iff the hybrid is worse than the better component with p < 0.05; else inconclusive."
+    prior: 0.2
+    family: HFFX-F3
+    status: proposed
+  H-HFFX-9:
+    title: "Pooled return x vol Markov chain forecasts the next state"
+    statement: "15-state chain (return quintile x range tertile, edges frozen on the training window) with Dirichlet shrinkage beats the unconditional marginal in OOS log score at P in {1h, 4h, 1d}."
+    rationale: "Paper section 19-26 idea with the look-ahead qcut and sparsity fixed; must also be compared with AR(1)+HAR ordered-logit and the v0 regime cell."
+    test: "DM on per-period log-score differentials, NW; Holm over P x class."
+    success: "Supports iff Holm p < 0.05 vs the marginal in >= half of the cells IS and holdout same sign; additionally report vs ordered-logit and v0 (descriptive gate for P2: must not lose to both)."
+    prior: 0.35
+    family: HFFX-F4
+    status: proposed
+  H-HFFX-10:
+    title: "Day-of-week transition matrices do not beat the pooled chain"
+    statement: "OOS log score(DOW matrices) <= log score(pooled shrunk chain); LR test does not reject pooling."
+    rationale: "1,432 transitions over 5 x 225 cells is ~1.3 per cell; the paper's '100% reliability' rows are single counts."
+    test: "LR test (nested) and DM on log score."
+    success: "Supports iff DOW is not better (DM p > 0.05 or worse) IS and holdout; contradicts iff DOW better with p < 0.05 in both."
+    prior: 0.85
+    family: HFFX-F4
+    status: proposed
+  H-HFFX-11:
+    title: "Markov-state MR / momentum / vol-breakout rules are profitable net of costs"
+    statement: "The paper's three rules with theta in {0.25, 0.35} and mirrored shorts: net mean per trade > 0; RF/GB layer kept only if it beats the linear ordered-logit OOS."
+    rationale: "Paper reports SR 3.0 on +1.0% total (120 trades)."
+    test: "Purged walk-forward, CPCV PBO, DSR; HAC t clustered by day."
+    success: "std"
+    prior: 0.1
+    family: HFFX-F4
+    status: proposed
+  H-HFFX-12:
+    title: "Standardised performance is homogeneous across timeframes (scale invariance)"
+    statement: "For each family reaching P2, per-trade net return in units of trailing sigma has Cochran Q not significant and I^2 < 25% across 1m, 5m, 15m, 1h, 4h, 1d."
+    rationale: "The paper's scale-invariance thesis; all windows are in bars and thresholds in sigma units, so one spec maps to every timeframe."
+    test: "Cochran Q / I^2 on per-timeframe means with HAC SEs."
+    success: "Supports iff Q p > 0.10 and I^2 < 25% for the family; contradicts iff Q p < 0.01; else inconclusive. Never used to select timeframes post hoc for the forward book."
+    prior: 0.3
+    family: HFFX-X
+    status: proposed
