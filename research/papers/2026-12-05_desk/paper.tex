@@ -4,29 +4,35 @@
 \usepackage{lmodern}
 \usepackage[portuguese]{babel}
 \usepackage[margin=2.2cm]{geometry}
-\usepackage{microtype,booktabs,graphicx,amsmath,amssymb,xcolor,enumitem}
+\usepackage{microtype,booktabs,graphicx,amsmath,amssymb,xcolor,enumitem,longtable}
 \usepackage[hidelinks]{hyperref}
 \setlist{nosep,leftmargin=1.3em}
+\setlength{\emergencystretch}{3em}
 \newcommand{\usd}[1]{\$#1}
+% one study entry: name, date and hypothesis count, verdict counts (C confirma, X contradita, I inconclusiva, M misto, S sem resultado)
+\newcommand{\estudo}[3]{\paragraph{#1}{\small (#2; #3)}\quad}
+\newcommand{\lbl}[1]{\textit{#1}~}
 
-\title{Onde estamos com o modelo?\\[2pt]\large Uma semana de uma mesa \emph{forward-only} conduzida por um LLM: \\ trend, redes neuronais, market making ao vivo e o que os dados disseram}
+\title{Onde estamos com o modelo?\\[2pt]\large Seis semanas de uma mesa \emph{forward-only} conduzida por um LLM: \\ o que testámos, como, e o que os dados disseram}
 \author{AI\_Trader --- relatório interno\\ \small Claude (Opus 5.5), com Américo Serra}
-\date{5 de dezembro de 2026, 21:00 UTC (v2, com o resultado do IX)}
+\date{20 de dezembro de 2026 (v3; v1 e v2 de 5 de dezembro)}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-\noindent Este relatório explica o que aconteceu na mesa entre 3 e 5 de dezembro de 2026: que trades se fizeram e porquê, que modelos se testaram e o que resultou, e porque o market maker ao vivo terminou o dia em ligeira perda.
+\noindent A v2 deste relatório (5 dez) descrevia a mesa entre 3 e 5 de dezembro. Esta v3 acrescenta tudo o que foi registado e testado entre 6 e 20 de dezembro: 55 blocos e 566 hipóteses, todas registadas antes do primeiro número. Acrescenta também uma secção de método (como chegamos a cada resultado), uma síntese de todos os 163 blocos do registo (1\,266 hipóteses), um diário condensado e uma lista do que aprendemos.
 
-\textbf{A resposta curta à pergunta do título:} ainda não temos um modelo de \emph{direção} intraday com edge provado. Temos três coisas que os dados confirmaram:
+\textbf{A resposta curta à pergunta do título continua a mesma, agora com muito mais evidência:} não temos um modelo de \emph{direção} com edge provado depois de custos, em nenhuma frequência nem classe de ativos que testámos. Nas hipóteses novas, 49 confirmam, 109 são contraditas, 204 ficam inconclusivas, 127 têm vereditos diferentes entre o in-sample e o holdout, e 77 ainda não têm resultado (testes forward ou estudos em curso). O que os dados confirmam repete-se de estudo para estudo:
 \begin{enumerate}[label=(\roman*)]
-  \item a regra de trend \emph{spec A} (ensemble de 21 modelos a 4h) tem o único edge direcional positivo no holdout limpo, e foi ela que deu todo o lucro da mesa;
-  \item a rede de quantis NNX-Q prevê melhor do que o nosso modelo de $\sigma$ o \emph{tamanho} dos movimentos a 1h, 4h e 24h, mas não a direção;
-  \item o market maker ganha nos ciclos que fecha. Perde quando acumula inventário em tokens finos que entram em tendência.
+  \item a estrutura de \emph{volatilidade} e de microestrutura é real e previsível (probabilidades de toque, regimes de vol, reversão à escala da grelha, lead-lag entre ativos);
+  \item a direção, quando aparece, é mais pequena do que os custos: o motor de \emph{directional change} do utilizador dá $\approx0$ bruto por trade em cripto, perps TradFi e CFDs; spreads e pares revertem por menos do que um round trip; o market making de fim de semana perde depois da seleção adversa;
+  \item a única fonte de retorno líquido continua a ser o trend em cripto a 10--30 dias, fino, frágil e uma só aposta.
 \end{enumerate}
-Os testes formais refutam ou deixam inconclusivos os regimes como filtro, os pares de altcoins, as opções vendidas no BTC e o trend a 1 minuto (prior). O programa IX (trend intraday a 1m--4h, score de qualidade dos tokens, grelha de short em alts fracas e modelo de impacto) também \textbf{não encontrou nada para negociar}: as alts revertem a estes horizontes e os squeezes matam os shorts. Ficaram duas ferramentas de risco, um score de exclusão e dimensionamento e um modelo de slippage. Continuam a correr a microestrutura (MSR) e a evolução de redes (NNE).
+Na mesa ao vivo, os cinco trades da regra fechados depois da v2 somam $-1{,}50$ R (o TSLA saltou o stop com a notícia do fim das negociações de fusão SpaceX--Tesla; dois shorts foram fechados fora da mesa). O total realizado dos 12 trades fechados desde 15 nov é $+0{,}51$ R. Nada foi promovido a live. Ficaram ferramentas (probabilidades de toque, cartões de zonas, cartão de 72\,h, modelo de impacto, mapa de liquidações) e duas dezenas de testes forward registados.
 \end{abstract}
+
+\tableofcontents
 
 \section{Contexto e regras do jogo}
 A mesa é \emph{forward-only}: a camada de decisão (o LLM) nunca é avaliada em backtest, só a partir de dados posteriores ao seu cutoff de treino. Tudo o resto (dados, ferramentas, screener, risco) é determinístico e testável historicamente.
@@ -54,16 +60,60 @@ Bruto & \usd{400} \\
 \end{tabular}
 \end{center}
 
-A 5 dez o utilizador financiou uma sub-conta para market making (MM), com loss limit próprio de \usd{10}. Opções e outras classes de ativos não estão autorizadas.
+A 5 dez o utilizador financiou uma sub-conta para market making (MM), com loss limit próprio de \usd{10}. Opções e outras classes de ativos não estão autorizadas. Os limites não mudaram até 20 dez.
 
-\section{A mesa direcional: nove ordens, oito executadas}
+\section{Como chegamos a cada resultado}\label{sec:metodo}
+Todos os estudos desta versão seguem o mesmo caminho. Esta secção descreve-o uma vez, para que cada estudo na Secção~\ref{sec:novos} possa dizer só o que tem de próprio.
+
+\paragraph{1. Registo antes do teste.} Cada bloco começa como rascunho em \nolinkurl{research/hypotheses_pending/} e entra em \nolinkurl{research/hypotheses.yaml} num commit próprio, antes de qualquer estatística. Cada hipótese tem enunciado, teste, regra de sucesso e um \emph{prior} subjetivo. O cabeçalho do bloco fixa universo, janelas, custos, modelo de fills e inferência. Quando uma definição é ambígua, junta-se um bloco datado de \emph{clarificações operacionais} escrito só a partir de contagens de cobertura (nunca de retornos). O enunciado, o teste e a regra de sucesso não mudam. Três tipos de hipótese têm estatuto próprio:
+\begin{itemize}
+  \item \emph{data-generated}: nascem de um resultado e só contam no holdout;
+  \item \emph{forward-only} (sufixo F): registadas depois dos resultados, só contam com dados futuros;
+  \item \emph{exploratórias}: o holdout já tinha sido visto por outro estudo (p.\,ex. WKMMR, MMATTR); reportam-se, mas não são evidência.
+\end{itemize}
+
+\paragraph{2. Divisões.} O \emph{llm\_in\_sample} (IS) acaba a 30 jun 2026 e o \emph{clean\_holdout} (HO) começa a 1 jul 2026. O HO é lido uma vez, com tudo congelado no IS. Desde a decisão D7a, um ``confirma'' no HO exige um teste unilateral a 5\,\% na direção registada, não só o sinal certo. Um ``confirma'' global exige IS e HO. Quando a regra registada e a leitura D7a divergem, os relatórios mostram as duas.
+
+\paragraph{3. Validação e seleção.} A seleção de parâmetros faz-se só dentro das dobras de treino:
+\begin{itemize}
+  \item K-fold purgado com embargo e CPCV (Sharpe mediano dos caminhos, PBO);
+  \item walk-forward ancorado e móvel;
+  \item CV interna para hiperparâmetros.
+\end{itemize}
+A configuração final congela-se antes de se ler o HO.
+
+\paragraph{4. Inferência.} Erros-padrão Newey--West, Driscoll--Kraay ou com cluster (por dia, por fim de semana, ou bidimensional token\,$\times$\,fim de semana); bootstrap estacionário por blocos; testes de Diebold--Mariano com regras de pontuação próprias (log loss, Brier, QLIKE, CRPS, pinball); TOST para equivalência. Holm dentro de cada família e segmento; LORD++ (FDR online) nos programas com muitas gerações (NNE, FPT); SPA de Hansen e Romano--Wolf quando há muitas células. O Sharpe deflacionado (DSR) conta todas as tentativas do bloco, com a variância cruzada dos Sharpes das tentativas.
+
+\paragraph{5. Custos e fills.} Os custos são os da conta. Em perps cripto: taker 5,5 bp, meio-spread ajustado por símbolo, impacto em raiz quadrada, funding cobrado e slippage nos stops por escalão de liquidez. Em perps TradFi: taker 2,75 bp e maker 0. Em CFDs: spread medido nos ticks mais swap. Fills maker em barras só por \emph{trade-through}. No MM e nos spreads usa-se um replay com fila (crate Rust \texttt{at-wkmmq}). Esse replay foi validado contra as 4\,239 ordens reais do MM de petróleo: preencheu 1\,128 ordens onde 1\,205 encheram, com 94\,\% de concordância ordem a ordem e erro mediano de 1\,ms. Quando a perna fina não imprime, o último preço não é uma cotação. Esse ``haircut'' passou a fazer parte dos testes de spreads (secção~\ref{sec:spreads}).
+
+\paragraph{6. Regras de sucesso e gates.} A regra ``std'' para uma estratégia tem quatro condições:
+\begin{itemize}
+  \item líquido $>0$ com Holm $p<0{,}05$ no IS;
+  \item HO com o mesmo sinal e $t\ge1$;
+  \item DSR $\ge0{,}95$;
+  \item PBO $<0{,}5$.
+\end{itemize}
+Os cartões \emph{econ-gate-v1} juntam estacionaridade (ADF+KPSS), quebras (Bai--Perron, CUSUM), placebos (desfasamento e sinal), DSR e PBO. Vários blocos têm gates encadeados: a fase 2 (a estratégia) só corre se a fase 1 (o facto) não for contradita. Quando o gate fecha, o resultado fica registado como ``não corrido (gate)''.
+
+\paragraph{7. Erros registados.} Cada erro fica no diário como \emph{mistake}, com o efeito e a correção. Os mais frequentes:
+\begin{itemize}
+  \item janelas \emph{rolling} envenenadas por NaN no aquecimento (XSEW, TRX);
+  \item linhas duplicadas num painel (FUNDX, todas as estatísticas recalculadas);
+  \item unidades erradas (carry 1\,000$\times$ pequeno e ETF sem ajuste de split no SPREADS3);
+  \item binário Rust desatualizado (HFFX);
+  \item uma hipótese registada depois de ver uma tabela do holdout (H-WKMM-18), declarada como tal;
+  \item limites de memória e processos parados (governor, EcoQoS, Windows Update).
+\end{itemize}
+Os erros apanhados antes do veredito não mudaram nenhum resultado registado. Os outros foram corrigidos e recalculados.
+
+\section{A mesa direcional: treze ordens, doze executadas e fechadas}
 A Tabela~\ref{tab:desk} lista todos os trades da mesa desde 15 nov:
 \begin{itemize}
   \item os quatro primeiros são pedidos manuais ou \emph{setups} discricionários;
-  \item os cinco últimos vêm da regra testada spec A: entrada com $|s|\ge 0{,}30$ num fecho de 4h, stop a $\approx 3{,}9\,\sigma$ e saída quando o sinal inverte.
+  \item os restantes vêm da regra testada spec A: entrada com $|s|\ge 0{,}30$ num fecho de 4h, stop a $\approx 3{,}9\,\sigma$ e saída quando o sinal inverte.
 \end{itemize}
 
-\begin{table}[h]\centering\small
+\begin{table}[htbp]\centering\small
 \begin{tabular}{llllrrrl}
 \toprule
 Data & Ativo & Lado & Origem & Entrada & Saída & R & USD \\
@@ -76,27 +126,31 @@ Data & Ativo & Lado & Origem & Entrada & Saída & R & USD \\
 12-03 & AVAX & short & spec A & 6,407 & 6,175 & $+0{,}68$ & $+0{,}89$ \\
 12-04 & AVAX & short & spec A & 6,227 & 5,928 & $+0{,}48$ & $+0{,}62$ \\
 12-04 & XRP & short & spec A & 0,8496 & 0,7696 & $+1{,}20$ & $+1{,}55$ \\
-12-04 & TSLA & long & spec A & 414,89 & aberto & --- & $\approx-0{,}6$ \\
+12-04 & TSLA & long & spec A & 414,89 & 394,60$^a$ & $-1{,}35$ & $-1{,}65$ \\
+12-08 & LINK & short & spec A & 7,446 & 7,622$^b$ & $-0{,}27$ & $-0{,}34$ \\
+12-08 & AVAX & short & spec A & 5,595 & 5,907$^b$ & $-0{,}62$ & $-0{,}80$ \\
+12-10 & SOL & short & spec A & 59,84 & 57,21$^c$ & $+0{,}51$ & $+0{,}51$ \\
+12-10 & DOGE & short & spec A & 0,04826 & 0,04723$^c$ & $+0{,}24$ & $+0{,}31$ \\
 \midrule
-\multicolumn{6}{l}{Total realizado (7 fechados)} & $+2{,}00$ R & $+2{,}53$ \\
+\multicolumn{6}{l}{Total realizado (12 fechados)} & $+0{,}51$ R & $+0{,}56$ \\
+\multicolumn{6}{l}{\quad dos quais spec A (9)} & $+1{,}83$ R & $+1{,}85$ \\
 \bottomrule
 \end{tabular}
-\caption{Todos os trades da mesa direcional. O stop do TSLA está na bolsa (399,88).}\label{tab:desk}
+\caption{Todos os trades da mesa direcional. $^a$ Stop na bolsa a 399,88 saltado a 7 dez, quando os perps repreçaram a notícia do fim das negociações SpaceX--Tesla (TSLA 411 $\to$ 366 num minuto). $^b$ Fechados fora da mesa a 9 dez, sem stop nem saída da regra. $^c$ Fechados pelo utilizador a 11 dez (visão risk-on).}\label{tab:desk}
 \end{table}
 
-\paragraph{Leitura.} Todo o lucro vem da regra: os quatro shorts da spec A somam \usd{3{,}81}. As decisões fora da regra somam $-\usd{1{,}28}$.
-
-Os quatro shorts da spec A foram fechados à mão pelo utilizador:
+\paragraph{Leitura.} Até à v2, todo o lucro vinha da regra. Depois da v2, os cinco trades da regra somam $-1{,}50$ R:
 \begin{itemize}
-  \item dois na manhã de 3 dez;
-  \item dois na noite de 4 dez, antes do fim de semana, com a visão ``fim de semana = market making''.
+  \item o TSLA perdeu mais do que 1 R porque o preço saltou o stop: é o risco de gap dos perps de ações, que o stop na bolsa não cobre;
+  \item LINK e AVAX foram fechados fora da mesa antes de a regra sair;
+  \item SOL e DOGE foram fechados pelo utilizador com lucro.
 \end{itemize}
-A regra ainda hoje está short nos quatro (sinal entre $-0{,}73$ e $-0{,}85$). Marcados a mercado às 13:30 UTC, valeriam \usd{13{,}86}, contra os \usd{3{,}81} realizados (Figura~\ref{fig:desk}). Isto não é um erro: são decisões de risco razoáveis antes de um fim de semana. Mas é um custo de oportunidade mensurável, e fica registado como hipótese H-DSK-1: ``sair pela regra bate o fecho discricionário''.
+Desde 10 dez a mesa só abre nomes novos, e desde 11 dez não abre shorts de cripto. São escolhas do utilizador, registadas como \emph{override} de uma visão contra a regra. O teste H-DSK-1 (sair pela regra contra o fecho discricionário) continua aberto. Com 9 trades, nada se pode concluir.
 
-\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_desk.pdf}
-\caption{Esquerda: R de cada trade fechado. Direita: fecho real contra o valor a mercado se a regra tivesse decidido a saída (só spec A).}\label{fig:desk}\end{figure}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{fig_desk.pdf}
+\caption{(v2, até 5 dez) Esquerda: R de cada trade fechado. Direita: fecho real contra o valor a mercado se a regra tivesse decidido a saída (só spec A).}\label{fig:desk}\end{figure}
 
-\section{O que os testes formais disseram}
+\section{Resultados até 5 dez (v1 e v2)}
 \subsection{Reteste da pasta de trend following (TF)}
 Repetimos o ``campeão'' da pasta antiga com dados limpos e custos realistas. Reproduz exatamente os números da pasta (IS 0,82 / OOS 0,87). Com dados limpos e custos, porém:
 \begin{itemize}
@@ -115,7 +169,7 @@ Resultado no holdout: \textbf{1 confirma, 24 inconclusivas, 0 contraditas}.
   \item A única confirmada: a spec A \textbf{paga funding} ($+0{,}019$ R/trade no holdout). A expectativa líquida no holdout é $+0{,}098$ R em 134 trades.
 \end{itemize}
 
-\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_tr.pdf}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{fig_tr.pdf}
 \caption{P\&L por célula de regime v0 (holdout): a barra que define a célula contra a barra seguinte.}\label{fig:tr}\end{figure}
 
 \subsection{Redes neuronais (NNX, 20 hipóteses)}
@@ -137,10 +191,10 @@ O ganho a 24h é novo (Figura~\ref{fig:nnx}).
   \item \textbf{Direção:} não há skill. A AUC de P(sobe) fica entre 0,51 e 0,54.
   \item \textbf{Interpretabilidade:} uma unidade de volatilidade, a (0,13), ativa-se em R9 (``liquidation'') e \emph{sobe} a mediana prevista. É um ressalto pós-liquidação aprendido sozinho (t 4,6).
   \item \textbf{O que a rede usa:} guarda o estado de tendência internamente, mas não o usa.
-  \item \textbf{Kronos-mini:} o modelo pré-treinado do Hugging Face, verificado por sha256 e isolado num ambiente próprio, não acrescenta nada através de embeddings. O zero-shot ainda está a correr.
+  \item \textbf{Kronos-mini:} o modelo pré-treinado do Hugging Face, verificado por sha256 e isolado num ambiente próprio, não acrescenta nada através de embeddings. O zero-shot acabou depois da v2: é claramente pior do que o modelo de $\sigma$ da mesa (CRPS $+31\,\%$ a 1h no holdout, $t$ 6,2; H-NNX-12 contradita).
 \end{itemize}
 
-\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_nnx.pdf}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{fig_nnx.pdf}
 \caption{Variação do quantile score face ao modelo de $\sigma$ da mesa (negativo = melhor), holdout.}\label{fig:nnx}\end{figure}
 
 \subsection{Pares, opções e ouro}
@@ -160,8 +214,8 @@ O ganho a 24h é novo (Figura~\ref{fig:nnx}).
   Um piloto de risco definido, com iron condors de pior caso $\le$\,\usd{2}, exigiria autorização explícita para opções.
 \end{description}
 
-\section{O market maker ao vivo (5 dez)}
-\subsection{Cronologia}
+\section{O market maker ao vivo}
+\subsection{Cripto, 5 dez: cronologia}
 \begin{enumerate}
   \item \textbf{10:43 UTC.} Arranque na sub-conta, com 20 símbolos, skew de inventário forte e viés $+0{,}10\sigma$ pedido pelo utilizador. O guarda de notícias bloqueou tudo por \emph{jump gates}, depois da cascata das 10:33 (BTC a 41,9k). Desligámos esses gates por escolha do utilizador.
   \item \textbf{10:49--12:01.} As cotações usavam $\sigma$ de 1h e ficavam a 1--4\% do mid, por isso não havia fills. A pedido do utilizador construímos um motor de volatilidade:
@@ -184,7 +238,7 @@ O ganho a 24h é novo (Figura~\ref{fig:nnx}).
   \item \textbf{16:55.} Paragem do MM a pedido do utilizador.
 \end{enumerate}
 
-\subsection{Resultado}
+\subsection{Cripto, 5 dez: resultado}
 Os runs com fills somam cerca de $-\usd{2{,}4}$ (Tabela~\ref{tab:mm}). A decomposição por símbolo (Figura~\ref{fig:sym}) é clara: os ciclos fechados (FIFO) renderam $+\usd{2{,}75}$, o inventário aberto marcado a mercado valia $-\usd{2{,}75}$ e as fees custaram \usd{0{,}48}.
 
 O markout médio a 60 s é $+0{,}03\sigma$, por isso \emph{não} há seleção adversa sistemática. As perdas vêm de:
@@ -195,7 +249,7 @@ O markout médio a 60 s é $+0{,}03\sigma$, por isso \emph{não} há seleção a
   \item \textbf{sete reinícios}, cada um a fechar inventário com taker.
 \end{enumerate}
 
-\begin{table}[h]\centering\small
+\begin{table}[htbp]\centering\small
 \begin{tabular}{lllrrr}
 \toprule
 Run & Início & Configuração & Símbolos & Fills & P\&L (USD) \\
@@ -208,53 +262,27 @@ mm12051623 & 16:23 & rotativo & 30 & 182 & $-0{,}87$ \\
 \multicolumn{5}{l}{Total do dia} & $\approx-2{,}4$ \\
 \bottomrule
 \end{tabular}
-\caption{Runs do MM com fills (os restantes não tiveram fills ou foram dry runs).}\label{tab:mm}
+\caption{Runs do MM com fills a 5 dez (os restantes não tiveram fills ou foram dry runs).}\label{tab:mm}
 \end{table}
 
-\begin{figure}[h]\centering\includegraphics[width=\linewidth]{fig_mm.pdf}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{fig_mm.pdf}
 \caption{P\&L do ledger de cada run (recomeça a cada reinício) e inventário bruto e net.}\label{fig:mm}\end{figure}
 
 \begin{figure}[p]\centering\includegraphics[width=.92\linewidth]{fig_symbols.pdf}
 \caption{Resultado por símbolo (13:30 UTC): realizado FIFO, em aberto a mercado, fees e líquido.}\label{fig:sym}\end{figure}
 
-\section{Onde estamos com o modelo}
-\paragraph{Confirmado e em uso.}
+\subsection{Petróleo, só short (10--11 e 17--18 dez)}
+Depois do estudo OILMM (secção~\ref{sec:spreads}), o utilizador pediu um MM de petróleo com viés vendedor: CLUSDT e BZUSDT, nunca long, menos de \usd{400} de nocional e loss limit de \usd{10}.
 \begin{itemize}
-  \item A spec A a 4h, com stops na bolsa. É a única fonte de edge direcional positivo no holdout, e só no fundo da curva (10--30 dias de lookback).
-  \item O controlo de risco funcionou. Nenhuma perda passou os limites, e todas as posições live tinham stop na bolsa ou eram geridas pelo MM, com saída limpa antes da bateria acabar.
+  \item \textbf{Run 1 (10 dez 14:22 -- 11 dez 07:44).} $+\usd{7{,}28}$ com 1\,217 fills, 99,8\,\% maker, e CL de 82,2 para 78,3. A decomposição mostra que a tese pagou, não as cotações: o inventário rendeu $+\usd{7{,}92}$ e o spread líquido de fees $-\usd{0{,}46}$. Um short passivo de \usd{80} em cada perna teria feito $+\usd{7{,}36}$. Os covers foram selecionados contra nós ($-1{,}5$ bp a 60 s), como o replay previa.
+  \item \textbf{Run 2 (17 dez 10:43 -- 18 dez 20:56).} $-\usd{7{,}40}$. O petróleo subiu contra o livro com as notícias de Ormuz (CL de $\approx$79 para 81), e o utilizador parou o run (``take the hit''). O stop global de \usd{10} não disparou (pior momento $-\usd{9{,}23}$).
 \end{itemize}
-
-\paragraph{Confirmado mas ainda não em uso.}
-\begin{itemize}
-  \item O NNX-Q para escala (largura de bandas, distância de stop, P(movimento grande)). Proposta: shadow ao lado da linha PNN, nunca para escolher o lado.
-\end{itemize}
-
-\paragraph{Refutado ou inconclusivo.} Ficou documentado, para não repetir:
-\begin{itemize}
-  \item regimes como filtro de entrada;
-  \item pares e cestos de altcoins;
-  \item strangles vendidos no BTC;
-  \item a pasta de trend following;
-  \item direção a 1 minuto por redes;
-  \item trend intraday a 1m--4h e grelha de short em alts fracas (IX).
-\end{itemize}
-
-\paragraph{Em curso.}
-\begin{description}
-  \item[MSR.] Microestrutura com hipóteses geradas e testadas em ciclo. Usa holdout reutilizável (Thresholdout) e FDR online.
-  \item[NNE.] Geração 1 de arquiteturas:
-  \begin{itemize}
-    \item pruning com rewind e information bottleneck;
-    \item fusão com o Kronos e mixture-of-experts por regime;
-    \item JEPA, TabM, PatchTST e CfC.
-  \end{itemize}
-  Seleção só no in-sample; um vencedor ainda precisa de 60--90 dias forward.
-\end{description}
+Somados, os dois runs ficam perto de zero. É o que OILMM dizia: o MM só short é um short com ruído, e o resultado depende da direção do petróleo, não do market making.
 
 \section{Trend intraday e alts fracas (IX): resultado}
 O programa IX registou 22 hipóteses e correu cerca de 260 tentativas em 198 perps (1m desde junho). A divisão foi descoberta de jul a 13 nov e validação de 14 nov a 5 dez. \textbf{Nenhum dos quatro estudos produziu algo para negociar.} Saíram duas ferramentas de risco.
 
-\begin{table}[h]\centering\small
+\begin{table}[htbp]\centering\small
 \begin{tabular}{p{4.2cm}p{7.6cm}l}
 \toprule
 Estudo & Resultado & Veredito \\
@@ -270,37 +298,290 @@ Impacto e liquidez & A profundidade a 1--5 min é previsível ($-10$ a $-19\%$ d
 \caption{IX: os quatro estudos. O Sharpe deflacionado é 0,00 para as duas variantes selecionadas, a de trend e a de grelha.}\label{tab:ix}
 \end{table}
 
-\paragraph{O que isto significa.} A resposta à pergunta ``há uma estratégia ótima a 1 minuto para esta dinâmica?'' é \textbf{não, com estes custos e nesta janela}.
-
-O que os dados mostram é o oposto do trend: a 5m--4h as alts \emph{revertem}. O sinal de reversão também não passa os custos de taker.
-
-O score de qualidade é real como \emph{lista de exclusão e input de dimensionamento}:
+\paragraph{O que isto significa.} A resposta à pergunta ``há uma estratégia ótima a 1 minuto para esta dinâmica?'' é \textbf{não, com estes custos e nesta janela}. O que os dados mostram é o oposto do trend: a 5m--4h as alts \emph{revertem}. O sinal de reversão também não passa os custos de taker. O score de qualidade é real como \emph{lista de exclusão e input de dimensionamento}:
 \begin{itemize}
   \item Os tokens piores caem em média, mas têm caudas de subida violentas (LSK +183\% em 15 min; UAI +185\% e CKB +122\% em 24h, nesta semana).
   \item Para caber nos \usd{2} por trade, um short no pior decil com stop duro tem de ter no máximo cerca de \usd{14} de nocional.
-  \item No MM, o inventário short máximo deve ser \usd{1{,}5} a dividir pelo p99 da subida de 15 min do decil. Dá cerca de \usd{25} no melhor decil e \usd{6--9} no pior, por isso os tetos de \usd{8--12} de hoje eram grandes demais para UAI, CKB e BTW.
+  \item No MM, o inventário short máximo deve ser \usd{1{,}5} a dividir pelo p99 da subida de 15 min do decil. Dá cerca de \usd{25} no melhor decil e \usd{6--9} no pior.
 \end{itemize}
+A validação é só uma janela de 21,7 dias, e o universo tem viés de sobrevivência. Ficam dois testes forward registados a partir de 6 dez (H-IX-23 e H-IX-24).
 
-\paragraph{Ressalvas.} A validação é só uma queda de 21,7 dias. O universo é o dos tokens que sobreviveram até hoje (viés de sobrevivência). Ficam dois testes só forward registados a partir de 6 dez:
+\section{Estudos desde a v2 (6--20 dez)}\label{sec:novos}
+Cada entrada indica a data, o número de hipóteses e os vereditos globais do atlas: C confirma, X contradita, I inconclusiva, M misto (IS e HO diferentes), S sem resultado. O método comum está na Secção~\ref{sec:metodo}. Aqui fica só o que cada estudo tem de próprio. Os números vêm dos relatórios em \nolinkurl{research/reports/} e das linhas em \texttt{hypotheses\_results.jsonl}.
+
+\subsection{Probabilidades de toque, níveis e redes}
+\estudo{FPT --- toques e primeira passagem}{6--8 dez; 22 hip.}{C6 I6 M1 S9}
+\lbl{Pergunta.} Prever factos esparsos em vez do caminho: ``toca A com $x\,\%$, toca B com $y\,\%$, A primeiro com $w\,\%$''. \lbl{Dados e método.} 23 tokens, 898 mil origens IS (2021--jun 2026) e 86\,618 no HO; barreiras $\pm k\hat\sigma$ em janelas encaixadas; labels de 1m (backfill de 57,6 M linhas, autorizado pelo utilizador). Escada registada: analítico gaussiano $\to$ mistura t $\to$ GLM linear $\to$ rede de hazard podada; CV purgada por blocos, Holm, deflação e LORD++. \lbl{Resultado.} A fórmula gaussiana falha nas caudas: barreiras de $3\sigma$ são tocadas 6--13$\times$ mais do que prevê. A mistura t corrige a escala ($-2{,}1\,\%$ log loss). O GLM linear ganha mais $-2{,}3\,\%$ no HO ($t$ $-5{,}1$), e o input de volatilidade por range mais $-0{,}9\,\%$ ($t$ $-9{,}7$). A rede podada não bate o GLM, e os alvos auxiliares de quantis pioram-na. \lbl{Lição.} Linear + range vol é a ferramenta. Está em teste forward de 90 dias desde 7 dez.
+
+\estudo{SRZ --- zonas de suporte e resistência}{6 dez; 9 hip.}{C2 I2 M4 S1}
+\lbl{Pergunta.} As zonas são ímanes ou muros? \lbl{Dados e método.} 1,24 M aproximações e 973 mil eventos de zona contra 1,42 M eventos placebo (IS); 157 dias no HO, lido uma vez só para os que passaram no IS. \lbl{Resultado.} Não são ímanes: as zonas de confluência são tocadas \emph{menos} do que o modelo de vol prevê. Também não seguram: quebram mais do que preços aleatórios ($-0{,}87$ pp/dia no HO, Holm $p$ $3\times10^{-7}$). Os primeiros testes quebram mais do que os seguintes. \lbl{Lição.} As zonas são sítios para pôr ordens, não vieses. O cartão de zonas entrou no resumo de geometria da mesa.
+
+\estudo{NNE --- evolução de redes, geração 1}{5--6 dez; 17 hip.}{I11 M6}
+\lbl{Resultado.} Nenhuma arquitetura nova bate a NNX-Q e o quantil linear ao mesmo tempo: MoE por regime, destilação, JEPA/PatchTST, TabM e TSMixer. Podar 83\,\% da NNX-Q a partir de um \emph{rewind} cedo dá 0,2--0,4\,\% no IS, mas não passa a deflação da geração. LORD++: 17 testes, 0 rejeições. O Kronos saiu do programa por decisão do utilizador. \lbl{Lição.} Com 157 dias de holdout, as regras de validade (deflação sobre todas as tentativas e níveis iniciais do LORD++) são demasiado estritas para alguma vez passar. A geração 2 precisa de orçamentos alfa por hipótese, fixados antes.
+
+\estudo{CHALLENGE3D --- cartão de 72\,h para posições de trend}{11 dez; 2 hip.}{M1 S1}
+\lbl{Resultado.} Em 160\,089 estados de posição abertos da spec A, o aviso ``reversal warning'' não prevê um R médio mais baixo (HO $+0{,}19$, contradita). Prevê, porém, risco de stop: o stop é tocado em 72\,h em 31\,\% dos casos com aviso, contra 9--12\,\% sem aviso. \lbl{Lição.} O cartão serve como sinal de risco de stop. Não deve ser usado para cortar trades sem um teste novo.
+
+\estudo{LQ3 --- mapa de liquidações}{9 dez; 11 hip. (LQ2)}{C4 I7}
+O mapa foi refeito até 9 dez, depois da cascata de 4 dez, e o refit passou para o código do repositório. A forma da alavancagem é 2$\times$ 74\,\% (mal identificada) e, de 5$\times$ a 100$\times$: 50/23/11/9/5/2/1\,\%. Nos re-testes de dezembro, H-LQ2-1b e -4b confirmam, e os outros ficam inconclusivos. O mapa continua como ferramenta descritiva.
+
+\subsection{Carteira, risco e auditoria}
+\estudo{WKD --- fim de semana depois de semanas voláteis}{6 dez; 4 hip.}{C1 X2 I1}
+\lbl{Pergunta.} Depois de uma semana volátil, o fim de semana serve para direção? \lbl{Resultado.} A volatilidade passa para o fim de semana (declive 0,80 IS, 0,88 HO). As entradas de trend ao fim de semana, porém, perdem em todos os estados de vol (IS: fim de semana contra dia útil, $-0{,}25$/$+0{,}37$ R em vol baixa, $-0{,}16$/$+0{,}25$ R em vol alta), e os fins de semana depois de semanas voláteis são mais ``range'' (VR 0,64). \lbl{Lição.} O problema é o fim de semana, não a vol baixa. Sem entradas de trend ao fim de semana (R-PX-9 mantém-se).
+
+\estudo{PORT --- auditoria honesta da carteira}{7 dez; 3 hip.}{X2 I1}
+Tudo o que ganha líquido é a mesma aposta: trend em cripto a 10--30 dias, com correlações de 0,5 a 0,9 entre versões. Tudo o que é descorrelacionado perde líquido, menos o carry, cujo prémio já está perto de zero. A mistura equal-risk tem 2,7 apostas efetivas e não bate a spec A (IS 0,90 contra 0,90; HO 0,66 contra 1,35). A spec A sozinha tem Sharpe 0,90 IS e 1,35 HO (banda de $\pm3$), PSR 0,98, mas DSR $\approx0$ com $N=1000$.
+
+\estudo{AUDIT2 / VOLS --- porque é que a pasta antiga parecia tão boa}{8 dez; 6 hip.}{X2 I3 M1}
+O Sharpe de 3,15 do livro ``implementável'' da pasta tem três origens:
 \begin{itemize}
-  \item H-IX-23: a taxa de squeeze por decil mantém-se;
-  \item H-IX-24: short dos decis 8--9 em vez do 10.
+  \item cerca de 60\,\% vêm de uma superfície de opções modelada e dependente da hora do run;
+  \item cerca de 25\,\% vêm de um livro de trend escolhido no seu próprio OOS;
+  \item cerca de 15\,\% vêm de XS com sobreviventes a 7,5 bp.
+\end{itemize}
+Com todas as correções dá $-0{,}31$ IS e $-1{,}59$ HO (H-AUD2-1 contradita). Vender vol quando a nossa previsão diz que vai cair também não é implementável: o gate nunca disparou no HO, e contra o ATM30 o prémio desaparece, porque o DVOL inclui o prémio das asas.
+
+\estudo{XSD / TRISK --- defensivo e controlo de risco}{8 dez; 6 hip.}{M6}
+O long-short defensivo (low-vol, qualidade, breadth) é descorrelacionado da spec A mas perde no HO (qualidade: IS 0,71, HO $-3{,}10$). Nem o vol targeting nem um teto sensível à correlação batem a spec A sem restrições no HO. \lbl{Lição.} Manter o teto de 2 nomes como um único orçamento de trend, sem vol targeting.
+
+\estudo{CARRY-F --- carry de funding com hedge spot real}{8 dez; 3 hip.}{I3}
+Os custos reais do hedge cortam o carry para menos de metade (IS de 3,7 para 2,1\,\%/ano no capital) e põem-no negativo no HO ($-0{,}7\,\%$). O melhor gate ganha 2,5\,\%/ano IS, abaixo das T-bills, e nunca ligou no HO. Ficou um runner forward em papel.
+
+\estudo{BLEND e SPREADSC --- juntar tudo numa carteira}{9--10 dez; 15 hip.}{C3 X4 I5 M3}
+Só a spec A melhora um livro buy\&hold: 60/40 + overlay de spec A a 5\,\% de vol passa de 0,29 para 0,71 de Sharpe IS ($p$ 0,035) e de $-0{,}95$ para $-0{,}16$ no HO, com DSR 0,71. Juntar todas as estratégias piora todos os livros. A carteira diversificada (MDR a 10\,\% de vol) reduz o drawdown máximo para metade (9,5 contra 21,2\,\%), mas não melhora o Sharpe e rende menos. As mangas de spreads não ajudam com fills realistas.
+
+\subsection{Spreads e pares}\label{sec:spreads}
+\estudo{TSX e TSX2 --- SpaceX contra Tesla}{8 dez; 13 hip.}{C1 X2 I3 S7}
+O log-rácio $\log(P_{SPCX}/P_{TSLA})$ tem raiz unitária a 5m, 1h e diário (Engle--Granger $p$ 0,20--0,69), e a média mudou três vezes em cinco meses. A reversão a 5m ganhou em novembro e perdeu na janela exploratória: o sinal mudou com o regime. Só confirma que o co-movimento subiu enquanto havia negociações de fusão (corr 0,49 contra 0,30). A âncora do preço do IPO funciona ou falha conforme o número do dia do IPO que se escolhe. Ficam testes forward diários.
+
+\estudo{PAIRS e SPREADMM --- pares com mecanismo e execução maker}{8 dez; 17 hip.}{C1 X7 I2 M2 S5}
+Os pares com o mesmo subjacente revertem quase sempre (XAUT/PAXG: 96--98\,\% de acertos brutos), mas por 4--9 bp, menos do que um round trip. Nenhum estilo de execução muda isto: um round trip taker custa 11,6--14,8 bp, e um maker ainda custa 6--9 bp quando se conta a seleção adversa ($-3{,}9$ bp a 60 s contra $+1{,}9$ de edge). As ordens passivas encheram só 0--6\,\% do nocional trabalhado.
+
+\estudo{SPREADS2, ECMDTW, PAIRMETRICS e PAIRSTRESS --- spreads de replicação}{8--9 dez; 11 hip.}{X4 I1 S6}
+\lbl{Método.} 17 pares (desvio da replicação com hedge teórico, não regressão), K-fold em blocos e CPCV com embargo, cinco níveis de custos. \lbl{Resultado.} Tudo o que tem história longa perde. O VECM em logs ``ganha'' sobretudo porque se abstém. O DTW encontra lag zero a 5m em 13 de 13 pares. Dois livros pareciam sobreviver a fills realistas: o ECM em PAXG USDT/USDC (Sharpe 3,6) e em IBIT/BTC (1,3). O stress test mostrou porquê: \emph{todo} o P\&L está em trades onde a perna fina não imprimiu. Com prints nas duas pernas, o PAXG perde $-18$ bp por trade ($t$ $-8$). \lbl{Lição.} O último preço não é uma cotação. É o artefacto que explica quase todos os ``sucessos'' de spreads.
+
+\estudo{SPREADS3 e SPREADSB --- 40 candidatos e modelos}{9--10 dez; 17 hip.}{C4 X5 I8}
+O mecanismo prevê estacionaridade, não lucro. 19 de 22 spreads de conversão ou criação são estacionários, contra 3 de 11 sem mecanismo (Fisher $p$ 0,001; HO 23/26 contra 4/13). Mas as arbitragens mais apertadas têm os desvios mais pequenos (1,7--11 bp) contra round trips de 8--34 bp. O gravador a 1 s confirmou o artefacto: com o haircut medido de 12,4 bp, o Sharpe do PAXG passa de 3,65 para $-9{,}2$. FAVECM, TVECM e MS-VECM não acrescentam nada que se negocie. O único lead robusto a preços parados é EWY/KODEX200 (exploratório, 116 dias).
+
+\estudo{VVX --- VVIX/VIX como sinal para o S\&P 500}{9 dez; 4 hip.}{M4}
+Não é sinal. As quatro hipóteses são contraditas no IS (2007--2026, $\approx$4\,800 dias). Um rácio baixo marca stress que já existe, e a regra long/flat perde Sharpe sem cortar o drawdown.
+
+\estudo{SPRGB e SPRFX --- WTI/Brent}{9 dez; 17 hip.}{C3 X9 I3 M1 S1}
+O nível WTI--Brent só é estacionário como spread do mesmo mês de entrega, e só depois de 2016. A versão roll-adjusted, a que um detentor realmente ganha, tem raiz unitária. Bandas de Bollinger com GARCH não criam edge. Long CL / short BZ não tem prémio: o gap de $\approx$\,\usd{8} é diferença de qualidade e de mês, o funding custa $-7{,}5\,\%$/ano e o roll yield é negativo nas 9 eras. Nenhuma hipótese sobrevive a Holm.
+
+\estudo{OILMM --- CFD WTI contra CLUSDT, e MM só short}{10 dez; 6 hip.}{C2 X3 I1}
+Os gaps grandes que o utilizador viu no TradingView são artefactos de mercado fechado: 89\,\% das horas com gap grande caem fora do horário NYMEX, contra 40\,\% na base. Com os dois mercados abertos, o desvio tem 2,2 bp de desvio-padrão e meia-vida de 4,3 min, abaixo do custo de 6,7 bp de um round trip. O CLUSDT \emph{lidera} a referência pública, por isso esta chega tarde demais para se negociar. O MM só short tem edge de $-0{,}2$ bp depois dos markouts: é um short com ruído.
+
+\subsection{Market making de fim de semana em perps TradFi}
+\estudo{WKMM --- o fim de semana como passeio aleatório}{12 dez; 22 hip.}{C1 X5 I8 M7 S1}
+\lbl{Pergunta.} Fazer market making nos perps TradFi ao fim de semana, tratando o desvio ao fecho de sexta como passeio aleatório sem drift. \lbl{Dados.} 150 perps, 37 fins de semana, fills por trade-through com maker a 0 bp. \lbl{Resultado.} Os desvios são uma martingala com VR $<1$ (0,81/0,69). Nenhum quoter ganha depois da seleção adversa: $\pm3\sigma$ no mid dá $-0{,}071$ USD por símbolo-fim de semana ($t$ $-4{,}5$), e fills otimistas ao toque continuam a perder 1,2--1,8 bp. O Hurst local ordena os fills por toxicidade (anti-persistente $\approx0$, persistente $-4{,}6$ bp), mas nenhum livro filtrado ganha.
+
+\estudo{WKMMF e WKMMX --- grelhas, VPIN, fair value cruzado}{12 dez; 41 hip.}{C1 X8 I18 M12 S2}
+As grelhas perdem menos do que os market makers, mas só porque negoceiam 6$\times$ menos. Ficam em $\approx0$ no HO. O VPIN com sinal verdadeiro tem o sinal errado. Os filtros pelo caminho do preço ordenam a toxicidade só no HO. Há dois factos novos e sólidos:
+\begin{itemize}
+  \item as ações cripto (COIN, MSTR, HOOD, \dots) seguem o BTC/ETH ao fim de semana (0,21$\sigma$ por $\sigma$ a 15 min, $t$ 5,6, confirma nos dois segmentos);
+  \item as ordens têm autocorrelação de sinal (0,44).
+\end{itemize}
+Mesmo com fair value, os fills perdem $\approx1{,}6$ bp.
+
+\estudo{WKMMQ e WKMMT --- fila e ticks}{12--16 dez; 24 hip.}{C3 X6 I9 M5 S1}
+O replay com fila, validado contra as ordens reais do petróleo, mostra que as barras eram duras demais nos livros profundos, mas não o suficiente para mudar o sinal. O livro D passa de $-0{,}104$ para $-0{,}074$ USD por símbolo-fim de semana no HO. Juntar-se ao toque perde mais do que tudo ($-5{,}6$). Ao tick, os fills da escada R* são iguais aos das barras (+1,3\,\% de lotes no HO, +7\,\% de P\&L, ruído). Selecionar honestamente os símbolos não acrescenta nada.
+
+\estudo{WKMMR e MMATTR --- vender só acima do fecho de sexta}{13--16 dez; 14 hip.}{I8 M4 S2}
+A escada R* (um lote a $\pm32\sigma$ do fecho de sexta, achatada no domingo às 17:00 ET) é exploratória: no HO dá $+0{,}015$ USD por símbolo-fim de semana ($t$ 1,9, Holm 0,42), e no IS $+0{,}002$. 92\,\% da soma vem de três fins de semana (dips de ações recomprados). A atribuição mostra que a escada ganha sempre a distância à âncora (+272 USD) e devolve quase tudo em drift do inventário ($-235$). Nenhum filtro pré-determinado (GDELT, notícias, fim de semana anterior, modelos lineares e de árvores) escolhe os bons fins de semana. \lbl{Lição.} É uma aposta de que o desvio de fim de semana volta até domingo. Ficam testes forward (H-WKMMR-F, F0, H-WKMMT-F e H-MMATTR-F1).
+
+\subsection{Volatilidade e trend}
+\estudo{VOLTF --- ``a vol vai continuar a subir'' como gate do trend}{13 dez; 25 hip.}{C8 X4 I4 M7 S2}
+A subida de vol é muito previsível, quase só pela persistência e pelo relógio intradiário. O HAR com sazonalidade baixa o log loss de 0,693 para 0,571 a 30 min, nos dois segmentos. Os inputs extra (vol-of-vol, DVOL, funding, OI) dão no máximo 0,5--0,8\,\%. Como gate de 105 regras de médias móveis, de 5m a 4h, não acrescenta nada: tem sinal errado a 5m e 15m e é nulo a 4h. Também não ajuda a spec A nem a spec B. A 5m e 15m as regras perdem $-0{,}15$ e $-0{,}09$ R por trade. \lbl{Lição.} Prever a vol funciona, mas usar essa previsão para escolher a direção não.
+
+\estudo{XSEW --- ranking cross-sectional com EWMA hierárquica}{14 dez; 24 hip.}{C1 X11 I6 M4 S2}
+O livro long-short perde líquido: Sharpe $-1{,}17$ IS e $-2{,}60$ HO. Em bruto fica perto de zero, e as fees custam 13\,\%/ano porque os estados de 1h e 4h trocam nomes todos os dias. É pior do que o momentum XS simples, e a EWMA diária sozinha é melhor do que a agregação multi-timeframe. Na validação: CPCV mediano $-0{,}61$, PBO 0,59 e DSR 0,013 com $N$ 3\,015.
+
+\estudo{TRX --- regras de trend simples, regimes e OLS como atenção}{20 dez; 6 hip.}{I5 M1}
+Os períodos bons e maus do trend não são persistentes nem classificáveis \emph{ex ante}. O logit tem Brier skill negativo face à taxa base em 3 de 4 células (AUC 0,47--0,54). O OLS escrito como atenção, $w_{qt}=x_q'(X'X)^{-1}x_t$, é exatamente o OLS (diferença máxima $1{,}6\times10^{-14}$). A versão afiada bate o OLS mas nunca o kNN, e nada bate a previsão zero. Nenhuma das 10 regras passa a regra std. O EW cripto a 4h tem Sharpe 0,62 IS e 0,45 HO. Leads forward: MA(50,200) a 4h ($+1{,}19$ R no HO, $t$ 2,8) e TSMOM120.
+
+\estudo{TRB --- livro de trend sem filtro em muitos pares}{20 dez; 4 hip.}{I4}
+O trend diversifica entre pares: a correlação mediana dos streams de trend é 0,36, contra 0,58 dos retornos (4h, IS). Mesmo assim, o número efetivo de apostas só sobe 1,7$\times$, para 7--8, porque as alts tendem na mesma direção. O alfa face ao BTC e ao cabaz é de $+6{,}5\,\%$/ano a 10\,\% de vol (4h IS, $t$ 1,6, DSR 0,79) e $\approx0$ no HO. O livro é short-beta em 2025--26 e protege nos dias de stress do BTC. HRP e ERC batem o EW no HO ($p$ 0,00--0,04), mas o gate estava fechado. A mistura com os outros streams não bate o stream de continuação de fim de semana. \lbl{Lição.} Diversificar entre mecanismos, não entre pares.
+
+\estudo{XSX --- momentum cross-sectional no espaço das permutações de regras}{em curso; 7 hip.}{S7}
+Está registado: um multiverso de 5\,184 especificações $\times$ 500 permutações por data, generalização entre setores e clusters, e RSI cross-sectional para força relativa. Estava a correr quando esta versão foi escrita. Não há resultados.
+
+\estudo{VOLX --- previsão de vol contra vol implícita, opções com delta-hedge}{em curso; 3 hip.}{S3}
+Está registado antes de qualquer estatística: previsões de volatilidade contra a vol implícita da Deribit, e straddles com delta-hedge nos dois sentidos, com fees e spreads reais. É só investigação: opções não estão autorizadas ao vivo.
+
+\subsection{Macro, fundamentais, notícias e eventos}
+\estudo{SENT e SENT-LLM --- sentimento dirigido}{8 dez; 9 hip.}{X2 I2 M1 S4}
+A atenção ao emitente prevê a vol das ações no dia seguinte para além do HAR, com o sinal certo nos dois segmentos (QLIKE $-0{,}6$/$-0{,}9\,\%$). O efeito é pequeno e fica abaixo de Holm. O risco geopolítico GDELT não prevê a vol do BTC/ETH. A extração ``quem faz o quê a quem'' por LLM corre na própria sessão da mesa desde 8 dez, sem API, e só conta forward (H-SENTLLM-1..3).
+
+\estudo{FOMCBASE e FOMC ao vivo --- 9 dez}{9--10 dez; 3 hip.}{S3}
+Construímos uma linha de base do presidente Warsh com as quatro conferências anteriores (texto e acústica). Em Q\&A ele fala mais depressa, mais grave e com mais ressalvas. Na decisão de 9 dez (+25 bp, SEP mais hawkish e entrega neutra), o choque reverteu em tudo menos em cripto. Com $n=1$ não há veredito. O pipeline foi corrigido para a próxima reunião.
+
+\estudo{MACROSP --- inflação FRED-MD e econometria espacial}{13 dez; 33 hip.}{I26 M7}
+Em tempo real (324 vintages), os fatores FRED-MD não batem o AR na inflação. Um BVAR pequeno ajuda o headline, e nada bate a média de 12 meses no core (Atkeson--Ohanian). A curva de Phillips regional é um SDM: a folga do próprio estado e a dos vizinhos baixam a inflação core, e o efeito espalha-se pela folga dos vizinhos, não pela inflação deles. Decomposições, interações, curvatura e transformers não batem os benchmarks simples.
+
+\estudo{RGM --- ações e metais a subir, petróleo a cair}{17 dez; 17 hip.}{X1 I6 M7 S3}
+O regime que o utilizador descreveu é comum (16\,\% dos dias), mas curto: spell mediano de 3 dias, e decai mais depressa do que um nulo iid. A 16 dez não estava ligado em nenhuma das quatro definições. Nenhuma estratégia tem edge condicional ao regime. Ficam três testes forward.
+
+\estudo{PAPERX --- que papers sobrevivem aqui}{17 dez; 12 hip.}{I1 M8 S3}
+Uma checklist de 9 itens, com sinais fixados antes, separa os papers que sobreviveram aqui dos que falharam: AUC 0,83 em 43 afirmações já testadas. Sobrevivem 57\,\% das que têm pontuação 5 ou mais, contra 5\,\% das restantes. O que separa é o \emph{tipo} de afirmação, não a revista: afirmações sobre o segundo momento (vol, risco, microestrutura) sobrevivem em 55\,\% dos casos, sobre direção em 13\,\%. TSMOM, turn-of-the-month e BAB em cripto confirmam no IS, no máximo, e perdem todos no HO.
+
+\estudo{FUNDX --- filings, DCF/moat, eventos e cenários macro}{19 dez; 36 hip.}{X3 I16 M12 S5}
+Em 186 meses de ações americanas líquidas, nenhum sinal de balanço passa Holm. Os melhores ICs ficam entre 0,010 e 0,015 (estabilidade da margem bruta, ROIC, SUE). As compras de insiders têm o sinal errado. O DCF e o moat do scanner não se podem validar historicamente. Os quadrantes macro são persistentes (0,86--0,93), mas os prémios são nulos depois de Holm. Os 13D iniciais derivam $-6\,\%$ em 63 dias ($t$ $-4{,}7$). Ficam cinco testes forward a partir de 31 dez.
+
+\subsection{Altcoins, saltos e microestrutura}
+\estudo{ALTWK --- estrutura das alts ao fim de semana}{18--19 dez; 22 hip.}{X6 I1 M10 S5}
+\lbl{Dados.} 778 perps (276 deslistados), 102 fins de semana. \lbl{Resultado.} Os tokens novos não têm mais assimetria positiva. São só mais voláteis nos dois sentidos: excursões de $\pm20\,\%$ em 11,7\,\% dos fins de semana, contra 3,3\,\% nos antigos. As quatro estratégias perdem líquido. O long de breakout por atenção perde até em bruto ($-26{,}5$ bp por trade, um perfil de lotaria). Numa grelha de 92 variantes, com K5, K10, CPCV e walk-forward ancorado e móvel, nada é estável. O fade dos breakouts de tokens novos é um lead só no HO (H-ALTWK-F5, 16 fins de semana a partir de 25 dez).
+
+\estudo{JUMPX --- continuação de saltos de +8--20\,\% ao fim de semana}{20 dez; 9 hip.}{X1 I7 M1}
+No caso do utilizador (fim de semana, BTC e ETH a subir, +10--12\,\% no dia; 2\,742 eventos IS e 630 HO), a primeira passagem a $\pm5\,\%$ é uma moeda ao ar (0,47 IS, 0,57 HO). O retorno mediano a 24h é $-2\,\%$, e 60--65\,\% dos eventos estão abaixo da entrada no fecho de domingo. Nem a assinatura de squeeze, nem livros finos, nem o rally do BTC aumentam a continuação nos dois segmentos. Os livros finos vão até com overshoots \emph{menores} em $\sigma$. \lbl{Lição.} A distribuição de overshoot (mediana +4--6\,\%, q90 $\approx$+20\,\% em 24h) serve para colocar stops e alvos.
+
+\estudo{INTX --- interações, regimes e decaimento de choques}{20 dez; 14 hip.}{C2 X3 I7 M2}
+Um TVAR de 2 regimes bate o VAR sazonal em 10 de 12 células IS e 12 de 12 HO, sobretudo por efeito de covariância e de regime de vol. A continuação de fim de semana confirma no sinal (declive 0,117 IS). Como estratégia, o TVAR dá 3--10 bp bruto por trade contra $\approx$15 bp de custos: perde. O resto é nulo ou contradito (STVAR, interações OI$\times$regime, Hawkes cruzado).
+
+\estudo{HFFX --- as ideias do trabalho de HF finance (2025)}{20 dez; 13 hip.}{C1 X3 I6 M3}
+Só a cadeia de Markov retorno$\times$vol tem skill de previsão (12 de 15 células IS, 13 de 15 HO), e é skill de vol. Todas as regras de trading falham depois de custos. A grelha de abertura de sessão perde $-19$ bp por sessão. As regras de probabilidade da cadeia ganham +0,4 bp bruto contra 18,9 de custos. A heterogeneidade entre escalas é o gradiente custo/$\sigma$.
+
+\estudo{SHMM --- grelha com drift em low caps}{20 dez; 6 hip.}{C1 I5}
+A reversão à escala da grelha é real: VR(4h/15m) mediano de 0,85, e o break-even é atingido em dois terços das semanas-token (IS e HO). Mas a grelha fixa por dia, com stop a $2\sigma$, devolve esse edge em stops e drift: $-0{,}005$ USD por símbolo-dia IS e $-0{,}015$ HO, DSR 0,0003. O prior de drift ordena os tokens (o quintil de baixo decai $\approx5\,\%$ por mês mais depressa) mas não prevê níveis. O CUSUM antecipa o pico em 4--5 h, mas dispara alarmes a cada 5 dias.
+
+\estudo{SHMM-B --- re-centragem e geometria do stop}{em curso; 3 hip.}{S3}
+É o tier B: modos de re-centragem, horizonte da banda, inclinação do inventário, tetos e geometria do stop, numa grelha de 4\,320 configurações com DSR $N=4\,720$. Foi registado antes de qualquer estatística. O replay IS estava a correr quando esta versão foi escrita.
+
+\estudo{DCX --- o Market Precision Engine do utilizador em perps cripto}{19 dez; 14 hip.}{C2 X4 I4 M3 S1}
+\lbl{Pergunta.} Testar com dados reais o motor da página do utilizador: \emph{directional change} escalado pela vol, alarme CUSUM, lei de overshoot contra Exp($\delta$), previsão do fim do swing (Tipo I) e entradas em viragens confirmadas (Tipo II). O teste vai do escalão mais líquido ao menos líquido, de 1m a 4h. \lbl{Dados e método.} 777 perps com deslistados, 21 células, 108 variantes selecionadas dentro das dobras, K5 purgado, CPCV e nulo com sinal aleatorizado. \lbl{Resultado.} Não há edge negociável em nenhum escalão. O meta-livro do Tipo II tem Sharpe $-1{,}66$ OOS e $-0{,}14$ HO. O mecanismo explica porquê: a perna tem amplitude 2,3--2,6\,$\delta$, e a mesma regra perde 1,2\,$\delta$ na entrada e 1,1\,$\delta$ na saída, por isso o bruto fica entre 0 e 0,17\,$\delta$ contra 16--50 bp de custos. O Tipo I tem skill negativo em 40 de 42 células. Só replica a velocidade do CUSUM: chega primeiro em 81--83\,\% das pernas.
+
+\estudo{DCXT A/B/C --- o mesmo motor em perps TradFi, CFDs e FX}{19--20 dez; 22 hip.}{C2 X12 I4 M4}
+\lbl{Dados.} A: 335 perps TradFi da Bybit. B: 13,3 M ticks NAS100 da BlackBull. C: a cache de backtesting do cTrader (barras m1 de índices, ouro, petróleo e EURUSD, mais sequências de ticks). \lbl{Resultado.} É o mesmo nulo nas três classes:
+\begin{itemize}
+  \item A: o meta-livro tem Sharpe $-7{,}4$ IS e $-1{,}5$ HO; correr só na sessão do subjacente é ``menos negativo'' porque negoceia metade das vezes;
+  \item B: os custos nos CFDs são 6$\times$ mais baixos do que no perp, mas o bruto continua $\approx0$;
+  \item C: nenhuma das 40 células primárias passa a regra (menor Holm 0,96).
+\end{itemize}
+\lbl{Lição.} O motor DC fica fechado como fonte de P\&L. O CUSUM fica só como detetor.
+
+\section{Síntese de todos os blocos}
+A Tabela~\ref{tab:blocks} resume os 163 blocos do registo, gerada de \nolinkurl{research/atlas/atlas.json} (\nolinkurl{scripts/build_atlas.py}). O veredito global de cada hipótese usa o último registo por segmento. É o veredito comum quando IS, HO e pooled concordam, e ``misto'' quando divergem. A Figura~\ref{fig:verdicts} mostra os 55 blocos registados ou testados desde a v2, e a Figura~\ref{fig:atlastime} o ritmo acumulado. No total há 1\,266 hipóteses:
+\begin{itemize}
+  \item 177 confirmam, 243 são contraditas, 399 ficam inconclusivas, 267 são mistas e 180 não têm resultado;
+  \item só no holdout: 204 confirmam, 270 são contraditas e 506 ficam inconclusivas.
 \end{itemize}
 
-\section{Próximos passos e hipóteses a registar}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{fig_verdicts.pdf}
+\caption{Vereditos globais por bloco registado ou testado desde a v2 (ordem de registo; o número à direita é o total de hipóteses do bloco).}\label{fig:verdicts}\end{figure}
+
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{fig_atlas_time.pdf}
+\caption{Hipóteses com um primeiro veredito registado, acumuladas por dia e coloridas pelo veredito global atual.}\label{fig:atlastime}\end{figure}
+
+\input{tab_blocks.tex}
+
+\section{O que aprendemos}
+\paragraph{1. A direção raramente sobrevive aos custos.} É o resultado mais repetido destas seis semanas:
+\begin{itemize}
+  \item o motor DC dá $\approx0$ bruto em três classes de ativos;
+  \item o XSEW é nulo em bruto e paga 13\,\%/ano de fees;
+  \item os breakouts de alts perdem até em bruto;
+  \item o gate de vol não melhora o trend, e o TRX não classifica regimes;
+  \item o TVAR do INTX e as regras do HFFX ganham 0,4--10 bp contra 15--19 de custos;
+  \item os papers de direção sobrevivem em 13\,\% dos casos.
+\end{itemize}
+Quando um efeito direcional aparece só no HO, ou só num regime, quase sempre muda de sinal na janela seguinte (TSX, BAB, TSMOM em TradFi).
+
+\paragraph{2. A estrutura de volatilidade e de microestrutura é real.} Confirmou-se em vários estudos independentes:
+\begin{itemize}
+  \item probabilidades de toque com caudas t, GLM linear e range vol (FPT, HO);
+  \item ``a vol vai subir'' previsível pelo HAR (VOLTF);
+  \item cadeia de Markov com skill de vol (HFFX) e TVAR como regime de covariância (INTX);
+  \item reversão à escala da grelha em low caps (SHMM) e VR $<1$ nos perps TradFi ao fim de semana (WKMM);
+  \item lead-lag BTC $\to$ ações cripto (WKMMX) e Hurst local a ordenar a toxicidade dos fills;
+  \item zonas que quebram mais do que preços aleatórios (SRZ);
+  \item afirmações de segundo momento que sobrevivem em 55\,\% dos papers.
+\end{itemize}
+Estas regularidades servem como ferramentas: escala, stops, alvos e onde pôr ordens. Não servem como sinais de lado.
+
+\paragraph{3. A razão custo/$\sigma$ decide.} Em quase todos os estudos o bruto é pequeno e positivo, ou zero, e o sinal do líquido é decidido pelos custos medidos em unidades da vol do horizonte. Alguns exemplos:
+\begin{itemize}
+  \item os spreads desviam 2--11 bp e um round trip custa 8--34 bp;
+  \item o MM de petróleo tem edge de $-0{,}2$ bp depois dos markouts;
+  \item nos CFDs, com custos 6$\times$ mais baixos, o motor DC continua nulo porque o bruto é zero;
+  \item a heterogeneidade entre escalas do HFFX é o gradiente custo/$\sigma$.
+\end{itemize}
+Um corolário: preços parados na perna fina fabricam Sharpes de 3 a 10. Qualquer resultado de spread exige prints nas duas pernas ou cotações gravadas.
+
+\paragraph{4. O trend é a única fonte de retorno, e é uma só aposta.} A spec A e as suas variantes são 0,5--0,9 correlacionadas. Um livro com muitos pares tem 7--8 apostas efetivas. Em 2025--26 o trend é short-beta e protege nos dias de stress do BTC. Melhora o drawdown de um 60/40, mas o DSR nunca chega a 0,95. Na mesa ao vivo, os trades da regra fechados depois da v2 perderam $-1{,}50$ R, com dois saídos fora da regra e um gap de notícia num perp de ações.
+
+\paragraph{5. O processo funciona e apanha os erros.} O registo antes do teste, o holdout lido uma vez e os gates encadeados impediram várias promoções falsas:
+\begin{itemize}
+  \item os ECM de PAXG e IBIT;
+  \item a superfície de opções da pasta antiga;
+  \item o fade de tokens novos, que só aparece no HO;
+  \item a escada R*, cujo P\&L vem de três fins de semana.
+\end{itemize}
+Cerca de 60 erros ficaram registados no diário desde a v2. A maior parte foi apanhada antes de qualquer veredito.
+
+\paragraph{6. O que continua em aberto.} Os estudos XSX e SHMM-B estão a correr, e o VOLX foi registado a 20 dez. Os testes forward registados incluem:
+\begin{itemize}
+  \item fins de semana: H-WKMMR-F/F0, H-WKMMT-F, H-MMATTR-F1 e H-ALTWK-F5;
+  \item momentum: H-DCX-F1 (livro de momentum em papel, leitura descritiva a 21 dez);
+  \item vol e trend: H-VOLTF-F1/F2 e H-XSEW-F1/F2;
+  \item macro e papers: H-RGM-F1..F3, H-PAPERX-F1..F3 e H-FUNDX-F1..F5;
+  \item spreads: H-TSX-7/8, H-TSX2-1..5, H-S2-6, H-SG-5 e H-ED-5;
+  \item ferramentas: H-SRZ-F1, o gate de 90 dias do FPT e H-IX-23/24;
+  \item eventos e notícias: H-SENTLLM-1..3 e H-FOMC-1..3.
+\end{itemize}
+Há ainda três leads por registar, que não são resultados: MA(50,200) e TSMOM120 a 4h em cripto, um livro de trend HRP/ERC contra EW, e o stream de continuação de fim de semana (INTX-11: +44 bp por par-fim de semana IS e +37 bp HO, mas concentrado em poucos fins de semana).
+
+\section{Onde estamos com o modelo}
+\paragraph{Confirmado e em uso.}
+\begin{itemize}
+  \item A spec A a 4h, com stops na bolsa. Desde 11 dez só para nomes novos e sem shorts de cripto, por escolha do utilizador.
+  \item Ferramentas de escala e colocação: probabilidades de toque (GLM-L + range vol, em teste forward), cartões de zonas, cartão de 72\,h como sinal de risco de stop, modelo de impacto e score de qualidade como lista de exclusão.
+  \item O controlo de risco. Nenhuma perda passou os limites. O único excesso sobre 1 R foi um gap através de um stop na bolsa (TSLA, notícia).
+\end{itemize}
+
+\paragraph{Confirmado mas ainda não em uso.}
+\begin{itemize}
+  \item O NNX-Q e a cadeia de Markov do HFFX para escala, nunca para o lado.
+  \item O lead-lag BTC $\to$ ações cripto ao fim de semana, como input de fair value de um MM. Sozinho não chega para que o MM ganhe.
+\end{itemize}
+
+\paragraph{Refutado ou inconclusivo.} Ficou documentado, para não repetir:
+\begin{itemize}
+  \item regimes como filtro de entrada, e classificadores de regimes de trend \emph{ex ante};
+  \item pares, cestos, spreads de replicação e WTI/Brent, com qualquer modelo de média e qualquer execução;
+  \item market making de fim de semana em perps TradFi, com grelhas, filtros de fluxo, fair value ou fila;
+  \item o motor DC (Tipo I, Tipo II, GPS) em cripto, perps TradFi e CFDs;
+  \item vender vol pela nossa previsão, e o carry com hedge real;
+  \item momentum cross-sectional com EWMA hierárquica, breakouts e continuação de saltos em alts;
+  \item VVIX/VIX, sinais de balanço, DCF e moat, e cenários macro como seletores de ações.
+\end{itemize}
+
+\section{Diário (6--20 dez)}
+Resumo cronológico das entradas de \nolinkurl{research/diary/} desde a v2: decisões, testes e erros. As entradas originais não foram editadas.
+\begin{description}
+  \item[6 dez.] A sessão do orquestrador parou cerca de 12 h (sem ciclos). O Kronos saiu do NNE por decisão do utilizador, e a geração 1 fechou sem nenhuma hipótese confirmada no HO. FPT: escada registada; fases A e B (a mistura t e o GLM confirmam); backfill de 1m autorizado pelo utilizador e concluído (57,6 M linhas). O utilizador pediu vieses que se atualizem continuamente (regras suaves); foram lançados BIAS (WKD) e SRZ. Erros: pivots de 4h desatualizados, e uma afirmação de pruning exagerada no diário, corrigida.
+  \item[7 dez.] O utilizador retomou a spec A ao vivo e pediu econometria rigorosa contra edges espúrios. PORT: a carteira é uma só aposta de trend. Registados FPT S3 e BIAS2. Erro: a grelha IS do PORT começava na data errada.
+  \item[8 dez.] Shorts LINK e AVAX abertos pela spec A. SENT fase 0; AUDIT2/VOLS (a superfície de opções inventada da pasta); XSD/TRISK; FPT S3 (o ganho é a range vol). TSX/TSX2, CARRY-F, SENT-LLM (sem API, extração dentro da sessão), PAIRS, SPREADMM e SPREADS2: nenhum spread paga. Erros: XAUT spot e perp misturados, equity bruta de fees, a hora da notícia não era a hora do preço.
+  \item[9 dez.] ECMDTW, VVX, SPRGB, PAIRMETRICS e PAIRSTRESS (o P\&L dos sobreviventes vive em prints parados), BLEND, SPRFX, LQ3, FOMCBASE e a leitura ao vivo do FOMC, SPREADS3. Loops pausados para libertar RAM durante o FOMC. LINK e AVAX fechados fora da mesa. Erros: carry 1\,000$\times$ pequeno (índice em microssegundos), ETF sem ajuste de split, números em dólares perdidos por expansão da shell.
+  \item[10 dez.] SPREADSB: o ECM do PAXG fica retirado como candidato. SPREADSC: diversificar ajuda o drawdown, não o Sharpe. A spec A passou a abrir só nomes novos; shorts SOL e DOGE. OILMM registado e corrido; o MM de petróleo só short entrou em live na sub-conta. Adaptador IBKR só de leitura.
+  \item[11 dez.] CHALLENGE3D: o cartão sinaliza risco de stop. O utilizador parou o MM de petróleo ($+\usd{7{,}28}$) e fechou SOL e DOGE, com visão risk-on; shorts de cripto da spec A em pausa. Erro: o relógio do PC estava 5,2 s atrasado face à Bybit.
+  \item[12 dez.] WKMM (martingala; nenhum quoter ganha), WKMM\_c/d (Hurst), WKMMF, WKMMX e WKMMQ (o modelo de fila reproduz os fills reais). Sem quoter TradFi ao fim de semana. Erros: o sigma MAD colapsa em livros dominados pelo tick (testes refeitos como 1b/3b/5b/6b); H-WKMM-18 registada depois de ver o HO; um número do HO visto antes da seleção no WKMMF.
+  \item[13 dez.] Replay com fila: a fila não salva o MM de fim de semana. MACROSP (três blocos, nada bate os benchmarks simples). WKMMR (escada R* exploratória e candidato forward congelado). VOLTF registado e corrido. Erros: Bai--Ng calculado no painel preenchido por EM, MemoryErrors, testes de stream confundidos pelo número de trades no VOLTF.
+  \item[14 dez.] XSEW registado e corrido: perde líquido. Erros: breakout nunca ativo por NaN, sessão de papel das 00:00 perdida.
+  \item[15--16 dez.] WKMMT (ticks e fila iguais às barras), MMATTR (o edge é a distância à âncora e o drift decide). Erros: klines ajustadas por eventos corporativos em três símbolos, nova sessão de papel perdida, loops duplicados limpos.
+  \item[17 dez.] O MM de petróleo foi relançado ao vivo a pedido do utilizador. RGM (regime comum mas curto; sem edge condicional). PAPERX (checklist com AUC 0,83; os três candidatos perdem no HO).
+  \item[18 dez.] Um reboot do Windows Update parou a mesa cerca de 7 h; ficou depois bloqueado durante os processos da mesa. O utilizador parou o MM de petróleo ($-\usd{7{,}40}$). ALTWK registado e corrido: as quatro estratégias perdem.
+  \item[19 dez.] ALTWK\_b (nada estável; o fade de tokens novos é um lead forward). DCX: o motor do utilizador não tem edge; arrancou o livro de momentum em papel. DCXT A e B: o mesmo nulo em perps TradFi e em ticks NAS100. FUNDX: nenhum sinal de balanço passa Holm. Erros: dois bugs de pipeline no DCXT; plumbing PIT macro e 16 linhas duplicadas no FUNDX (tudo recalculado).
+  \item[20 dez.] DCXT C: o motor DC fica fechado como fonte de P\&L. HFFX (só a cadeia de Markov tem skill, de vol), INTX (TVAR sim, trading não), JUMPX (continuação = moeda ao ar, mediana a 24h $-2\,\%$), SHMM (reversão real, grelha perde). Registados e corridos TRX e TRB; registados XSX, SHMM-B e VOLX (em curso). Erros: ticks do cTrader com um só lado, binário desatualizado, $\sqrt{nq}$ em falta no teste de Lo--MacKinlay, CRLF do registo convertido e restaurado, NaN no aquecimento do TRX, fator BTC sem os dois últimos dias no TRB.
+\end{description}
+
+\section{Próximos passos}
 \begin{enumerate}
-  \item \textbf{MM}, quando voltar:
-  \begin{itemize}
-    \item viés 0 em R9 (H-MMW-1);
-    \item deixar cortar perdas, com reduce\_min\_edge a 0 bp (H-MMW-2);
-    \item só nomes com volume de pelo menos \usd{20}M (H-MMW-4);
-    \item reinício com \emph{adopt}, sem fechar inventário (H-MMW-8).
-  \end{itemize}
-  Tudo testado em replay do book gravado antes de ir para live.
-  \item \textbf{Mesa:} H-DSK-1 (regra contra fecho discricionário) e H-DSK-2 (trades fora da regra têm expectativa $\le0$).
-  \item \textbf{Operações:} o carregador falhou três vezes hoje e o portátil hiberna ao fechar a tampa. Para correr algo sempre ligado é preciso alimentação estável, ou um host dedicado.
-  \item \textbf{Relatórios:} quando o IX, o NNE e o MSR acabarem, publicar os resultados com a mesma regra. Registo antes, holdout lido uma vez, forward antes de ir para live.
+  \item \textbf{Ler os testes forward} nas datas registadas, sem mexer nos parâmetros congelados. A primeira leitura descritiva do livro de momentum em papel é a 21 dez.
+  \item \textbf{Registar os três leads} (MA(50,200) e TSMOM120 a 4h, livro de trend HRP/ERC, stream de continuação de fim de semana) como testes forward, antes de qualquer número novo.
+  \item \textbf{Fechar XSX, SHMM-B e VOLX} com a mesma regra: holdout lido uma vez e veredito pela regra registada.
+  \item \textbf{Mesa:} H-DSK-1 e H-DSK-2 continuam abertos. As saídas fora da regra e o risco de gap nos perps de ações devem entrar no cálculo do pior caso por trade.
+  \item \textbf{Investigação:} gastar menos em direção e mais em ferramentas de segundo momento com mecanismo (escala, stops, colocação de ordens), que é onde os dados dizem que há estrutura.
 \end{enumerate}
 
-\vspace{4pt}\noindent\small\textit{Fontes no repositório:} \texttt{research/reports/} (tf\_retest, tr\_retest, nnx\_results, px\_weekend, opx\_retest, gx\_design, nne\_design, ix registo), \texttt{research/hypotheses\_results.jsonl}, \texttt{research/diary/2026-12-0[3-5].md}, \texttt{data/live/state.json}, \texttt{data/mm/} e os journals do MM. Não há saldos de conta neste documento.
+\vspace{4pt}\noindent\small\textit{Fontes no repositório:} \nolinkurl{research/hypotheses.yaml}, \nolinkurl{research/hypotheses_results.jsonl}, \nolinkurl{research/atlas/atlas.json} (gerado por \nolinkurl{scripts/build_atlas.py}), \nolinkurl{research/reports/} (um relatório por bloco, p.\,ex. dcx\_2026-12-19, dcxt\_c\_2026-12-20, fundx\_2026-12-19, hffx\_2026-12-20, intx\_2026-12-20, jumpx\_2026-12-20, shmm\_2026-12-20, trx\_2026-12-20, trb\_2026-12-20, wkmm*, spreads*, voltf\_2026-12-13, xsew\_2026-12-14), \nolinkurl{research/diary/2026-12-0[3-9].md} e \texttt{2026-12-1*.md}, \texttt{2026-12-20.md}, \nolinkurl{data/live/state.json} e os journals do MM. As figuras novas e a tabela de síntese são geradas por \texttt{figs\_v3.py}. Não há saldos de conta neste documento.
 \end{document}
