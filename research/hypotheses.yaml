@@ -16829,3 +16829,113 @@ hypotheses:
     prior: 0.15
     family: XSX-S2
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SHMM-B: tier B (re-centring, band horizon, inventory slope, caps, stop geometry) of the drift-skewed Bollinger
+  # grid on low-cap perps (written 2026-12-20 ~20:45 UTC, BEFORE any tier-B statistic). User approval (PT): "Vamos testar
+  # a tier B e seguir com ela também".
+  # Context (SHMM, commit 0746e70, research/reports/shmm_2026-12-20.md): H-SHMM-2 supports (median mid/trade VR(4h/15m)
+  # 0.845 / 0.853; 68 % / 66 % of token-weeks clear the break-even spacing). Tier-A stage 2 lost: chosen k 2.5, g 1.5,
+  # J 2, w_mu 1; net -0.0050 USD / symbol-day IS (t -0.78), -0.0153 holdout (t -1.70) at a 5 USD lot. Decomposition: the
+  # stop fires ~0.52 per symbol-day because levels are frozen for a day at 2.5-4 sigma_1h while a day's range is ~4.9
+  # sigma_1h; stop + exit costs -0.0037, markout -0.0034, fees -0.0028; drift skew helps +0.0016 vs w_mu 0. This block was
+  # written after seeing that decomposition (disclosed): tier B is the registered next tier, not a new idea.
+  #
+  # Same universe, data, splits, fill model (pessimistic queue, trade-through), costs, funding, objective functions
+  # (selection O3 on the CPCV median path; O1 / O2 reported), baselines (WMQ D_m1.5 / D_xstar, tier-A chosen config, same
+  # grid with w_mu 0) and std rule as SHMM. DSR trial count = 400 (tier A) + the tier-B grid below.
+  # Tier-B grid (fixed now):
+  #   re-centre mode {fixed daily (tier-A), every 4h, every 1h, on band exit (price leaves the outer level -> re-centre at
+  #   the drift-projected EMA)}; centre EMA half-life {1h, 4h, 12h}; band horizon tau {1h, 4h, 24h} for the sigma sqrt(tau)
+  #   width; inventory slope omega {0, 0.2, 0.5} sigma per lot (centre shift -omega (q - q*) sigma); caps {long 0 / short 3,
+  #   long 1 / short 5} lots; stop geometry {tier-A (k_stop sigma_1h beyond last level), m x sigma_1d beyond last level with
+  #   m in {1.0, 1.5, 2.0}, no hard stop but cap-based inventory exit at the band edge}.
+  #   Tier-A parameters: the chosen config (k 2.5, g 1.5, J 2, w_mu 1) plus a 2 x 2 neighbourhood k {1.5, 2.5} x g {1.0,
+  #   1.5} because geometry interacts with re-centring.
+  # Tiers C (pump gate) and D (pivots) stay closed: their stage-1 tests (H-SHMM-4 / -5) were inconclusive.
+  # Paper / research only: the negative-drift skew is a short bias and new live crypto shorts are paused by the user.
+  # SHMM-B operational clarifications (2026-12-20 ~20:40 UTC, at registration, BEFORE any tier-B statistic). Nothing was
+  # computed for tier B (no replay, no P&L, no stop count); the tier-A numbers above are the ones in the SHMM report.
+  # They fix the engine semantics and the operational reading of ambiguous wording; statements, tests and success rules
+  # are unchanged.
+  # Grid: re-centre mode (4) x centre EMA half-life (3) x tau (3) x omega (3) x caps (2) x stop geometry (5: k_stop 2
+  #   sigma_hat, m 1.0 / 1.5 / 2.0 x sigma_1d, cap exit) x geometry (4: k {1.5, 2.5} x g {1.0, 1.5}; the tier-A chosen
+  #   k 2.5 / g 1.5 is one of the four) with J 2 and w_mu 1 fixed = 4,320 configs. DSR N = 400 + 4,320 = 4,720 (trial
+  #   Sharpes: the 400 tier-A IS daily books from the SHMM run plus the 4,320 tier-B IS daily books, same IS days).
+  # Engine (crates/at-shmm, extended; tier A reproduced exactly when mode daily, hc 4 h, tau 1 h, k_stop 2, omega 0.25,
+  #   caps 1 / 3): data, universe, IS 2025-04-01 .. 2026-06-30, HO 2026-07-01 .. 2026-12-17, decisions at each 5m close,
+  #   pessimistic trade-through fills with the 5x turnover rule, maker 2.0 bp, taker 5.5 bp + 2 bp slippage (+ the ALTWK
+  #   half-spread x sqrt(lots) on taker exits at 4 / 10 lots), funding, flatten on leaving tier 4-6, 5 USD lot fixed at
+  #   the day's first bar, q* and g_eff rules: all as SHMM stage 2.
+  #   sigma_hat = sigma_1h x sqrt(tau / 1 h) is the unit of the level depths, the spacing, the break-even floor
+  #   g_eff = max(g, 2 c_rt / max(1 - VR_hat, 0.05) / sigma_hat), the omega shift r = c - omega (q - q*) sigma_hat and the
+  #   tier-A stop distance; x_min 0.75 stays in sigma_hat units. sigma_1d = sqrt(24) x sigma_1h.
+  #   Centre: c = EMA_hc(ln close) + m_hat x hc at a re-centre, c(t) = c + m_hat (t - t_rc) between re-centres.
+  #   Re-centre modes: every mode re-centres at the day's first active bar (tier-A anchor; sigma_1h as SHMM). "4h" / "1h"
+  #   also re-centre at the first bar of each UTC 4-hour / hour bucket; "band exit" also re-centres at a decision time
+  #   whose previous close is beyond the outermost possible level of the current grid (r +/- (max(0.75, k) + (J - 1)
+  #   g_eff) sigma_hat). An intraday re-centre recomputes c, sigma_1h (same robust estimator, at the latest hour start),
+  #   m_hat, q*, VR_hat / g_eff from the information known at that time, keeps the day's lot and inventory, and re-arms a
+  #   stopped grid.
+  #   Stop geometry: "k_stop": exchange-side stop k_stop x sigma_hat (k_stop 2) beyond the outermost possible level;
+  #   "m x sigma_1d": the same with m x sigma_1d instead; both checked after the bar's fills at max(stop, open) (min for
+  #   longs) + taker + slippage, then no quotes until the next re-centre (tier-A rule). "cap exit": no exchange-side stop;
+  #   at a decision time, if the inventory is at its cap on that side (q <= -Q_short or q >= Q_long) and the previous
+  #   close is beyond that side's outermost possible level, the inventory is closed at the bar's open (taker + slippage)
+  #   and quoting continues.
+  #   Stop frequency = (hard stops + cap exits) per symbol-day; end-of-stretch flattening is not a stop.
+  # Decomposition (per symbol-day, USD at 1 lot unless stated): spread = sum over fills of the fill price vs the fill
+  #   bar's close (a bar-level proxy for the half-spread captured); markout = fill bar's close -> close 12 bars (1 h)
+  #   later; spread + markout = the tier-A "markout 1 h"; inventory drift = trading P&L - spread - markout; fees; funding;
+  #   stop + exit = taker fees + slippage on hard stops, cap exits and flattening (the tier-A component; the price loss
+  #   at a stop stays in inventory drift and is reported with it).
+  # Selection: O3 (as SHMM) on the same 45 CPCV splits of the IS days; chosen = argmax over the 4,320 configs of the
+  #   median test-split O3; PBO = CSCV (16 day blocks) on O3 over the 4,320; procedure paths as SHMM. The tier-B IS replay
+  #   covers IS days only; the selection is written to disk before any holdout replay, which then runs once.
+  # H-SHMMB-1: the "best stop geometry x re-centre mode" is that of the O3-selected config (the selection is over the
+  #   whole grid, so its cell is the IS CPCV best). Comparator: the tier-A chosen config re-run in the extended engine on
+  #   the same symbol-days. Criteria IS: stop frequency < 0.2 per symbol-day (point); cost improvement
+  #   I = 1 - E[stop+exit cost, selected] / E[stop+exit cost, tier A] > 0.5 (point, ratio of symbol-day means); p = share
+  #   of stationary-bootstrap draws (Politis-Romano, days resampled with mean block 7 days, 2,000 reps, seed 20261220,
+  #   all symbol-days of a drawn day kept) with an improvement (tier-A cost minus selected cost per symbol-day) <= 0.
+  #   Contradicts iff p > 0.5 IS. HO: registered reading improvement > 0; per protocol s1 (D7a) the HO "supports"
+  #   also needs the same one-sided bootstrap p < 0.05.
+  # H-SHMMB-2: omega* = the one of {0.2, 0.5} with the higher median test-split O3, every other choice at the selected
+  #   config's values; comparator = same with omega 0. Variance = variance over symbol-days of the inventory-drift
+  #   component; R = var(omega*) / var(0); criteria IS: R < 0.75 (point) with p_R = share of stationary-bootstrap draws
+  #   (as above) with R >= 1 below 0.05, and non-inferiority: share of draws with mean net difference (omega* minus 0,
+  #   per symbol-day) <= -0.001 USD below 0.05. Contradicts iff p_R > 0.5 IS. HO: registered reading R < 1; per protocol
+  #   s1 also p_R < 0.05.
+  # H-SHMMB-S1: std as SHMM: IS mean > 0 with Holm p < 0.05 over the tiers tested (A and B; NW(5) one-sided p on the
+  #   daily mean-per-symbol-day series); HO mean > 0 with NW t >= 1; DSR >= 0.95 (N 4,720); PBO < 0.2; beats each of the
+  #   tier-A chosen config, the selected config with w_mu 0, D_m1.5 and D_xstar (paired per-symbol-day difference > 0,
+  #   IS one-sided NW p < 0.05, HO same sign). Contradicts as SHMM (IS net significantly negative, Holm p < 0.05; HO
+  #   only if IS contradicts and HO is negative). Reported: selected, tier-A chosen, selected with w_mu 0, D_m1.5,
+  #   D_xstar at 1 / 4 / 10 lots and selected / tier-A at 1.5x costs, IS and HO, with the decomposition and the stop
+  #   frequency per symbol-day. O1 / O2 as SHMM. Paper / research only.
+  H-SHMMB-1:
+    title: "Daily-range-scaled stops and intraday re-centring cut the stop / exit cost"
+    statement: "Versus the tier-A chosen config on the same symbol-days, the best tier-B stop geometry x re-centre mode (chosen on IS CPCV) reduces stop frequency below 0.2 per symbol-day and improves the stop + exit cost component by > 50 %."
+    rationale: "The tier-A decomposition puts the stop (0.52 / symbol-day) as the main loss driver."
+    test: "Paired symbol-day differences, stationary block bootstrap (block = 1 week); IS selection, single holdout read."
+    success: "Supports iff both criteria hold IS with bootstrap p < 0.05 for the cost improvement and the holdout improvement > 0; contradicts iff the cost component is not improved (p > 0.5) IS; else inconclusive."
+    prior: 0.55
+    family: SHMMB-S1
+    status: proposed
+  H-SHMMB-2:
+    title: "Inventory slope reduces inventory-drift losses without killing spread capture"
+    statement: "omega > 0 (best of {0.2, 0.5}) vs omega = 0, holding the other tier-B choices at the selected values: the variance of the inventory-drift component falls by > 25 % and net P&L per symbol-day does not fall (one-sided non-inferiority margin 0.001 USD)."
+    rationale: "Avellaneda-Stoikov / GLFT inventory skew, applied as a centre shift on a power-law-fill grid."
+    test: "Paired symbol-day differences; F-type variance ratio with block bootstrap; TOST-style non-inferiority on net."
+    success: "Supports iff both criteria hold IS and the holdout variance ratio < 1; contradicts iff variance does not fall (p > 0.5) IS; else inconclusive."
+    prior: 0.5
+    family: SHMMB-S1
+    status: proposed
+  H-SHMMB-S1:
+    title: "Tier-B drift-skewed Bollinger grid is profitable net (stage 2)"
+    statement: "The O3-selected tier-B config (CPCV median path, IS) has positive held net P&L per symbol-day after fees, markouts and funding under the pessimistic queue, beats the tier-A chosen config, the same grid with w_mu 0, and the WMQ D_m1.5 / D_xstar baselines; reported at 1 / 4 / 10 lots with the P&L decomposition."
+    rationale: "The user's strategy with the geometry fixed; H-SHMM-2 says the mean reversion exists."
+    test: "O3 on 45 CPCV splits, frozen before the holdout replay; DSR (trials 400 + tier-B grid), PBO; paired block bootstrap vs each baseline."
+    success: "std (with PBO < 0.2 as in SHMM)"
+    prior: 0.2
+    family: SHMMB-S2
+    status: proposed
