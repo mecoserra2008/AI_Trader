@@ -16939,3 +16939,125 @@ hypotheses:
     prior: 0.2
     family: SHMMB-S2
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TRB: unfiltered multi-pair crypto trend book at 4h and 1d - pair correlations, alpha vs beta / buy-and-hold,
+  # portfolio construction, and mixing with the other candidate strategy streams (written 2026-12-20 ~22:00 UTC, BEFORE
+  # any TRB statistic). User request (PT, translated): "what if we run a 4h and 1d book in crypto without a filter for many
+  # pairs? What would the correlation between the pairs be? How much alpha could we earn? ... and see how these strategies
+  # mix."
+  # Priors: TRX (commit bc46f8f): ungated EW trend book C4h +0.059 R / trade (Sharpe 0.62 IS, 0.45 HO), C1d Sharpe 0.23 IS
+  # / 0.56 HO; 0 of 10 rules pass std individually; VOLTF gating worse than none; CFD trend loses on costs. zoo_ew fragile
+  # (+0.28-0.32 R, CI includes 0). Forward leads (not results): TSMOM120 4h, MA(50,200) 4h.
+  #
+  # Universe: Bybit USDT perps, majors 2021-24 (survivor list, flagged) + DCX PIT T1-T3 from 2025 (incl. delisted). Per pair
+  # the trend stream = EW of the TRX rules (TSMOM 20 / 60 / 120, MA 10/50, 20/100, 50/200, Donchian 20 / 55, ATR 2 / 3)
+  # at 4h and 1d, vol-targeted, costs taker 5.5 bp + spread, funding charged (TRX code and data reused).
+  # Book: all eligible pairs, weights per construction rule below, rebalance at each bar, net of costs.
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. HAC SEs; stationary block bootstrap (block 20 bars); DSR counting
+  # TF x construction variants; std rule as in TRX (net > 0 Holm p < 0.05 IS, HO same sign t >= 1, DSR >= 0.95, PBO < 0.5).
+  # TRB operational clarifications (2026-12-20 ~22:00 UTC, at registration, BEFORE any TRB statistic). Only coverage counts
+  # were computed (DCX PIT tier codes per symbol-weekend; the XSD stream's day range and the dcx_paper_v1 trade count); no
+  # return, P&L, correlation or weight was read. They fix data paths, sample windows and the operational reading of ambiguous
+  # wording; statements, tests and success rules are unchanged.
+  # Data (reuse, no recompute): TRX universe C only (F / P are not Bybit USDT perps): 2021-01-01 .. 2024-12-31 the 23 lake
+  #   majors (survivors, flagged), from 2025-01-01 the symbol-days with DCX PIT tier 1-3; AS_OF 2026-12-18 21:00 UTC. Per pair
+  #   the trend stream = TRX data/research/trx/pnl/C_<tf>.parquet column ew_lev (the EW-of-10-rules vol-targeted position,
+  #   membership-gated) on the bars where `active` (warm and member); P&L recomputed from TRX bars C_<tf>.parquet as
+  #   lev x ret - lev x fund - cost x |d position| (ret = ln(O_{j+1}/O_j), fund = funding settled in the bar, cost = taker
+  #   5.5 bp + ALTWK half-spread at the execution bar). Pair returns = the same bar ret on the same active bars (raw, long).
+  #   Statistics from 2021-01-01; segments by bar open: llm_in_sample < 2026-07-01 <= clean_holdout.
+  # H-TRB-1 (per TF, per segment): Pearson correlation for every pair of symbols over their common active bars, pairs with
+  #   >= 180 common bars (4h) / >= 60 (1d), the same pairs for trend streams and returns; statistic = median over pairs.
+  #   Test: stationary block bootstrap of the bar index (mean block 20 bars, 500 reps, seed 20261220), both medians
+  #   recomputed per rep; p = share of reps with median(trend) - median(returns) >= 0. ENB = exp(-sum p_i ln p_i), p_i =
+  #   normalised eigenvalues of the correlation matrix, computed per window (4h: calendar quarter; 1d: calendar half-year) on
+  #   the pairs active on >= 90 % of the window's bars and the rows where all of them are active (>= 5 pairs and >= 60 rows,
+  #   else the window is skipped); segment statistic = geometric mean over windows of ENB(trend) / ENB(returns); test:
+  #   stationary bootstrap of rows within each window (mean block 20, 500 reps), p = share of reps with the geometric-mean
+  #   ratio <= 2. IS supports iff both p < 0.05 at both TFs; contradicts iff median(trend) >= median(returns) at both TFs;
+  #   holdout per D7a: supports iff both point estimates hold at both TFs and both one-sided bootstrap tests pass at 5 % in
+  #   the holdout (the registered point-estimate-only reading is reported alongside); else inconclusive.
+  # Book constructions (H-TRB-2 / -3, per TF): weights w_i over the active pairs sum to 1; book position in pair i = w_i x
+  #   lev_i; book bar return = sum_i w_i (lev_i ret_i - lev_i fund_i) - sum_i cost_i |w_i lev_i - w_i,prev lev_i,prev| (so
+  #   weight changes, membership entries and exits are charged). EW: w = 1 / N_active. Inverse-vol (IV): w ~ 1 / sigma_i,
+  #   sigma_i = sd of the pair's own stream over its active bars in the trailing window (540 bars at 4h = 90 d; 90 bars at 1d),
+  #   needing >= 1/3 of the window active. ERC: equal risk contributions (long only) on Sigma = D R_s D, R = pairwise
+  #   correlation of the streams over common active bars in the window (>= 30 common bars, else 0), R_s = 0.5 R + 0.5 I
+  #   (fixed shrinkage, not tuned), eigenvalues clipped at 1e-4. HRP: Lopez de Prado (2016), single linkage on
+  #   d = sqrt((1 - R_s) / 2), quasi-diagonalisation, recursive bisection with inverse-variance cluster weights. Weights are
+  #   estimated at the first bar of each UTC day from bars before it and held for that day; at each bar they are renormalised
+  #   over the active pairs; active pairs without enough history get the median weight before renormalising. DSR N = 8
+  #   (2 TF x 4 constructions), trial variance = cross-variance of the 8 IS daily Sharpes.
+  # H-TRB-2: primary book = EW construction. Daily series (sum of bar returns per UTC day of the bar open) for both TFs.
+  #   Factors per UTC day: BTC = ln(O_{d+1} / O_d) of BTCUSDT (TRX C 1d bars); basket = equal-notional long basket of the same
+  #   active pairs (mean of exp(ret) - 1 - fund per bar, summed per day; gross of trading costs in the regressions, net of the
+  #   1/N weight-change, entry and exit costs for the Sharpe comparison). OLS (a) on BTC, (b) on basket, (c) on both; NW lag
+  #   5 days; primary alpha = the intercept of (c). Alpha reported as annualised mean (x 365) in book units and as % per year
+  #   with the book scaled to 10 % annualised volatility using its IS daily sd (the same scale in HO), with NW t. Alpha series
+  #   = book - beta_BTC BTC - beta_basket basket with the betas of (c) fitted on IS (HO uses the IS betas). std on the alpha
+  #   series: IS mean > 0 with NW one-sided p Holm-adjusted over the 2 TFs < 0.05; HO mean > 0 with NW t >= 1; DSR >= 0.95
+  #   (N 8, on the IS daily alpha series); PBO < 0.5 from CPCV (10 groups, k 2, embargo 5 days) over the 4 constructions'
+  #   IS alpha series at that TF. IS supports iff the IS parts of std pass at >= 1 TF; HO supports iff std passes fully at
+  #   >= 1 TF, the HO alpha point estimate > 0 at both TFs and the HO one-sided NW p < 0.05 at the std TF (D7a). Contradicts
+  #   (not defined in the draft; this reading): IS iff the primary alpha < 0 with Holm one-sided p < 0.05 at both TFs; HO only
+  #   if IS contradicts and the HO alpha < 0 at both TFs; else inconclusive. Book vs basket net Sharpe: reported (paired
+  #   stationary bootstrap, mean block 20 days); it is in the statement but not in the success rule, so it is reported, not
+  #   used for the verdict.
+  # H-TRB-3: per TF, IV / ERC / HRP minus EW bar-level Sharpe, paired stationary block bootstrap of the bar index (mean
+  #   block 20 bars, 2,000 reps), one-sided p (greater); Holm over 3 x 2 = 6. Contradicts iff all 6 differences < 0 with
+  #   one-sided (less) raw p < 0.05. HO per D7a: supports iff an IS-supporting construction x TF has HO difference > 0 with
+  #   one-sided bootstrap p < 0.05.
+  # H-TRB-4: daily UTC streams: T4 = EW trend book 4h, T1 = EW trend book 1d (H-TRB-2 primary series); LV = XSD LV90 book
+  #   (data/research/xsd/stream_H-XSD-1.npy, the selected H-XSD-1 cell LV90 tercile m 3; net simple-return P&L per unit
+  #   gross; trading from 2022-04-12, last day 2026-12-07); WK = H-INTX-11 weekend continuation, built here: each weekend
+  #   2025-01-04 .. 2026-12-12, pairs with TRX C membership (DCX tier 1-3) on the Saturday 00:00 bar, BTC excluded; direction
+  #   d = sign(ln O_Sun12 / O_Sat00) from TRX C 4h bar opens; long / short from the Sunday 12:00 bar open to the Monday 00:00
+  #   bar open; per pair net = d (O_Mon00 / O_Sun12 - 1) - cost_Sun12 - cost_Mon00 - d x funding of the Sun 12:00 / 16:00 /
+  #   20:00 bars (TRX cost model); equal notional mean over pairs with all three bars present; booked on the Sunday, 0 on
+  #   other days (coverage: 102 weekends, 78 IS / 24 HO; 2,262 / 696 symbol-weekends ex BTC, 162 perps). VOLX: no stream
+  #   exists (draft only), recorded as not available. DCX paper momentum (dcx_paper_v1): 3 closed trades since 2026-12-19,
+  #   outside every window, listed descriptively only. Portfolio = {T4, T1, LV, WK} with inverse-vol weights w_k ~ 1 / sd_k,
+  #   sd_k = sd of the stream's daily P&L over the trailing 90 days ending the previous day (a stream with < 60 days of
+  #   history is excluded that day), daily rebalanced; sleeve-reweighting costs are not charged (flagged; each sleeve's own
+  #   costs are). Evaluation window = days where all four streams have warm weights through 2026-12-07 (about 2025-03 ..
+  #   2026-12-07; holdout 2026-07-01 .. 2026-12-07). Best single = the highest IS Sharpe of the four in the same window. Test:
+  #   paired stationary bootstrap of days (mean block 20, 2,000 reps), one-sided p of Sharpe(portfolio) - Sharpe(best); HO
+  #   per D7a (one-sided p < 0.05 in the holdout to support). Reported, not decisive: {T4, T1, LV} from 2022-06 and
+  #   {T4, T1}. Correlation matrices (Pearson, daily) over the common window: IS, HO and BTC-stress days (worst decile of the
+  #   BTC daily log return within each segment), 90 % CIs by stationary bootstrap (mean block 20 days, 1,000 reps).
+  H-TRB-1:
+    title: "Per-pair trend streams are much less correlated than the underlying returns (diversification)"
+    statement: "Median pairwise correlation of per-pair trend-stream returns is lower than the median pairwise correlation of the pairs' returns, and the effective number of independent bets (exp of the entropy of normalised PCA eigenvalues) of the trend streams is > 2x that of the returns, at 4h and 1d."
+    rationale: "A multi-pair trend book only adds value if the streams diversify each other."
+    test: "Paired difference of median correlations with block bootstrap over time; ENB ratio CI by block bootstrap; IS and HO."
+    success: "Supports iff both hold with p < 0.05 at both TFs IS and point estimates hold in HO; contradicts iff trend-stream correlation >= return correlation; else inconclusive."
+    prior: 0.6
+    family: TRB-S1
+    status: proposed
+  H-TRB-2:
+    title: "The unfiltered multi-pair trend book earns alpha over BTC beta and the EW buy-and-hold basket"
+    statement: "Regressing the EW-constructed book's net returns on BTC and on the EW long basket returns (HAC), the intercept (alpha) is > 0 at 4h and 1d, and the book's net Sharpe exceeds the basket's."
+    rationale: "User: how much alpha? Separates trend alpha from simply being long crypto."
+    test: "OLS with NW SEs; Holm over TF; std rule applied to the alpha series (book minus fitted beta exposure)."
+    success: "std on the alpha series at >= 1 TF, and the alpha point estimate > 0 at both TFs in HO."
+    prior: 0.3
+    family: TRB-S1
+    status: proposed
+  H-TRB-3:
+    title: "Risk-based construction beats equal weight"
+    statement: "Inverse-vol, equal-risk-contribution and HRP (correlation-clustered) weightings each have higher net Sharpe than EW for the same streams, at 4h and 1d."
+    rationale: "With low stream correlations, risk budgeting should help; with unstable correlations, EW often wins (DeMiguel et al.)."
+    test: "Paired block-bootstrap Sharpe differences; Holm over construction x TF."
+    success: "Supports iff >= 1 construction beats EW with Holm p < 0.05 IS and the HO difference > 0; contradicts iff all are worse with p < 0.05; else inconclusive."
+    prior: 0.35
+    family: TRB-S1
+    status: proposed
+  H-TRB-4:
+    title: "Mixing the trend book with the other candidate streams raises the portfolio Sharpe"
+    statement: "A daily portfolio of {trend book 4h, trend book 1d, low-vol XS ranking (XSD LV90 book), weekend continuation (H-INTX-11 rule, if a stream exists), VOLX vol stream (if produced), DCX paper momentum (descriptive)} with inverse-vol weights estimated on past data only has higher net Sharpe than the best single stream; the stream correlation matrix is reported (IS / HO, and on BTC-stress days)."
+    rationale: "User: see how the strategies mix; diversification across mechanisms rather than across pairs."
+    test: "Paired block bootstrap (portfolio minus best single, best chosen on IS only); report correlation matrices with CIs."
+    success: "Supports iff p < 0.05 IS and the HO difference > 0; contradicts iff the portfolio is worse than the best single with p < 0.05; else inconclusive."
+    prior: 0.4
+    family: TRB-S2
+    status: proposed
