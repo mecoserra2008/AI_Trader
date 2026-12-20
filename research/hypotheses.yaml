@@ -16253,3 +16253,196 @@ hypotheses:
     prior: 0.15
     family: JUMPX-S2
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SHMM: drift-skewed, Bollinger-informed dynamic grid / market making on low-cap ("shitcoin") perps, with a regime
+  # (pump / cascade) gate and drift-projected pivot entries (written 2026-12-20 ~16:10 UTC, BEFORE any SHMM statistic).
+  # User request (PT, translated): "market making on shitcoins assuming a GBM drift and a given volatility, a dynamic grid;
+  # build an objective function and find the hyperparameters for a Bollinger-band-informed grid; the drift gives the skew;
+  # a regime-switching model to stay out of pumps and enter at resistance using the negative drift for expected pivot
+  # levels; fit a log trend - most of them tend to 0, but the lower they go the more violent some liquidation moves are
+  # (open-interest drops)."
+  # Design source: research/reports/lit_shmm_2026-12-20.md (literature review, commit e2ab050; its section 8 drafts are
+  # adopted here with the success rules made explicit). Priors on record: WMM2 / WMQ / WMS / mm_replay / MMATTR (power-law
+  # fill intensity, exponential AS/GLFT lose, inside ~0.75 sigma loses to adverse selection, deep quotes revert but fill
+  # rarely, size skew adds nothing), ALTWK (attention breakouts are lotteries; funding turns negative in spikes).
+  #
+  # Universe: Bybit USDT linear perps in DCX PIT tiers T4-T5 (low cap / low turnover) incl. delisted perps with their
+  # delisting returns; innovation-zone names included in research (excluded from any live use). Data: ALTWK panel (778
+  # perps, 15m klines, funding, 4h OI), WMQ/WMS ob200 replays (2026-07 onward), flow_1m / liquidations (2026-11-07 onward,
+  # clean_holdout only). No new bulk download without the user (standing rule); reuse what exists.
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. Grouped purged CV by week; Holm within each hypothesis; HAC /
+  # token-and-week clustered SEs. Stage-2 replays: pessimistic queue (fill only after trade-through), fees maker 2.0 /
+  # taker 5.5 bp, measured markouts, funding charged / received, exchange-side stops; also at 1.5x costs.
+  # Objective functions (fixed now; the selection objective is O3, O1 / O2 reported): O1 Gueant model-B utility with
+  # funding E[X_T + q_T P_T - l q_T^2 - phi int sigma^2 P^2 q^2 dt - int f q P dt]; O2 Kelly growth under a drawdown cap
+  # (Busseti-Ryu-Boyd); O3 mean net P&L per symbol-day subject to CVaR95, max drawdown and the risk.yaml daily stop.
+  # Hyperparameters searched in tiers (a tier is added only if the previous tier's test passes): A {k first depth 0.75-2.5
+  # sigma, g spacing 0.5-1.5 sigma and >= break-even, J 1-4 levels, w_mu drift shrinkage 0-1}; B {inventory slope 0.1-0.5
+  # sigma/lot, band horizon tau 1-24 h, centre EMA half-life 1-24 h, re-centre 4 h-7 d, caps long 0-1 / short 1-5 lots,
+  # stop 1-3 sigma beyond the last level}; C pump / cascade gate; D pivots (ranges as in the literature note).
+  # Selection: CPCV median path on IS, DSR, PBO < 0.2; validated once on the holdout. Stage-2 success ("std"): IS net
+  # mean > 0 with Holm p < 0.05 AND holdout same sign with t >= 1 AND DSR >= 0.95 AND PBO < 0.2 AND beats baselines
+  # (WMQ D_m1.5 / D_xstar symmetric quotes, and the same grid with w_mu = 0).
+  # NOTE: a negative-drift skew implies a standing short bias. New live crypto shorts are paused by the user, so any
+  # positive result stays paper-only until the user decides.
+  # SHMM operational clarifications (2026-12-20 ~18:30 UTC, at registration, BEFORE any SHMM statistic). Only coverage
+  # counts were computed (DCX PIT tier codes per symbol-day, the WMQ day folders that exist, lake flow_1m symbol-days);
+  # no return, variance, markout or P&L was read. They fix data paths, sample sizes and the operational reading of
+  # ambiguous wording; statements, tests and success rules are unchanged.
+  # Universe / data: ALTWK universe minus BTC / ETH / ETHBTC / stablecoins / SPYUSDT; a symbol-day is in SHMM iff its DCX
+  #   PIT tier code (data/research/dcx/tiers.npz: alt turnover rank 29-98 -> 4, 99+ -> 5, 6 = T5 in the Innovation Zone,
+  #   a current status) is 4, 5 or 6. Coverage 2025-01-01 .. 2026-06-30 (IS): 269,451 symbol-days, 728 perps (T4 38,220 /
+  #   T5 185,686 / T5i 45,545); 2026-07-01 .. 2026-12-17 (HO): 81,884 symbol-days, 526 perps. Prices / turnover = ALTWK
+  #   15m klines (H-SHMM-1..4) and DCX 5m klines (stage 2), both to 2026-12-18 21:00 UTC; funding = ALTWK funding history
+  #   (known at settlement); OI = ALTWK 4h OI (bucket known at start + 4 h; the JUMPX 15 min OI covers event days only and
+  #   is not used). No ob200 archive exists locally for IS (WMQ deleted raw files after replay): IS work runs on trade
+  #   bars (flagged) and on the WMQ replay outputs. Segments by formation / observation date; warm-up from 2024-12-01.
+  # H-SHMM-1: formation t = 00:00 UTC on the 1st of each month 2025-01 .. 2026-11; tokens = T4-T5 on day t with >= 30 d
+  #   of klines; P_t = last 15m close before t; y = ln(P_{t+30d} / P_t), or ln(last close / P_t) if the perp is delisted
+  #   inside the window (delisting return). Features at t (each rank-transformed to [-0.5, 0.5] within t): ln age (days
+  #   since perp launch), FDV overhang = ln(max or total supply / circulating) (ALTWK CoinGecko snapshot, static,
+  #   look-ahead as in ALTWK; missing -> 0 rank + indicator), mean settled funding of the last 30 d, turnover trend =
+  #   ln(mean daily turnover last 7 d / last 30 d), past 30 d log return, innovation flag (current status). mu_hat = pooled
+  #   ridge (lambda 1.0 on the ranked design, intercept free; y winsorised 1 / 99 % per month) fitted on every formation
+  #   month whose window ended by t (expanding, PIT); first score needs >= 3 training months -> scored months IS 2025-04 ..
+  #   2026-06 (15), HO 2026-07 .. 2026-11 (5). "IC < 0 for the most negative-mu bucket vs the rest" = monthly Spearman of
+  #   1{mu_hat in the bottom quintile} with y (registered direction < 0), mean over months with NW(3) t, one-sided; the
+  #   full-rank IC (mu_hat vs y, expected > 0) is reported. DM: d_t = mean_i [y^2 - (y - mu_hat)^2] (random walk = 0
+  #   forecast), NW(3) t over months, one-sided; vs the expanding intercept-only forecast reported. Contradicts = bucket IC
+  #   > 0 with p < 0.05 IS. Holdout: registered reading (same sign) reported; recorded verdict per D7a (bucket IC one-sided
+  #   p < 0.05). mu_hat (computed for every symbol with features, not only T4-T5) is the drift prior used downstream.
+  # H-SHMM-2: token-week = ISO week (Mon 00:00 UTC) with tier 4-6 on the Monday and >= 90 % of its 672 15m bars traded.
+  #   Series: 15m kline closes (trade bars, flagged) everywhere; for HO token-weeks with lake flow_1m (book mid, 179 T4-T5
+  #   symbols, 2026-11-07 .. 12-18, 3,403 symbol-days) and >= 90 % of minutes present, the mid sampled on the 15m grid is
+  #   used instead (the "mid where available" reading); trade-bar-only HO share reported too. VR = Lo-MacKinlay overlapping
+  #   VR(16) with bias correction, heteroskedasticity-robust z*. sigma_1h = 2 x sd of the week's 15m log returns. A token-
+  #   week passes iff VR < 1 and the break-even spacing 2 c_rt / (1 - VR) <= 1.5 sigma_1h (the widest tier-A spacing, so
+  #   the gross mean-reversion rate (1 - VR) sigma^2 / 2 per spacing exceeds the round-trip cost rate at an attainable g);
+  #   c_rt = 4 bp (2 x maker 2.0 bp); sensitivities c_rt 6 bp (1.5x), 10 bp (fees + adverse selection), g_max = 1.0 sigma.
+  #   Share CI: token-cluster percentile bootstrap (2,000 reps, seed 20261220). HO: registered reading (share > 0.5)
+  #   reported; recorded verdict per D7a (one-sided 95 % lower bound > 0.5). ADF (constant, AIC) and KPSS (level) on the
+  #   15m log price of a seeded sample of 3,000 IS / 1,000 HO token-weeks, shares reported (context only).
+  # H-SHMM-3: token-day panel (tier 4-6, >= 90 of 96 15m bars): ln RV_1d = ln sum of squared 15m log returns; ln P = daily
+  #   close; controls ln turnover (USD, day), ln Amihud = ln mean_{30 d before} (|r_d| / turnover_d) (lagged: same-day
+  #   |r| would be mechanically RV), ln OI (contracts, last 4h bucket known by the day end); token and ISO-week fixed
+  #   effects (alternating projections), SEs two-way clustered token x week; slope of ln P one-sided < 0. Depth: lake
+  #   flow_1m depth within 25 bp (HO only) replaces Amihud in a reported HO robustness spec. Cascade: 4h bucket with
+  #   d ln OI < -3 x sd(d ln OI, trailing 90 d, >= 30 d, lagged) and |r_4h| > 2 x sd(r_4h, trailing 30 d, lagged); count per
+  #   token-week (tier 4-6 on the Monday); x = ln(P_Monday open / P_listing), P_listing = open of the first Bybit daily
+  #   kline at launchTime (one public REST call per perp launched before 2024-12-01, else the first 15m open); Poisson with
+  #   token and week FE (within token x is ln P up to a constant), two-way clustered SEs, one-sided slope < 0; the pooled
+  #   (week FE only) slope reported. Holdout per D7a (both slopes one-sided p < 0.05).
+  # H-SHMM-4: events = 15m bar where the 16-bar (4 h) log return >= 3 sd of non-overlapping 4h returns over the trailing
+  #   30 d (lagged, >= 20 d) on a tier 4-6 day; no new event within 24 h of the last onset; peak = bar of the highest high in
+  #   [onset, onset + 24 h]. Detectors (filtered, causal, 15m bar close): CUSUM S = max(0, S + z - 0.5), z = r_15m / sd of
+  #   15m returns over the trailing 7 d (lagged), alarm at S > 5, off when S = 0; MS = 3-state Markov switching, Student-t
+  #   (nu = 4) emission of z with state means / scales, Gaussian emissions (state means, shared variances) of the drivers
+  #   dOI z (last known 4h d ln OI / trailing 30 d sd) and funding z (last settled rate / trailing 90 d sd); OI / funding
+  #   are the drivers available IS (no IS taker flow exists locally); pooled parameters by EM on a seeded sample of 120 IS
+  #   tokens (IS bars only), pump = highest-mean state, gate on at pi_P > 0.7, off at < 0.3; cool-off 4 h after either
+  #   gate turns off. Lead = peak time - first gate-on in [onset - 4 h, peak]; no gate-on in that window = a miss, counted
+  #   as lead -1 h; median lead with a week-cluster bootstrap CI (2,000 reps), one-sided p = share of medians <= 0. ARL =
+  #   tier 4-6 symbol-time outside [onset - 4 h, peak + 24 h] windows / gate-on episodes starting there (pooled, days; the
+  #   per-symbol median reported). Ladder = stage-2 engine "short ladder": asks only (k 1, g 1, J 3, Q_short 3, Q_long 0,
+  #   w_mu 0, buys only to cover, tier-B anchors below); gate on = asks cancelled and q* = 0 until cool-off ends.
+  #   Squeeze loss = sum over events of min(0, ladder net P&L in [onset - 4 h, peak + 24 h]); removed = 1 - gated /
+  #   ungated; non-pump cost = (ungated - gated net P&L outside windows) / |ungated|. Supports iff one detector meets all
+  #   three IS (lead one-sided p < 0.05, Holm over the 2 detectors) and its lead (D7a one-sided p < 0.05) and removal
+  #   > 50 % in HO; contradicts iff both detectors have median lead <= 0 IS.
+  # H-SHMM-5: data = WMQ replay probe fills (data/research/wmq/days/<sym>/<day>/fills.parquet, variant PROBE: one minimum
+  #   lot per side at x sigma_1h, re-pegged), 12 names x 76 weekend days (IS = CAL 12 + SEL 22 days; HO = HOLD 42 days),
+  #   only symbol-days with tier 4-6 (most are T4); primary cell pessimistic queue 150 ms, pro-rata reported; asks = sell
+  #   fills at x in {0.5, 0.75, 1, 1.5, 2} (x >= 0.75 reported). e_300 = (fill - mid_300s) / fill in bp - 2.0 bp fee.
+  #   Qualified resistance at fill time (data before the fill only): (a) a 15m swing high (highest high of +-4 bars) in the
+  #   last 3 days with >= 2 later touches (high within 0.25 sigma_1h below it, no close above it by > 0.25 sigma_1h), its
+  #   level projected by the drift prior, R(t) = R exp(m_hat (t - t_R)), m_hat = mu_hat / 30 per day; (b) ob200 depth
+  #   peaks are not in the replay outputs, so (b) is unavailable and "2 of 3" = (a) AND (c); (c) R within 0.25 sigma_1h of
+  #   a round price (a multiple of 10^(floor(log10 P) - 1)). Near = fill in [R - 0.5 sigma_1h, R] (buffer 0.25 sigma +-
+  #   0.25); away = no qualified R within +-1 sigma_1h. Paired: per symbol-day and depth, mean e_300(near) - mean
+  #   e_300(away), averaged over depths (weights = near counts), then averaged per day; one-sided Wilcoxon over days;
+  #   holdout D7a = one-sided p < 0.05 (registered median > 0 reported). Coverage counted before any markout was read.
+  # Stage 2 (H-SHMM-S1; gate open iff H-SHMM-1 or H-SHMM-2 is not "contradicts" IS): new bar engine crates/at-shmm
+  #   (atx-shmm; reads DCX k5 parquet and ALTWK funding through at-dcx's readers) over every tier 4-6 symbol-day;
+  #   IS = 2025-04-01 .. 2026-06-30 (mu_hat warm-up), HO = 2026-07-01 .. 2026-12-17. Decisions at each 5m close, orders live
+  #   for the next bar; fill iff the bar trades at least one tick through the level (pessimistic) and the bar turnover
+  #   >= 5 x the order notional; fill at the level, maker 2.0 bp; multiple levels and both sides may fill in a bar; the
+  #   stop is checked after the bar's fills (worst case) at max(stop, open) + taker 5.5 bp + 2 bp slippage (+ half the
+  #   ALTWK spread model x sqrt(lots) at 4 / 10 lots). Grid: re-centre at 00:00 UTC (tau_rc 1 d): c = EMA(ln close, half-
+  #   life 4 h) + m_hat x 4 h, sigma_1h = sqrt(12) x max(robust sd of 5m log returns over 24 h, over 4 h), floor 20 bp,
+  #   lot = 5 USD at the re-centre price; between re-centres c(t) = c + m_hat (t - t_rc); r = c - omega (q - q*) sigma_1h,
+  #   omega 0.25 per lot; asks r + (max(0.75, k) + (j - 1) g_eff) sigma_1h for j <= min(J, Q_short + q), bids
+  #   symmetric for j <= min(J, Q_long - q), one lot each; g_eff = max(g, 2 c_rt / max(1 - VR_hat, 0.05) / sigma_1h),
+  #   VR_hat = median trade-bar VR of the symbol's previous 4 token-weeks (H-SHMM-2 code); q* = clip(w_mu x 3 x
+  #   (mu_hat / sigma_30d^2) / M, -Q_short, Q_long), M = |5th percentile| of mu_hat / sigma_30d^2 over IS tier 4-6
+  #   formation rows; caps Q_long 1, Q_short 3; stop = 2 sigma_1h beyond the outermost possible level, then no quotes
+  #   until the next re-centre; tau 1 h. Funding -q x mark x rate at each settlement; a symbol leaving tier 4-6 or
+  #   delisting is flattened at the last close (taker). Symbol-day P&L = marked equity change 00:00 -> 24:00 UTC (USD per
+  #   1 lot). Decomposition: edge at fill = markout 1 h (spread not separable at bar level, reported as n/a), inventory
+  #   drift = trading P&L - markouts, fees, funding, stop / exit costs. Tier A grid: k {0.75, 1, 1.5, 2, 2.5} x g {0.5,
+  #   0.75, 1, 1.5} x J {1, 2, 3, 4} x w_mu {0, 0.25, 0.5, 0.75, 1} = 400 configs. O3 = mean net per symbol-day subject to,
+  #   on the 10-name book B_d = 10 x mean_i P&L_id (gross <= 200 USD < the 400 USD live cap): CVaR95(-B_d) <= 5 USD, max
+  #   drawdown <= 30 USD, worst day >= -10 USD (risk.yaml live daily stop); infeasible = ranked below every feasible config.
+  #   O1 = mean - 0.05 / USD x mean sum_bars sigma_5m^2 (q x notional)^2; O2 = mean ln(1 + B_d / 100 USD) s.t. mean (1 +
+  #   B_d / 100)^-28.4 <= 1 (alpha 0.9, beta 0.05). CPCV on IS days: 10 contiguous week groups, 2 test groups (45 splits,
+  #   9 paths), 1-week embargo; chosen config = argmax over configs of the median over splits of its test-set O3; the
+  #   procedure path (train-best per split, assembled into the 9 paths) gives the CPCV median / p05; PBO = CSCV (16 day
+  #   blocks) on O3; DSR on the chosen config's IS daily book with N = 403 trials. Holm over the tiers actually tested
+  #   (tier A only unless it passes). IS p / HO t = NW(5) on the daily mean-per-symbol-day series. Baselines (same
+  #   engine): D_m1.5 / D_xstar = symmetric single quotes at 1.5 / 1.0 sigma_1h (1.0 = median WMQ CAL x*) around the EMA
+  #   centre, w_mu 0, caps 1 / 1; and the chosen grid with w_mu = 0; "beats" = paired per-symbol-day difference > 0 with
+  #   IS one-sided p < 0.05 and HO same sign. Also at 1.5x costs and at 1 / 4 / 10 lots. Paper / research only (short
+  #   bias; live crypto shorts paused by the user).
+  H-SHMM-1:
+    title: "A PIT cross-sectional drift prior predicts low-cap forward returns"
+    statement: "mu_hat from PIT features (listing age, FDV overhang, funding, turnover trend, past 30d return, innovation-zone flag), fitted on the panel incl. delisted perps, has forward 30d log-return rank IC < 0 for the most negative-mu bucket vs the rest, and beats a no-feature random walk (DM on squared errors)."
+    rationale: "Per-coin drift cannot be estimated from its own history (Merton 1980); a cross-sectional prior can."
+    test: "Monthly rank IC with HAC t (NW 3), token-month units; DM vs random walk; IS and holdout."
+    success: "Supports iff IC significantly informative (p < 0.05) and DM p < 0.05 IS, holdout same sign; contradicts iff IC has the wrong sign with p < 0.05; else inconclusive."
+    prior: 0.4
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-2:
+    title: "Grid-scale mean reversion on the mid exceeds the break-even"
+    statement: "Mid-quote variance ratio VR(4h / 15m) < 1 on T4-T5 perps, and (1 - VR) sigma^2 / 2 exceeds the per-unit-time round-trip cost at the break-even spacing g >= 2 c_rt / (1 - VR) in > 50% of token-weeks."
+    rationale: "A grid on a pure GBM earns nothing (Perold-Sharpe; LVR); it needs 1 - VR > 0 big enough to pay costs."
+    test: "Lo-MacKinlay robust z per token-week (mid from ob200 where available, else trade bars flagged), token-clustered CI of the share; ADF / KPSS context."
+    success: "Supports iff the share's lower 95% bound > 0.5 IS and holdout share > 0.5; contradicts iff the upper bound < 0.5; else inconclusive."
+    prior: 0.3
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-3:
+    title: "Volatility rises as price falls, and OI cascades are more frequent at low price-to-listing ratios"
+    statement: "Within token, ln RV_1d on ln P has slope (beta - 1) < 0 controlling for ln turnover, ln depth / Amihud and ln OI, with token and week fixed effects; and the rate of OI-drop cascades (d log OI_4h < -3 sigma with |r| > 2 sigma) per token-week rises as ln(P / P_listing) falls."
+    rationale: "User: the lower they go, the more violent the liquidation moves; literature has this only for BTC / ETH."
+    test: "Panel FE regression, token-and-week clustered SEs; Poisson FE for cascade counts; one-sided."
+    success: "Supports iff both slopes have the predicted sign with p < 0.05 IS and holdout signs agree; contradicts iff either has the opposite sign with p < 0.05; else inconclusive."
+    prior: 0.5
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-4:
+    title: "A pump gate flags squeezes early enough to protect a short-biased ladder"
+    statement: "A filtered pump probability (2-3 state MS Student-t on returns with flow / OI / funding drivers, filtered not smoothed) or a CUSUM flags >= 3 sigma up-moves with median lead > 0 before the peak and false-alarm ARL >= 1 week per symbol, and removes > 50% of a short ladder's squeeze losses at < 20% of its non-pump P&L."
+    rationale: "Stay out of pumps (user); Dai-Zhang-Zhu (2010) threshold-on-filtered-probability template."
+    test: "Event-level lead times with bootstrap CI; ARL from non-event periods; ladder P&L with / without gate in replay."
+    success: "Supports iff all three criteria hold IS and the lead and loss-removal criteria hold in the holdout; contradicts iff median lead <= 0 IS; else inconclusive."
+    prior: 0.35
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-5:
+    title: "Asks just below qualified resistance have better markouts"
+    statement: "Asks placed a buffer below a qualified resistance (>= 2 of: swing high with >= 2 touches, ob200 depth peak, round number; resistance line descending with mu_hat) have higher 300 s markout e_300 than asks at the same sigma-depth away from levels."
+    rationale: "Osler (2003), Kavajecz-Odders-White (2004): S/R coincide with clustered limit orders."
+    test: "Paired by symbol-day in the replay probe; Wilcoxon signed-rank, day-clustered; one-sided."
+    success: "Supports iff p < 0.05 IS and holdout median difference > 0; contradicts iff significantly negative; else inconclusive."
+    prior: 0.35
+    family: SHMM-S1
+    status: proposed
+  H-SHMM-S1:
+    title: "Drift-skewed Bollinger grid is profitable net (stage 2)"
+    statement: "Tier-A grid (centre = drift-projected EMA, first level max(0.75, k) sigma sqrt(tau), J levels spaced g >= break-even, q* from w_mu * mu_hat, caps long 0-1 / short 1-5 lots, exchange-side stops) has positive held net P&L per symbol-day after fees, markouts and funding under the pessimistic queue; tiers B-D (incl. the H-SHMM-4 gate and H-SHMM-5 pivots) added only if each passes its own test."
+    rationale: "The user's strategy; gated on H-SHMM-1 or H-SHMM-2 not contradicted."
+    test: "O3 selection on the CPCV median path (IS), DSR, PBO; single holdout evaluation; P&L decomposition (spread / markout / inventory drift / fees / funding) and P&L at 1 / 4 / 10 lots."
+    success: "std"
+    prior: 0.15
+    family: SHMM-S2
+    status: proposed
