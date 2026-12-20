@@ -16046,3 +16046,210 @@ hypotheses:
     prior: 0.3
     family: INTX-S2
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block JUMPX: overshoot and continuation of alt jumps (+10-12 % on the day) into / over the weekend, conditional on a
+  # BTC / ETH rally and on squeeze / order-book factors (written 2026-12-20 ~15:30 UTC, BEFORE any JUMPX statistic).
+  # User request (PT, translated): "test when BTC and ETH have up-moves going into the weekend, for the coins that are up
+  # 10-12 % on the day, what is the overshoot from those levels? What are the continuation probabilities based on several
+  # factors? I know these tokens, when they jump, tend to continue over the weekend because gamblers are shorting and
+  # covering shorts, with exchange traders and other traders pressing the move in thin order books."
+  #
+  # Priors already on record (do not re-test them; JUMPX conditions on what ALTWK did not):
+  #   * ALTWK S1 (buy weekend attention breakouts): gross -26.5 bp / trade, median -94 bp, hit 40 %, skew +3.2 (lottery
+  #     shape); funding is RECEIVED (+21 bp) because shorts crowd into spikes; contradicts in both segments.
+  #   * Weekend up-spikes keep a median 55-61 % of their peak excursion by Sunday 20:00 ET (holdout 58-59 %); a weekend
+  #     3-sigma up-move reverses to a loss by Sunday in 5-8 % (IS) / 8-14 % (holdout) of cases.
+  #   * ALTWK S3 (fade): gross +175 bp, but funding -152 bp. Survivorship alone turned S1 gross-positive on survivors.
+  #   * Disclosure: the orchestrator watched the 2026-12-19/20 weekend live (paper book USELESS +14 %, VVV +8 %, ALGO -3 %
+  #     after an 11:00 UTC Sunday entry; BTC squeeze to ~47.3k at 13:38 fully reversed by 14:40 with 4.5 M long
+  #     liquidations). That weekend is in the clean_holdout and is NOT excluded, but it is flagged.
+  #
+  # Events (PIT universe: all Bybit USDT linear perps incl. delisted, ex BTC / ETH / stablecoins; DCX PIT tiers; tradable
+  # on the day, >= 7 days listed): the first 5m bar close at which the token's return since 00:00 UTC crosses a band
+  # threshold; bands B1 [8, 10) %, B2 [10, 12) % (the user's band, primary), B3 [12, 15) %, B4 [15, 20) %, B5 >= 20 %.
+  # One event per token per day per band (first crossing). Entry price P0 = next 5m bar open (no fill at the trigger).
+  # Windows: WKND = triggers Fri 12:00 UTC .. Sun 18:00 UTC; WKDY = Mon 00:00 .. Fri 12:00 UTC (control).
+  # Market context at trigger: BTC_UP = BTC and ETH both > +1 % over the prior 24 h; BTC_FLAT/DOWN otherwise.
+  # Outcomes from P0 (log %, also in units of the token's trailing 7-day 1h sigma):
+  #   MFE_h / MAE_h = max high / min low over h in {1, 4, 12, 24} h and to Sunday 20:00 ET (the "overshoot");
+  #   R_h = close-to-close return; FP_k = first passage +k before -k, k in {3, 5, 10} % (driftless benchmark 0.5);
+  #   GB = give-back = 1 - (R at Sunday 20:00 ET / MFE to then).
+  # Factors known at trigger (registered list; no others added later):
+  #   BTC / ETH 4h & 24h returns; token funding (last settled, sign, 90d pct); d log OI over the jump (since day open and
+  #   4h); OI / turnover; signed taker flow imbalance during the jump (Bybit public trade archives); speed (max 1h return,
+  #   minutes from day open to trigger); new 30d high (yes / no) and distance to the 30d high; turnover tier; token age
+  #   (< 90 d = NEW); ALTWK attention / market cap and FDV overhang; quoted spread; book thinness = depth within +-1 % /
+  #   median 1h turnover from Bybit ob200 archives (quote-saver) at the trigger minute — downloaded ONLY for B2-B4 WKND
+  #   events (cost cap); hour of day; breadth = number of other tokens with a B2+ event that day; liquidations (collector
+  #   only, i.e. clean_holdout subset, descriptive).
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. Grouped purged CV by calendar week (events of one weekend never
+  # straddle folds). Holm within each hypothesis. Logit / ordered models with HAC (week-clustered) SEs; quantile
+  # regression for MFE; calibration (Brier, log loss vs base rate; reliability curves).
+  # Stage-2 success rule ("std" as HFFX / INTX): IS net mean > 0 with Holm p < 0.05 AND holdout same sign with t >= 1 AND
+  # DSR >= 0.95 AND PBO < 0.5 AND beats the unconditional-event baseline; costs = Bybit taker 5.5 bp + measured half
+  # spread + depth-based slippage for a $300 clip (ob archives where available, spread model otherwise); funding charged
+  # / received; all results also at 1.5x costs. Innovation-zone symbols are excluded from any live use (descriptive only).
+  # JUMPX operational clarifications (2026-12-20 ~17:00 UTC, at registration, BEFORE any JUMPX outcome statistic). Only
+  # trigger times, day returns at the trigger, DCX tiers, BTC / ETH 24 h returns at the trigger and archive HEAD sizes
+  # were computed (src/ai_trader/research/jumpx_data.py events / ob_head); no price after any trigger was read. They fix
+  # data paths, sample sizes and the operational reading of ambiguous wording; statements, tests and success rules are
+  # unchanged.
+  # Events (counts from the trigger scan): first 5m close of the UTC day with day return (close / open of the 00:00 5m
+  #   bar - 1, simple %) >= the band's lower bound; kept iff that close is still below the upper bound (a bar that jumps
+  #   over a whole band gives no event in it: 15,357 skipped band-crossings). Universe = DCX k5 cache
+  #   (data/research/dcx/raw/k5, 777 perps incl. 276 delisted, 2024-12-01 .. 2026-12-18 21:00 UTC) minus BTC / ETH /
+  #   ETHBTC / stablecoins / SPYUSDT; eligible = DCX PIT tier code > 0 that day and >= 7 days since launch; complete = the
+  #   24 h window (and for WKND the Sunday 20:00 ET close) ends inside the cache. Study sample 124,073 events
+  #   (2024-12-08 .. 2026-12-17 21:00); llm_in_sample / clean_holdout:
+  #     WKND BTC_UP   B1-B5: IS 3744 / 2743 / 2138 / 1343 / 750;  HO 1008 / 630 / 435 / 281 / 162
+  #     WKND not-UP   B1-B5: IS 8522 / 5680 / 4321 / 3069 / 1935; HO 2201 / 1436 / 1183 / 881 / 566
+  #     WKDY BTC_UP   B1-B5: IS 10488 / 6809 / 4946 / 3087 / 1727; HO 2198 / 1340 / 935 / 599 / 368
+  #     WKDY not-UP   B1-B5: IS 13932 / 9160 / 7095 / 4979 / 3159; HO 3612 / 2395 / 1897 / 1399 / 920
+  #   76 % of events are tier 5 / innovation-zone tokens; tier is a control / factor, not a filter (none registered).
+  #   The 2026-12-18 .. 20 weekend (disclosed in the header) cannot enter: its outcomes did not exist at run time (cache
+  #   edge 12-18 21:00 UTC, Sunday 20:00 ET = 12-21 01:00 UTC). The last complete weekend is 2026-12-11 .. 13.
+  # Outcomes: P0 = open of the 5m bar starting at t0 (the next bar with trades within 1 h if none at t0); MFE_h / MAE_h /
+  #   R_h on the 5m bars opening in [t0, t0 + h) (and [t0, Sunday 20:00 ET) for WKND), log units, reported as % =
+  #   100 (e^x - 1) and in sigma units x / sigma, sigma = sd of the 168 hourly log returns before t0 (5m closes on the hour
+  #   grid; no sqrt(h) scaling). FP_k: symmetric log barriers +-k / 100 (driftless benchmark exactly 0.5), horizon 24 h
+  #   (also to Sunday 20:00 ET for WKND, reported); a 5m bar touching both barriers is resolved on Bybit 1m klines of that
+  #   bar (public API), then by the extreme nearer the bar open; unresolved in 24 h = missing (count reported); sensitivity:
+  #   ambiguous bars counted against the long. GB = 1 - R_sun / MFE_sun, defined iff MFE_sun > 0. Events whose 24 h window
+  #   is cut by a delisting are dropped (count reported).
+  # Factors (PIT at t0, bar close): BTC / ETH 4h and 24h simple returns (5m closes); funding = last settled rate
+  #   (data/research/altwk/raw/funding, known at settlement), sign, 90d pct = rank among the settlements of the trailing
+  #   90 days (>= 30 else missing); d log OI since day open / over 4 h from Bybit /v5/market/open-interest intervalTime
+  #   15min, one call per event symbol-day (a value stamped ts is used from ts + 15 min; 51,241 symbol-days), fallback the
+  #   ALTWK 4h OI (known at bucket + 4 h); OI / turnover = log(OI x close / trailing 24 h turnover); signed taker flow
+  #   imbalance = (buy - sell taker notional) / total over [00:00 UTC, t0] from public.bybit.com/trading for WKND
+  #   B2-B4 event symbol-days only. All 12,698 such days would be ~150 GB (mean 11.7 MB per archive on the 2,505 HEADs
+  #   that answered before CloudFront throttled the probe), so the cost cap is a seeded random sample (seed 20261220,
+  #   numpy default_rng, stratified by segment) of 1,500 of 10,135 IS and 1,000 of 2,563 HO symbol-days (2,824 / 1,898
+  #   events; streamed, raw deleted after aggregation); missing elsewhere; speed = max 1h log return over the day's 5m
+  #   closes up to t0, and minutes from 00:00
+  #   to t0; new 30d high = close_t0 > max high of the 30 days before the trigger day (dist = log ratio; history >= 7 d);
+  #   turnover tier = DCX code (2-5, 6 = innovation zone); NEW = age < 90 d (since the perp launch); attention =
+  #   log(24 h turnover / mcap), log mcap, FDV overhang = log(max or total supply / circulating) from the ALTWK CoinGecko
+  #   map (daily caps only for the last 365 days; earlier values backfilled from the first circulating supply x price,
+  #   flagged; overhang is a static snapshot, look-ahead as in ALTWK); quoted spread = book spread where an ob snapshot
+  #   exists, else the ALTWK cost model (log spread on log 24 h turnover, 2026-12-18 tickers), flagged; book thinness =
+  #   log(median hourly turnover over the 7 days before t0 / quoted notional within +-1 % of mid, bid + ask) from the
+  #   ob200 book replayed to t0 (crates/at-part part-depth: all messages with ts <= t0 applied). quote-saver ob200 exists
+  #   only from 2025-08-22 (HEAD; 404 before): WKND B2-B4 symbol-days with an archive 6,159 IS / 2,563 HO (302 GB);
+  #   cost cap = a seeded random sample of 500 IS / 500 HO symbol-days drawn inside the flow sample (962 / 953 events,
+  #   31 GB; book at every WKND B2-B4 trigger of the day), raw archives deleted after the snapshot. H-JUMPX-3 runs on the
+  #   flow-sampled events and H-JUMPX-4 on the book-sampled events only (book IS = 2025-08-22 .. 2026-06-30).
+  #   Hour of day = 4 six-hour UTC blocks; breadth = number of other eligible
+  #   tokens whose first >= 10 % crossing of the same UTC day is <= t0. Liquidations: lake collector only
+  #   (2026-11-08 ..), descriptive, not used in any test. Disk: raw archives < 5 GB at any time (peak recorded).
+  # Week = ISO week of t0 (Mon-Sun UTC): a weekend's events share one cluster / fold.
+  # H-JUMPX-1: FP_k tested as mean(FP_k) - 0.5 with week-clustered (CR1) SE, R_24h as the clustered sign test
+  #   mean(1{R_24h > 0}) - 0.5 (median > 0); one-sided, Holm over the 4. Holdout: the registered reading (>= 3 of 4 point
+  #   the same way) is reported; the recorded verdict follows the protocol (D7a: >= 3 of 4 one-sided p < 0.05).
+  # H-JUMPX-2 / -5: logit(FP_5) and OLS(100 R_24h) on the dummy + band (and BTC_UP for -5) dummies, week-clustered,
+  #   one-sided; "both outcomes" for supports and for contradicts; holdout per D7a (one-sided p < 0.05 for both).
+  # H-JUMPX-3: A = {funding < 0 or 90d pct < 0.2}, B = {d log OI since day open < 0} (15 min OI, else 4h), C = {flow
+  #   imbalance > 0}; logit FP_5 ~ A + B + C + AB + AC + BC + ABC + band dummies on events with all three defined;
+  #   Holm over the 4 interaction terms (two-sided). Joint squeeze effect = beta_AB + beta_AC + beta_BC + beta_ABC (the
+  #   A&B&C cell beyond the additive prediction; clustered Wald). Supports (continuation) iff >= 1 interaction term
+  #   passes Holm with positive sign AND the joint effect > 0 with p < 0.05; exhaustion symmetric; holdout: joint effect
+  #   one-sided p < 0.05 in the IS direction (D7a; registered sign reading reported).
+  # H-JUMPX-4: y = MFE_24h / sigma; QR on thinness + band (B3, B4) + tier (T2-T4, T5i vs T5) dummies; 499 week-cluster
+  #   bootstrap reps, z = b / se_boot, one-sided; Holm over tau; holdout one-sided p < 0.05 at both tau (D7a).
+  # H-JUMPX-6: population = all study events with FP_5 resolved (MFE targets: all events / WKND for MFE_sun); features =
+  #   the registered list above (+ band, window and BTC_UP dummies, the H-JUMPX-3 terms as the registered interactions),
+  #   0.5 / 99.5 % winsorised and standardised on the training fold, missing -> training median + indicator; L2 logit (C
+  #   in {0.01, 0.1, 1} by an inner 3-fold week CV on the training fold); 5 contiguous week-block folds, training events
+  #   within 3 days of the test block dropped (purge); base rate = training band x window mean; Brier skill = 1 -
+  #   Brier / Brier_base, DM = week-clustered mean of the loss difference, one-sided. QR = unpenalised linear QR on the
+  #   same design; baseline "unconditional" = the training-fold quantile (band x window quantile reported too);
+  #   "pinball improves" = lower mean OOS pinball at tau 0.5 and 0.9 for both targets. Holdout: refit on all IS,
+  #   scored once.
+  # H-JUMPX-7: median GB with a 2000-rep week-cluster bootstrap 95 % CI per segment; contradicts iff the CI lies entirely
+  #   outside [0.30, 0.55]. BTC_UP part: median(GB | BTC_UP) - median(GB | not), week-cluster bootstrap CI and one-sided p,
+  #   naive Mann-Whitney p reported.
+  # Stage 2 (only if the registered gate opens): walk-forward probabilities from the H-JUMPX-6 model (expanding, refit
+  #   every 8 weeks, purged 3 days, IS; holdout scored by the all-IS fit), one position per event, $300 clip, costs and
+  #   1.5x costs as the header (depth slippage from the book where sampled, else spread model + ALTWK impact), funding
+  #   charged / received at settlements while held; DSR over the 4 variants; PBO by CPCV (week blocks, 8 groups, 2 test).
+  H-JUMPX-1:
+    title: "Weekend B2 jumps with BTC / ETH up continue more often than a driftless walk"
+    statement: "WKND, BTC_UP, band B2: P(FP_5 = up) > 0.5 and median R_24h > 0."
+    rationale: "The user's core claim; ALTWK's unconditional breakout book says no."
+    test: "Week-clustered binomial / sign tests; Holm over {FP_3, FP_5, FP_10, R_24h}."
+    success: "Supports iff >= 3 of 4 pass (Holm p < 0.05) IS and holdout points the same way in >= 3 of 4; contradicts iff >= 3 of 4 are significantly the other way IS; else inconclusive."
+    prior: 0.3
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-2:
+    title: "A BTC / ETH rally raises alt-jump continuation"
+    statement: "Within WKND B2-B3 events, P(FP_5 = up) and R_24h are higher when BTC_UP than when BTC_FLAT/DOWN."
+    rationale: "Beta tailwind and risk appetite should feed squeezes."
+    test: "Logit / OLS with BTC_UP dummy and band fixed effects, week-clustered SEs, one-sided."
+    success: "Supports iff the BTC_UP coefficient > 0 with p < 0.05 IS for both outcomes and holdout sign > 0; contradicts iff < 0 with p < 0.05; else inconclusive."
+    prior: 0.5
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-3:
+    title: "Squeeze signature (crowded shorts covering) changes continuation"
+    statement: "Within WKND B2-B4 events, the interaction {funding < 0 or 90d pct < 0.2} x {d log OI over the jump < 0} x {signed flow > 0} shifts P(FP_5 = up); direction is NOT assumed (two-sided)."
+    rationale: "User mechanism (shorts covering in thin books presses the move); the opposite (squeeze exhausted once shorts have covered) is equally plausible, so two-sided."
+    test: "Logit with main effects + the registered interactions, week-clustered SEs, two-sided; Holm over the 3 two-way and 1 three-way terms."
+    success: "Supports (continuation) iff the joint squeeze effect > 0 with Holm p < 0.05 IS and holdout sign > 0; 'supports exhaustion' recorded as contradicts-continuation iff < 0 with Holm p < 0.05 IS and holdout sign < 0; else inconclusive."
+    prior: 0.35
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-4:
+    title: "Thin books produce larger overshoots"
+    statement: "Within WKND B2-B4 events with ob data, lower depth(+-1 %) / turnover predicts larger MFE_24h (in sigma units) at quantiles 0.5 and 0.9."
+    rationale: "Thin order books amplify flows (user)."
+    test: "Quantile regression with tier and band controls, week-clustered bootstrap SEs; Holm over tau {0.5, 0.9}."
+    success: "Supports iff the thinness coefficient is positive with Holm p < 0.05 at both tau IS and holdout sign positive; contradicts iff negative with p < 0.05; else inconclusive."
+    prior: 0.55
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-5:
+    title: "Weekend jumps continue more than weekday jumps"
+    statement: "B2-B3 events: P(FP_5 = up) and R_24h higher in WKND than in WKDY, controlling for BTC_UP and band."
+    rationale: "User: weekend books are thinner and dominated by retail / gamblers."
+    test: "Logit / OLS with WKND dummy, week-clustered SEs, one-sided."
+    success: "Supports iff the WKND coefficient > 0 with p < 0.05 IS for both outcomes and holdout sign > 0; contradicts iff < 0 with p < 0.05; else inconclusive."
+    prior: 0.35
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-6:
+    title: "The registered factors give calibrated continuation probabilities with skill"
+    statement: "A regularised logit on the registered factor list (+ the registered interactions only) predicts FP_5 with OOS Brier skill > 0 vs the band x window base rate, and quantile regressions of MFE_24h / MFE_to_Sunday beat unconditional quantiles in pinball loss."
+    rationale: "Turns the user's mechanism into usable probabilities and an overshoot distribution."
+    test: "Grouped purged CV by week (IS), then a single holdout evaluation; DM on per-event losses; reliability curve reported."
+    success: "Supports iff Brier skill > 0 with DM p < 0.05 IS and holdout skill > 0, and pinball improves at tau 0.5 and 0.9 in both; contradicts iff Brier skill < 0 with p < 0.05 IS; else inconclusive."
+    prior: 0.4
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-7:
+    title: "Give-back after weekend jumps is about 40 % (replication of ALTWK)"
+    statement: "Median GB for WKND B2-B5 events is in [0.30, 0.55]; GB is lower (less give-back) when BTC_UP."
+    rationale: "Replicates ALTWK's 55-61 % retention and tests the BTC tailwind on it."
+    test: "Bootstrap CI of the median by week; Mann-Whitney BTC_UP vs not, week-clustered permutation."
+    success: "Supports iff the median CI lies inside [0.30, 0.55] in both segments; BTC_UP part recorded separately."
+    prior: 0.7
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-S1:
+    title: "Continuation long book on qualifying weekend jumps is profitable net (stage 2)"
+    statement: "Enter long at P0 (taker) or at a limit P0 - 0.5 sigma_1h within 2 h (maker), only when the H-JUMPX-6 model's P(FP_5 up) > q (q in {0.55, 0.60}); stop -1.5 sigma_1h; exit at Sunday 20:00 ET or 24 h; net mean per trade > 0."
+    rationale: "Monetise the conditional continuation if stage 1 finds it. Runs only if H-JUMPX-6 supports or H-JUMPX-1/-3 support continuation."
+    test: "Purged grouped walk-forward, CPCV PBO, DSR over the 2 x 2 variant grid; week-clustered t."
+    success: "std"
+    prior: 0.15
+    family: JUMPX-S2
+    status: proposed
+  H-JUMPX-S2:
+    title: "Fade book on low-continuation weekend jumps is profitable net including funding (stage 2)"
+    statement: "Short at P0 when P(FP_5 up) < 1 - q (q in {0.55, 0.60}); stop +1.5 sigma_1h; exit at Sunday 20:00 ET or 24 h; net mean per trade > 0 after funding paid."
+    rationale: "ALTWK's fade was gross positive but funding ate it; conditioning may separate exhausted squeezes. Runs only if H-JUMPX-6 supports or H-JUMPX-3 supports exhaustion. Paper only: new crypto shorts are paused live."
+    test: "As H-JUMPX-S1."
+    success: "std"
+    prior: 0.15
+    family: JUMPX-S2
+    status: proposed
