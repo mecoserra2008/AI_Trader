@@ -1,0 +1,124 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block JUMPX: overshoot and continuation of alt jumps (+10-12 % on the day) into / over the weekend, conditional on a
+  # BTC / ETH rally and on squeeze / order-book factors (written 2026-12-20 ~15:30 UTC, BEFORE any JUMPX statistic).
+  # User request (PT, translated): "test when BTC and ETH have up-moves going into the weekend, for the coins that are up
+  # 10-12 % on the day, what is the overshoot from those levels? What are the continuation probabilities based on several
+  # factors? I know these tokens, when they jump, tend to continue over the weekend because gamblers are shorting and
+  # covering shorts, with exchange traders and other traders pressing the move in thin order books."
+  #
+  # Priors already on record (do not re-test them; JUMPX conditions on what ALTWK did not):
+  #   * ALTWK S1 (buy weekend attention breakouts): gross -26.5 bp / trade, median -94 bp, hit 40 %, skew +3.2 (lottery
+  #     shape); funding is RECEIVED (+21 bp) because shorts crowd into spikes; contradicts in both segments.
+  #   * Weekend up-spikes keep a median 55-61 % of their peak excursion by Sunday 20:00 ET (holdout 58-59 %); a weekend
+  #     3-sigma up-move reverses to a loss by Sunday in 5-8 % (IS) / 8-14 % (holdout) of cases.
+  #   * ALTWK S3 (fade): gross +175 bp, but funding -152 bp. Survivorship alone turned S1 gross-positive on survivors.
+  #   * Disclosure: the orchestrator watched the 2026-12-19/20 weekend live (paper book USELESS +14 %, VVV +8 %, ALGO -3 %
+  #     after an 11:00 UTC Sunday entry; BTC squeeze to ~47.3k at 13:38 fully reversed by 14:40 with 4.5 M long
+  #     liquidations). That weekend is in the clean_holdout and is NOT excluded, but it is flagged.
+  #
+  # Events (PIT universe: all Bybit USDT linear perps incl. delisted, ex BTC / ETH / stablecoins; DCX PIT tiers; tradable
+  # on the day, >= 7 days listed): the first 5m bar close at which the token's return since 00:00 UTC crosses a band
+  # threshold; bands B1 [8, 10) %, B2 [10, 12) % (the user's band, primary), B3 [12, 15) %, B4 [15, 20) %, B5 >= 20 %.
+  # One event per token per day per band (first crossing). Entry price P0 = next 5m bar open (no fill at the trigger).
+  # Windows: WKND = triggers Fri 12:00 UTC .. Sun 18:00 UTC; WKDY = Mon 00:00 .. Fri 12:00 UTC (control).
+  # Market context at trigger: BTC_UP = BTC and ETH both > +1 % over the prior 24 h; BTC_FLAT/DOWN otherwise.
+  # Outcomes from P0 (log %, also in units of the token's trailing 7-day 1h sigma):
+  #   MFE_h / MAE_h = max high / min low over h in {1, 4, 12, 24} h and to Sunday 20:00 ET (the "overshoot");
+  #   R_h = close-to-close return; FP_k = first passage +k before -k, k in {3, 5, 10} % (driftless benchmark 0.5);
+  #   GB = give-back = 1 - (R at Sunday 20:00 ET / MFE to then).
+  # Factors known at trigger (registered list; no others added later):
+  #   BTC / ETH 4h & 24h returns; token funding (last settled, sign, 90d pct); d log OI over the jump (since day open and
+  #   4h); OI / turnover; signed taker flow imbalance during the jump (Bybit public trade archives); speed (max 1h return,
+  #   minutes from day open to trigger); new 30d high (yes / no) and distance to the 30d high; turnover tier; token age
+  #   (< 90 d = NEW); ALTWK attention / market cap and FDV overhang; quoted spread; book thinness = depth within +-1 % /
+  #   median 1h turnover from Bybit ob200 archives (quote-saver) at the trigger minute — downloaded ONLY for B2-B4 WKND
+  #   events (cost cap); hour of day; breadth = number of other tokens with a B2+ event that day; liquidations (collector
+  #   only, i.e. clean_holdout subset, descriptive).
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. Grouped purged CV by calendar week (events of one weekend never
+  # straddle folds). Holm within each hypothesis. Logit / ordered models with HAC (week-clustered) SEs; quantile
+  # regression for MFE; calibration (Brier, log loss vs base rate; reliability curves).
+  # Stage-2 success rule ("std" as HFFX / INTX): IS net mean > 0 with Holm p < 0.05 AND holdout same sign with t >= 1 AND
+  # DSR >= 0.95 AND PBO < 0.5 AND beats the unconditional-event baseline; costs = Bybit taker 5.5 bp + measured half
+  # spread + depth-based slippage for a $300 clip (ob archives where available, spread model otherwise); funding charged
+  # / received; all results also at 1.5x costs. Innovation-zone symbols are excluded from any live use (descriptive only).
+  H-JUMPX-1:
+    title: "Weekend B2 jumps with BTC / ETH up continue more often than a driftless walk"
+    statement: "WKND, BTC_UP, band B2: P(FP_5 = up) > 0.5 and median R_24h > 0."
+    rationale: "The user's core claim; ALTWK's unconditional breakout book says no."
+    test: "Week-clustered binomial / sign tests; Holm over {FP_3, FP_5, FP_10, R_24h}."
+    success: "Supports iff >= 3 of 4 pass (Holm p < 0.05) IS and holdout points the same way in >= 3 of 4; contradicts iff >= 3 of 4 are significantly the other way IS; else inconclusive."
+    prior: 0.3
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-2:
+    title: "A BTC / ETH rally raises alt-jump continuation"
+    statement: "Within WKND B2-B3 events, P(FP_5 = up) and R_24h are higher when BTC_UP than when BTC_FLAT/DOWN."
+    rationale: "Beta tailwind and risk appetite should feed squeezes."
+    test: "Logit / OLS with BTC_UP dummy and band fixed effects, week-clustered SEs, one-sided."
+    success: "Supports iff the BTC_UP coefficient > 0 with p < 0.05 IS for both outcomes and holdout sign > 0; contradicts iff < 0 with p < 0.05; else inconclusive."
+    prior: 0.5
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-3:
+    title: "Squeeze signature (crowded shorts covering) changes continuation"
+    statement: "Within WKND B2-B4 events, the interaction {funding < 0 or 90d pct < 0.2} x {d log OI over the jump < 0} x {signed flow > 0} shifts P(FP_5 = up); direction is NOT assumed (two-sided)."
+    rationale: "User mechanism (shorts covering in thin books presses the move); the opposite (squeeze exhausted once shorts have covered) is equally plausible, so two-sided."
+    test: "Logit with main effects + the registered interactions, week-clustered SEs, two-sided; Holm over the 3 two-way and 1 three-way terms."
+    success: "Supports (continuation) iff the joint squeeze effect > 0 with Holm p < 0.05 IS and holdout sign > 0; 'supports exhaustion' recorded as contradicts-continuation iff < 0 with Holm p < 0.05 IS and holdout sign < 0; else inconclusive."
+    prior: 0.35
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-4:
+    title: "Thin books produce larger overshoots"
+    statement: "Within WKND B2-B4 events with ob data, lower depth(+-1 %) / turnover predicts larger MFE_24h (in sigma units) at quantiles 0.5 and 0.9."
+    rationale: "Thin order books amplify flows (user)."
+    test: "Quantile regression with tier and band controls, week-clustered bootstrap SEs; Holm over tau {0.5, 0.9}."
+    success: "Supports iff the thinness coefficient is positive with Holm p < 0.05 at both tau IS and holdout sign positive; contradicts iff negative with p < 0.05; else inconclusive."
+    prior: 0.55
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-5:
+    title: "Weekend jumps continue more than weekday jumps"
+    statement: "B2-B3 events: P(FP_5 = up) and R_24h higher in WKND than in WKDY, controlling for BTC_UP and band."
+    rationale: "User: weekend books are thinner and dominated by retail / gamblers."
+    test: "Logit / OLS with WKND dummy, week-clustered SEs, one-sided."
+    success: "Supports iff the WKND coefficient > 0 with p < 0.05 IS for both outcomes and holdout sign > 0; contradicts iff < 0 with p < 0.05; else inconclusive."
+    prior: 0.35
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-6:
+    title: "The registered factors give calibrated continuation probabilities with skill"
+    statement: "A regularised logit on the registered factor list (+ the registered interactions only) predicts FP_5 with OOS Brier skill > 0 vs the band x window base rate, and quantile regressions of MFE_24h / MFE_to_Sunday beat unconditional quantiles in pinball loss."
+    rationale: "Turns the user's mechanism into usable probabilities and an overshoot distribution."
+    test: "Grouped purged CV by week (IS), then a single holdout evaluation; DM on per-event losses; reliability curve reported."
+    success: "Supports iff Brier skill > 0 with DM p < 0.05 IS and holdout skill > 0, and pinball improves at tau 0.5 and 0.9 in both; contradicts iff Brier skill < 0 with p < 0.05 IS; else inconclusive."
+    prior: 0.4
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-7:
+    title: "Give-back after weekend jumps is about 40 % (replication of ALTWK)"
+    statement: "Median GB for WKND B2-B5 events is in [0.30, 0.55]; GB is lower (less give-back) when BTC_UP."
+    rationale: "Replicates ALTWK's 55-61 % retention and tests the BTC tailwind on it."
+    test: "Bootstrap CI of the median by week; Mann-Whitney BTC_UP vs not, week-clustered permutation."
+    success: "Supports iff the median CI lies inside [0.30, 0.55] in both segments; BTC_UP part recorded separately."
+    prior: 0.7
+    family: JUMPX-S1
+    status: proposed
+  H-JUMPX-S1:
+    title: "Continuation long book on qualifying weekend jumps is profitable net (stage 2)"
+    statement: "Enter long at P0 (taker) or at a limit P0 - 0.5 sigma_1h within 2 h (maker), only when the H-JUMPX-6 model's P(FP_5 up) > q (q in {0.55, 0.60}); stop -1.5 sigma_1h; exit at Sunday 20:00 ET or 24 h; net mean per trade > 0."
+    rationale: "Monetise the conditional continuation if stage 1 finds it. Runs only if H-JUMPX-6 supports or H-JUMPX-1/-3 support continuation."
+    test: "Purged grouped walk-forward, CPCV PBO, DSR over the 2 x 2 variant grid; week-clustered t."
+    success: "std"
+    prior: 0.15
+    family: JUMPX-S2
+    status: proposed
+  H-JUMPX-S2:
+    title: "Fade book on low-continuation weekend jumps is profitable net including funding (stage 2)"
+    statement: "Short at P0 when P(FP_5 up) < 1 - q (q in {0.55, 0.60}); stop +1.5 sigma_1h; exit at Sunday 20:00 ET or 24 h; net mean per trade > 0 after funding paid."
+    rationale: "ALTWK's fade was gross positive but funding ate it; conditioning may separate exhausted squeezes. Runs only if H-JUMPX-6 supports or H-JUMPX-3 supports exhaustion. Paper only: new crypto shorts are paused live."
+    test: "As H-JUMPX-S1."
+    success: "std"
+    prior: 0.15
+    family: JUMPX-S2
+    status: proposed
