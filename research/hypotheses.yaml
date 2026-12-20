@@ -17168,3 +17168,106 @@ hypotheses:
     prior: null
     family: VOLX-S2
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block XSEQ: cross-sectional momentum, reversal and relative-strength RSI on US stocks, expected outperformance vs the
+  # index, long-short at the open, implementable on Bybit US stock perps (written 2026-12-20 ~22:00 UTC, BEFORE any XSEQ
+  # statistic). User request (PT, translated): "cross-sectional momentum for stocks, considering future expected
+  # outperformance relative to the index, trade momentum; we can wait for the open and see what to do long-short; there
+  # are good strategies with cross-sectional momentum and RSI there since correlation between assets is lower."
+  # Data: STOCK SCANNER (READ-ONLY, DuckDB over parquet; the scanner's processes are the user's and are never touched):
+  # normalized/prices_daily (raw close + adj_factor total return, 2009-2026, survivors + delisted from 2024-11), sector /
+  # industry classification (current only), fundamentals for the market-cap filter (PIT). Execution universe U_BY = the US
+  # underlyings of the Bybit US stock perps (a 2026 survivor / attention selection: historical results on U_BY are biased,
+  # relative comparisons only); the broad universe U_US as in FUNDX (close >= 5 USD, PIT mcap >= 300 M, liquidity filter).
+  # Index benchmark: in-house value-weighted U_US index (never SPY / SPYUSDT); QQQ as a secondary benchmark.
+  # Execution: signals at the close of D, fills at the OPEN of D+1 (user: wait for the open), positions held to the next
+  # rebalance; costs: Bybit TradFi perp fees (taker 5.5 bp, maker 2.0 bp sensitivity) + the DCXT TradFi spread model by
+  # liquidity tier + funding of the stock perps (from DCXT data where available, else a conservative 10 % / yr carry);
+  # for U_US also a 5 bp per side cash-equity cost case. Beta-neutral L/S, hedged with the index (or QQQUSDT on Bybit).
+  # Priors: FUNDX in-house UMD +0.16 % / month (weak) over its window, +0.78 % in the Goldilocks scenario; crypto XS
+  # momentum books fail net (XSEW); first live stock entry needs user confirmation (standing rule).
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. Fama-MacBeth / portfolio sorts with NW SEs; Holm; CPCV PBO; DSR;
+  # std rule for books (net > 0 Holm p < 0.05 IS, HO same sign t >= 1, DSR >= 0.95, PBO < 0.5, beats the index-hedged
+  # baseline).
+  # XSEQ operational clarifications (2026-12-20 ~23:30 UTC, at registration, BEFORE any XSEQ statistic). Only coverage counts
+  # were computed: scanner US daily opens missing in < 1e-5 of rows every year 2009-2026 (prices end 2026-12-11; FUNDX daily
+  # matrices 2009-01-02 .. 2026-12-11, 4,514 sessions x 6,702 securities); FUNDX U_US month-ends 2010-12-31 .. 2026-11-30
+  # with 753 .. 2,652 eligible names (median 1,727); U_BY = 193 of the 228 Bybit US stock perps map to the panel (85 members
+  # at 2010-12, 183 at 2026-11); scanner subsector_id has 80 groups at 2026-11 (current-only taxonomy, 28 names unclassified);
+  # Bybit stock-perp funding prints exist 2026-04-21 .. 2026-12-19 for all 228 symbols; QQQ (ETF:QQQ) is in the extract. No
+  # return, IC, spread or P&L was read. They fix data paths, sample windows and the reading of ambiguous wording; statements,
+  # tests and success rules are unchanged.
+  # Data: FUNDX extracts reused (data/research/fundx/raw secs / daily / fund, mats.npz, panel.parquet, factors_inhouse.parquet);
+  #   new read-only extract of the scanner daily OPEN (normalized/prices_daily region=US, security_id / date / open / adj_factor
+  #   for the FUNDX securities, 2009-01-01 ..) -> data/research/xseq/raw/opens.parquet; adjusted open = open x adj_factor of
+  #   the same day. U_US = the FUNDX month-end eligibility (alive, close >= 5, >= 250 sessions, median 21 d dollar volume >= 1 M,
+  #   PIT mcap >= 300 M). U_BY = U_US members whose current ticker maps to a Bybit US stock perp (FUNDX mapping).
+  # Timing: monthly D = last session of the month; weekly D = last session of the ISO week. Signals at the close of D, fill at
+  #   the adjusted OPEN of D+1, exit at the adjusted open of the session after the next D; return = log(open_exit / open_fill);
+  #   a name without an exit open (delisted) exits at its last adjusted close. Segment = fill date (llm_in_sample if before
+  #   2026-07-01). Weekly universe = the latest month-end U_US membership <= D, still alive and close >= 5 at D.
+  # Index: in-house VW U_US index, daily close-to-close, constituents = latest month-end U_US, buy-and-hold within the month
+  #   from month-end PIT mcap; sector indexes the same within scanner sector_id; QQQ secondary. Never SPY.
+  # Signals: (a) 12-1 = log adj close D-21 / D-252 (FUNDX `mom`); (b) residual 12-1 = sum of the residuals of monthly periods
+  #   m-12 .. m-2 of a regression of the stock's monthly excess return on the FUNDX in-house MKT, SMB, HML (periods m-36 .. m-2,
+  #   >= 24 obs; FUNDX period m-1 ends one session after D so it is excluded) divided by the residual sd (Blitz-Huij-Martens);
+  #   (c) industry 6-1 = mcap-weighted mean over the stock's subsector members in U_US of log adj close D-21 / D-126 (>= 5
+  #   members, else missing). Reversal 1w = log return D-5 -> D relative to the VW index (ranks equal the raw 1-week return) or
+  #   to the stock's sector index; XS-RSI(14) = Wilder RSI(14) of the daily changes of ln(P_i / I), I = VW index or sector index.
+  # H-XSEQ-1: monthly deciles on U_US breakpoints, EW and VW (PIT mcap) legs, D10 - D1 open-to-open simple returns; net = minus
+  #   5 bp per side x traded weight (turnover vs drifted weights). FM: next-month log return on the rank-gauss signal + rank-gauss
+  #   log mcap. Holm over the 6 one-sided NW(3) p of the net spreads; HO test of an IS-passing cell = one-sided NW t (D7a).
+  # H-XSEQ-2: weekly FM of the next-week log return minus the VW index's on one signal (rev1w vs index, rev1w vs sector, RSI vs
+  #   index, RSI vs sector) + rank-gauss 12-1 and log mcap; NW(4) two-sided; Holm over the 4; HO = same sign, one-sided p < 0.05.
+  # H-XSEQ-3: ridge (alpha by GCV over {0.1, 1, 10, 100, 1000} inside each training window) of the next-month / next-week log
+  #   return relative to the VW index (winsorised 1 / 99 % per D) on the rank-gauss {12-1, residual, industry, rev1w vs index,
+  #   RSI vs index, log mcap, 126 d vol}; fitted on U_US, expanding, refit every month-end, first prediction after 60 months,
+  #   training rows only with return windows ended before the refit D; evaluated on U_US and on U_BY members. IC = Spearman
+  #   per D, NW(3) monthly / NW(4) weekly, one-sided; Holm over horizon x universe (4). Reliability = pooled prediction
+  #   deciles (predicted vs realised mean) and the per-D calibration slope.
+  # H-XSEQ-S1 gate: runs iff >= 1 of H-XSEQ-1..3 records an llm_in_sample 'supports'. Signal: the H-XSEQ-3 OOS score if -3
+  #   supports IS, else the supporting single signal with the smallest IS Holm p (IS sign). Book on U_BY: EW top / bottom
+  #   quintile (0.5 / 0.5 gross), hedged with QQQ (QQQUSDT) by the trailing 252-session daily beta of the book's names;
+  #   VW-index-hedged U_US reference with the 5 bp cash cost. Costs per side: taker 5.5 bp + DCXT half-spread 0.5 exp(a + b ln T)
+  #   (a 7.283, b -0.386; T = the perp's median daily turnover over its DCXT 5 m history, constant back in time); maker 2.0 bp
+  #   with no spread as sensitivity; QQQUSDT hedge the same. Funding: realised 8 h prints while the perp exists (long pays,
+  #   short receives), else 10 % / yr on long notional and 0 to shorts. DSR / PBO over signal {score, 12-1, residual,
+  #   industry, rev1w vs index, RSI vs index, RSI vs sector} x rebalance {weekly, monthly} = 14 variants (DSR on weekly net
+  #   returns, CSCV 16 blocks on calendar-month net returns, IS only); paired stationary bootstrap of weekly net returns vs the
+  #   QQQ-hedged EW U_BY basket with the same costs.
+  H-XSEQ-1:
+    title: "Classic, residual and industry momentum earn positive long-short spreads on US stocks"
+    statement: "Monthly-rebalanced decile L/S on U_US for (a) 12-1 total-return momentum, (b) 12-1 residual momentum vs the in-house FF factors, (c) industry momentum (6-1), value-weighted and equal-weighted; net spread > 0 after the cash-equity cost case."
+    rationale: "Reference effects on the long panel before restricting to the tradable U_BY set."
+    test: "Portfolio sorts with NW(3) t; Fama-MacBeth with size control; Holm over a / b / c x weighting."
+    success: "Supports iff >= 1 of a / b / c passes Holm p < 0.05 IS with HO spread > 0; contradicts iff all are negative with p < 0.05; else inconclusive."
+    prior: 0.45
+    family: XSEQ-S1
+    status: proposed
+  H-XSEQ-2:
+    title: "Short-horizon reversal and relative-strength RSI vs the index / sector predict next-week relative returns"
+    statement: "Weekly: 1-week return reversal and XS-RSI(14) computed on ln(P_i / index) and on ln(P_i / sector index) predict the next-week return relative to the index (two-sided: continuation or reversion), beyond 12-1 momentum and size."
+    rationale: "User idea: RSI relative strength in the lower-correlation equity cross-section."
+    test: "Fama-MacBeth with controls, NW SEs, two-sided; Holm over signal x reference index."
+    success: "Supports iff >= 1 signal is significant with Holm p < 0.05 IS and keeps the sign in HO; contradicts iff none adds anything (p > 0.5); else inconclusive."
+    prior: 0.4
+    family: XSEQ-S1
+    status: proposed
+  H-XSEQ-3:
+    title: "A combined expected-outperformance score is calibrated and ranks stocks out of sample"
+    statement: "A linear (ridge) model of next-month (and next-week) return relative to the index on {12-1 mom, residual mom, industry mom, 1-week reversal, XS-RSI, size, vol} gives OOS rank IC > 0 and calibrated expected outperformance (decile reliability) on U_US and on U_BY."
+    rationale: "The user's 'future expected outperformance vs the index'."
+    test: "Purged walk-forward by month; IC with NW t; reliability by decile; Holm over horizon x universe."
+    success: "Supports iff IC > 0 with Holm p < 0.05 for >= 1 horizon on U_US IS and HO IC > 0; contradicts iff IC <= 0 in all cells; else inconclusive."
+    prior: 0.4
+    family: XSEQ-S1
+    status: proposed
+  H-XSEQ-S1:
+    title: "Index-hedged L/S on Bybit US stock perps from the combined score is profitable net (stage 2)"
+    statement: "On U_BY, long the top / short the bottom quintile of the H-XSEQ-3 score (or of the best single H-XSEQ-1 / -2 signal if -3 fails), beta-neutral with the index or QQQUSDT, fills at the D+1 open, weekly and monthly rebalance; net of Bybit fees, spread model and funding: positive performance; runs only if H-XSEQ-1, -2 or -3 supports."
+    rationale: "Implementable version on the venue we trade."
+    test: "Purged walk-forward, CPCV PBO, DSR over rebalance x signal; paired bootstrap vs the index-hedged EW basket."
+    success: "std"
+    prior: 0.2
+    family: XSEQ-S2
+    status: proposed
