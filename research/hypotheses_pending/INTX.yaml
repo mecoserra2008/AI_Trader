@@ -1,0 +1,169 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block INTX: interactions between market variables, regime-dependent dynamics and shock / information decay (written
+  # 2026-12-20 ~14:00 UTC, BEFORE any INTX statistic was computed).
+  # User request (PT, translated): "can we find hypotheses about the interactions between variables; have we tested
+  # regime-switching VAR or threshold-VAR models or similar; other approaches, relations, marginal and conditional
+  # distributions; e.g. Volterra processes, time-decaying shock processes integrated with the notion that the pricing of
+  # new information decays in time; then test their returns in the market at different timeframes."
+  #
+  # What already exists (do not duplicate; build on it):
+  #   * TVTP MS-VAR (user code, reviewed copy src/ai_trader/research/tvtp_msvar.py; report tvtp_msvar_2026-11-26): on
+  #     gold/silver 1h it beats VARs by ~0.31 nats/h but ~3/4 of that is hour-of-week seasonality; TVTP over constant
+  #     transitions +0.0075 nats/row (t 2.9) holdout. Not yet run on the crypto state system.
+  #   * Threshold / smooth-transition VAR: never tested.
+  #   * Rough vol: H ~ 0.13 (H-RFSV1 supports); RFSV vs log-HAR inconclusive (H-RFSV2); power-law kernel of past z as a
+  #     direction signal contradicts (H-VOLT1).
+  #   * Hawkes: jump clustering weak (H-JD2 holdout Brier skill ~0); exceedance Hawkes vs HAR refuted (H-VB4).
+  #   * Propagator: trade signs long memory (gamma ~0.64), transient-impact propagator beats permanent impact (H-WS10-11).
+  #   * Sub-second lead-lag is synchronous (H-MS6 contradicts). DC / grid / Hurst / Markov-rule strategies all fail after
+  #     costs (DCX, DCXT A-C, HFFX); H-HFFX-12: per-trade results are governed by cost / sigma at each bar size.
+  #   * Disclosure: on 2026-12-20 ~13:50 UTC the orchestrator looked at ONE descriptive table: BTCUSDT 1h, last 52 weeks,
+  #     mean |r| by weekend hour block (Sat 12-18 UTC x0.81 of the weekly mean, Sun 12-18 x0.73, Sun 18-24 x1.03, Mon
+  #     00-06 x1.18) and the Sun 12-20 UTC block return (mean -13 bp, t -0.91, n 53). H-INTX-11 is therefore contaminated
+  #     for BTC in-sample; it is judged on the other symbols and the holdout.
+  #
+  # Two stages. Stage 1 (structure / forecasting, H-INTX-1..10) must be run first. Stage 2 (H-INTX-S*) turns only the
+  # stage-1 structures that SUPPORT into mechanical trading rules, tested on returns at 15m / 1h / 4h / 1d.
+  #
+  # Data / state vector (per symbol, vol-standardised log returns, PIT):
+  #   long-history system L (2022-01 .. now, 1h and 4h): r, log RV (5m-based), d log OI, funding (ann., and its 90d
+  #     percentile), basis 1e4 ln(mark/index), log turnover; universe = crypto T1-T3 (DCX PIT tiers) + BTC/ETH DVOL where
+  #     available.
+  #   microstructure system M (collector start .. now, 5m / 15m / 1h; essentially all clean_holdout): L + signed taker
+  #     flow imbalance (flow_1m rollups), long / short liquidation notional (log1p), large-print counts, book imbalance.
+  #   news: desk news store + news_alt (GDELT-based) counts / tone (historical), SENT llm tuples (forward only since
+  #     2026-12-09; usable for the clean_holdout only).
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. Inference: OOS predictive log score / CRPS / QLIKE with DM tests
+  # (NW lags), purged walk-forward (embargo = horizon), Holm within each hypothesis' cell family; HAC or day-clustered SEs;
+  # Student-t errors as default. Complexity budget: linear first; any nonlinear / transformer model is a challenger only.
+  # Common success rule ("fc"): supports iff the stated comparison wins with Holm p < 0.05 in >= half of the cells IS AND
+  # keeps the sign in >= half of the holdout cells; contradicts iff it loses with p < 0.05 in >= half; else inconclusive.
+  # Stage-2 success rule ("std", as HFFX): IS net mean > 0 with Holm p < 0.05 AND holdout same sign with t >= 1 AND DSR >=
+  # 0.95 AND PBO < 0.5 AND beats random-entry and unconditional-rule baselines; costs Bybit taker 5.5 / maker 2.0 bp per
+  # side + spread model; all results also at 1.5x costs.
+  H-INTX-1:
+    title: "Threshold VAR (2 regimes) beats a linear VAR for the crypto state system"
+    statement: "System L, 1h and 4h: a 2-regime TVAR with threshold variable in {funding 90d percentile, lagged log RV, lagged d log OI} (threshold grid on the training window, Hansen sup-LR) has higher OOS predictive log score than a linear VAR(p) with hour-of-week scaling."
+    rationale: "Never tested; the gold/silver TVTP lesson says the baseline must include seasonality."
+    test: "Hansen (1996) bootstrap sup-LR for threshold existence (IS); DM on per-period log-score differentials, NW; Holm over threshold variable x TF x symbol class."
+    success: "fc"
+    prior: 0.4
+    family: INTX-S1
+    status: proposed
+  H-INTX-2:
+    title: "Smooth-transition VAR beats the threshold VAR"
+    statement: "Logistic STVAR with the best H-INTX-1 transition variable beats the 2-regime TVAR in OOS log score."
+    rationale: "Regime changes in crypto are gradual (deleveraging, funding normalisation)."
+    test: "DM, NW; Holm over TF x class."
+    success: "fc"
+    prior: 0.3
+    family: INTX-S1
+    status: proposed
+  H-INTX-3:
+    title: "Impulse responses of returns to OI / funding / flow shocks are regime-dependent"
+    statement: "Local projections r_{t+h..} on shock_t x regime_t (regime = funding pct > 0.8 vs < 0.2, or OI rising vs falling): the response of cumulative return to a d log OI shock (L) and to a signed-flow shock (M) differs in sign or size between regimes at h in {1, 4, 24} bars."
+    rationale: "Desk players read: 'OI rising into the rise' vs 'OI falling into the rise (short covering)' are treated as different; test it."
+    test: "Jorda local projections with interaction, HAC; Wald test of equal responses; Holm over shock x h x TF."
+    success: "Supports iff the interaction is significant (Holm) at >= 1/3 of the cells IS and the holdout keeps the sign at >= half of those; contradicts iff no cell is significant IS; else inconclusive."
+    prior: 0.45
+    family: INTX-S1
+    status: proposed
+  H-INTX-4:
+    title: "TVTP MS-VAR on the crypto system beats constant-transition MS and the seasonal VAR, weekdays and weekends separately"
+    statement: "Reviewed TVTPMSVAR (K 2-3, drivers funding pct, d log OI, lagged log RV) on BTC/ETH/SOL pairs and BTC vs T2 basket, 1h: OOS log score > constant-transition MS-VAR and > VAR with hour-of-week scaling, separately on weekdays and weekends."
+    rationale: "Extend the user's gold/silver result to crypto with the seasonality lesson built in."
+    test: "Causal walk-forward (reviewed copy), DM NW; Holm over pairs x {weekday, weekend}."
+    success: "fc"
+    prior: 0.35
+    family: INTX-S1
+    status: proposed
+  H-INTX-5:
+    title: "Multivariate Hawkes: liquidation and burst streams cross-excite, with power-law kernels"
+    statement: "System M events {long liqs, short liqs, |r_1m| > 3 sigma up, down, large prints}: (a) off-diagonal branching coefficients long-liq -> short-liq and burst -> liq are > 0; (b) a power-law kernel beats an exponential kernel in OOS log-likelihood; (c) the Hawkes intensity beats a HAR-implied constant-rate baseline for next-1h event counts."
+    rationale: "Cascades are the desk's main intraday risk; earlier univariate Hawkes was weak (H-JD2, H-VB4), the cross terms are untested."
+    test: "MLE on FIT half, OOS log-likelihood on TEST half per symbol; LR for off-diagonals; DM for (b) and (c); Holm over symbols."
+    success: "Supports iff (a) and (b) both hold in >= half of the T1-T2 symbols and (c) holds pooled; contradicts iff (a) fails in >= half; else inconclusive."
+    prior: 0.45
+    family: INTX-S1
+    status: proposed
+  H-INTX-6:
+    title: "Price response to shocks and news decays as a power law (Volterra kernel), faster in liquid names"
+    statement: "Conditional mean cumulative return after a shock (|r_1h| > 2.5 sigma; and news events with |tone| or SENT |polarity| x magnitude above the 90th pct) follows K(tau) = c tau^-alpha better than exponential decay and better than no response, OOS; the fitted half-life of the post-shock drift / reversal shortens monotonically with liquidity tier."
+    rationale: "User idea: pricing of new information decays in time; propagator evidence (H-WS10-11) suggests power-law transient impact."
+    test: "Local projections tau = 1..72 h, nonlinear least squares on IS, OOS MSE of the predicted path (DM); Jonckheere-Terpstra across tiers for half-life ordering."
+    success: "Supports iff power law beats exponential AND no-response (Holm) in >= half of the classes IS and the holdout keeps the sign, and the tier ordering is significant at 0.05; contradicts iff no-response is not beaten in >= half; else inconclusive."
+    prior: 0.3
+    family: INTX-S1
+    status: proposed
+  H-INTX-7:
+    title: "A power-law (Volterra) leverage kernel of past returns predicts next-period skewness and downside quantiles"
+    statement: "Quantile regression of next-h vol-standardised return at tau {0.05, 0.25, 0.5, 0.75, 0.95} on a Zumbach-type kernel sum_k k^-beta r_{t-k} (beta fit IS) improves the quantile loss over an RV-scaled skew-t at tau 0.05 and 0.95, h in {1h, 4h, 1d}."
+    rationale: "Rough-vol roughness is established (H-RFSV1); asymmetric response of the distribution to past returns is not."
+    test: "Pinball loss DM per tau, NW; Holm over tau x h x class."
+    success: "fc"
+    prior: 0.35
+    family: INTX-S1
+    status: proposed
+  H-INTX-8:
+    title: "Conditional return distribution depends on funding x OI interactions (distributional regression)"
+    statement: "GAMLSS-type skew-t with location, scale, skew and tail parameters linear in {funding pct, d log OI, r sign, their pairwise interactions} beats the same model without interactions and an unconditional skew-t in OOS CRPS / log score, h in {1h, 4h, 1d}."
+    rationale: "Desk reads such as 'funding rich + OI rebuilding' should change the shape of the next-period distribution, not only its mean."
+    test: "DM on CRPS and log score, NW; Holm over h x class."
+    success: "fc"
+    prior: 0.35
+    family: INTX-S1
+    status: proposed
+  H-INTX-9:
+    title: "Compressed interaction model beats main effects for next-period vol-standardised returns"
+    statement: "Features of systems L (and M where available) compressed by hierarchical clustering (one representative per cluster at |rho| > 0.7), then all pairwise interactions with ridge: OOS R^2 / MSE better than main effects only; a small transformer is a challenger only."
+    rationale: "User's macro-modelling methodology (PCA / clustering vs multicollinearity, interactions, assumption checks, small transformers as challengers)."
+    test: "Purged walk-forward, DM on squared errors, NW; Holm over h {1h, 4h, 1d} x class; assumption checks (VIF after compression, residual ACF, heteroskedasticity) reported."
+    success: "fc"
+    prior: 0.25
+    family: INTX-S1
+    status: proposed
+  H-INTX-10:
+    title: "BTC-alt lower-tail dependence is higher in deleveraging regimes"
+    statement: "Lower-tail dependence lambda_L of (BTC, T2 alt) 1h / 4h returns from a t / Clayton copula on PIT ranks is higher when market OI is falling (d log OI_24h < 0) than when it is rising."
+    rationale: "Desk observation: forced deleveraging synchronises alt crashes."
+    test: "Copula fit per regime on IS; block-bootstrap difference (1-day blocks); holdout replication."
+    success: "Supports iff the difference > 0 with p < 0.05 IS and the holdout point estimate > 0; contradicts iff it is < 0 with p < 0.05; else inconclusive."
+    prior: 0.55
+    family: INTX-S1
+    status: proposed
+  H-INTX-11:
+    title: "Weekend time-series continuation into Sunday evening / the CME reopen (user observation)"
+    statement: "For crypto T1-T3, the sign of the Saturday 00:00 -> Sunday 12:00 UTC return predicts the Sunday 12:00 -> Monday 00:00 UTC return (continuation), and Sunday 18-24 UTC realised vol exceeds Saturday 18-24 UTC."
+    rationale: "User: 'on Sunday afternoons it tends to move more'. ALTWK already found cross-sectional weekend momentum loses; this is the time-series, per-symbol version. BTC in-sample is contaminated (see disclosure)."
+    test: "Pooled logit / OLS of the second block on the first with symbol-clustered SEs (BTC excluded from IS inference); vol ratio with HAC; holdout weekends separately."
+    success: "Supports iff continuation slope > 0 with p < 0.05 IS (ex BTC) and holdout slope > 0; contradicts iff slope < 0 with p < 0.05; else inconclusive. Vol part reported separately."
+    prior: 0.25
+    family: INTX-S1
+    status: proposed
+  H-INTX-S1:
+    title: "Trading the regime-dependent responses (stage 2)"
+    statement: "For each stage-1 structure that SUPPORTS (H-INTX-1/2/3/4), trade sign(predicted cumulative return over its best horizon from the IS fit) when |prediction| > c * cost (c 1, 2), at 15m / 1h / 4h / 1d; net mean per trade > 0."
+    rationale: "Turn forecast skill into returns mechanically; H-HFFX-12 says cost / sigma decides, so 4h / 1d are the likely survivors."
+    test: "Purged walk-forward, CPCV PBO, DSR, Holm over structure x TF."
+    success: "std"
+    prior: 0.15
+    family: INTX-S2
+    status: proposed
+  H-INTX-S2:
+    title: "Trading the shock-decay kernel (stage 2)"
+    statement: "If H-INTX-6 supports: after a qualifying shock, take the side of the fitted post-shock drift (continuation or reversal) and exit at the kernel's peak cumulative response; net mean per trade > 0 at 15m / 1h / 4h."
+    rationale: "Direct monetisation of the information-decay structure."
+    test: "As H-INTX-S1."
+    success: "std"
+    prior: 0.15
+    family: INTX-S2
+    status: proposed
+  H-INTX-S3:
+    title: "Distribution-aware sizing improves an existing book (stage 2)"
+    statement: "If H-INTX-7 or -8 supports: scaling the trend_zoo_ew / tsmom position by the predicted downside quantile (fixed risk per trade preserved on average) raises net Sharpe vs unscaled, same trades."
+    rationale: "Forecasts of shape rather than direction may be most useful as sizing / risk inputs."
+    test: "Paired block-bootstrap Sharpe difference (1-day blocks), IS and holdout."
+    success: "Supports iff the difference > 0 with p < 0.05 IS and holdout difference > 0; contradicts iff < 0 with p < 0.05; else inconclusive."
+    prior: 0.3
+    family: INTX-S2
+    status: proposed
