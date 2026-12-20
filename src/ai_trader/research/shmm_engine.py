@@ -18,12 +18,14 @@ import polars as pl
 
 from ai_trader.research import shmm_data as D
 
-BIN = D.ROOT / "data" / "research" / "shmm" / "bin" / "atx-shmm.exe"
+BIN = D.ROOT / "data" / "research" / "shmm" / "bin" / "atx-shmm.exe"            # tier-A build (kept for reproduction)
+BIN_B = D.ROOT / "data" / "research" / "shmm" / "bin" / "atx-shmm-b.exe"        # tier-B build (SHMM-B options; tier A = defaults)
 RUNS = D.OUT / "runs"
 LAST_FULL_DAY = (D.HI_MS - D.DAY0_MS) // D.DAY - 1          # 2026-12-17
 STAGE2_IS_START = (int(datetime(2025, 4, 1, tzinfo=UTC).timestamp() * 1000) - D.DAY0_MS) // D.DAY
-COLS = ["n", "net", "net2", "markout", "inventory", "fees", "funding", "exitcost", "invpen", "fills", "stops", "min_net", "net_out", "inv_usd_end"]
-SD_COLS = ["cfg", "sym", "day", "net", "markout", "inventory", "fees", "funding", "exitcost", "fills", "stops", "q_end", "inv_usd_end"]
+COLS = ["n", "net", "net2", "markout", "inventory", "fees", "funding", "exitcost", "invpen", "fills", "stops", "min_net", "net_out", "inv_usd_end",
+        "spread", "inv2"]                     # spread / inv2 only in tier-B builds (atx-shmm-b)
+SD_COLS = ["cfg", "sym", "day", "net", "markout", "inventory", "fees", "funding", "exitcost", "fills", "stops", "q_end", "inv_usd_end", "spread"]
 
 
 def tiers_bin() -> Path:
@@ -102,13 +104,15 @@ def global_block(start_day: int, end_day: int, **kw) -> dict:
 
 def cfg(id_: int, mode: str = "grid", k: float = 1.0, g: float = 1.0, J: int = 3, w_mu: float = 0.0, q_long: float = 1.0, q_short: float = 3.0,
         omega: float = 0.25, k_stop: float = 2.0, drift_centre: bool = True, gate_bits: int = 0, lots: float = 1.0, cost_mult: float = 1.0,
-        emit: bool = False) -> dict:
+        emit: bool = False, rc: str = "daily", hc_h: float = 4.0, tau_h: float = 1.0, stop: str = "kstop", m_stop: float = 0.0) -> dict:
+    """One engine config; rc / hc_h / tau_h / stop / m_stop are the SHMM-B options (defaults = tier A)."""
     return {"id": id_, "mode": mode, "k": k, "g": g, "J": J, "w_mu": w_mu, "q_long": q_long, "q_short": q_short, "omega": omega,
-            "k_stop": k_stop, "drift_centre": drift_centre, "gate_bits": gate_bits, "lots": lots, "cost_mult": cost_mult, "emit": emit}
+            "k_stop": k_stop, "drift_centre": drift_centre, "gate_bits": gate_bits, "lots": lots, "cost_mult": cost_mult, "emit": emit,
+            "rc": rc, "hc_h": hc_h, "tau_h": tau_h, "stop": stop, "m_stop": m_stop}
 
 
 def run(name: str, configs: list[dict], start_day: int, end_day: int, symbols: list[dict] | None = None, n_events: int = 0,
-        threads: int = 2, gkw: dict | None = None) -> dict:
+        threads: int = 2, gkw: dict | None = None, bin_: Path | None = None) -> dict:
     RUNS.mkdir(parents=True, exist_ok=True)
     stem = RUNS / name
     m = {"global": global_block(start_day, end_day, **(gkw or {})), "n_days": int(D.tiers()[0].shape[1]), "threads": threads,
@@ -116,20 +120,24 @@ def run(name: str, configs: list[dict], start_day: int, end_day: int, symbols: l
          "configs": configs, "out": str(stem)}
     mp = RUNS / f"{name}.manifest.json"
     mp.write_text(json.dumps(m), encoding="utf-8")
-    subprocess.run([str(BIN), "run", "--manifest", str(mp)], check=True)
+    subprocess.run([str(bin_ or BIN), "run", "--manifest", str(mp)], check=True)
     return load(name)
 
 
-def load(name: str) -> dict:
+def load(name: str, mmap: bool = False) -> dict:
     stem = RUNS / name
     hdr = json.loads(stem.with_suffix(".json").read_text(encoding="utf-8"))
     n_cfg, n_days, nc = hdr["n_cfg"], hdr["n_days"], hdr["nc"]
-    daily = np.fromfile(stem.with_suffix(".daily.bin"), dtype="<f8").reshape(n_cfg, n_days, nc)
+    if mmap:
+        daily = np.memmap(stem.with_suffix(".daily.bin"), dtype="<f8", mode="r", shape=(n_cfg, n_days, nc))
+    else:
+        daily = np.fromfile(stem.with_suffix(".daily.bin"), dtype="<f8").reshape(n_cfg, n_days, nc)
     out = {"hdr": hdr, "daily": daily}
     if hdr["n_events"]:
         out["events"] = np.fromfile(stem.with_suffix(".events.bin"), dtype="<f8").reshape(n_cfg, hdr["n_events"])
     sd = np.fromfile(stem.with_suffix(".symday.bin"), dtype="<f8")
-    out["symday"] = sd.reshape(-1, len(SD_COLS)) if sd.size else np.zeros((0, len(SD_COLS)))
+    nsd = len(hdr.get("sd_cols", SD_COLS))
+    out["symday"] = sd.reshape(-1, nsd) if sd.size else np.zeros((0, nsd))
     return out
 
 
