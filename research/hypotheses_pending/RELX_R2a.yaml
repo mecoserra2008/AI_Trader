@@ -1,0 +1,218 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RELX-R2a: relationship map, batch 1 (hypotheses that need no new data) + the orchestrator's own hypotheses
+  # (written 2026-12-20 ~23:30 UTC, BEFORE any RELX-R2 statistic). Program: research/programs/2026-12-20_relx_program.md.
+  # User (EN, 2026-12-20): "relationships first, then strategies from the relationships ... ACF / PACF on returns, log
+  # returns and log differences between tokens ... thresholds, quantile regressions ... PCA ... state-space ... You can
+  # form hypotheses yourself. You're allowed to do it. And you should do it."
+  # Definitions, conventions and tests are those of research/reports/lit_relx_2026-12-20.md section 10 (commit 2c0994c),
+  # adopted verbatim where a label is cited (R2-xx); r_t = log return on the bar close (mid where available, both
+  # reported), z-returns = r / (causal sigma_hat sqrt(h)), universe U = TRX / TRB universe C (DCX PIT T1-T3 2025+, the 23
+  # lake majors 2021-24 survivor-flagged), U1 = T1. Splits llm_in_sample < 2026-07-01 <= clean_holdout.
+  # DATA DECLARATION (before any test): the historical signed order flow for later batches will come from Binance USD-M
+  # 1m klines (taker-buy volume) at data.binance.vision as a cross-venue proxy for Bybit flow, validated on a Bybit trade-
+  # archive sample (R1); batch 2 (flow families) will be registered separately once R1 reports coverage. Batch 1 uses only
+  # existing Bybit klines, 4h OI, funding and ls_ratio.
+  # Common relationship rule ("rel"): supports iff the stated claim holds with Holm p < 0.05 (within this hypothesis'
+  # cells) IS AND the holdout passes a one-sided 5 % test in the same direction (D7a convention; for two-sided claims the
+  # IS sign fixes the HO direction); contradicts iff the opposite of the claim holds with p < 0.05 IS; else inconclusive.
+  # Supported relationships go to R3 (strategies, std rule) - a relationship verdict is never a trading result.
+  # Multiple testing: Holm within each hypothesis; the program also reports a Romano-Wolf StepM / Benjamini-Yekutieli
+  # view across the whole batch (descriptive) so the reader can see how many survive family-wide.
+  H-RELX-1:
+    title: "Horizon signature of serial dependence (R2-a1)"
+    statement: "Pooled lag-1 robust ACF of mid / close returns is < 0 at 1m-5m and > 0 at 4h-1d across U, with lag-1..10 ACF / PACF and VR(q) reported per symbol and bar size."
+    rationale: "Sets the fade vs continuation horizon for every later rule; INTX-11 weekend continuation is one instance."
+    test: "Lobato-Nankervis-Savin robust ACF and Lo-MacKinlay VR per symbol; random-effects pooling; wild-bootstrap null; Holm over 6 bar sizes."
+    success: "rel (both signs must hold at their bar sizes)"
+    prior: 0.45
+    family: RELX-A
+    status: proposed
+  H-RELX-2:
+    title: "BTC -> alt cross-autocorrelation at minutes, rising with tier (R2-a2)"
+    statement: "r_alt,t+1 on r_BTC,t (and r_ETH,t) controlling own lag, at 1m / 5m / 15m: slope > 0, larger for T3 than T1."
+    rationale: "Slow diffusion to less liquid names; sub-second is synchronous (H-MS6) but minutes are untested."
+    test: "Pooled panel OLS, two-way clustered SEs; Jonckheere trend across tiers; DM on OOS MSE vs own-lag AR."
+    success: "rel"
+    prior: 0.4
+    family: RELX-A
+    status: proposed
+  H-RELX-3:
+    title: "Persistence of log-ratio cointegration (R2-a3)"
+    statement: "Among the 435 pairs of the top-30 by turnover, the share I(0) (EG ADF p < 0.05 and KPSS p > 0.10, 1h, 30-day windows, rolling beta) in window k+1 given I(0) in window k exceeds the unconditional share by >= 15 pp."
+    rationale: "A pairs book needs pair status to persist."
+    test: "Transition matrix vs independence (chi^2), window block bootstrap; simulated correlated random walks as null."
+    success: "rel"
+    prior: 0.35
+    family: RELX-A
+    status: proposed
+  H-RELX-4:
+    title: "OU half-life forecasts realised reversion (R2-a4)"
+    statement: "For pairs in H-RELX-3, the window-k AR(1) half-life predicts window-k+1 half-life (Spearman > 0) and the probability that a 2-sigma excursion closes within 2 HL."
+    rationale: "Bertram-style bands rely on a stable reversion speed."
+    test: "Spearman and probit with pair-clustered SEs; random-pair placebo."
+    success: "rel"
+    prior: 0.4
+    family: RELX-A
+    status: proposed
+  H-RELX-5:
+    title: "Spread mean reversion is a common, persistent state (R2-a5)"
+    statement: "PC1 of the panel of rolling 7-day lag-1 ACFs of alt/BTC log-ratio changes (1h) explains > 40 % of variance and predicts the next-7-day cross-sectional mean ACF beyond its own AR(1) and controls (BTC RV, dispersion, funding)."
+    rationale: "A gate for spread / pairs books."
+    test: "PCA; predictive regression with NW (lag = 7d overlap); pair-shuffled null."
+    success: "rel"
+    prior: 0.35
+    family: RELX-A
+    status: proposed
+  H-RELX-6:
+    title: "PCA factor structure and loading stability (R2-e1)"
+    statement: "Rolling 180-day PCA of z-returns (1h, 1d): Onatski test finds 2-4 factors; PC1 correlates > 0.95 with the EW basket; PC2 / PC3 Tucker congruence > 0.8 in >= 70 % of months."
+    rationale: "Risk model and hedge choice for factor-neutral books."
+    test: "Onatski eigenvalue-difference test; congruence with block bootstrap; Marchenko-Pastur edge."
+    success: "Supports iff all three criteria hold IS and HO; contradicts iff PC2 / PC3 congruence > 0.8 in < 40 % of months; else inconclusive."
+    prior: 0.6
+    family: RELX-E
+    status: proposed
+  H-RELX-7:
+    title: "Avellaneda-Lee residual s-score reversal beyond raw 24h reversal (R2-e2)"
+    statement: "The OU s-score of the cumulated residual on 3 rolling PCs (1h, 60-day window) predicts the next 4h / 24h residual return with slope < 0 beyond raw mom24 reversal and the BTC-beta residual reversal."
+    rationale: "Classic PCA stat-arb, untested on crypto here; must beat the known mom24 IC (-0.029)."
+    test: "Fama-MacBeth IC with NW; DM on rank IC vs both comparators."
+    success: "rel"
+    prior: 0.4
+    family: RELX-E
+    status: proposed
+  H-RELX-8:
+    title: "Residual momentum vs reversal at 7-30 days (R2-e4)"
+    statement: "Cumulative 30-day PCA-residual return (skip 1 day) predicts the next 7-day residual return (two-sided), beyond raw 30-day XS momentum and mom24."
+    rationale: "Raw XS momentum fails (XSEW); residual momentum works better in equities."
+    test: "Fama-MacBeth IC with NW."
+    success: "rel"
+    prior: 0.3
+    family: RELX-E
+    status: proposed
+  H-RELX-9:
+    title: "Kalman dynamic alt-on-BTC betas beat rolling betas (R2-f1)"
+    statement: "Random-walk beta (Q, R by MLE on IS, Student-t variant) gives lower OOS one-step MSE and better log score than 30-day rolling OLS, EWMA and constant beta at 1h / 4h."
+    rationale: "Hedge ratios for residual and pairs books."
+    test: "DM (HLN), model confidence set; Holm over TF x tier."
+    success: "rel"
+    prior: 0.45
+    family: RELX-F
+    status: proposed
+  H-RELX-10:
+    title: "Quantile autoregression: asymmetric persistence (R2-g1)"
+    statement: "QAR(1) of 1h / 4h z-returns: the lag coefficient differs across tau in {0.05..0.95} (Koenker-Xiao), lower-tail slope < upper-tail slope; pinball loss beats OLS + skew-t."
+    rationale: "Tail-aware sizing and asymmetric stops."
+    test: "Koenker-Xiao constancy test; pinball DM."
+    success: "rel"
+    prior: 0.4
+    family: RELX-G
+    status: proposed
+  H-RELX-11:
+    title: "Directional tail spillover BTC -> alts (R2-g3)"
+    statement: "Cross-quantilogram of BTC 1h returns at lag 1..3 vs alt 1h returns: lower-tail (tau 0.05) rho > 0 and > upper-tail (0.95) rho, beyond mean correlation."
+    rationale: "Alt risk-off rule after BTC tail hours."
+    test: "Han-Linton-Oka-Whang portmanteau with stationary bootstrap."
+    success: "rel"
+    prior: 0.4
+    family: RELX-G
+    status: proposed
+  H-RELX-12:
+    title: "Quantile stops beat k x ATR (R2-g4, price / OI / funding inputs only in batch 1)"
+    statement: "Linear QR for the conditional 90 % quantile of 4h / 24h maximum adverse excursion on sigma_hat, ATR14/price, funding pct and dlogOI gives lower pinball loss and better coverage than k x ATR14 and k x sigma_hat (k fitted IS)."
+    rationale: "Stop distances are a risk-engine input (sizing stays fixed-risk)."
+    test: "Pinball DM; Kupiec / Christoffersen coverage."
+    success: "rel"
+    prior: 0.45
+    family: RELX-G
+    status: proposed
+  H-RELX-13:
+    title: "Flush reversal (R2-c1)"
+    statement: "The slope of the next 4h / 24h z-return on the current 4h z-return is more negative when dlogOI_4h is in its bottom 5 % (forced deleveraging) than otherwise."
+    rationale: "Forced-closing price pressure reverts; differs from H-INTX-3 (no regime split)."
+    test: "Pooled interaction regression, two-way clustered SEs; Holm over 2 horizons."
+    success: "rel"
+    prior: 0.4
+    family: RELX-C
+    status: proposed
+  H-RELX-14:
+    title: "OI breakout predicts volatility (R2-c2)"
+    statement: "24h dlogOI above its trailing-90-day 95th pct adds to HAR (and HAR + volume z) for next 24h / 72h log RV; sign two-sided."
+    rationale: "Bessembinder-Seguin: expected OI dampens vol, unexpected may raise it."
+    test: "QLIKE DM; Holm over horizon."
+    success: "rel"
+    prior: 0.4
+    family: RELX-C
+    status: proposed
+  H-RELX-15:
+    title: "Latent leverage OI / volume predicts vol and the left tail (R2-c3)"
+    statement: "ln(OI notional / 24h turnover), controlling HAR RV, size, funding, predicts next 7-day log RV (+) and the 5 % quantile of the 7-day return (-)."
+    rationale: "Universe filter and sizing input."
+    test: "Fama-MacBeth with NW; pooled QR with cluster bootstrap."
+    success: "rel (both parts)"
+    prior: 0.35
+    family: RELX-C
+    status: proposed
+  H-RELX-16:
+    title: "Account long/short crowding predicts lower returns and a fatter left tail (R2-c5)"
+    statement: "High z of the 4h account buy ratio (vs trailing 90 days) predicts lower next 24h / 72h z-returns and a lower 5 % quantile, beyond the funding percentile."
+    rationale: "Retail crowding; funding is the known positioning effect."
+    test: "Pooled + Fama-MacBeth; QR at tau 0.05 / 0.5 / 0.95; history per symbol counted first (coverage recorded)."
+    success: "rel"
+    prior: 0.3
+    family: RELX-C
+    status: proposed
+  H-RELX-17:
+    title: "Breakout filters: volume, volatility contraction, ADX, OI confirmation (R2-d1..d4)"
+    statement: "On the same Donchian-20 breakout events (4h and 1d, long and short, first break after >= 5 bars inside), each filter (d1 volume z > 1.5; d2 ATR20/ATR100 bottom tercile or squeeze; d3 ADX14 > 25; d4 dlogOI > 0 and above trailing median) raises the mean next-K z-return and the continuation rate (MFE >= 1 sigma before MAE >= 1 sigma) vs unfiltered events."
+    rationale: "Common filters; no rigorous OOS crypto evidence with snooping control exists (lit gap)."
+    test: "Date-clustered block bootstrap of the filtered-minus-unfiltered difference; Romano-Wolf StepM over 4 filters x 2 TF x 2 sides; SPA vs random same-vol entries."
+    success: "Per filter: rel with StepM-adjusted p in place of Holm. The family supports iff >= 1 filter supports."
+    prior: 0.3
+    family: RELX-D
+    status: proposed
+  H-RELX-18:
+    title: "Funding differential conditions spread mean reversion (own hypothesis)"
+    statement: "For alt/alt and alt/BTC log-ratio spreads (1h), the reversion speed of a 2-sigma excursion is faster when the funding differential between the legs is in its top / bottom decile and points toward closing the spread (carry pressure), than when it is neutral."
+    rationale: "Orchestrator: perp funding is a carry force on each leg; extreme differentials should push spreads back."
+    test: "Threshold (Hansen) on the funding differential in an ECM of the spread; pair-clustered SEs."
+    success: "rel"
+    prior: 0.3
+    family: RELX-X
+    status: proposed
+  H-RELX-19:
+    title: "Vol-of-vol switches the sign of 1h serial dependence (own hypothesis)"
+    statement: "Lag-1 autocorrelation of 1h z-returns is positive when the trailing 24h vol-of-vol (abs HAR residual) is in its bottom tercile and negative in its top tercile (threshold AR on vol-of-vol)."
+    rationale: "Orchestrator: calm markets trend, turbulent markets mean-revert; would unify INTX-11 and the TVAR vol-regime effect."
+    test: "Hansen threshold test with bootstrap; pooled two-way clustered SEs; OOS DM vs linear AR."
+    success: "rel"
+    prior: 0.3
+    family: RELX-X
+    status: proposed
+  H-RELX-20:
+    title: "Weekend vs weekday autocorrelation signature (own hypothesis; mechanism behind H-INTX-11)"
+    statement: "Lag-1 (and lag-2) ACF of 1h z-returns is higher on weekends (Fri 20:00 - Sun 22:00 UTC) than on weekdays, across U, with BTC excluded from IS inference (INTX-11 BTC look disclosed)."
+    rationale: "Orchestrator: thinner weekend books and fewer arbitrageurs should slow price discovery, producing continuation."
+    test: "Pooled difference with symbol-clustered SEs; per-symbol meta-analysis; Holm over lag 1-2."
+    success: "rel"
+    prior: 0.45
+    family: RELX-X
+    status: proposed
+  H-RELX-21:
+    title: "A cross-sectional leverage factor (PC1 of dlogOI) predicts market vol and returns (own hypothesis)"
+    statement: "PC1 of 4h dlogOI across U (a market leverage factor) predicts next 24h market-factor log RV (+) and next 24h market-factor return (two-sided) beyond the market's own dlogOI, funding and HAR."
+    rationale: "Orchestrator: system-wide leverage build-ups precede cascades more than single-name OI."
+    test: "Predictive regressions with NW; QLIKE DM vs HAR for vol."
+    success: "rel"
+    prior: 0.35
+    family: RELX-X
+    status: proposed
+  H-RELX-22:
+    title: "Spread ACF structure co-moves with return ACF structure (own hypothesis; user: 'how these structures behave together')"
+    statement: "The rolling lag-1 ACF of alt/BTC log-ratio changes and the rolling lag-1 ACF of the alts' own returns (1h, 7-day windows) are negatively related across time (when single names trend, spreads revert, and vice versa), with the market-ACF as control."
+    rationale: "Orchestrator: if common trends dominate, spreads mean-revert; if idiosyncratic trends dominate, spreads trend - the regime for pairs vs trend books."
+    test: "Panel regression with two-way clustered SEs; NW for overlap."
+    success: "rel"
+    prior: 0.35
+    family: RELX-X
+    status: proposed
