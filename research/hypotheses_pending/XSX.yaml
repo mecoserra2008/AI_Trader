@@ -1,0 +1,100 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block XSX: cross-sectional momentum across the space of rule permutations (multiverse), generalisation across crypto
+  # sectors / clusters, and cross-sectional RSI for relative strength / weakness among correlated assets (written
+  # 2026-12-20 ~20:35 UTC, BEFORE any XSX statistic was computed).
+  # User request (EN): "could cross-sectional momentum have a tradeable signal given a certain permutation in strategy
+  # rules? Can we generalise concepts that happen throughout crypto sectors and cryptocurrencies? Could we use the
+  # cross-sectional RSI to determine relative strength and weakness in correlated assets?"
+  #
+  # Priors on record:
+  #   * XSEW (2026-12-14): XSMOM7 / XSMOM30 books net Sharpe about -0.33 / +0.06 IS and -0.65 / -1.69 holdout; the EWMA
+  #     trend-state L/S loses (-1.17 / -2.60); 4h rebalancing has gross +0.58 but fees 40 %/yr.
+  #   * xs_v3 network (H-XS1 supports) ranks relative returns better than XS momentum / reversal baselines but not better
+  #     than the plain low-vol ranking; low-vol L/S (H-XSD-1) contradicts in the holdout.
+  #   * Token map: PC1 = low-vol anchors (BTC, BNB, ETH, TRX) vs alts; PC2 = newer / high-beta vs old large caps; labelled
+  #     sectors are weak organisers. ALTWK: weekend XS momentum books lose; DCXT: TradFi XS momentum -17 (Sharpe, short).
+  #
+  # Universe: Bybit USDT linear perps, PIT liquidity tiers (DCX) T1-T3 for the main books (T4 descriptive), incl. delisted
+  # perps; 1h bars aggregated to 4h / 1d; funding charged; costs taker 5.5 bp + spread model per side (maker 2.0 bp as
+  # a sensitivity with trade-through fills). Splits llm_in_sample < 2026-07-01 <= clean_holdout. Never SPY / SPYUSDT.
+  # Sectors: the repo's sector map (xs / altwk) AND data-driven clusters (hierarchical clustering on 90d rolling
+  # correlations of BTC-residual returns, re-estimated monthly from past data only, cut at |rho| 0.6).
+  #
+  # Multiverse (full factorial, fixed now; every spec evaluated, no selection inside the multiverse test):
+  #   ranking variable {raw return, vol-scaled return, BTC-beta residual return (idiosyncratic momentum), XS-RSI (below)}
+  #   x lookback {1d, 3d, 7d, 14d, 30d, 60d} x skip {0, 1 bar} x book {long top / short bottom quintile L/S dollar- and
+  #   beta-neutral, long-only top quintile vs EW basket, rank-weighted L/S} x weighting {EW, inverse vol} x rebalance {4h,
+  #   1d, 7d} x neutrality {none, sector-neutral, cluster-neutral} x sign {momentum, reversal} = 4x6x2x3x2x3x3x2 = 5,184
+  #   specs per segment.
+  # XS-RSI: RSI(n) (n 14 bars) computed on the RELATIVE log price ln(P_i / P_ref), P_ref = the token's cluster EW index
+  #   (or the market EW basket), then ranked cross-sectionally within the cluster; a relative-strength reading, not raw RSI.
+  # Inference: per spec net Sharpe (annualised, NW t); specification-curve inference (Simonsohn-Simmons-Nelson 2020):
+  #   the median net Sharpe across specs and the share of specs with positive / significant net Sharpe, compared with a
+  #   null from 500 date-wise cross-sectional permutations of the signal (shuffle the signal across tokens within each
+  #   rebalance date, keeping returns, so cross-correlation and market moves are preserved). CPCV PBO over the multiverse;
+  #   DSR counting 5,184 trials. Holm within each hypothesis.
+  # Stage-2 success ("std"): IS net mean > 0 with Holm p < 0.05 AND holdout same sign with t >= 1 AND DSR >= 0.95 AND
+  #   PBO < 0.5 AND beats XSMOM30 and the low-vol ranking on identical books; all results also at 1.5x costs.
+  H-XSX-1:
+    title: "Across the multiverse of XS momentum / reversal rules, net performance beats the permutation null"
+    statement: "The median net Sharpe across the 5,184 specs, and the share of specs with net Sharpe > 0, exceed the 95th percentile of the date-wise permutation null, IS; the holdout median keeps the sign."
+    rationale: "User: is there a tradeable XS signal robust to the permutation of strategy rules, rather than one lucky spec?"
+    test: "Specification-curve inference with the 500-permutation null; separately for momentum-sign and reversal-sign halves (Holm over the 2)."
+    success: "Supports iff, for at least one sign, both statistics exceed the null's 95th pct IS (Holm) and the holdout median net Sharpe > 0; contradicts iff both statistics fall below the null's 5th pct for both signs; else inconclusive."
+    prior: 0.2
+    family: XSX-S1
+    status: proposed
+  H-XSX-2:
+    title: "The robust region: which rule dimensions carry the net performance"
+    statement: "In a regression of per-spec net Sharpe on the spec dimensions (main effects + rebalance x lookback), at least one dimension level has a positive coefficient with Holm p < 0.05 IS (spec-clustered by shared dates via the permutation null), and the same level is positive in the holdout."
+    rationale: "Locate which permutations (e.g. residual momentum, slow rebalance, cluster-neutral) are robust rather than picking a best spec."
+    test: "OLS on the specification curve; p-values from the permutation null of the coefficients; Holm over levels."
+    success: "Supports iff >= 1 level passes IS and keeps the sign in the holdout; contradicts iff no level is significant IS; else inconclusive."
+    prior: 0.35
+    family: XSX-S1
+    status: proposed
+  H-XSX-3:
+    title: "Effects generalise across sectors / clusters (low heterogeneity)"
+    statement: "For the XSMOM30 vol-scaled, the residual-momentum 14d and the XS-RSI rankings applied WITHIN each sector and within each data-driven cluster, the per-group rank IC (1d and 7d ahead) has the same sign across groups with random-effects meta-analysis I^2 < 50 % and a pooled effect different from 0."
+    rationale: "User: can we generalise concepts across crypto sectors and coins? Sectors were weak organisers before; clusters may be better."
+    test: "Per-group monthly IC with HAC SEs; DerSimonian-Laird random effects (pooled effect, Q, I^2); separately for labelled sectors and clusters; Holm over ranking x horizon x grouping."
+    success: "Supports iff pooled effect p < 0.05 (Holm) with I^2 < 50 % in >= half of the cells IS and the holdout pooled effect keeps the sign; contradicts iff I^2 >= 75 % or the pooled effect is ~0 (p > 0.5) in >= half; else inconclusive."
+    prior: 0.3
+    family: XSX-S1
+    status: proposed
+  H-XSX-4:
+    title: "Between-group (sector / cluster) momentum explains token momentum"
+    statement: "Decomposing token momentum into group momentum (group EW return) and within-group relative momentum, the group component carries a positive 7d-ahead IC and the within-group component adds IC beyond it (Moskowitz-Grinblatt style), using clusters and sectors."
+    rationale: "Is crypto momentum a sector / cluster rotation phenomenon or token-specific?"
+    test: "Fama-MacBeth on next-7d token returns with both components, NW SEs; Holm over grouping x component."
+    success: "Supports iff both components have positive slopes with Holm p < 0.05 for clusters or sectors IS and holdout signs agree; contradicts iff both slopes are negative or zero (p > 0.5); else inconclusive."
+    prior: 0.3
+    family: XSX-S1
+    status: proposed
+  H-XSX-5:
+    title: "Cross-sectional RSI on relative prices identifies tradeable relative strength / weakness among correlated assets"
+    statement: "Within data-driven clusters (and fixed correlated pairs BTC/ETH, ETH/SOL, SOL/AVAX, XAUT/PAXG-style pairs where listed), the XS-RSI rank predicts the next 1d / 3d relative log return; the sign is NOT assumed (continuation vs relative-overbought reversion are both tested), and XS-RSI adds IC beyond the plain relative-return ranking over the same lookback."
+    rationale: "User idea; RSI on the relative price is a bounded, smoothed relative-momentum transform; extremes may revert while mid-ranges continue."
+    test: "Fama-MacBeth slopes on XS-RSI rank and on its extremes dummies (top / bottom decile) with the relative-return rank as control, NW SEs; two-sided; Holm over horizon x grouping."
+    success: "Supports iff the XS-RSI term (or its extremes term) is significant two-sided with Holm p < 0.05 beyond the control IS and keeps the sign in the holdout; contradicts iff it adds nothing (p > 0.5) in all cells; else inconclusive."
+    prior: 0.25
+    family: XSX-S1
+    status: proposed
+  H-XSX-S1:
+    title: "A robust-region XS book is profitable net (stage 2)"
+    statement: "The book defined by the H-XSX-2 robust levels (equal-weight average of all specs in that region, NOT the single best spec) has positive net performance; runs only if H-XSX-1 or H-XSX-2 supports."
+    rationale: "Trade the robust region of the multiverse, avoiding best-spec selection."
+    test: "Purged walk-forward, CPCV PBO, DSR (trials = 5,184); paired block-bootstrap vs XSMOM30 and low-vol on identical books."
+    success: "std"
+    prior: 0.15
+    family: XSX-S2
+    status: proposed
+  H-XSX-S2:
+    title: "Relative-strength pairs / cluster book from XS-RSI is profitable net (stage 2)"
+    statement: "Within-cluster L/S (long strongest / short weakest by XS-RSI in the H-XSX-5 direction), spread positions as log ratios, beta-neutral within cluster, 1d / 3d rebalance: positive net performance; runs only if H-XSX-5 supports."
+    rationale: "Monetise relative strength / weakness among correlated assets."
+    test: "As H-XSX-S1 (trials = horizons x grouping x direction)."
+    success: "std"
+    prior: 0.15
+    family: XSX-S2
+    status: proposed
