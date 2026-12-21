@@ -15,21 +15,21 @@
 
 \title{Onde estamos com o modelo?\\[2pt]\large Seis semanas de uma mesa \emph{forward-only} conduzida por um LLM: \\ o que testámos, como, e o que os dados disseram}
 \author{AI\_Trader --- relatório interno\\ \small Claude (Opus 5.5), com Américo Serra}
-\date{20 de dezembro de 2026 (v3; v1 e v2 de 5 de dezembro)}
+\date{21 de dezembro de 2026 (v3.1; v3 de 20 de dezembro; v1 e v2 de 5 de dezembro)}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-\noindent A v2 deste relatório (5 dez) descrevia a mesa entre 3 e 5 de dezembro. Esta v3 acrescenta tudo o que foi registado e testado entre 6 e 20 de dezembro: 55 blocos e 566 hipóteses, todas registadas antes do primeiro número. Acrescenta também uma secção de método (como chegamos a cada resultado), uma síntese de todos os 163 blocos do registo (1\,266 hipóteses), um diário condensado e uma lista do que aprendemos.
+\noindent A v2 deste relatório (5 dez) descrevia a mesa entre 3 e 5 de dezembro. A v3 (20 dez) acrescentou tudo o que foi registado e testado entre 6 e 20 de dezembro, uma secção de método, uma síntese do registo e um diário condensado. Esta v3.1 (21 dez) fecha os três estudos que a v3 deixou em curso (XSX, SHMM-B e VOLX) e acrescenta o que foi registado e corrido desde então: o momentum cross-sectional em ações (XSEQ), a correção das capitalizações do FUNDX, o programa RELX (literatura, dados, dois lotes de relações e um de estratégias), a primeira leitura forward de segunda-feira e o RVX, ainda em curso. O registo tem agora 1\,318 hipóteses em 167 blocos, todas registadas antes do primeiro número.
 
-\textbf{A resposta curta à pergunta do título continua a mesma, agora com muito mais evidência:} não temos um modelo de \emph{direção} com edge provado depois de custos, em nenhuma frequência nem classe de ativos que testámos. Nas hipóteses novas, 49 confirmam, 109 são contraditas, 204 ficam inconclusivas, 127 têm vereditos diferentes entre o in-sample e o holdout, e 77 ainda não têm resultado (testes forward ou estudos em curso). O que os dados confirmam repete-se de estudo para estudo:
+\textbf{A resposta curta à pergunta do título continua a mesma, agora com muito mais evidência:} não temos um modelo de \emph{direção} com edge provado depois de custos, em nenhuma frequência nem classe de ativos que testámos: cripto, ações e opções. Desde a v2 entraram 59 blocos e 618 hipóteses: 52 confirmam, 114 são contraditas, 241 ficam inconclusivas, 143 têm vereditos diferentes entre o in-sample e o holdout, e 68 ainda não têm resultado (testes forward ou estudos em curso). O que os dados confirmam repete-se de estudo para estudo:
 \begin{enumerate}[label=(\roman*)]
-  \item a estrutura de \emph{volatilidade} e de microestrutura é real e previsível (probabilidades de toque, regimes de vol, reversão à escala da grelha, lead-lag entre ativos);
-  \item a direção, quando aparece, é mais pequena do que os custos: o motor de \emph{directional change} do utilizador dá $\approx0$ bruto por trade em cripto, perps TradFi e CFDs; spreads e pares revertem por menos do que um round trip; o market making de fim de semana perde depois da seleção adversa;
+  \item a estrutura de \emph{volatilidade}, de \emph{crowding} e de microestrutura é real e previsível (probabilidades de toque, regimes de vol, a RV de 1m da Binance como melhor input de vol, o rácio long/short das contas como sinal de cauda esquerda, reversão à escala da grelha, lead-lag entre ativos);
+  \item a direção, quando aparece, é mais pequena do que os custos: o motor de \emph{directional change} do utilizador dá $\approx0$ bruto por trade em cripto, perps TradFi e CFDs; o momentum cross-sectional só bate o nulo no in-sample, em cripto (onde o edge era carry de funding) e em ações (onde o holdout é um crash de momentum); os straddles com delta-hedge perdem nas 18 variantes; o fluxo agressor da Binance não prevê os retornos da Bybit; spreads, pares e market making de fim de semana perdem depois da seleção adversa;
   \item a única fonte de retorno líquido continua a ser o trend em cripto a 10--30 dias, fino, frágil e uma só aposta.
 \end{enumerate}
-Na mesa ao vivo, os cinco trades da regra fechados depois da v2 somam $-1{,}50$ R (o TSLA saltou o stop com a notícia do fim das negociações de fusão SpaceX--Tesla; dois shorts foram fechados fora da mesa). O total realizado dos 12 trades fechados desde 15 nov é $+0{,}51$ R. Nada foi promovido a live. Ficaram ferramentas (probabilidades de toque, cartões de zonas, cartão de 72\,h, modelo de impacto, mapa de liquidações) e duas dezenas de testes forward registados.
+Na mesa ao vivo, os cinco trades da regra fechados depois da v2 somam $-1{,}50$ R (o TSLA saltou o stop com a notícia do fim das negociações de fusão SpaceX--Tesla; dois shorts foram fechados fora da mesa). O total realizado dos 12 trades fechados desde 15 nov é $+0{,}51$ R. Nada foi promovido a live, e nenhuma estratégia passa ainda a regra std com o holdout, que é a condição para entrar no pacote de servidor que o utilizador pediu. Ficaram ferramentas (probabilidades de toque, cartões de zonas, cartão de 72\,h, modelo de impacto, mapa de liquidações), cinco leads concretos e cerca de trinta testes forward registados.
 \end{abstract}
 
 \tableofcontents
@@ -60,7 +60,7 @@ Bruto & \usd{400} \\
 \end{tabular}
 \end{center}
 
-A 5 dez o utilizador financiou uma sub-conta para market making (MM), com loss limit próprio de \usd{10}. Opções e outras classes de ativos não estão autorizadas. Os limites não mudaram até 20 dez.
+A 5 dez o utilizador financiou uma sub-conta para market making (MM), com loss limit próprio de \usd{10}. Opções e outras classes de ativos não estão autorizadas. Os limites não mudaram até 21 dez.
 
 \section{Como chegamos a cada resultado}\label{sec:metodo}
 Todos os estudos desta versão seguem o mesmo caminho. Esta secção descreve-o uma vez, para que cada estudo na Secção~\ref{sec:novos} possa dizer só o que tem de próprio.
@@ -99,10 +99,12 @@ Os cartões \emph{econ-gate-v1} juntam estacionaridade (ADF+KPSS), quebras (Bai-
 \begin{itemize}
   \item janelas \emph{rolling} envenenadas por NaN no aquecimento (XSEW, TRX);
   \item linhas duplicadas num painel (FUNDX, todas as estatísticas recalculadas);
-  \item unidades erradas (carry 1\,000$\times$ pequeno e ETF sem ajuste de split no SPREADS3);
+  \item unidades erradas (carry 1\,000$\times$ pequeno e ETF sem ajuste de split no SPREADS3; número de ações na unidade errada nas capitalizações do FUNDX, que deu até 99\,\% do peso VW a poucas linhas e foi encontrado pelo XSEQ, secção~\ref{sec:v31});
+  \item um alvo mal construído: o intercepto da janela subtraído ao retorno residual futuro, que tornava qualquer sinal de retorno passado mecanicamente anti-correlacionado com o alvo (RELX-R2a, corrigido antes do veredito);
+  \item arquivos públicos revistos depois da data (as métricas de 5m da Binance foram reescritas durante o download), que por isso não são um registo point-in-time;
   \item binário Rust desatualizado (HFFX);
   \item uma hipótese registada depois de ver uma tabela do holdout (H-WKMM-18), declarada como tal;
-  \item limites de memória e processos parados (governor, EcoQoS, Windows Update).
+  \item limites de memória e processos parados (governor com teto de 1,2 GB por job, EcoQoS, Windows Update, portátil desligado).
 \end{itemize}
 Os erros apanhados antes do veredito não mudaram nenhum resultado registado. Os outros foram corrigidos e recalculados.
 
@@ -307,7 +309,7 @@ Impacto e liquidez & A profundidade a 1--5 min é previsível ($-10$ a $-19\%$ d
 A validação é só uma janela de 21,7 dias, e o universo tem viés de sobrevivência. Ficam dois testes forward registados a partir de 6 dez (H-IX-23 e H-IX-24).
 
 \section{Estudos desde a v2 (6--20 dez)}\label{sec:novos}
-Cada entrada indica a data, o número de hipóteses e os vereditos globais do atlas: C confirma, X contradita, I inconclusiva, M misto (IS e HO diferentes), S sem resultado. O método comum está na Secção~\ref{sec:metodo}. Aqui fica só o que cada estudo tem de próprio. Os números vêm dos relatórios em \nolinkurl{research/reports/} e das linhas em \texttt{hypotheses\_results.jsonl}.
+Cada entrada indica a data, o número de hipóteses e os vereditos globais do atlas: C confirma, X contradita, I inconclusiva, M misto (IS e HO diferentes), S sem resultado. O método comum está na Secção~\ref{sec:metodo}. Aqui fica só o que cada estudo tem de próprio. Os números vêm dos relatórios em \nolinkurl{research/reports/} e das linhas em \texttt{hypotheses\_results.jsonl}. Os três estudos que a v3 dava como em curso (XSX, VOLX e SHMM-B) acabaram depois dela e estão aqui escritos por completo, marcados ``v3.1''. Os blocos novos desde a v3 estão na Secção~\ref{sec:v31}.
 
 \subsection{Probabilidades de toque, níveis e redes}
 \estudo{FPT --- toques e primeira passagem}{6--8 dez; 22 hip.}{C6 I6 M1 S9}
@@ -401,13 +403,27 @@ O livro long-short perde líquido: Sharpe $-1{,}17$ IS e $-2{,}60$ HO. Em bruto 
 Os períodos bons e maus do trend não são persistentes nem classificáveis \emph{ex ante}. O logit tem Brier skill negativo face à taxa base em 3 de 4 células (AUC 0,47--0,54). O OLS escrito como atenção, $w_{qt}=x_q'(X'X)^{-1}x_t$, é exatamente o OLS (diferença máxima $1{,}6\times10^{-14}$). A versão afiada bate o OLS mas nunca o kNN, e nada bate a previsão zero. Nenhuma das 10 regras passa a regra std. O EW cripto a 4h tem Sharpe 0,62 IS e 0,45 HO. Leads forward: MA(50,200) a 4h ($+1{,}19$ R no HO, $t$ 2,8) e TSMOM120.
 
 \estudo{TRB --- livro de trend sem filtro em muitos pares}{20 dez; 4 hip.}{I4}
-O trend diversifica entre pares: a correlação mediana dos streams de trend é 0,36, contra 0,58 dos retornos (4h, IS). Mesmo assim, o número efetivo de apostas só sobe 1,7$\times$, para 7--8, porque as alts tendem na mesma direção. O alfa face ao BTC e ao cabaz é de $+6{,}5\,\%$/ano a 10\,\% de vol (4h IS, $t$ 1,6, DSR 0,79) e $\approx0$ no HO. O livro é short-beta em 2025--26 e protege nos dias de stress do BTC. HRP e ERC batem o EW no HO ($p$ 0,00--0,04), mas o gate estava fechado. A mistura com os outros streams não bate o stream de continuação de fim de semana. \lbl{Lição.} Diversificar entre mecanismos, não entre pares.
+O trend diversifica entre pares: a correlação mediana dos streams de trend é 0,36, contra 0,58 dos retornos (4h, IS). Mesmo assim, o número efetivo de apostas só sobe 1,7$\times$, para 7--8, porque as alts tendem na mesma direção. O alfa face ao BTC e ao cabaz é de $+6{,}5\,\%$/ano a 10\,\% de vol (4h IS, $t$ 1,6, DSR 0,79) e $\approx0$ no HO. O livro é short-beta em 2025--26 e protege nos dias de stress do BTC. HRP e ERC batem o EW no HO ($p$ 0,00--0,04; HRP 0,80 contra 0,42 a 4h e 1,08 contra 0,56 a 1d), mas o gate IS estava fechado, por isso é um lead e não um resultado. A mistura com os outros streams não bate o stream de continuação de fim de semana. \lbl{Lição.} Diversificar entre mecanismos, não entre pares.
 
-\estudo{XSX --- momentum cross-sectional no espaço das permutações de regras}{em curso; 7 hip.}{S7}
-Está registado: um multiverso de 5\,184 especificações $\times$ 500 permutações por data, generalização entre setores e clusters, e RSI cross-sectional para força relativa. Estava a correr quando esta versão foi escrita. Não há resultados.
+\estudo{XSX --- momentum cross-sectional no espaço das permutações de regras}{20 dez, concluído na v3.1; 7 hip.}{I5 M2}
+\lbl{Pergunta.} (utilizador) Há uma permutação das regras de momentum cross-sectional com sinal negociável? Os conceitos generalizam entre setores e clusters? O RSI cross-sectional mede força relativa entre ativos correlacionados? \lbl{Dados e método.} Tiers PIT 1--3 (30 nomes por dia, 166 perps com deslistados), barras de 1h desde mar 2025 e decisões a cada 4h; 487 dias IS e 170 HO. Um multiverso de 5\,184 especificações (ranking, lookback de 1 a 60 dias, skip, tipo de livro, ponderação, rebalanceamento 4h/1d/7d, neutralidade, sinal), todas avaliadas e nenhuma escolhida, contra 500 permutações do sinal por data (nulo com o custo da própria especificação). O motor Rust novo (\texttt{at-xsx}) reproduz a referência Python a $<1{,}2\times10^{-8}$ por dia. \lbl{Resultado.}
+\begin{itemize}
+  \item O momentum bate o nulo no IS (Sharpe líquido mediano $+0{,}16$ contra o p95 do nulo, $-0{,}30$; $p$ 0,002, Holm 0,004), mas não no HO (mediana 0,00, $p$ 0,85). A reversão perde em todas as leituras (mediana IS $-1{,}02$).
+  \item O edge IS é sobretudo funding. Nos livros long-short, a mediana é bruto 7,7, funding $+7{,}8$ e custos 9,4 bp/dia no IS, contra 5,2, $+0{,}8$ e 9,4 no HO. O momentum vendia os perdedores com funding alto, e esse carry quase desapareceu desde julho.
+  \item Não há região robusta. As vantagens do rebalanceamento lento e dos lookbacks longos não excedem o que o nulo produz: são menos custo, não melhor sinal. A melhor especificação IS tem Sharpe $+2{,}51$ IS e $+0{,}91$ HO, com DSR 0,009 ($N$ 5\,184); PBO 0,31.
+  \item Setores e clusters não organizam o momentum: o IC dentro do setor é $\approx0$ nas 6 células, e o corte registado de 0,6 dá um grande cluster alt-beta em 2025 e quase nada no HO. O XS-RSI não acrescenta nada ao retorno relativo da mesma janela (menor $p$ IS 0,41). A fase 2 não correu (gate).
+\end{itemize}
+\lbl{Lição.} Confirma o XSEW: o momentum XS aponta na direção certa, mas depois de custos, e sem o carry de funding de 2025, nenhuma permutação é um livro. A leitura do veredito H-XSX-2 foi escolhida depois de ver os números e está declarada (a leitura estrita, contradita IS, fica ao lado). Ficou um lead descritivo, não registado: reversão de curto prazo dentro do setor nos nomes mais pequenos (IC a 1 dia $-0{,}030$ IS e $-0{,}032$ HO), que o RELX registou como H-RELX-36 (secção~\ref{sec:v31}).
 
-\estudo{VOLX --- previsão de vol contra vol implícita, opções com delta-hedge}{em curso; 3 hip.}{S3}
-Está registado antes de qualquer estatística: previsões de volatilidade contra a vol implícita da Deribit, e straddles com delta-hedge nos dois sentidos, com fees e spreads reais. É só investigação: opções não estão autorizadas ao vivo.
+\estudo{VOLX --- previsão de vol contra vol implícita, opções com delta-hedge}{20 dez, concluído na v3.1; 3 hip.}{X1 I2}
+\lbl{Pergunta.} A diferença entre a vol implícita e a nossa previsão (o log-HAR do VOLTF) prevê o prémio de variância? Um straddle com delta-hedge nos dois sentidos paga a preços reais? \lbl{Dados e método.} BTC a 1 dia (1\,460 entradas IS, 137 HO) e a 7 dias com prints reais da Deribit; ETH a 7 dias pela SVI mais um modelo de spread ajustado no BTC (não há prints de ETH, e o ETH a 1 dia ficou excluído). Fees reais (0,03\,\% do subjacente por perna, com teto de 12,5\,\% do preço), hedge no perp da Bybit a cada 4h ou 24h, 18 variantes (limiar de 2, 4 ou 6 pontos de vol). O DVOL nunca é usado como preço. \lbl{Resultado.}
+\begin{itemize}
+  \item A previsão fica 6--9 pontos de vol acima da IV ATM negociada, por isso a regra ``dos dois lados'' está comprada em vol em 76--90\,\% das entradas. Ao strike ATM, a IV ficou em média \emph{abaixo} da vol realizada (BTC 1d: $-2{,}5$ pontos IS, $-3{,}7$ HO). Comprar vol paga theta, spread e fees: \textbf{as 18 variantes perdem nos dois segmentos} (H-VOLX-2 contradita).
+  \item O spread (IV $-$ previsão) tem alguma informação (BTC 1d: declive $+0{,}14$, $t$ 3,5 IS; $+0{,}16$, $t$ 2,3 HO), mas fora da amostra só acrescenta 0,4\,\% de $R^2$ à IV sozinha (H-VOLX-1 inconclusiva).
+  \item A 1 dia os custos pesam: o meio-spread é $\approx4\,\%$ do mid, e o re-hedge a 4h custa mais do que poupa.
+  \item O ramo vendido tem a cauda dos manuais: CVaR99 de $-6{,}8$ a $-9{,}9\,\%$ do nocional por trade; no tamanho mínimo da Deribit o pior dia vai de $-677$ a $-1\,051$ USD. Nenhuma variante cabe nos limites de \usd{2} por trade e \usd{10} por dia.
+\end{itemize}
+\lbl{Lição.} A previsão de vol serve para risco, não para negociar vol ATM. Fica um lead não registado: o short de 7 dias sempre ligado, com hedge diário, é positivo nas duas moedas e nos dois segmentos (BTC $+0{,}12\,\%$ por semana, ETH $+0{,}23\,\%$), pequeno e com a cauda acima. Opções continuam não autorizadas.
 
 \subsection{Macro, fundamentais, notícias e eventos}
 \estudo{SENT e SENT-LLM --- sentimento dirigido}{8 dez; 9 hip.}{X2 I2 M1 S4}
@@ -444,8 +460,14 @@ Só a cadeia de Markov retorno$\times$vol tem skill de previsão (12 de 15 célu
 \estudo{SHMM --- grelha com drift em low caps}{20 dez; 6 hip.}{C1 I5}
 A reversão à escala da grelha é real: VR(4h/15m) mediano de 0,85, e o break-even é atingido em dois terços das semanas-token (IS e HO). Mas a grelha fixa por dia, com stop a $2\sigma$, devolve esse edge em stops e drift: $-0{,}005$ USD por símbolo-dia IS e $-0{,}015$ HO, DSR 0,0003. O prior de drift ordena os tokens (o quintil de baixo decai $\approx5\,\%$ por mês mais depressa) mas não prevê níveis. O CUSUM antecipa o pico em 4--5 h, mas dispara alarmes a cada 5 dias.
 
-\estudo{SHMM-B --- re-centragem e geometria do stop}{em curso; 3 hip.}{S3}
-É o tier B: modos de re-centragem, horizonte da banda, inclinação do inventário, tetos e geometria do stop, numa grelha de 4\,320 configurações com DSR $N=4\,720$. Foi registado antes de qualquer estatística. O replay IS estava a correr quando esta versão foi escrita.
+\estudo{SHMM-B --- re-centragem e geometria do stop}{20--21 dez, concluído na v3.1; 3 hip.}{C1 I1 M1}
+\lbl{Pergunta.} O tier A perdia nos stops: uma grelha fixa por dia a 2,5--4\,$\sigma_{1h}$ encontra um range diário de $\approx4{,}9\,\sigma_{1h}$, e o stop disparava 0,52 vezes por símbolo-dia. O tier B, aprovado pelo utilizador, junta re-centragem intradiária, um horizonte de banda $\tau$, uma inclinação do inventário $\omega$, tetos assimétricos, e stops escalados ao range diário ou substituídos por uma saída por teto. \lbl{Método.} 4\,320 configurações no mesmo replay do tier A (228\,965 símbolos-dia IS), seleção O3 nas mesmas 45 divisões CPCV, DSR com $N=4\,720$. O motor estendido reproduz o tier A a $4\times10^{-14}$. \lbl{Resultado.}
+\begin{itemize}
+  \item O problema dos stops resolve-se \emph{deixando de negociar}. A escolha ($\tau$ 24 h, re-centragem horária, $\omega$ 0,5, saída por teto sem stop duro) põe o primeiro nível a $\approx12\,\sigma_{1h}$ do centro. Os stops caem de 0,525 para 0,0024 por símbolo-dia (custo $-99\,\%$, $p<0{,}001$ nos dois segmentos; H-SHMMB-1 confirma), mas os fills caem de 2,8 para 0,10 por símbolo-dia.
+  \item A inclinação $\omega$ corta 83--88\,\% da variância do inventário, mas não as perdas: a não-inferioridade do P\&L falha (H-SHMMB-2 misto).
+  \item A grelha continua sem lucro: $+0{,}0055$ USD por símbolo-dia IS ($t$ 0,45) e $-0{,}0091$ HO, DSR 0,0004, e não bate nenhuma linha de base. O P\&L passa a ser drift do inventário menos funding, com uma cauda de lotaria: sem stop, o livro short apanha as subidas reais (TAIKO 6,5$\times$ num dia, $-126$ USD num só símbolo-dia). Os 20 piores símbolos-dia somam $-1\,143$ USD, contra $+514$ no total.
+\end{itemize}
+\lbl{Lição.} O que sobrevive à seleção não é market making: é um short direcional lento em tokens a decair, com risco de squeeze ilimitado. Com re-centragem rápida, a saída por teto registada é uma geometria sem stop, porque a banda segue o preço. Os tiers C e D ficam fechados e não há piloto.
 
 \estudo{DCX --- o Market Precision Engine do utilizador em perps cripto}{19 dez; 14 hip.}{C2 X4 I4 M3 S1}
 \lbl{Pergunta.} Testar com dados reais o motor da página do utilizador: \emph{directional change} escalado pela vol, alarme CUSUM, lei de overshoot contra Exp($\delta$), previsão do fim do swing (Tipo I) e entradas em viragens confirmadas (Tipo II). O teste vai do escalão mais líquido ao menos líquido, de 1m a 4h. \lbl{Dados e método.} 777 perps com deslistados, 21 células, 108 variantes selecionadas dentro das dobras, K5 purgado, CPCV e nulo com sinal aleatorizado. \lbl{Resultado.} Não há edge negociável em nenhum escalão. O meta-livro do Tipo II tem Sharpe $-1{,}66$ OOS e $-0{,}14$ HO. O mecanismo explica porquê: a perna tem amplitude 2,3--2,6\,$\delta$, e a mesma regra perde 1,2\,$\delta$ na entrada e 1,1\,$\delta$ na saída, por isso o bruto fica entre 0 e 0,17\,$\delta$ contra 16--50 bp de custos. O Tipo I tem skill negativo em 40 de 42 células. Só replica a velocidade do CUSUM: chega primeiro em 81--83\,\% das pernas.
@@ -459,12 +481,116 @@ A reversão à escala da grelha é real: VR(4h/15m) mediano de 0,85, e o break-e
 \end{itemize}
 \lbl{Lição.} O motor DC fica fechado como fonte de P\&L. O CUSUM fica só como detetor.
 
-\section{Síntese de todos os blocos}
-A Tabela~\ref{tab:blocks} resume os 163 blocos do registo, gerada de \nolinkurl{research/atlas/atlas.json} (\nolinkurl{scripts/build_atlas.py}). O veredito global de cada hipótese usa o último registo por segmento. É o veredito comum quando IS, HO e pooled concordam, e ``misto'' quando divergem. A Figura~\ref{fig:verdicts} mostra os 55 blocos registados ou testados desde a v2, e a Figura~\ref{fig:atlastime} o ritmo acumulado. No total há 1\,266 hipóteses:
+\section{Estudos depois da v3 (20--21 dez)}\label{sec:v31}
+Entre o fecho da v3 (20 dez, 22:41 UTC) e esta versão entraram quatro blocos novos, com 52 hipóteses: XSEQ, RELX (o mapa de relações), RELX-R (as estratégias) e RVX (registado, em curso). Os três estudos em curso fecharam (Secção~\ref{sec:novos}). Houve também a correção do FUNDX e a primeira leitura forward de segunda-feira. O método é o da Secção~\ref{sec:metodo}, e o formato das entradas o da Secção~\ref{sec:novos}.
+
+\subsection{Ações americanas}
+\estudo{XSEQ --- momentum cross-sectional, reversão e RSI relativo em ações}{20--21 dez; 4 hip.}{I2 M2}
+\lbl{Pergunta.} (utilizador) Momentum cross-sectional em ações, pensado como outperformance esperada face ao índice e negociado long-short nos perps de ações da Bybit. O RSI relativo deveria funcionar melhor do que em cripto porque a correlação entre ações é mais baixa. \lbl{Dados e método.} O universo U\_US do FUNDX (753--2\,652 nomes por mês, 2011--2026, retornos de abertura a abertura) e U\_BY, os nomes com perp na Bybit (193 mapeados; uma seleção de 2026, com viés de sobrevivência e de atenção). Índice VW próprio (nunca SPY). Decis mensais D10$-$D1 e Fama--MacBeth semanal; um score ridge em walk-forward purgado; um livro long-short com hedge em QQQ, 14 variantes, custos de taker mais meio-spread por perp, e funding (10\,\%/ano nos longs antes de os perps existirem). \lbl{Resultado.}
 \begin{itemize}
-  \item 177 confirmam, 243 são contraditas, 399 ficam inconclusivas, 267 são mistas e 180 não têm resultado;
-  \item só no holdout: 204 confirmam, 270 são contraditas e 506 ficam inconclusivas.
+  \item O momentum 12-1 clássico é positivo no IS (VW $+1{,}09\,\%$/mês, $t$ 2,1), mas falha Holm ($p$ 0,092). O residual e o de indústria são planos. O HO de 5 meses é um crash de momentum: todas as células são negativas (12-1 VW $-8{,}3\,\%$/mês), e a ordem dos dez decis inverte-se.
+  \item À semana, o efeito IS é \emph{reversão}: os perdedores face ao índice batem-no na semana seguinte ($-7{,}0$ bp/semana por desvio de rank, Holm 0,009). O RSI face ao índice é o mesmo sinal: numa regressão conjunta nenhum dos dois sobrevive. No HO o sinal inverte (H-XSEQ-2 misto).
+  \item O score de outperformance ordena fracamente o universo largo (IC semanal $+0{,}016$, Holm 0,028), mas não os nomes da Bybit (IC $+0{,}004$).
+  \item O livro long-short nos perps perde: a variante selecionada faz $-0{,}33\,\%$/semana IS ($t$ $-3{,}1$), 13 de 14 variantes perdem no IS, DSR $\approx0$. A cauda inclui o squeeze de janeiro de 2021: o GME na perna vendida custou 30\,\% do NAV num dia.
 \end{itemize}
+\lbl{Lição.} A intuição do RSI relativo é a reversão de uma semana: real no universo largo no IS, mas pequena, sensível a custos, ausente nos nomes da Bybit e invertida no HO. O único stream com bruto IS positivo nos nomes da Bybit é o 12-1 simples, que perde no HO. Antes de qualquer estatística, o XSEQ encontrou o erro de unidades nas capitalizações do FUNDX.
+
+\estudo{FUNDX (correção) --- capitalizações com erro de unidades}{21 dez; 42 linhas re-registadas}{nenhum veredito mudou}
+\lbl{O erro.} O FUNDX calculava a capitalização PIT como número de ações $\times$ preço, com um único limite ($\ge300$ M USD). Alguns filings trazem o número de ações na unidade errada (ON 3,6$\times10^{15}$ USD, AA 4,3$\times10^{15}$), e em alguns meses essas poucas linhas tinham até 99\,\% do peso VW. Estavam expostos os fatores próprios, o AR\_ff, os controlos de tamanho e os sinais divididos pela capitalização. \lbl{A correção.} Reutiliza a regra do XSEQ (capitalização a dividir pelo volume diário mediano $>2\times10^4$, ou capitalização $>6\times10^{12}$ USD): saem 505 de 336\,236 linhas (81 títulos). Nenhuma linha antiga foi editada: 42 linhas novas (H-FUNDX-1..20 e M9, nos dois segmentos) substituem as de 19 dez. \lbl{Resultado.} \textbf{Nenhum veredito mudou}, e o IC primário move-se no máximo 0,0009. Mudou a tabela de fatores próprios (IS, 186 meses; \%/mês, VW 2$\times$3, erros-padrão NW(3)):
+\begin{center}\small
+\begin{tabular}{lrrr}
+\toprule
+Fator & 19 dez (contaminado) & Corrigido & HO corrigido (5 meses) \\
+\midrule
+MKT & $+0{,}92$ ($t$ 2,95) & $+1{,}07$ ($t$ 4,01) & $-0{,}75$ \\
+UMD & $+0{,}16$ ($t$ 0,59) & $+0{,}34$ ($t$ 1,53) & $-4{,}07$ \\
+RMW & $+0{,}02$ ($t$ 0,08) & $+0{,}11$ ($t$ 0,57) & $+1{,}19$ \\
+HML & $-0{,}17$ ($t$ $-0{,}62$) & $-0{,}21$ ($t$ $-0{,}75$) & $+1{,}02$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+As séries antigas e novas correlacionam só 0,77--0,89, por isso a tabela de 19 dez estava materialmente errada, mesmo com as médias pouco mudadas. A conclusão mantém-se: o mercado americano de 2011--2026 pagou o prémio de mercado e nenhum outro fator passa $|t|$ 2. O UMD é o dobro do reportado e teve um HO severo, coerente com o crash de momentum do XSEQ. Os prémios por cenário (fatores de Ken French) e o modelo forward congelado (F3, fixo pelo sha256) não mudam. \lbl{Lição.} Toda a variável de tamanho derivada precisa de um limite de plausibilidade na construção do painel, e uma estatística VW deve reportar o maior peso individual: um peso de 99\,\% teria denunciado o erro a 19 dez.
+
+\subsection{RELX: relações primeiro, estratégias depois}
+A 20 dez o utilizador pediu que procurássemos relações antes de estratégias: filtros comuns em breakouts de preço, OI e order flow; LSTM e modelos de espaço de estados; regressões de limiar e de quantis; ACF/PACF de retornos e de log-rácios entre tokens, e como estas estruturas se comportam em conjunto; PCA e transformers pequenos. Autorizou também o agente a formular as suas próprias hipóteses. O programa (\nolinkurl{research/programs/2026-12-20_relx_program.md}) tem cinco fases:
+\begin{itemize}
+  \item R0, literatura; R1, dados;
+  \item R2, mapa de relações: cada relação é uma hipótese registada, com a regra ``rel'' (Holm no IS e teste unilateral a 5\,\% no HO, na mesma direção);
+  \item R3, estratégias derivadas só das relações que passam, com a regra std;
+  \item R4, mistura e pacote para servidor.
+\end{itemize}
+No atlas, o bloco RELX (R2) tem 39 hipóteses (C2 X3 I23 M11) e o bloco RELX-R (R3) tem 5.
+
+\estudo{RELX-R0 --- literatura}{20 dez; sem hipóteses}{38 candidatas}
+Cada citação foi verificada na web e classificada A, B ou C para o nosso uso. As conclusões:
+\begin{enumerate}[label=(\roman*)]
+  \item as relações robustas da literatura são de curta duração ou de segundo momento: o desequilíbrio de ordens (OFI) explica a variação \emph{contemporânea} do preço e prevê segundos a minutos;
+  \item os breakouts técnicos não sobrevivem ao controlo de data snooping (Sullivan--Timmermann--White), por isso os filtros têm de ser testados como partições dos mesmos eventos, com correção StepM/SPA sobre toda a grelha;
+  \item os resíduos de PCA (o s-score de Avellaneda--Lee) e o IPCA são as ferramentas fatoriais adotáveis;
+  \item os modelos profundos de livro de ordens são previsíveis mas não negociáveis depois do spread, e só entram como desafiantes com os mesmos inputs;
+  \item o funding prevê crashes, as cascatas de liquidação são subcríticas e concentradas nos primeiros 30 min, e o OI reportado pelas bolsas pode estar errado;
+  \item a cointegração em cripto existe mas é instável.
+\end{enumerate}
+Saíram 38 candidatas em oito famílias, com a ordem de registo sugerida.
+
+\estudo{RELX-R1 --- painéis de dados}{20--21 dez; sem estatística preditiva}{dados}
+\lbl{Universo.} 188 perps da Bybit que alguma vez estiveram nos tiers PIT 1--3; 180 têm contrato USD-M na Binance, com identidade verificada pelo rácio de preços (mediana dentro de $\pm0{,}002$). \lbl{Painéis.} Dos arquivos públicos da Binance: klines de 1m com volume agressor comprador (230 M linhas vivas, 3,2 GB, desde 2021 ou a listagem), métricas de 5m (OI e rácios long/short de contas, de top traders e de takers; 43 M linhas) e funding. Mais uma amostra de 60 dias de trades da Bybit em 6 símbolos, para validar o fluxo entre bolsas. Descarregaram-se cerca de 12,3 GB, sem guardar nada em bruto e com checksums verificados. \lbl{Qualidade.} Binance e Bybit alinham a lag 0 em todos os 180 símbolos (correlação mediana de retornos 0,987). Mas:
+\begin{itemize}
+  \item a Binance continua a publicar barras planas depois de deslistar (14 símbolos);
+  \item faltam dias inteiros nos zips mensais (107 recuperados com os diários);
+  \item \textbf{o arquivo de métricas é revisto}: a Binance reescreveu 435 ficheiros durante o download, por isso é uma série revista, não um registo point-in-time (usa-se known\_ts = ts + 5 min).
+\end{itemize}
+
+\estudo{RELX-R2a --- mapa de relações, lote 1}{21 dez; 22 hip.}{C2 X2 I11 M7}
+\lbl{Dados.} Só os dados que já existiam: o universo C do TRX (1m a 1d), e OI, funding e rácios long/short das 23 majors. \lbl{Resultado.} Duas relações confirmam nos dois segmentos:
+\begin{itemize}
+  \item \textbf{H-RELX-16, crowding das contas.} Um z-score alto do rácio long/short das contas (face aos 90 dias anteriores) prevê retornos mais baixos a 24h e 72h e uma cauda esquerda mais gorda, para além do funding. A 24h: $-0{,}026\,\sigma$ por desvio no IS e $-0{,}076$ no HO; no quantil de 5\,\%: $-0{,}10$ e $-0{,}19$. No HO é sobretudo um efeito de mercado (as majors ficam crowded juntas), não um ranking cross-sectional. Só 23 majors têm esta história.
+  \item \textbf{H-RELX-7, s-score de Avellaneda--Lee} nos resíduos de 3 PCs: reversão para além da reversão crua a 24h (4h: $-0{,}0165$, $t$ $-5{,}6$ IS; HO $p$ 0,0495, no limite). O s-score acrescenta informação, mas não substitui a reversão de 24h.
+\end{itemize}
+São contraditas: (a) a autocorrelação é negativa em todas as frequências, incluindo 4h e 1d, por isso não há continuação num só nome; (b) a ACF horária ao fim de semana é \emph{mais baixa} do que nos dias úteis, ao contrário do mecanismo de descoberta de preço lenta que explicaria a continuação de fim de semana do INTX; (c) a regressão quantílica autorregressiva tem a assimetria invertida; (d) a ACF dos spreads co-move positivamente com a dos retornos. Só no IS: reversão depois de um flush de OI (H-RELX-13) e contágio da cauda esquerda do BTC para as alts (H-RELX-11). O resto é nulo: só $\approx4\,\%$ das janelas de log-rácios são I(0) (1,9\,\% em passeios aleatórios correlacionados) e esse estado não persiste; as meias-vidas também não; os filtros de breakout (volume, contração de vol, ADX, OI) não têm efeito com StepM; os betas de Kalman não batem a EWMA. \lbl{Erro.} A primeira corrida subtraía o intercepto da janela ao retorno residual futuro, o que tornava qualquer sinal de retorno passado mecanicamente anti-correlacionado com o alvo (s-score com $t$ 30). Foi corrigida para resíduos só com betas, como registado, e o teste é a corrida corrigida.
+
+\estudo{RELX-R3a --- estratégias das duas relações}{21 dez; 5 hip.}{X1 I3 S1}
+Quatro formas de regra, desenhadas depois de ver os efeitos do R2a. Por isso o HO do R2a não é um teste limpo, e a evidência primária é o walk-forward IS sob a regra std.
+\begin{itemize}
+  \item \emph{Gate de crowding nos longs do livro de trend TRB a 4h.} Não muda a média (diferença $t$ 0,15; PBO 0,93). Melhora o CVaR95 diário no IS, mas só porque corta exposição.
+  \item \emph{BTC/ETH long/flat/short pelo crowding médio do mercado (em papel).} Walk-forward IS $+8{,}8$ bp/dia ($t$ 1,65, Holm 0,15), HO $+12{,}9$ bp/dia ($t$ 0,87), DSR 0,51. Depende da data de início: Sharpe 0,13 desde nov 2021, contra 0,75 desde jul 2022.
+  \item \emph{Tamanho por $1/|q_{0{,}05}|$.} Ajuda o BTC long-only no IS ($p$ 0,033), mas não o livro TRB, e a hipótese exige os dois.
+  \item \emph{Livro neutro de s-score a 1h, com entradas maker.} \textbf{Contradito}: perde $\approx50\times10^{-4}$ unidades de risco por dia ($t$ $-20$ IS, $-7{,}5$ HO), já negativo antes de custos, com os fills maker selecionados contra nós ($-2{,}8$ bp na barra do fill).
+\end{itemize}
+Nada passou a regra std, por isso o livro forward H-RELX-R3F não arrancou. \lbl{Lição.} Uma relação que passa o R2 pode continuar não negociável. O crowding é um input de risco (caudas, tamanho dos longs), não de alfa.
+
+\estudo{RELX-R2b --- mapa de relações, lote 2: order flow e métricas da Binance}{21 dez; 17 hip.}{X1 I12 M4}
+\lbl{Dados.} Os painéis do R1: fluxo agressor de 1m e métricas de 5m da Binance, contra retornos da Bybit, a bolsa onde negociamos. \lbl{Resultado.} \textbf{Nenhuma das 17 relações confirma nos dois segmentos.}
+\begin{itemize}
+  \item O fluxo da Binance não prevê os retornos da Bybit de 1 min a 24 h quando se conhece o caminho do preço. O declive a 1 min é $\approx0$ ($t$ 1,2), o de 5 min na Bybit é negativo ($-0{,}0061$, $t$ $-6{,}6$ IS), e juntar fluxo a um AR(5) não melhora o erro fora da amostra de 5 min a 4 h (H-RELX-23 contradita no IS). O fluxo de BTC/ETH não ajuda a prever as alts (H-RELX-25, idem).
+  \item DLinear e PatchTST pequenos ($\le50$ mil parâmetros) são piores do que ridge no retorno. Na vol a 4h batem o log-HAR, mas ridge com as mesmas 48 h de RV horária da Binance é tão bom ou melhor: o ganho vem do input, não da arquitetura (H-RELX-39 contradita no IS). Um LSTM no fluxo de 1m tem $R^2$ negativo fora da amostra.
+  \item O fluxo tem um fator comum forte (o PC1 explica 41\,\% da variância a 5 min, contra 10\,\% para 1/N). Serve para descrever risco e regime, não para prever. A resposta a 5 min é côncava, mas o tamanho económico é minúsculo e a forma muda com a bolsa.
+  \item Ficam dois leads. Reversão de curto prazo dentro do setor (H-RELX-36: IC HO $-0{,}024$, $p$ 0,025; inconclusiva no limite de Holm; leitura forward registada para 20 fev 2027). Divergência de fluxo entre bolsas (H-RELX-37): quando os fluxos de 15 min da Binance e da Bybit discordam fortemente, a Bybit segue a Binance ($+0{,}11\,\sigma$ a 15 min), mas são só 170 eventos em 26 dias, contra um efeito mínimo detetável de $\approx0{,}19\,\sigma$.
+\end{itemize}
+\lbl{Lição.} Deixar de tratar o desequilíbrio agressor como sinal de entrada direcional: a sua informação é contemporânea. Não há estratégia R3b deste lote. O achado lateral (a RV de 1m da Binance bate o log-HAR da Bybit a 4h) deu origem ao RVX.
+
+\subsection{Leitura forward de segunda-feira (21 dez)}
+\estudo{Testes forward --- fim de semana de 18 a 20 dez}{21 dez; leitura}{sem vereditos}
+Cada teste foi pontuado pelo seu próprio procedimento registado, sem mudar parâmetros. Nenhum chegou ao tamanho registado, por isso não há vereditos; só o WKMMR tem linhas interinas.
+\begin{itemize}
+  \item \emph{MM de fim de semana (escada R*).} H-WKMMR-F: $+0{,}0160$ USD por símbolo-fim de semana (2 de 8; média $+0{,}0123$). F0: $+0{,}0195$ (1 de 8), com metade do P\&L num só símbolo (LAOPU). H-WKMMT-F: $+0{,}0114$ (1 de 8). H-MMATTR-F1: $-0{,}0033$, ou seja, parar as entradas às 12 h teria custado dinheiro. O filtro de notícias não pôde disparar, porque o lago GDELT acaba a 16 dez.
+  \item \emph{Alts ao fim de semana (fim de semana parcial).} S1 $-34$ USD líquido, S4 $-197$ USD (perde sobretudo em bruto), S2 sem picks.
+  \item \emph{Livro de momentum em papel (H-DCX-F1).} 4 trades fechados, R médio $-0{,}46$, 25\,\% de acertos. É uma leitura descritiva; a confirmatória é aos 60 trades ou a 31 jan.
+  \item RGM, WKD e WKMMX ainda não têm semanas completas (o WKMMX é cego por desenho até aos 8 fins de semana).
+\end{itemize}
+\lbl{Lição sobre dados.} O portátil esteve desligado de 19 dez 00:53 a 22:43 UTC. O gravador L2 do WKMMQ cobriu só 51,7\,\% da janela do fim de semana (os ficheiros da hora 00 ficaram truncados) e o scanner ALTWK perdeu as primeiras 8,5 h de sábado. As estatísticas confirmatórias usam barras e arquivos públicos e estão completas, mas nenhuma registação dizia como tratar um fim de semana incompleto: ficam marcados como parciais. O \texttt{forward\_tests.py} está parado desde 27 nov, porque os avaliadores de order flow precisam de 6 GB de RAM livres.
+
+\subsection{Em curso}
+\estudo{RVX --- vol realizada com dados de 1m de outra bolsa, como input de risco}{21 dez; 4 hip.}{S4, em curso}
+Registado a 21 dez (10e631d), antes de qualquer estatística, a partir do achado lateral do R2b. \lbl{Pergunta.} A RV de 1m da Binance (mais volume, mais frequência) prevê a vol realizada da Bybit melhor do que o log-HAR incumbente em 5m, a 1h, 4h e 24h? De onde vem o ganho: da bolsa, do modelo ou da toxicidade? \lbl{Desenho.} Modelos M0 (incumbente) a M4 (com toxicidade), perda QLIKE, walk-forward purgado pelo horizonte, conjunto de confiança de modelos. Como a comparação de origem já foi vista, o veredito confirmatório é o HO mais uma leitura forward de 60 dias em sombra (H-RVX-F); o IS é só reportado. H-RVX-3 testa o uso como input de risco: distância do stop e tamanho no livro de trend TRB, com o tamanho sempre por risco fixo e os limites intocados. Estava a correr quando esta versão foi escrita.
+
+\section{Síntese de todos os blocos}
+A Tabela~\ref{tab:blocks} resume os 167 blocos do registo, gerada de \nolinkurl{research/atlas/atlas.json} (\nolinkurl{scripts/build_atlas.py}, reconstruído a 21 dez). O veredito global de cada hipótese usa o último registo por segmento (por isso as linhas corrigidas do FUNDX substituem as de 19 dez). É o veredito comum quando IS, HO e pooled concordam, e ``misto'' quando divergem. A Figura~\ref{fig:verdicts} mostra os 59 blocos registados ou testados desde a v2 (618 hipóteses), e a Figura~\ref{fig:atlastime} o ritmo acumulado. No total há 1\,318 hipóteses:
+\begin{itemize}
+  \item 180 confirmam, 248 são contraditas, 436 ficam inconclusivas, 283 são mistas e 171 não têm resultado;
+  \item só no holdout: 209 confirmam, 278 são contraditas e 553 ficam inconclusivas.
+\end{itemize}
+Desde a v3 entraram 52 hipóteses (XSEQ, RELX, RELX-R, RVX) e 13 receberam o primeiro resultado (XSX, SHMM-B, VOLX). Destas 65: 3 confirmam, 5 são contraditas, 36 ficam inconclusivas, 16 são mistas e 5 não têm resultado (o livro forward do RELX-R3, que não arrancou, e as quatro do RVX, em curso).
 
 \begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{fig_verdicts.pdf}
 \caption{Vereditos globais por bloco registado ou testado desde a v2 (ordem de registo; o número à direita é o total de hipóteses do bloco).}\label{fig:verdicts}\end{figure}
@@ -475,60 +601,67 @@ A Tabela~\ref{tab:blocks} resume os 163 blocos do registo, gerada de \nolinkurl{
 \input{tab_blocks.tex}
 
 \section{O que aprendemos}
-\paragraph{1. A direção raramente sobrevive aos custos.} É o resultado mais repetido destas seis semanas:
+\paragraph{1. A direção quase nunca sobrevive a custos realistas, em cripto, ações ou opções.} É o resultado mais repetido destas seis semanas:
 \begin{itemize}
-  \item o motor DC dá $\approx0$ bruto em três classes de ativos;
-  \item o XSEW é nulo em bruto e paga 13\,\%/ano de fees;
-  \item os breakouts de alts perdem até em bruto;
-  \item o gate de vol não melhora o trend, e o TRX não classifica regimes;
-  \item o TVAR do INTX e as regras do HFFX ganham 0,4--10 bp contra 15--19 de custos;
-  \item os papers de direção sobrevivem em 13\,\% dos casos.
+  \item \emph{cripto:} o motor DC dá $\approx0$ bruto em três classes de ativos; o XSEW é nulo em bruto e paga 13\,\%/ano de fees; nas 5\,184 permutações do XSX o momentum só bate o nulo no IS, e esse edge era carry de funding que desapareceu; os breakouts de alts perdem até em bruto; o TVAR do INTX e as regras do HFFX ganham 0,4--10 bp contra 15--19 de custos; o livro de s-score do RELX é negativo antes de custos;
+  \item \emph{ações:} nenhum sinal de balanço do FUNDX passa Holm, mesmo depois da correção; no XSEQ o momentum 12-1 falha Holm no IS, a reversão semanal inverte no HO e o livro long-short nos perps da Bybit perde em 13 de 14 variantes;
+  \item \emph{opções:} os 18 straddles com delta-hedge do VOLX perdem nos dois segmentos, e o ramo vendido não cabe nos limites;
+  \item \emph{order flow:} o fluxo agressor da Binance não prevê os retornos da Bybit de 1 min a 24 h (RELX-R2b);
+  \item os papers de direção sobrevivem aqui em 13\,\% dos casos.
 \end{itemize}
-Quando um efeito direcional aparece só no HO, ou só num regime, quase sempre muda de sinal na janela seguinte (TSX, BAB, TSMOM em TradFi).
+Quando um efeito direcional aparece só no HO, ou só num regime, quase sempre muda de sinal na janela seguinte (TSX, BAB, TSMOM em TradFi, a reversão semanal em ações).
 
-\paragraph{2. A estrutura de volatilidade e de microestrutura é real.} Confirmou-se em vários estudos independentes:
+\paragraph{2. O que tem estrutura real: volatilidade, crowding e microestrutura.} Confirmou-se em vários estudos independentes:
 \begin{itemize}
-  \item probabilidades de toque com caudas t, GLM linear e range vol (FPT, HO);
-  \item ``a vol vai subir'' previsível pelo HAR (VOLTF);
-  \item cadeia de Markov com skill de vol (HFFX) e TVAR como regime de covariância (INTX);
-  \item reversão à escala da grelha em low caps (SHMM) e VR $<1$ nos perps TradFi ao fim de semana (WKMM);
-  \item lead-lag BTC $\to$ ações cripto (WKMMX) e Hurst local a ordenar a toxicidade dos fills;
-  \item zonas que quebram mais do que preços aleatórios (SRZ);
-  \item afirmações de segundo momento que sobrevivem em 55\,\% dos papers.
+  \item \emph{volatilidade:} probabilidades de toque com caudas t, GLM linear e range vol (FPT, HO); ``a vol vai subir'' previsível pelo HAR (VOLTF); a NNX-Q; a cadeia de Markov do HFFX; o TVAR como regime de covariância (INTX); e o achado do RELX-R2b de que 48 h de RV horária da Binance batem o log-HAR da Bybit a 4h, que o RVX está a testar como input de risco;
+  \item \emph{crowding como input de risco:} o rácio long/short das contas prevê retornos mais baixos e uma cauda esquerda mais gorda nos dois segmentos (H-RELX-16), mas nas quatro regras do R3a só mexe nas caudas e no tamanho, nunca na média;
+  \item \emph{microestrutura:} reversão à escala da grelha em low caps (SHMM) e VR $<1$ nos perps TradFi ao fim de semana (WKMM); lead-lag BTC $\to$ ações cripto (WKMMX); Hurst local a ordenar a toxicidade dos fills; um fator comum forte no fluxo (PC1 41\,\%); zonas que quebram mais do que preços aleatórios (SRZ);
+  \item afirmações de segundo momento sobrevivem em 55\,\% dos papers.
 \end{itemize}
-Estas regularidades servem como ferramentas: escala, stops, alvos e onde pôr ordens. Não servem como sinais de lado.
+Estas regularidades servem como ferramentas: escala, stops, tamanho, alvos e onde pôr ordens. Não servem como sinais de lado.
 
 \paragraph{3. A razão custo/$\sigma$ decide.} Em quase todos os estudos o bruto é pequeno e positivo, ou zero, e o sinal do líquido é decidido pelos custos medidos em unidades da vol do horizonte. Alguns exemplos:
 \begin{itemize}
   \item os spreads desviam 2--11 bp e um round trip custa 8--34 bp;
-  \item o MM de petróleo tem edge de $-0{,}2$ bp depois dos markouts;
+  \item o MM de petróleo tem edge de $-0{,}2$ bp depois dos markouts, e os fills maker do livro de s-score perdem 2,8 bp na própria barra;
   \item nos CFDs, com custos 6$\times$ mais baixos, o motor DC continua nulo porque o bruto é zero;
+  \item num straddle diário de BTC o meio-spread é $\approx4\,\%$ do mid;
   \item a heterogeneidade entre escalas do HFFX é o gradiente custo/$\sigma$.
 \end{itemize}
-Um corolário: preços parados na perna fina fabricam Sharpes de 3 a 10. Qualquer resultado de spread exige prints nas duas pernas ou cotações gravadas.
+Dois corolários: preços parados na perna fina fabricam Sharpes de 3 a 10, por isso qualquer resultado de spread exige prints nas duas pernas ou cotações gravadas; e uma seleção que minimiza custos acaba por escolher a configuração que não negoceia (SHMM-B).
 
 \paragraph{4. O trend é a única fonte de retorno, e é uma só aposta.} A spec A e as suas variantes são 0,5--0,9 correlacionadas. Um livro com muitos pares tem 7--8 apostas efetivas. Em 2025--26 o trend é short-beta e protege nos dias de stress do BTC. Melhora o drawdown de um 60/40, mas o DSR nunca chega a 0,95. Na mesa ao vivo, os trades da regra fechados depois da v2 perderam $-1{,}50$ R, com dois saídos fora da regra e um gap de notícia num perp de ações.
 
-\paragraph{5. O processo funciona e apanha os erros.} O registo antes do teste, o holdout lido uma vez e os gates encadeados impediram várias promoções falsas:
-\begin{itemize}
-  \item os ECM de PAXG e IBIT;
-  \item a superfície de opções da pasta antiga;
-  \item o fade de tokens novos, que só aparece no HO;
-  \item a escada R*, cujo P\&L vem de três fins de semana.
-\end{itemize}
-Cerca de 60 erros ficaram registados no diário desde a v2. A maior parte foi apanhada antes de qualquer veredito.
+\paragraph{5. Os leads em aberto.} Nenhum é um resultado; todos precisam de um teste forward registado, ou já o têm:
+\begin{enumerate}[label=(\alph*)]
+  \item \emph{trend em cripto sem filtro, a 4h e 1d, com HRP/ERC} (TRB): HRP 0,80 contra 0,42 do EW a 4h e 1,08 contra 0,56 a 1d no HO, mas com o gate IS fechado; junto com MA(50,200) e TSMOM120 a 4h (TRX);
+  \item \emph{continuação de fim de semana} (H-INTX-11: +44 bp por par-fim de semana IS e +37 bp HO; no TRB-4 o stream tem Sharpe 1,59 IS e 2,06 HO e não é batido pela mistura). O RELX-R2a mostrou que não vem da autocorrelação horária, por isso o mecanismo continua desconhecido;
+  \item \emph{reversão de curto prazo dentro do setor} (descritiva no XSX, H-RELX-36 no HO com $p$ 0,025): a leitura forward registada é a 20 fev 2027;
+  \item \emph{divergência de fluxo entre bolsas} (H-RELX-37): a Bybit segue a Binance quando os fluxos discordam, mas precisa de cerca de 4$\times$ mais eventos (mais 3 meses de coletor); seria uma regra de skew ou de retirada de cotações maker, não um livro;
+  \item \emph{overlay de crowding em BTC/ETH} (RELX-R3a-2): positivo nos dois segmentos, mas falha a regra std (walk-forward $t$ 1,65, DSR 0,51) e depende da data de início.
+\end{enumerate}
+Fora da lista ficam o short de 7 dias em vol com hedge diário (VOLX; opções não estão autorizadas) e o livro short lento em tokens a decair (SHMM-B; precisaria de registo próprio e de um stop de pump).
 
-\paragraph{6. O que continua em aberto.} Os estudos XSX e SHMM-B estão a correr, e o VOLX foi registado a 20 dez. Os testes forward registados incluem:
+\paragraph{6. Lições de dados e de processo.} O registo antes do teste, o holdout lido uma vez e os gates encadeados impediram várias promoções falsas: os ECM de PAXG e IBIT; a superfície de opções da pasta antiga; o fade de tokens novos, que só aparece no HO; a escada R*, cujo P\&L vem de três fins de semana; o ``confirma'' mecânico do SHMM-B, que vem de quase não negociar. As lições destes dois dias:
 \begin{itemize}
-  \item fins de semana: H-WKMMR-F/F0, H-WKMMT-F, H-MMATTR-F1 e H-ALTWK-F5;
-  \item momentum: H-DCX-F1 (livro de momentum em papel, leitura descritiva a 21 dez);
-  \item vol e trend: H-VOLTF-F1/F2 e H-XSEW-F1/F2;
-  \item macro e papers: H-RGM-F1..F3, H-PAPERX-F1..F3 e H-FUNDX-F1..F5;
+  \item \emph{O erro de unidades do FUNDX.} Poucas linhas com o número de ações errado tinham até 99\,\% do peso VW. Nenhum veredito mudou, mas a tabela de fatores estava materialmente errada (UMD $+0{,}16 \to +0{,}34\,\%$/mês). Foi encontrado por outro estudo (XSEQ), antes de qualquer estatística deste. Regra nova: limites de plausibilidade nas variáveis de tamanho derivadas, e o maior peso individual reportado em qualquer estatística VW.
+  \item \emph{Alvos e arquivos.} O intercepto no alvo residual do RELX-R2a fabricava uma reversão com $t$ 30, e foi apanhado pelo tamanho implausível do efeito. O arquivo de métricas da Binance é revisto depois da data, por isso não é point-in-time.
+  \item \emph{O buraco do gravador depois da paragem.} Com o portátil desligado ($\approx22$ h a 19 dez), o gravador L2 perdeu metade da janela do fim de semana e o scanner ALTWK as primeiras 8,5 h. As registações forward devem dizer de antemão como se trata um fim de semana incompleto. A tampa do portátil e o Windows Update continuam a ser o maior risco operacional.
+  \item \emph{Limites de RAM.} Os jobs do RELX bateram várias vezes no teto de 1,2 GB do governor e foram retomados a partir de checkpoints, com o desenho intacto. Os replays grandes correm numa só thread (horas, não minutos), e os avaliadores de order flow do \texttt{forward\_tests.py} estão parados desde 27 nov à espera de 6 GB livres. A concorrência está limitada pela RAM, não pelos tokens.
+  \item \emph{Leituras declaradas.} Quando uma leitura de veredito foi escolhida depois de ver os números (H-XSX-2), ou uma regra não definia ``contradita'' (RELX-R3a), isso ficou declarado no relatório e no diário, com a leitura alternativa ao lado.
+\end{itemize}
+Cerca de 70 entradas de erro ficaram registadas no diário desde a v2. A maior parte foi apanhada antes de qualquer veredito.
+
+\paragraph{7. Testes forward registados.} A leitura de 21 dez não deu vereditos (nenhum teste chegou ao tamanho registado). Estão a correr:
+\begin{itemize}
+  \item fins de semana: H-WKMMR-F/F0 (2 e 1 de 8), H-WKMMT-F, H-MMATTR-F1, H-WKMMX-19/20 e H-ALTWK-F1..F5 (F5 a partir de 25 dez);
+  \item momentum: H-DCX-F1 (livro de momentum em papel: 4 fechados, R médio $-0{,}46$; leitura confirmatória aos 60 trades ou a 31 jan) e H-RELX-36 (20 fev 2027);
+  \item vol e trend: H-VOLTF-F1/F2 e H-XSEW-F1/F2; H-RVX-F quando o RVX acabar;
+  \item macro e papers: H-RGM-F1..F3 (a partir de 28 dez), H-PAPERX-F1..F3 e H-FUNDX-F1..F5 (a partir de 31 dez);
   \item spreads: H-TSX-7/8, H-TSX2-1..5, H-S2-6, H-SG-5 e H-ED-5;
   \item ferramentas: H-SRZ-F1, o gate de 90 dias do FPT e H-IX-23/24;
   \item eventos e notícias: H-SENTLLM-1..3 e H-FOMC-1..3.
 \end{itemize}
-Há ainda três leads por registar, que não são resultados: MA(50,200) e TSMOM120 a 4h em cripto, um livro de trend HRP/ERC contra EW, e o stream de continuação de fim de semana (INTX-11: +44 bp por par-fim de semana IS e +37 bp HO, mas concentrado em poucos fins de semana).
 
 \section{Onde estamos com o modelo}
 \paragraph{Confirmado e em uso.}
@@ -542,20 +675,25 @@ Há ainda três leads por registar, que não são resultados: MA(50,200) e TSMOM
 \begin{itemize}
   \item O NNX-Q e a cadeia de Markov do HFFX para escala, nunca para o lado.
   \item O lead-lag BTC $\to$ ações cripto ao fim de semana, como input de fair value de um MM. Sozinho não chega para que o MM ganhe.
+  \item O crowding das contas (H-RELX-16) como input de cauda: reduzir o tamanho dos longs ou apertar os stops quando as majors estão crowded. Não é alfa.
+  \item Stops a $k\,\hat\sigma$ (EWMA) em vez de $k\times$ATR14 a 4h e 24h (H-RELX-12, descritivo). Se o RVX confirmar, o $\hat\sigma$ passa a vir da RV de 1m da Binance, sempre com tamanho por risco fixo e com os limites intocados.
 \end{itemize}
 
 \paragraph{Refutado ou inconclusivo.} Ficou documentado, para não repetir:
 \begin{itemize}
   \item regimes como filtro de entrada, e classificadores de regimes de trend \emph{ex ante};
   \item pares, cestos, spreads de replicação e WTI/Brent, com qualquer modelo de média e qualquer execução;
-  \item market making de fim de semana em perps TradFi, com grelhas, filtros de fluxo, fair value ou fila;
+  \item market making de fim de semana em perps TradFi, com grelhas, filtros de fluxo, fair value ou fila; grelhas com drift em low caps, nos tiers A e B;
   \item o motor DC (Tipo I, Tipo II, GPS) em cripto, perps TradFi e CFDs;
-  \item vender vol pela nossa previsão, e o carry com hedge real;
-  \item momentum cross-sectional com EWMA hierárquica, breakouts e continuação de saltos em alts;
+  \item vender vol pela nossa previsão, straddles com delta-hedge nos dois sentidos, e o carry com hedge real;
+  \item momentum cross-sectional em cripto (EWMA hierárquica, 5\,184 permutações, setores, clusters, XS-RSI) e em ações (12-1, residual, indústria, RSI face ao índice); breakouts e continuação de saltos em alts;
+  \item o fluxo agressor como sinal de entrada direcional; o livro de s-score de Avellaneda--Lee a 1h; LSTM, DLinear e PatchTST contra modelos lineares com os mesmos inputs;
   \item VVIX/VIX, sinais de balanço, DCF e moat, e cenários macro como seletores de ações.
 \end{itemize}
 
-\section{Diário (6--20 dez)}
+\paragraph{O pacote para servidor.} A 20 dez o utilizador pediu que, quando houver estratégias que passem o holdout, sejam todas juntas num só pacote de código que corra num servidor e decida sozinho, com o Claude a gerir o servidor só quando o utilizador pedir. A regra de entrada é a regra std registada, incluindo o holdout limpo. \textbf{A 21 dez nada a passa}: há só os leads da lista acima, todos ainda por confirmar em forward. Dentro do pacote, os limites de \texttt{risk.yaml}, o gate de aprovação, a pausa dos shorts de cripto, a proibição de opções e a confirmação da primeira entrada em ações ficam iguais. A escolha do servidor, as chaves e o arranque automático são decisões do utilizador.
+
+\section{Diário (6--21 dez)}
 Resumo cronológico das entradas de \nolinkurl{research/diary/} desde a v2: decisões, testes e erros. As entradas originais não foram editadas.
 \begin{description}
   \item[6 dez.] A sessão do orquestrador parou cerca de 12 h (sem ciclos). O Kronos saiu do NNE por decisão do utilizador, e a geração 1 fechou sem nenhuma hipótese confirmada no HO. FPT: escada registada; fases A e B (a mistura t e o GLM confirmam); backfill de 1m autorizado pelo utilizador e concluído (57,6 M linhas). O utilizador pediu vieses que se atualizem continuamente (regras suaves); foram lançados BIAS (WKD) e SRZ. Erros: pivots de 4h desatualizados, e uma afirmação de pruning exagerada no diário, corrigida.
@@ -571,17 +709,20 @@ Resumo cronológico das entradas de \nolinkurl{research/diary/} desde a v2: deci
   \item[17 dez.] O MM de petróleo foi relançado ao vivo a pedido do utilizador. RGM (regime comum mas curto; sem edge condicional). PAPERX (checklist com AUC 0,83; os três candidatos perdem no HO).
   \item[18 dez.] Um reboot do Windows Update parou a mesa cerca de 7 h; ficou depois bloqueado durante os processos da mesa. O utilizador parou o MM de petróleo ($-\usd{7{,}40}$). ALTWK registado e corrido: as quatro estratégias perdem.
   \item[19 dez.] ALTWK\_b (nada estável; o fade de tokens novos é um lead forward). DCX: o motor do utilizador não tem edge; arrancou o livro de momentum em papel. DCXT A e B: o mesmo nulo em perps TradFi e em ticks NAS100. FUNDX: nenhum sinal de balanço passa Holm. Erros: dois bugs de pipeline no DCXT; plumbing PIT macro e 16 linhas duplicadas no FUNDX (tudo recalculado).
-  \item[20 dez.] DCXT C: o motor DC fica fechado como fonte de P\&L. HFFX (só a cadeia de Markov tem skill, de vol), INTX (TVAR sim, trading não), JUMPX (continuação = moeda ao ar, mediana a 24h $-2\,\%$), SHMM (reversão real, grelha perde). Registados e corridos TRX e TRB; registados XSX, SHMM-B e VOLX (em curso). Erros: ticks do cTrader com um só lado, binário desatualizado, $\sqrt{nq}$ em falta no teste de Lo--MacKinlay, CRLF do registo convertido e restaurado, NaN no aquecimento do TRX, fator BTC sem os dois últimos dias no TRB.
+  \item[20 dez.] DCXT C: o motor DC fica fechado como fonte de P\&L. HFFX (só a cadeia de Markov tem skill, de vol), INTX (TVAR sim, trading não), JUMPX (continuação = moeda ao ar, mediana a 24h $-2\,\%$), SHMM (reversão real, grelha perde). Registados e corridos TRX e TRB; registados XSX, SHMM-B e VOLX. O utilizador pediu o programa RELX e o pacote para servidor. Depois da v3 (22:41 UTC): VOLX corrido (as 18 variantes perdem); XSEQ registado; literatura do RELX-R0 concluída; XSX corrido (momentum bate o nulo só no IS); arranque do download do R1; RELX-R2a registado. Erros: ticks do cTrader com um só lado, binário desatualizado, $\sqrt{nq}$ em falta no teste de Lo--MacKinlay, CRLF do registo convertido e restaurado, NaN no aquecimento do TRX, fator BTC sem os dois últimos dias no TRB; no VOLX, um mínimo de 20 linhas que saltava os HO de 19 semanas e uma linha H-VOLX-3 com o campo de limites errado (corrigida por entrada no diário, não reescrita); capitalizações do FUNDX com erro de unidades (encontrado pelo XSEQ); a leitura do veredito H-XSX-2 escolhida depois dos números (declarada); hora errada no cabeçalho do SHMM-B (corrigida antes do registo).
+  \item[21 dez.] Correção do FUNDX: nenhum veredito muda e o UMD passa a $+0{,}34\,\%$/mês. RELX-R2a: duas relações confirmam (crowding das contas e s-score), cinco contraditas. RELX-R3a registado e corrido: nada passa a regra std e o livro de s-score é contradito. SHMM-B: os stops resolvem-se deixando de negociar e a grelha continua sem lucro. Leitura forward de segunda-feira: sem vereditos, com um fim de semana parcial por causa da paragem do portátil. R1 concluído às 09:00 (230 M linhas de 1m, 180 símbolos). RELX-R2b registado e corrido: nenhuma relação confirma; dois leads parqueados (reversão dentro do setor, divergência entre bolsas). RVX registado antes de qualquer estatística. Erros: o intercepto da janela no alvo residual do R2a (corrigido antes do veredito); o teto de 1,2 GB do governor atingido no R2a, no R3a e no R2b (retomas por checkpoint, desenho igual); a verificação por ETag tratou uma revisão ao vivo da Binance como corrupção (métricas reiniciadas); índices de dias trocados no H-RELX-32 (apanhado pelo crash, antes de ler qualquer resultado); ``contradita'' não definida para as regras std do R3a (declarado); a saída por teto do SHMM-B é uma geometria sem stop; o CLI do diário guarda só a última \texttt{--hyp}.
 \end{description}
 
 \section{Próximos passos}
 \begin{enumerate}
-  \item \textbf{Ler os testes forward} nas datas registadas, sem mexer nos parâmetros congelados. A primeira leitura descritiva do livro de momentum em papel é a 21 dez.
-  \item \textbf{Registar os três leads} (MA(50,200) e TSMOM120 a 4h, livro de trend HRP/ERC, stream de continuação de fim de semana) como testes forward, antes de qualquer número novo.
-  \item \textbf{Fechar XSX, SHMM-B e VOLX} com a mesma regra: holdout lido uma vez e veredito pela regra registada.
+  \item \textbf{Ler os testes forward} nas datas registadas, sem mexer nos parâmetros congelados: os fins de semana todas as segundas-feiras (WKMMX depois das 16:00 UTC), o livro de momentum em papel aos 60 trades ou a 31 jan, o RGM a partir de 28 dez, o ALTWK-F5 a partir de 25 dez e a reversão dentro do setor (H-RELX-36) a 20 fev 2027.
+  \item \textbf{Fechar o RVX} com a regra registada (HO e leitura forward de 60 dias). Se confirmar, a RV de 1m da Binance passa a ser o input de $\sigma$ dos stops e do tamanho, com tamanho por risco fixo e limites intocados.
+  \item \textbf{Registar os leads} como testes forward, antes de qualquer número novo: o livro de trend sem filtro HRP/ERC a 4h e 1d, MA(50,200) e TSMOM120 a 4h, o stream de continuação de fim de semana e o overlay de crowding em BTC/ETH. A divergência entre bolsas (H-RELX-37) espera por mais 3 meses de coletor.
+  \item \textbf{Dados e processo:} limites de plausibilidade em todas as variáveis de tamanho derivadas, e o maior peso em todas as estatísticas VW; dizer em cada registação forward como se trata um fim de semana incompleto; manter o coletor e os gravadores vivos (tampa, Windows Update); correr os avaliadores de order flow do \texttt{forward\_tests.py} quando houver 6 GB livres; fixar o nome dos blocos macro antes do H-FUNDX-F5; o lago GDELT parou a 16 dez (processo do utilizador, só leitura).
   \item \textbf{Mesa:} H-DSK-1 e H-DSK-2 continuam abertos. As saídas fora da regra e o risco de gap nos perps de ações devem entrar no cálculo do pior caso por trade.
-  \item \textbf{Investigação:} gastar menos em direção e mais em ferramentas de segundo momento com mecanismo (escala, stops, colocação de ordens), que é onde os dados dizem que há estrutura.
+  \item \textbf{Pacote para servidor:} montar só quando uma estratégia passar a regra std com o holdout limpo e o forward. Até lá não há nada para empacotar.
+  \item \textbf{Investigação:} gastar menos em direção e mais em ferramentas de segundo momento com mecanismo (escala, stops, tamanho, colocação de ordens), que é onde os dados dizem que há estrutura.
 \end{enumerate}
 
-\vspace{4pt}\noindent\small\textit{Fontes no repositório:} \nolinkurl{research/hypotheses.yaml}, \nolinkurl{research/hypotheses_results.jsonl}, \nolinkurl{research/atlas/atlas.json} (gerado por \nolinkurl{scripts/build_atlas.py}), \nolinkurl{research/reports/} (um relatório por bloco, p.\,ex. dcx\_2026-12-19, dcxt\_c\_2026-12-20, fundx\_2026-12-19, hffx\_2026-12-20, intx\_2026-12-20, jumpx\_2026-12-20, shmm\_2026-12-20, trx\_2026-12-20, trb\_2026-12-20, wkmm*, spreads*, voltf\_2026-12-13, xsew\_2026-12-14), \nolinkurl{research/diary/2026-12-0[3-9].md} e \texttt{2026-12-1*.md}, \texttt{2026-12-20.md}, \nolinkurl{data/live/state.json} e os journals do MM. As figuras novas e a tabela de síntese são geradas por \texttt{figs\_v3.py}. Não há saldos de conta neste documento.
+\sloppy\vspace{4pt}\noindent\small\textit{Fontes no repositório:} \nolinkurl{research/hypotheses.yaml}, \nolinkurl{research/hypotheses_results.jsonl}, \nolinkurl{research/atlas/atlas.json} (gerado por \nolinkurl{scripts/build_atlas.py}), \nolinkurl{research/programs/2026-12-20_relx_program.md}, \nolinkurl{research/reports/} (um relatório por bloco, p.\,ex. dcx\_2026-12-19, dcxt\_c\_2026-12-20, fundx\_2026-12-19, fundx\_correction\_2026-12-21, hffx\_2026-12-20, intx\_2026-12-20, jumpx\_2026-12-20, shmm\_2026-12-20, shmm\_b\_2026-12-20, trx\_2026-12-20, trb\_2026-12-20, volx\_2026-12-20, xsx\_2026-12-20, xseq\_2026-12-21, lit\_relx\_2026-12-20, relx\_r1\_data\_2026-12-20, relx\_r2a\_2026-12-21, relx\_r3a\_2026-12-21, relx\_r2b\_2026-12-21, forward\_scoring\_2026-12-21, wkmm*, spreads*, voltf\_2026-12-13, xsew\_2026-12-14), \nolinkurl{research/diary/2026-12-0[3-9].md}, \texttt{2026-12-1*.md}, \texttt{2026-12-20.md} e \texttt{2026-12-21.md}, \nolinkurl{data/live/state.json} e os journals do MM. As figuras novas e a tabela de síntese são geradas por \texttt{figs\_v3.py}. Não há saldos de conta neste documento.
 \end{document}
