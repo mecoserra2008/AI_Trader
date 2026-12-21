@@ -1,0 +1,169 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RELX-R2b: relationship map, batch 2 - order flow, Binance metrics (OI 5m, top-trader / account long-short,
+  # taker volume ratio), cross-venue flow, plus leads from XSX / R2a (written 2026-12-21 ~09:00 UTC, BEFORE any R2b
+  # statistic; only R1 coverage tables were read). Program: research/programs/2026-12-20_relx_program.md.
+  # Definitions follow research/reports/lit_relx_2026-12-20.md section 10 (labels cited) with the data substitution
+  # declared in RELX-R2a: historical signed flow = Binance USD-M 1m klines (data/research/relx, R1 commit 52c8ef7;
+  # research/reports/relx_r1_data_2026-12-20.md): buy_q = taker-buy quote volume, sell_q = quote volume - buy_q,
+  # TFI_t = (buy_q - sell_q) / quote volume, S_t = (buy_q - sell_q) / trailing-30-day median 1m quote volume.
+  # Returns: Bybit klines (the traded venue) are primary; the Binance-return version is reported as robustness.
+  # Bybit validation (R1): same-bar 1m return correlation 0.987, Binance turnover ~3.1x Bybit, lag-0 alignment.
+  # Metrics (Binance 5m: sum_open_interest, top-trader and account long/short ratios, taker long/short volume ratio) are
+  # treated as known 5 minutes after their timestamp (archive is revised, not PIT - R1 caveat 2). Delisted flat bars and
+  # zero-OI rows are dropped (R1 loaders). Universe: the 180 R1 symbols mapped to Bybit T1-T3 (PIT tiers), U1 = T1.
+  # Splits llm_in_sample < 2026-07-01 <= clean_holdout. Inference and the "rel" success rule exactly as RELX-R2a; LSTM /
+  # sequence challengers follow lit section 10 family H (CPU, <= 100k params, same inputs / walk-forward as the best
+  # linear model; the claim is that the challenger wins, prior low). Holm within each hypothesis; batch-wide BY view.
+  H-RELX-23:
+    title: "Predictive decay of trade-flow imbalance (R2-b1)"
+    statement: "z-return over (t, t+h] on S_t (and lags 1..5), h in {1, 5, 15, 60, 240} min: slope > 0 at h <= 5m and the cumulative response at 60m is <= 50 % of its peak."
+    rationale: "Transient impact, consistent with the propagator result (H-WS10-11); sets the useful horizon of flow."
+    test: "Local projections, two-way clustered SEs; Holm over h; peak / 60m ratio by bootstrap; DM vs AR(5)."
+    success: "rel"
+    prior: 0.55
+    family: RELX-B
+    status: proposed
+  H-RELX-24:
+    title: "Concave flow response and exhaustion at extremes (R2-b2)"
+    statement: "The response of 5 / 15 / 60m z-returns to S_t is concave and reverses sign for |S_t| beyond the 99.5th percentile."
+    rationale: "Sweep exhaustion; 2026 Binance papers report concave OFI response."
+    test: "Natural spline (4 knots on IS quantiles) vs linear; Hansen (2000) threshold test with bootstrap p for the reversal regime."
+    success: "rel (two-sided at extremes; IS sign fixes HO direction)"
+    prior: 0.3
+    family: RELX-B
+    status: proposed
+  H-RELX-25:
+    title: "Cross-impact from BTC / ETH flow to alts (R2-b4)"
+    statement: "Next 1-5 min alt return on own S_t plus BTC and ETH S_t: leader flow adds OOS R^2 beyond own flow, more in T3 than T1."
+    rationale: "Cont-Cucuringu-Zhang: other assets' flow helps forecasts."
+    test: "OOS R^2 gain with DM; Jonckheere across tiers."
+    success: "rel"
+    prior: 0.4
+    family: RELX-B
+    status: proposed
+  H-RELX-26:
+    title: "Flow toxicity predicts volatility beyond HAR (R2-b5)"
+    statement: "|TFI| over the last hour and a VPIN-style volume-clock imbalance (50 buckets / day) added to HAR-RV improve next-1h / 4h log-RV forecasts (QLIKE)."
+    rationale: "Stop widening / size cuts / maker pulls."
+    test: "QLIKE DM vs log-HAR; model confidence set over the flow measures."
+    success: "rel"
+    prior: 0.35
+    family: RELX-B
+    status: proposed
+  H-RELX-27:
+    title: "Absorption: strong flow with no price move predicts a move against the flow (R2-b6)"
+    statement: "4h cumulative S in its top decile while the 4h return <= 0 (and the mirror) predicts next 4h / 24h z-return with the opposite sign to the flow."
+    rationale: "Absorbing limit-order traders are informed."
+    test: "Event study with date-clustered bootstrap; interaction S x 1{r <= 0}; matched random dates."
+    success: "rel"
+    prior: 0.3
+    family: RELX-B
+    status: proposed
+  H-RELX-28:
+    title: "Flow confirmation of Donchian breakouts (R2-d5)"
+    statement: "On the H-RELX-17 Donchian-20 events (4h, 1d), breakouts whose breakout-bar cumulative S has the breakout's sign and is in its top tercile have higher next-K z-return and continuation rate than unfiltered events and than the volume filter (d1)."
+    rationale: "Does signed flow beat plain volume as a breakout filter?"
+    test: "As H-RELX-17 (StepM over side x TF, plus the d1 comparison)."
+    success: "rel with StepM-adjusted p"
+    prior: 0.3
+    family: RELX-D
+    status: proposed
+  H-RELX-29:
+    title: "Flow and OI breakouts as their own events (R2-d6, with Binance 5m OI)"
+    statement: "Cumulative 24h S at its 30-day high (or 24h dlogOI from Binance 5m OI at its 30-day high) without a price breakout predicts next-K z-return in the flow's / OI-change's sign."
+    rationale: "Flow / OI may lead price."
+    test: "Event study vs random dates matched on vol; StepM over {flow, OI} x TF."
+    success: "rel with StepM-adjusted p"
+    prior: 0.3
+    family: RELX-D
+    status: proposed
+  H-RELX-30:
+    title: "A common flow factor predicts the market factor (R2-e3)"
+    statement: "PC1 of 5m S across T1-T2 explains > 20 % of variance and its score predicts the next 5-15 min market-PC return better than BTC's own S."
+    rationale: "Hasbrouck-Seppi commonality; Makarov-Schoar common signed volume."
+    test: "PCA share; OOS R^2 with DM vs BTC own flow."
+    success: "rel (both parts)"
+    prior: 0.35
+    family: RELX-E
+    status: proposed
+  H-RELX-31:
+    title: "Time-varying Kyle lambda as a liquidity state (R2-f3)"
+    statement: "Kalman random-walk lambda_t from 1m returns on signed notional: high lambda_t predicts larger next-hour RV and a stronger 15-min reversal after flow bursts than low lambda_t."
+    rationale: "Liquidity state for maker width and size."
+    test: "QLIKE DM vs HAR; interaction LP with clustered SEs."
+    success: "rel"
+    prior: 0.35
+    family: RELX-F
+    status: proposed
+  H-RELX-32:
+    title: "Flow-switched autoregression (R2-g2)"
+    statement: "Threshold AR with q_t = S_t * sign(r_t): flow-confirmed moves continue (b2 > 0), unconfirmed moves revert (b1 < 0), at 15m / 1h / 4h; linearity rejected (Hansen sup-LR)."
+    rationale: "Continuation vs fade switch; R2a found lag-1 ACF negative at every bar size, so flow may separate the two."
+    test: "Hansen bootstrap; OOS DM vs linear AR and vs the RV-threshold TVAR."
+    success: "rel"
+    prior: 0.35
+    family: RELX-G
+    status: proposed
+  H-RELX-33:
+    title: "Flush reversal at higher resolution with Binance 5m OI (refines H-RELX-13)"
+    statement: "At 1h bars, a bottom-5 % 1h dlogOI (Binance 5m OI) with |r| > 1 sigma predicts partial reversal over the next 4h (slope more negative than without the flush)."
+    rationale: "H-RELX-13 supported IS with 4h OI; finer OI timing may sharpen it."
+    test: "Pooled interaction regression, two-way clustered SEs; Holm over 2 horizons (4h, 24h)."
+    success: "rel"
+    prior: 0.4
+    family: RELX-C
+    status: proposed
+  H-RELX-34:
+    title: "Smart vs crowd: top-trader vs account long/short divergence (own hypothesis)"
+    statement: "z(top-trader position L/S) - z(account L/S) (Binance 5m metrics, 4h means) predicts the next 24h / 72h z-return with a positive sign (follow the large accounts against the crowd), beyond the account L/S alone (H-RELX-16)."
+    rationale: "Orchestrator: H-RELX-16 says the crowd is wrong; large traders' positioning may carry the opposite information."
+    test: "Pooled and Fama-MacBeth with two-way clustered SEs; QR at tau 0.05 / 0.5 / 0.95."
+    success: "rel"
+    prior: 0.3
+    family: RELX-X
+    status: proposed
+  H-RELX-35:
+    title: "Taker buy/sell volume ratio extremes revert at 1h-4h (own hypothesis)"
+    statement: "Binance 5m taker long/short volume ratio aggregated to 1h, in its top / bottom 2 % (trailing 30 days), predicts the next 1h / 4h z-return with the opposite sign."
+    rationale: "Orchestrator: extreme aggressive one-sidedness at hourly scale is exhaustion (complements b2 at 1m)."
+    test: "Event study with date-clustered bootstrap; Holm over 2 horizons x 2 sides."
+    success: "rel"
+    prior: 0.3
+    family: RELX-X
+    status: proposed
+  H-RELX-36:
+    title: "Within-sector short-horizon reversal (XSX lead, registered here)"
+    statement: "On T1-T4, the within-sector rank of vol-scaled 30-day momentum predicts the next 1-day within-sector relative return with a negative sign (XSX descriptive: IC -0.030 IS / -0.032 HO), and the 1-day within-sector reversal adds to it."
+    rationale: "XSX found this outside its registered tests; registered now before any confirmatory use. Contaminated (seen): the confirmatory evidence is the HO and a forward test."
+    test: "Fama-MacBeth IC with NW; HO one-sided; plus a registered forward read after 60 days (2027-02-20)."
+    success: "rel on HO only (IS seen); forward read reported separately."
+    prior: 0.4
+    family: RELX-X
+    status: proposed
+  H-RELX-37:
+    title: "Cross-venue flow divergence (own hypothesis; holdout-only)"
+    statement: "When Binance 1m TFI and Bybit 1m TFI (lake flow_1m, from 2026-11-07) disagree in sign over 15 min with both in their top quintile of |TFI|, the next 15-60 min Bybit return follows the Binance side."
+    rationale: "Orchestrator: Binance carries ~3x Bybit's volume; price discovery should lead there."
+    test: "Event study with day-clustered bootstrap; MDE stated before the run (HO-only, ~6 weeks)."
+    success: "rel on the available HO only (one-sided in the Binance direction)."
+    prior: 0.3
+    family: RELX-X
+    status: proposed
+  H-RELX-38:
+    title: "LSTM challenger on 1m flow (R2-h1)"
+    statement: "A 1-layer LSTM (32 units) on the last 60 1m bars of (r, S, |r|) predicts the 5-min z-return with higher OOS R^2 than ridge on the same window and than the H-RELX-23 local projection."
+    rationale: "Complexity challenger (prior low)."
+    test: "DM by day; same walk-forward and inputs as ridge."
+    success: "rel (challenger must win)"
+    prior: 0.15
+    family: RELX-H
+    status: proposed
+  H-RELX-39:
+    title: "Small sequence models on 1h bars (R2-h3)"
+    statement: "DLinear and a 2-layer PatchTST (<= 50k params) on 1h bars (returns, RV, S, dlogOI, funding) beat ridge for the next 4h / 24h z-return and log-HAR for log RV."
+    rationale: "Complexity challenger; TRX showed OLS = attention and AR >= OLS."
+    test: "DM; MCS with the linear models."
+    success: "rel (challenger must win)"
+    prior: 0.15
+    family: RELX-H
+    status: proposed
