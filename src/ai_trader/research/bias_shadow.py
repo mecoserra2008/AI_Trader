@@ -92,7 +92,10 @@ def ledger_at(as_of: datetime, hist_path: Path | None = None) -> dict[str, Any] 
     for ln in p.read_text(encoding="utf-8").splitlines():
         if not ln.strip():
             continue
-        r = json.loads(ln)
+        try:  # a torn line (seen 2026-12-21: an orphan fragment at line 2) is skipped, never fatal
+            r = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
         t = _ts(r["as_of"])
         if t <= as_of and (best is None or t > _ts(best["as_of"])):
             best = r
