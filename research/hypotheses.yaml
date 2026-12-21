@@ -18026,3 +18026,116 @@ hypotheses:
   #   3. Loss = squared error (z targets, ln RV targets). Cells = {DLinear, PatchTST} x 4 targets, DM one-sided, Holm m = 8;
   #   MCS with the linear models reported.
   # Storage: data/research/relx_r2b/ (cap 1.5 GB incl. transient symbol x day cross-products, deleted after the run).
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RVX: realised-volatility forecasting from cross-venue 1m data as a risk input (stops / sizing) (written
+  # 2026-12-21 ~11:10 UTC, BEFORE any RVX statistic). Source lead: RELX-R2b side finding (research/reports/
+  # relx_r2b_2026-12-21.md, H-RELX-39 notes): ridge on the last 48 hourly realised variances computed from Binance 1m
+  # klines beat the Bybit-5m log-HAR for 4h log RV, and DLinear / PatchTST gains were matched by ridge on the same inputs.
+  # Disclosure: that comparison was seen (exploratory, not registered); RVX therefore judges confirmatory support on the
+  # clean holdout and on a registered 60-day forward read, with the IS reported for completeness.
+  # Data: R1 panels (data/research/relx, Binance USD-M 1m, 180 symbols), Bybit 5m / 1h klines, lake flow_1m (HO).
+  # Targets: log RV over the next 1h, 4h, 24h on Bybit 5m returns (the traded venue). Models (all walk-forward, purged by
+  # the horizon): M0 VOLTF log-HAR (+ diurnal) on Bybit 5m (the incumbent); M1 log-HAR on Binance-1m RV; M2 ridge on the
+  # last 48 hourly log RVs (Binance 1m) + diurnal dummies; M3 M2 + Bybit 5m RV lags; M4 M2 + |TFI| and VPIN-style
+  # imbalance (toxicity). Loss: QLIKE (primary), MSE of log RV. Splits llm_in_sample < 2026-07-01 <= clean_holdout.
+  # Universe: T1-T3 symbols with both venues (R1 mapping). Risk use (H-RVX-3) evaluates the forecast as a stop / size
+  # input; risk limits stay hard, sizing stays fixed-risk (the forecast only sets sigma).
+  H-RVX-1:
+    title: "Binance-1m ridge (M2) beats the incumbent log-HAR (M0) for Bybit log RV"
+    statement: "QLIKE(M2) < QLIKE(M0) at 1h, 4h and 24h, pooled over symbols and by tier."
+    rationale: "Higher-frequency, higher-volume venue data should measure and forecast vol better."
+    test: "DM on date-averaged QLIKE differentials, NW (lag = horizon); Holm over 3 horizons; tier breakdown descriptive."
+    success: "Supports iff the HO shows QLIKE(M2) < QLIKE(M0) with one-sided p < 0.05 at >= 2 of 3 horizons (Holm), IS reported; contradicts iff M2 is worse with p < 0.05 at >= 2 horizons in HO; else inconclusive."
+    prior: 0.6
+    family: RVX
+    status: proposed
+  H-RVX-2:
+    title: "Where the gain comes from: venue data vs model vs toxicity"
+    statement: "Ordering of QLIKE across M0..M4: M1 < M0 (venue / sampling effect), M2 <= M1 (lags beyond HAR), M3 adds nothing over M2, M4 adds nothing over M2."
+    rationale: "Separate the data effect from the model effect; RELX-R2b found toxicity adds nothing to HAR."
+    test: "Pairwise DM with Holm; model confidence set (Hansen-Lunde-Nason) at 90 %."
+    success: "Reported as the MCS and the pairwise table; supports iff M1 < M0 with Holm p < 0.05 in HO."
+    prior: 0.5
+    family: RVX
+    status: proposed
+  H-RVX-3:
+    title: "The better vol forecast improves stop coverage and risk-adjusted P&L of the trend book"
+    statement: "Using the H-RVX-1 winner's 4h forecast for the stop distance (k x sigma_hat, k fitted IS) and fixed-risk sizing in the TRB EW 4h book: the 90 % MAE coverage is closer to nominal (Kupiec) and the book's net Sharpe is not lower than with the incumbent sigma."
+    rationale: "R2a H-RELX-12: k x sigma_hat beats k x ATR; a better sigma_hat should help the risk engine input."
+    test: "Kupiec / Christoffersen coverage; paired block bootstrap of Sharpe differences (non-inferiority margin 0.05)."
+    success: "Supports iff coverage error is smaller with p < 0.05 and Sharpe non-inferior in HO; contradicts iff coverage is worse with p < 0.05; else inconclusive."
+    prior: 0.45
+    family: RVX
+    status: proposed
+  H-RVX-F:
+    title: "Forward read of H-RVX-1 (registered now)"
+    statement: "Run M0 and M2 live-shadow (paper, no orders) from the day RVX finishes for 60 days; QLIKE(M2) < QLIKE(M0) at 4h with one-sided DM p < 0.05 at day 60."
+    rationale: "The source comparison was seen; a clean forward read is the confirmatory test."
+    test: "Forward DM at day 60."
+    success: "As stated."
+    prior: 0.5
+    family: RVX
+    status: proposed
+  # RVX operational clarifications (2026-12-21 ~12:30 UTC, at registration, BEFORE any RVX statistic). Only coverage counts of
+  # the R2b hourly panel were read (data/research/relx_r2b/h1.parquet: 3.71 M symbol-hours, 174 symbols, last hour 2026-12-18
+  # 20:00; member hours with both venues' RV 2022 149 k, 2023 154 k, 2024 164 k, 2025 255 k, 2026 252 k; pre-2025 members =
+  # 17-20 lake majors with tier 0, 2025+ = DCX PIT T1 / T2 / T3). No loss, forecast, coefficient or coverage rate was computed.
+  # They fix data, constructions, the estimator and the reading of ambiguous wording; statements, tests and success rules
+  # above are unchanged.
+  # Common. Inputs = the RELX-R2b hourly builders unchanged (relx_r2b_data.process -> relx_r2b_hourly.build): rv_by = sum of
+  #   the 12 squared Bybit 5m log returns of the hour (12 / 12 bars; VOLTF 5m majors 2022-24, DCX k5 2025+), rv_bn = sum of
+  #   the squared Binance 1m log returns of the hour (>= 57 / 60; R1 klines via relx_data loaders), |TFI| and VPIN of
+  #   H-RELX-26. Right edge 2026-12-18 21:00 UTC. Universe = h1 member rows (R2a universe C restricted to the R1 Binance
+  #   mapping); never SPY / SPYUSDT. Origins t = every hour close (overlapping at 4h / 24h, so a risk engine can read a
+  #   forecast at any hour; VOLTF fitted on the non-overlapping h-grid). Target y_h = ln sum_(j=1..h) rv_by of the next h
+  #   hours (all h hours complete), h in {1, 4, 24}. Segments by origin: IS < 2026-07-01 <= HO.
+  # Walk-forward: refits on the 1st of every month 00:00 UTC, expanding window, training rows = rows whose label window
+  #   ended before the refit (origin + h < refit time: purge = horizon); forecasts for origins until the next refit. Fit and
+  #   evaluation rows are the same 'common rows' for all models at a horizon: member origin, target finite and every model's
+  #   inputs finite. First forecast for a symbol once it has >= 60 days of Bybit hourly RV (VOLTF T rule) and its per-asset
+  #   fit has >= 10 x (number of regressors) training rows. Forecast F = exp(m + s^2 / 2), s^2 = training residual variance
+  #   (VOLTF / R2b smearing). QLIKE = RV / F - ln(RV / F) - 1; MSE = (y_h - m)^2.
+  # Models. M0 = voltf_vol.design 'M2' (log-HAR + 3 diurnal harmonics of the origin's time of day + Sat/Sun + TradFi weekend;
+  #   no harmonics at 24h, as VOLTF): har_w = ln(sum of the last w hourly rv_by x h / w), >= 80 % of the w hours present and
+  #   rescaled (Grid.back rule on hourly RV); w = {1, 4, 24, 168} h at 1h, {4, 24, 168} at 4h, {24, 168, 720} at 24h; per-asset
+  #   OLS (the VOLTF estimator). M1 = M0 with har_w from rv_bn (same design, same per-asset estimator, so M1 - M0 is the
+  #   venue / sampling effect). M2 = pooled ridge on ln rv_bn of the last 48 hours (all finite) + 23 hour-of-day dummies of
+  #   the origin (all horizons); inputs standardised with training means / sds, penalty lambda = alpha x n_train on the
+  #   standardised slopes (intercept free), alpha in {1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1} chosen per refit by SSE on the last
+  #   ~20 % of the training rows by time (cut at a month boundary; fit on the rest), then refit on all training rows. M3 = M2
+  #   + ln rv_by of the last 48 hours. M4 = M2 + |TFI| of the last hour + VPIN at the hour close (R2b H-RELX-26). Reported,
+  #   not verdict inputs: M0p / M1p = pooled OLS versions of M0 / M1 (estimator effect).
+  # Inference. Losses averaged per UTC day of the origin across symbols and hours; DM = relx_r2a_stats.dm_hln on the daily
+  #   differential (comparator - challenger; HLN correction), one-sided. 'NW lag = horizon' read on the daily series: the
+  #   horizon spans ceil(h / 24) = 1 day, floored at the R2b default of 5 days -> NW lag 5 at every horizon.
+  # H-RVX-1: cells QLIKE(M0) - QLIKE(M2) at 1h / 4h / 24h; Holm m = 3 per segment; the rule is applied to the Holm-adjusted
+  #   one-sided p (supports: >= 2 cells < 0.05; contradicts: >= 2 cells with the opposite one-sided Holm p < 0.05). Overall
+  #   verdict = the HO verdict (registered rule); the IS verdict uses the same rule and is recorded as seen. MSE of log RV and
+  #   the tier breakdown are descriptive. Tiers: T1 = BTC, ETH (all years); T2 / T3 = PIT tier of the origin day (2025+);
+  #   'pre-PIT majors' = the other 2022-24 members.
+  # H-RVX-2: pairwise DM for all 10 model pairs x 3 horizons (Holm over the 30 cells per segment, descriptive) and the MCS
+  #   (arch.bootstrap.MCS, size 0.10, method R, block 5 days, 999 reps, seed 20261221) on the daily QLIKE of M0..M4 per
+  #   horizon and segment. Decisive cell M1 < M0 with the H-RVX-1 rule (Holm m = 3 over horizons, >= 2 of 3; contradicts iff
+  #   M1 worse at >= 2). The other orderings (M2 <= M1, M3 ~ M2, M4 ~ M2) are reported from the pairwise table and the MCS.
+  # H-RVX-3: 'the H-RVX-1 winner' = the lower IS mean 4h QLIKE of M0 and M2 (selection on IS only); if that is M0 the
+  #   hypothesis is inconclusive (no challenger) and M2 vs M0 is reported. Book = the TRB EW 4h construction (trb_run.books
+  #   weights, costs, funding and weight-change costs) on TRX C 4h bars and the TRX EW signal; per pair lev = s / sigma_hat with
+  #   the TRX band policy (trx_rules.lev_path, band 0.2); sigma_hat of bar j = sqrt(F_4h) at the origin = open of bar j, from
+  #   M0 (incumbent) or the winner. Fixed-risk: stop = k x sigma_hat, size = 1 risk unit / stop, so k scales both books equally
+  #   and Sharpe does not depend on k. Pair-bars without both forecasts are inactive in both books. Sharpe = bar-level net
+  #   Sharpe annualised (x sqrt(2190), TRB convention); paired stationary bootstrap (trb_core.stat_boot_idx, mean block 20 bars,
+  #   2,000 reps, seed 20261220); non-inferior iff the share of reps with Sharpe(W) - Sharpe(M0) <= -0.05 is < 0.05 (margin
+  #   0.05 annualised). Coverage: rows = pair-bars with a non-zero position and both forecasts; MAE from the bar open in the
+  #   position's direction (long ln(O / L), short ln(H / O)); stop = k x sigma_hat with k = the 0.9 quantile of MAE / sigma_hat
+  #   on the fit rows, R2a H-RELX-12 2-fold scheme (IS cell: fit < 2025-07-01, evaluate 2025-07-01 .. 2026-06-30; HO cell: fit
+  #   on all IS rows, evaluate HO); nominal coverage 0.90; Kupiec LR and Christoffersen independence (within-pair transitions)
+  #   per model. Coverage-error test: D = |miss(M0) - 0.10| - |miss(W) - 0.10|, UTC-day bootstrap (1,999 reps), p = share of
+  #   D* <= 0 (opposite p = share >= 0). Reported, not verdict inputs: a stop-overlay variant (a held bar whose MAE exceeds the
+  #   stop books -|lev| x stop - exit cost, re-entry at the next open with its cost) and the TRX-native sigma book.
+  # H-RVX-F: day 0 = the first hourly cycle after the RVX report; coefficients frozen from the final refit (all rows labelled
+  #   by 2026-12-18 21:00): M0 per-asset 4h and M2 pooled 4h, saved to data/models/rvx/. Symbols = T1-T3 at the last PIT day
+  #   with a frozen M0 fit. Every hour (src/ai_trader/research/rvx_forward.py, paper only, public REST, no keys, no orders)
+  #   logs both forecasts for the origin at the top of the hour and later fills the realised Bybit 5m RV once the 4h window has
+  #   closed (rows with incomplete bars dropped). Day-60 read: all hourly origins of days 1-60, daily-averaged QLIKE, the same
+  #   DM (NW lag 5, HLN), one-sided p < 0.05. Started by the user / desk, not by the RVX run.
+  # Storage: data/research/rvx/ (cap 1 GB), data/models/rvx/ (JSON coefficients).
