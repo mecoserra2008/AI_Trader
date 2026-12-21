@@ -92,11 +92,17 @@ def _zip(name: str, body: bytes) -> bytes:
     return b.getvalue()
 
 
-def test_unzip_and_etag_check():
+def test_unzip_and_etag_check(monkeypatch):
     z = _zip("X-1m-2021-01.csv", KL_NOHDR)
     assert R.unzip_csv(z) == KL_NOHDR
     md5 = hashlib.md5(z).hexdigest()  # noqa: S324
-    assert R.check_zip(z, "k", md5, "etag") == hashlib.sha256(z).hexdigest()
+    sha = hashlib.sha256(z).hexdigest()
+    assert R.check_zip(z, "k", md5, "etag") == sha
+    monkeypatch.setattr(R, "log", lambda *a, **k: None)
+    # ETag mismatch (file revised after listing) -> falls back to the CHECKSUM file
+    monkeypatch.setattr(R, "get", lambda url, **k: f"{sha}  k\n".encode())
+    assert R.check_zip(z, "k", "0" * 32, "etag") == sha
+    monkeypatch.setattr(R, "get", lambda url, **k: None)
     with pytest.raises(ValueError):
         R.check_zip(z, "k", "0" * 32, "etag")
 
@@ -153,3 +159,12 @@ def test_trim_dead_tail():
     d = pl.DataFrame({"ts": [0, 60_000, 120_000, 180_000, 240_000], "quote_vol": [5.0, 0.0, 3.0, 0.0, 0.0]})
     assert R.trim_dead(d)["ts"].to_list() == [0, 60_000, 120_000]      # interior zero-volume bars are kept
     assert R.trim_dead(d.with_columns(pl.lit(0.0).alias("quote_vol"))).height == 0
+
+
+def test_clean_metrics_grid_and_dead_rows():
+    m = pl.DataFrame({"ts": [300_000, 600_040, 900_000, 1_200_000],
+                      "sum_open_interest": [10.0, 11.0, 0.0, 0.0],
+                      "count_long_short_ratio": [1.0, 1.1, None, None]})
+    c = R.clean_metrics(m)
+    assert c["ts5"].to_list() == [300_000, 600_000]
+    assert c["known_ts"].to_list() == [600_000, 900_040]

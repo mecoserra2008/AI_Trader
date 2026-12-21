@@ -198,9 +198,11 @@ def check_zip(b: bytes, key: str, etag: str | None, verify: str) -> str:
     """Verify a zip against the .CHECKSUM (sha256) or the listing ETag (MD5). Returns the sha256 hex."""
     sha = hashlib.sha256(b).hexdigest()
     if verify == "etag" and etag and "-" not in etag:
-        if hashlib.md5(b).hexdigest() != etag:  # noqa: S324 - integrity check against S3's MD5 ETag
-            raise ValueError(f"ETag mismatch {key}")
-        return sha
+        if hashlib.md5(b).hexdigest() == etag:  # noqa: S324 - integrity check against S3's MD5 ETag
+            return sha
+        # Binance re-uploads archive files (seen live: DEXEUSDT metrics 2026-10-01 rewritten 2026-12-21 03:37 UTC, after
+        # our listing): an ETag mismatch falls back to the current .CHECKSUM and is logged as a revision.
+        log("revisions.log", f"etag mismatch (file revised after listing?) {key}")
     cs = get(f"{BV}/{key}.CHECKSUM")
     if cs is None:
         raise ValueError(f"no CHECKSUM for {key}")
@@ -325,6 +327,21 @@ def load_klines(sym: str, years: list[int] | None = None, dead_tail: bool = Fals
         return pl.DataFrame()
     d = pl.concat([pl.read_parquet(f) for f in fs]).sort("ts")
     return flow_1m(prices_f64(d if dead_tail else trim_dead(d)))
+
+
+def clean_metrics(m: pl.DataFrame) -> pl.DataFrame:
+    """Archive metrics -> analysis-ready: drop post-delisting rows (sum_open_interest == 0 with null ratios, which Binance
+    keeps publishing for months after a delisting), add ts5 = ts floored to the 5m grid (some periods carry a 40-48 s
+    create_time offset, e.g. BNXUSDT 2022-06..2023-01) and known_ts = ts + 5 min (conservative; publication latency of the
+    archive is unknown and files are revised)."""
+    return (m.filter(pl.col("sum_open_interest") > 0)
+            .with_columns((pl.col("ts") // M5_MS * M5_MS).alias("ts5"), (pl.col("ts") + M5_MS).alias("known_ts"))
+            .unique("ts5", keep="last").sort("ts5"))
+
+
+def load_metrics(sym: str) -> pl.DataFrame:
+    p = MET / f"{sym}.parquet"
+    return clean_metrics(pl.read_parquet(p)) if p.exists() else pl.DataFrame()
 
 
 # ------------------------------------------------------------------ universe
@@ -492,7 +509,11 @@ def metrics_one(r: dict) -> dict:
         if b is None:
             man[k["key"]] = "404"
             continue
-        sha = check_zip(b, k["key"], k["etag"], "etag")
+        try:
+            sha = check_zip(b, k["key"], k["etag"], "etag")
+        except ValueError as e:                   # corrupt or mid-revision: recorded, retried on the next run
+            log("metrics.log", f"BADFILE {k['key']} {e}")
+            continue
         try:
             parts.append(parse_metrics(unzip_csv(b)))
             man[k["key"]] = sha
