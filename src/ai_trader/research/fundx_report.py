@@ -201,6 +201,11 @@ def main(argv: list[str] | None = None) -> int:
         NOTE_PREFIX = ("[corrected: duplicate-security fix and calendar-month matching of panel D to scenario D (M9 had used 131 "
                        "of 186 months); supersedes the earlier 2026-12-19 rows for this id] ")
         a[0] = a[0][len("corrected-"):]
+    elif a[0].startswith("mcapfix-"):
+        NOTE_PREFIX = ("[correction 2026-12-21: market-cap unit-error filter (XSEQ rule: drop panel rows with mcap / median "
+                       "21 d dollar volume > 2e4 or mcap > 6e12), in-house factors / AR_ff / size control / AR_sec "
+                       "cross-section rebuilt; supersedes the 2026-12-19 row for this id and segment] ")
+        a[0] = a[0][len("mcapfix-"):]
     {"record-signals-is": record_signals_is, "record-signals-ho": record_signals_ho, "record-macro": record_macro,
      "record-port": record_port, "record-m9": record_m9, "figures": lambda: __import__("ai_trader.research.fundx_figures", fromlist=["x"]).main()}[a[0]]()
     return 0

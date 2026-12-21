@@ -101,8 +101,30 @@ def rf_monthly() -> dict[date, float]:
     return dict(zip(m["date"].to_list(), (m["value"] / 100 / 12).to_list(), strict=True))
 
 
-def load_panel() -> pl.DataFrame:
+def drop_mcap_unit_errors(p: pl.DataFrame, verbose: bool = False) -> pl.DataFrame:
+    """Correction 2026-12-21: drop panel rows with an implausible PIT market cap (share-count unit errors, e.g. ON 3.6e15,
+    AA 4.3e15, BRK-B 1.3e14 USD), with the exact XSEQ rule (xseq_data.MAX_MCAP_DV / MAX_MCAP: mcap / median 21 d dollar
+    volume > 2e4 or mcap > 6e12), then recompute the sector-adjusted returns AR_sec within the cleaned eligible
+    cross-section (same definition as fundx_panel.build_panel)."""
+    from ai_trader.research.xseq_data import MAX_MCAP, MAX_MCAP_DV
+    bad = (pl.col("mcap") / pl.col("dv21") > MAX_MCAP_DV) | (pl.col("mcap") > MAX_MCAP)
+    if verbose:
+        nb = p.filter(bad)
+        print(f"mcap filter: dropping {nb.height} of {p.height} rows ({nb['security_id'].n_unique()} securities) with "
+              f"mcap / dv21 > {MAX_MCAP_DV:g} or mcap > {MAX_MCAP:g}", flush=True)
+    p = p.filter(~bad)
+    for h in ("r5", "r21", "r63"):
+        if h in p.columns:
+            p = p.with_columns((pl.col(h) - pl.col(h).mean().over("D", "sector_id")).alias(f"ar_{h}"))
+    return p
+
+
+def load_panel(clean: bool = True) -> pl.DataFrame:
+    """FUNDX panel; clean=True (default since the 2026-12-21 correction) applies drop_mcap_unit_errors. clean=False
+    reproduces the 2026-12-19 (contaminated) inputs."""
     p = pl.read_parquet(OUT / "panel.parquet")
+    if clean:
+        p = drop_mcap_unit_errors(p, verbose=True)
     rf = rf_monthly()
     keys = sorted(rf)
     ks = np.array(keys, dtype="datetime64[D]")

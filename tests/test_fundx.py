@@ -162,3 +162,20 @@ def test_max_dd():
 def test_scanner_path_is_outside_repo():
     assert not str(fd.OUT.resolve()).lower().startswith(str(fd.SCANNER.parent.resolve()).lower())
     assert Path(fd.ROOT / "src" / "ai_trader").is_dir()
+
+
+def test_mcap_unit_error_filter_matches_xseq_rule_and_recomputes_ar_sec():
+    from ai_trader.research import xseq_data as xd
+    d = date(2020, 1, 31)
+    p = pl.DataFrame({
+        "D": [d] * 4, "security_id": ["a", "b", "c", "d"], "sector_id": ["X"] * 4,
+        "mcap": [1e9, 3.6e15, 7e12, 2e9],           # b: unit error (mcap / dv21 = 3.6e8), c: above the 6e12 cap
+        "dv21": [1e7, 1e7, 1e10, 1e5 * 1.0001],     # d: mcap / dv21 just under 2e4 -> kept
+        "r5": [0.01, 0.5, 0.0, 0.03], "r21": [0.02, 0.9, 0.0, 0.04], "r63": [0.0, 0.0, 0.0, 0.0],
+    })
+    q = fs.drop_mcap_unit_errors(p)
+    assert q["security_id"].to_list() == ["a", "d"]
+    assert xd.MAX_MCAP_DV == 2e4 and xd.MAX_MCAP == 6e12
+    # AR_sec re-demeaned within the cleaned cross-section
+    assert q["ar_r21"].to_list() == pytest.approx([-0.01, 0.01])
+    assert q["ar_r5"].sum() == pytest.approx(0.0)
