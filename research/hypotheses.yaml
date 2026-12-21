@@ -18304,3 +18304,145 @@ hypotheses:
   #   Friday 08:00 after the user / desk starts it; week-26 read as registered, realised option cost per trade vs the model
   #   cost (half-spread model + fees) at the same entries.
   # Storage: data/research/optx/ (cap 1 GB); forward state data/research/optx/forward/.
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block XTA: WS16 spec A (trend_zoo_ew) carried UNCHANGED to TradFi (ETF daily long history, BlackBull CFD 4h cache),
+  # its diversification value next to the crypto book, and a forward shadow on the Bybit TradFi perps
+  # (written 2026-12-21 ~23:30 UTC, BEFORE any XTA statistic). User (PT, translated): "Spec A - which assets do we apply
+  # it to, which were the backtest source, can we extend it to more assets like TradFi, and how does it perform there?"
+  # RESEARCH ONLY: no orders, no venue writes, paper / live harness and configs untouched; never SPY / SPYUSDT; IBKR and
+  # cTrader are not called (BlackBull bars come only from the existing cache as already assembled by TRX).
+  # Spec A (src/ai_trader/agent/trend_sleeves.py, walker = trend_sleeves.walk, the WS16 trade layer): s = trend_zoo.ensemble
+  # (equal-weight mean of the 21 zoo variants, built with zoo(bars_per_day)); entry when flat, armed and |s| >= 0.30 at a
+  # bar close, side = sign(s); stop 4.0 x sigma_risk_next (robust_bc, per bar) from the entry price, no trailing; exit at
+  # the first close with s x side <= 0; no target, no time stop, no pyramiding; after a stop no re-entry until s x
+  # stopped_side <= 0 at some close; fixed risk per trade (1 R = |entry - stop| + entry x round-trip cost, as
+  # stress.r_net / trend_sleeves.net_r). Backtest source: research/reports/ws16_2026-11-27.md - universe L (23 Bybit
+  # linear perps), 4h closes, 1h stop path; zoo_ew +0.317 R/trade [-0.004, +0.701] (2,170 closed), IS +0.331, HO +0.099
+  # (131); FRAGILE (G6); 111 trials.
+  # PRIORS / DISCLOSURE (written before any XTA number, and they lower the priors below):
+  #   * TRX (research/reports/trx_2026-12-20.md): F = 11 BlackBull CFDs, EW of 10 SIMPLE rules (TSMOM / SMA cross /
+  #     Donchian / ATR channel, vol-targeted, next-open execution) net of DCXT Part C spreads + C6 commission + 2 bp per
+  #     night swap: -0.036 R (t -0.87) at 4h, -0.143 R (t -1.53) at 1d IS; 78 trials. Not spec A (different rules, sizing
+  #     and exits), but the closest cousin on the SAME 4h CFD bars that H-XTA-2 uses.
+  #   * VOLTF T (research/reports/voltf_2026-12-13.md): 15 Bybit TradFi perps, 1h bars, ~-0.08 R/trade IS and HO
+  #     (holdout-dominated, never decided anything).
+  #   * PAPERX phase 2 (HOP multi-asset TSMOM on the underlyings of the Bybit TradFi perps + BTC / ETH): IS net Sharpe 0.33
+  #     (t 1.77), holdout -1.11. RGM: no regime-conditional edge in ETF trend.
+  #   * Literature I have read (contamination flagged): multi-asset time-series momentum on futures is positive over
+  #     decades (Moskowitz-Ooi-Pedersen 2012, Hurst-Ooi-Pedersen 2017), strongest pre-2010, weak 2011-2019, strong 2022.
+  #     So the pre-2020 segment is the most informative AND the most contaminated; it is reported separately.
+  #   * Spec A itself has NEVER been run on TradFi: that is the gap this block fills.
+  #
+  # DATA (fixed here; coverage counted after registration and reported):
+  #   E1 (H-XTA-1, primary long history): yfinance daily OHLCV, auto_adjust=True (total-return OHLC, splits / dividends),
+  #     period max, fetched once into data/research/xta/raw/ (the same yfinance daily ETF tier the repo already uses in
+  #     research.rgm_data / rgm_forward; ~41 tickers, no other new download). Universe U_E (40 liquid US-listed ETFs, never
+  #     SPY), by class:
+  #       eq_index  QQQ IWM DIA MDY EFA EEM EWJ EWG EWZ
+  #       eq_sector XLK XLF XLE XLV XLI XLY XLP XLU XLB VNQ
+  #       rates     SHY IEF TLT TIP LQD HYG            (government + credit)
+  #       metals    GLD SLV CPER
+  #       energy    USO BNO UNG
+  #       fx        UUP FXE FXY FXB FXA FXC FXF
+  #       commod    DBA DBC                            (ags / broad commodity)
+  #     plus ^IRX (13-week T-bill yield, daily) for financing. A ticker enters each day only after its own warm-up (the
+  #     zoo's lookback_bars(1) = 271 bars) and 20 further trading days of listing burn-in; survivorship: today's listed
+  #     ETFs (flagged). known_ts of a daily bar = 16:00 America/New_York of its date.
+  #   F4 (H-XTA-2): the TRX F 4h composites already built from data/raw/blackbull_cache (data/research/trx/bars/F_4h.parquet:
+  #     NY-time 4h buckets from t1 mids > m1 > m5 > m15 > m30 > h1 bid bars; XAUUSD, XAGUSD, USOIL.F, UKBRENT.F, EURUSD,
+  #     USDJPY, AUDUSD, NAS100, SPX500, US500, GER30). Cache bars only, no new extraction; coverage is patchy (manifest
+  #     ranges: most symbols end before 2026-07-01; only EURUSD / USOIL.F / UKBRENT.F / NAS100 have holdout bars) and is
+  #     documented per symbol. US500 and SPX500 are one underlying counted twice (as TRX); both kept, flagged.
+  #   C (H-XTA-3): spec A on universe L recomputed with the deployed code (trend_sleeves.signals_from_frame on
+  #     market_frame 4h + the 1h stop path, walk with walk_start = the first warm close, live costs net_r 'peg'), as of the
+  #     run time (so its holdout extends past WS16's 2026-11-26). Parity check vs WS16 trades/ reported.
+  #
+  # SPEC A ON TRADFI BARS (operational reading of "unchanged"):
+  #   * Signal = trend_zoo.ensemble(frame, bars_per_day) with bars_per_day = 1 (E1) and 6 (F4): the zoo is defined in days,
+  #     so 18 of 21 variants keep their day lookbacks (counted in TRADING days on E1: 30d = 30 sessions ~ 42 calendar days);
+  #     the 3 cfg_* variants are in bars by the zoo's own definition (on 1d bars 6x slower in time than on 4h). The frame
+  #     = research.frame.enrich_bars (sigma_next EWMA 0.94) + add_robust_vol without a symbol (sigma_risk_next = robust_bc),
+  #     exactly the columns the 4h crypto frame feeds the zoo. Signals are computed on each instrument's full history and
+  #     the P&L split by segment afterwards.
+  #   * Execution (base): ETF / CFD markets are not continuous at the decision close, so entries and signal exits fill at
+  #     the NEXT bar's open (one-bar implementation lag; on F4 that is ~the 4h close). Stop = entry x exp(-side x 4.0 x
+  #     sigma_risk_next_t) set at the fill, checked from the fill bar on: a bar whose low (long) / high (short) crosses it
+  #     stops the trade at the stop price, or at that bar's open if the open is already through (gap fill). Sensitivity
+  #     S-close: the literal crypto fill at the decision close (walk() unchanged, stop path = the same bars).
+  #   * Costs per side, E1 base (half spread + commission + slippage, bp of notional): T1 2 bp (QQQ IWM DIA EFA EEM EWJ XLK
+  #     XLF XLE XLV XLI XLY XLP XLU XLB VNQ SHY IEF TLT TIP LQD HYG GLD), T2 5 bp (MDY EWG EWZ SLV USO UUP FXE DBC),
+  #     T3 10 bp (FXY FXB FXA FXC FXF CPER BNO UNG DBA); doubled for fills before 2010-01-01. Financing (excess-return
+  #     convention, like futures): longs pay ^IRX x calendar days held; shorts earn ^IRX minus a 0.50 %/yr borrow fee, on
+  #     the entry notional. Sensitivity S-cfd: CFD-equivalent - same per-side costs plus 2 bp of notional per night held,
+  #     either side (TRX convention), no ^IRX. Sensitivity S-1.5x: all costs and financing x 1.5.
+  #   * F4 costs: the TRX cost model as stored per bar (DCXT Part C hour-of-week half spread + 0.5 bp slippage + C6
+  #     commission = column `cost`, one way, at the fill bar's open; swap column `swap` per bar held), 1.5x sensitivity.
+  #   * Capital (information, never a filter; user rule "never drop a strategy for lack of capital"): book notional USD
+  #     10M, 1 R = USD 50,000 (0.5 %); ETF minimum size 1 share never binds; reported: notional per trade, its share of the
+  #     instrument's 20-day median dollar volume (median / p95), gross exposure and peak concurrent positions.
+  #
+  # STATISTICS: unit = closed trade, net R; book = daily marked R (sum over open positions of side x dP / |entry - stop|
+  # per day plus costs / financing on their days; entry / exit days included). Mean R/trade p-value = one-sided stationary
+  # bootstrap of entry days (every day of the span, empty days included), mean block = max(5, p90 holding days), 4000
+  # draws, seed 20261221 (trend_sleeves.upper_bound scheme). HAC = Newey-West t of the daily book R (Bartlett, lag
+  # floor(4 (n/100)^(2/9)), at least the p90 holding days). Sharpe = annualised daily book Sharpe (252 E1 / 365 C and
+  # combined). DSR (Bailey-Lopez de Prado) on daily book R with N = 207 trials (WS16 111 + TRX 78 + XTA 18: H-XTA-1 base
+  # and its 3 sensitivities, H-XTA-2 base and its S-close / 1.5x sensitivities, H-XTA-3 two weightings, H-XTA-4 7 class cells, 2 spare), trial
+  # Sharpe variance = max(cross-config variance of the XTA cells' daily Sharpe, 1 / T). Segments llm_in_sample <
+  # 2026-07-01 <= clean_holdout (by ENTRY time for trades, by date for daily R). Sub-periods reported for every
+  # E1 cell (descriptive, inside llm_in_sample): pre-2008, 2008-2019, 2020-2026H1, and the whole pre-2020 segment
+  # separately (the most informative for TradFi trend, also the most read-about). PBO: not applicable (one pre-specified
+  # spec, no selection).
+  # Std rule (as other blocks, adapted to a single pre-specified spec): net mean R/trade > 0 with one-sided bootstrap p <
+  # 0.05 IS (Holm across H-XTA-1 and H-XTA-2) AND daily HAC t > 0 AND DSR >= 0.95 AND mean R/trade > 0 at S-1.5x
+  # (and at S-cfd for H-XTA-1). Verdicts (protocol D7a): IS supports iff std; IS contradicts iff mean < 0 with one-sided
+  # bootstrap p < 0.05; else inconclusive. HO supports iff IS supports AND HO mean > 0 with one-sided p < 0.05; HO
+  # contradicts iff HO mean < 0 with one-sided p < 0.05; else inconclusive (expected: the holdout is ~5.5 months).
+  H-XTA-1:
+    title: "Spec A unchanged on a 40-ETF cross-asset daily universe earns net R > 0 per closed trade"
+    statement: "WS16 spec A (trend_zoo_ew, |s| >= 0.30, 4.0 sigma stop, exit at s x side <= 0, re-entry rule, fixed risk) run on daily bars of the 40 E1 ETFs (equity indices, sectors, rates / credit, metals, energy, FX, commodities; never SPY), next-open fills, E1 base costs and excess-return financing, has a net mean R per closed trade > 0."
+    rationale: "Multi-asset time-series momentum is the best-documented trend premium and lives in TradFi; spec A was built and tested on crypto only. Daily ETF data give 20+ years including 2008, 2014-15 and 2022. Priors from TRX (simple rules on 11 CFDs lose at 1d) and VOLTF T pull the other way; spec A's exits (hold while the signal agrees, wide 4-sigma stop) differ from the TRX rules."
+    test: "Pooled closed trades over U_E; one-sided stationary bootstrap of entry days for the mean; daily book HAC t, Sharpe, DSR (N 207); sensitivities S-close, S-cfd, S-1.5x; sub-periods pre-2008 / 2008-2019 / 2020-2026H1 and pre-2020; long vs short; hit rate, median, p95 / p99 R, top-5 share, hold distribution; capacity as information."
+    success: "Std rule above (Holm over H-XTA-1 / H-XTA-2 for the IS p). IS / HO verdicts per D7a as stated in the block header."
+    prior: 0.35
+    family: XTA-1
+    status: proposed
+  H-XTA-2:
+    title: "Spec A unchanged at 4h on the BlackBull CFD cache earns net R > 0 per closed trade"
+    statement: "Spec A on the TRX F 4h composites of the 11 cached BlackBull CFDs (bars_per_day 6, next-bar-open fills, TRX per-bar cost and swap model) has a net mean R per closed trade > 0."
+    rationale: "The same bar grid spec A uses on crypto, on the venue the desk can see for TradFi; TRX's EW of 10 simple rules lost -0.036 R here, so the prior is low. Coverage is patchy and mostly llm_in_sample."
+    test: "As H-XTA-1 on F4 (daily book on NY dates, Sharpe x sqrt(252)); sensitivities S-close and S-1.5x; per-symbol table with bar ranges and holdout bars."
+    success: "Std rule (Holm over H-XTA-1 / H-XTA-2). With fewer than 100 IS closed trades the IS verdict is 'insufficient sample' (recorded as inconclusive). HO verdict per D7a."
+    prior: 0.2
+    family: XTA-2
+    status: proposed
+  H-XTA-3:
+    title: "Adding spec A on TradFi ETFs to spec A on crypto raises the book's Sharpe"
+    statement: "On the common window (first warm crypto close .. run date), the daily book R of spec A on universe L (C) plus spec A on U_E (E1 base) has a higher annualised Sharpe than C alone; the daily correlation between the two books is reported (Pearson and Spearman, with weekly sums as a sensitivity)."
+    rationale: "Trend books on unrelated asset classes diversify each other even when each is weak; crypto trend may share risk-on beta with equity trend. If the ETF book is not negative and its correlation with crypto is low, the combined Sharpe rises - which is what a server deployment of spec A would care about."
+    test: "Weighting W1 (primary): equal risk per trade (1 R everywhere; combined = C + E1 daily R; E1 is 0 on non-trading days). W2 (sensitivity): E1 scaled by one scalar so its llm_in_sample daily vol equals C's. Paired stationary bootstrap of days (mean block = max(5, p90 holding days of C), 4000 draws) of Sharpe(C + E1) - Sharpe(C); one-sided."
+    success: "IS supports iff the Sharpe difference (W1) > 0 with one-sided bootstrap p < 0.05; IS contradicts iff < 0 with p < 0.05; else inconclusive. HO supports iff IS supports and the HO difference > 0 with one-sided p < 0.05; contradicts iff HO difference < 0 with p < 0.05; else inconclusive."
+    prior: 0.45
+    family: XTA-3
+    status: proposed
+  H-XTA-4:
+    title: "Per asset class: where spec A on TradFi earns (descriptive, Holm)"
+    statement: "For each E1 class (eq_index, eq_sector, rates, metals, energy, fx, commod) spec A's net mean R per closed trade is > 0."
+    rationale: "Trend premia differ by class in the literature (commodities / FX / rates strongest pre-2010, equity indices weakest); the user asked which assets to apply spec A to. Descriptive: no class is selected for trading from this table without a new registration."
+    test: "Per class: n, mean R, one-sided bootstrap p (as H-XTA-1), Holm over the 7 classes; daily class-book Sharpe and HAC t; pre-2020 and 2020-2026H1 split; HO mean and n."
+    success: "Per class: IS supports iff mean > 0 with Holm-adjusted p < 0.05 and mean > 0 at S-1.5x; contradicts iff mean < 0 with Holm-adjusted p < 0.05 (mirror); else inconclusive. HO per D7a (unadjusted one-sided 5%). Recorded as one row per class cell under H-XTA-4."
+    prior: 0.3
+    family: XTA-4
+    status: proposed
+  H-XTA-F:
+    title: "Forward shadow: spec A on the Bybit TradFi perps (register only)"
+    statement: "On the unconstrained stream of spec A at 4h on the Bybit TradFi perps that map to E1 classes - QQQUSDT, IWMUSDT, TLTUSDT, XLEUSDT, SMHUSDT, GDXUSDT, XAUUSDT, XAGUSDT, CLUSDT, BZUSDT, EURUSDUSDT, USDJPYUSDT (never SPYUSDT; no leveraged / single-stock perps) - with entries after the start the user sets, the net mean R per closed trade is > 0."
+    rationale: "The only TradFi venue the desk could actually trade spec A on is Bybit; its perps are too young for a backtest (TRX P: 530 / 81 origins). A forward shadow measures it honestly."
+    test: "Same walker as trend_sleeves.stream (bars_per_day 6, Bybit linear 4h last closes, 1h stop path, unconstrained, no weekend block), costs class tradfi from config/fees.yaml (entry peg maker 0.0 + 1.3 bp slip, exit taker 2.75 + 2.0 bp) plus funding prints charged per position; H-WS16-15 kill rules (mean < -0.30 R at 100 closed; UB95 < 0 at >= 300) as information. NOT started by this block: needs a separate user decision; no process is launched."
+    success: "Read at 100 closed trades: supports iff mean > 0 with one-sided stationary bootstrap p < 0.05; contradicts iff mean < 0 with p < 0.05; else inconclusive (all clean_holdout)."
+    prior: 0.25
+    family: XTA-F
+    status: proposed
+  # Storage: data/research/xta/ (raw yfinance, trades, daily books, results.json; cap 500 MB). Code:
+  # src/ai_trader/research/xta.py (+ tests/test_xta.py: next-open walker == trend_sleeves.walk on a constructed path when
+  # fills are at the close). Report research/reports/xta_2026-12-2x.md.
