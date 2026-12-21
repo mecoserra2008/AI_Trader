@@ -1,0 +1,62 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RELX-R3a: strategies derived from the two RELX-R2a relationships that SUPPORT in both segments (written
+  # 2026-12-21 ~01:45 UTC, BEFORE any R3a statistic). Program: research/programs/2026-12-20_relx_program.md (R3).
+  # Source relationships (research/reports/relx_r2a_2026-12-21.md, commit a6f2716):
+  #   * H-RELX-16 (account long/short crowding): high z of the 4h account buy ratio predicts lower next 24h / 72h
+  #     z-returns (slope -0.026 IS / -0.076 HO) and a fatter left tail (5 % quantile slope -0.103 / -0.194); works over
+  #     time, not cross-sectionally (HO Fama-MacBeth ~0); data = ls_ratio for the 23 survivor majors only.
+  #   * H-RELX-7 (Avellaneda-Lee PCA-residual s-score): partial slope on next 4h residual return -0.0165 (t -5.6) IS /
+  #     -0.0148 (p 0.0495) HO beyond mom24 and the BTC-beta residual; does not beat mom24's IC in DM (adds, not replaces).
+  # Disclosure: these rules were designed after seeing the R2a effect sizes (that is the R2 -> R3 design of the program);
+  # the R2a holdout is therefore NOT a clean test of R3a rule parameters. Each rule is fixed here with a small grid; the
+  # primary evidence is the IS purged walk-forward with the std rule, and a FORWARD paper test from 2026-12-21 is
+  # registered for anything that passes (H-RELX-R3F).
+  # Universe / data / costs as R2a (TRX / TRB universe C; ls_ratio majors only for H16 rules); Bybit taker 5.5 bp, maker
+  # 2.0 bp with trade-through fills, spread model, funding; std rule (net > 0 Holm p < 0.05 IS, HO same sign t >= 1,
+  # DSR >= 0.95, PBO < 0.5, beats the stated baseline); all results also at 1.5x costs. Paper / research only; shorts are
+  # paused live by the user, so any short leg is paper-only.
+  H-RELX-R3a-1:
+    title: "Crowding gate on the unfiltered 4h trend book"
+    statement: "Scale the TRB EW 4h trend book's long exposure by g = 1 - clip((LS_mkt - 1) / 1.5, 0, 1) where LS_mkt is the market-average 4h account buy-ratio z of the majors (no change to shorts); net Sharpe and the 5 % daily left tail improve vs the ungated book."
+    rationale: "H16 says crowded longs precede weaker returns and a fatter left tail; the trend book is the main open lead (TRB)."
+    test: "Paired block bootstrap (20 bars) of Sharpe and CVaR95 differences; walk-forward; DSR over the 3 gate thresholds (z 0.5, 1.0, 1.5)."
+    success: "std on the gated-minus-ungated return series, and CVaR95 not worse."
+    prior: 0.3
+    family: RELX-R3a
+    status: proposed
+  H-RELX-R3a-2:
+    title: "Crowding market-timing overlay on BTC / ETH"
+    statement: "Hold BTC and ETH perps long when LS_mkt z < 0, flat when 0 <= z < 1, short (paper) when z >= 1; rebalance every 4h; net mean per 4h > 0 and beats buy-and-hold BTC / ETH on Sharpe."
+    rationale: "Direct monetisation of the over-time crowding effect (the cross-sectional version is ~0)."
+    test: "Walk-forward, CPCV PBO, DSR over thresholds {(0,1), (0.5,1.5)}; HAC t."
+    success: "std"
+    prior: 0.2
+    family: RELX-R3a
+    status: proposed
+  H-RELX-R3a-3:
+    title: "Left-tail sizing with crowding"
+    statement: "For the TRB 4h book and the BTC long-only book, size positions by 1 / predicted |q05| from the H16 quantile regression (normalised to the same average risk); net Sharpe and max drawdown improve vs constant-risk sizing on the same trades."
+    rationale: "The H16 5 %-quantile slope is 4-8x the mean slope: the signal is mostly about tails."
+    test: "Paired block bootstrap of Sharpe and MDD differences; walk-forward refits of the QR."
+    success: "Supports iff the Sharpe difference > 0 with p < 0.05 IS and MDD not worse, and the HO difference > 0; contradicts iff worse with p < 0.05; else inconclusive."
+    prior: 0.3
+    family: RELX-R3a
+    status: proposed
+  H-RELX-R3a-4:
+    title: "Market-neutral PCA-residual s-score book with maker entries"
+    statement: "Avellaneda-Lee book on universe C at 1h bars, 3 rolling PCs (60-day window): open short residual when s > s_in, long when s < -s_in, close at |s| < s_out (s_in in {1.25, 1.5}, s_out in {0.5, 0.75}), beta- and dollar-neutral via the PC loadings, maker limit entries at the touch with trade-through fills (taker exits), max hold 24h; net mean per day > 0 and beats a mom24-reversal book with the same turnover."
+    rationale: "H7 supports beyond mom24 and BTC-beta residuals; costs decide, hence maker entries."
+    test: "Purged walk-forward, CPCV PBO, DSR over the 4 band pairs; paired bootstrap vs the mom24 book."
+    success: "std"
+    prior: 0.2
+    family: RELX-R3a
+    status: proposed
+  H-RELX-R3F:
+    title: "Forward paper test of any R3a rule that passes std (registered now)"
+    statement: "Each R3a rule that supports std runs as a shadow paper book from the day it passes, unchanged, for 60 days; it supports forward iff net mean > 0 with t >= 1.5 at day 60 and the realised cost per trade is within 1.5x of the modelled cost."
+    rationale: "R3a rules were designed after seeing R2a effect sizes, so a clean forward test is required before any live use or the server package."
+    test: "Forward paper P&L with live order-book cost checks; one evaluation at day 60."
+    success: "As stated."
+    prior: 0.2
+    family: RELX-R3a
+    status: proposed
