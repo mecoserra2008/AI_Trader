@@ -17271,3 +17271,345 @@ hypotheses:
     prior: 0.2
     family: XSEQ-S2
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RELX-R2a: relationship map, batch 1 (hypotheses that need no new data) + the orchestrator's own hypotheses
+  # (written 2026-12-20 ~23:30 UTC, BEFORE any RELX-R2 statistic). Program: research/programs/2026-12-20_relx_program.md.
+  # User (EN, 2026-12-20): "relationships first, then strategies from the relationships ... ACF / PACF on returns, log
+  # returns and log differences between tokens ... thresholds, quantile regressions ... PCA ... state-space ... You can
+  # form hypotheses yourself. You're allowed to do it. And you should do it."
+  # Definitions, conventions and tests are those of research/reports/lit_relx_2026-12-20.md section 10 (commit 2c0994c),
+  # adopted verbatim where a label is cited (R2-xx); r_t = log return on the bar close (mid where available, both
+  # reported), z-returns = r / (causal sigma_hat sqrt(h)), universe U = TRX / TRB universe C (DCX PIT T1-T3 2025+, the 23
+  # lake majors 2021-24 survivor-flagged), U1 = T1. Splits llm_in_sample < 2026-07-01 <= clean_holdout.
+  # DATA DECLARATION (before any test): the historical signed order flow for later batches will come from Binance USD-M
+  # 1m klines (taker-buy volume) at data.binance.vision as a cross-venue proxy for Bybit flow, validated on a Bybit trade-
+  # archive sample (R1); batch 2 (flow families) will be registered separately once R1 reports coverage. Batch 1 uses only
+  # existing Bybit klines, 4h OI, funding and ls_ratio.
+  # Common relationship rule ("rel"): supports iff the stated claim holds with Holm p < 0.05 (within this hypothesis'
+  # cells) IS AND the holdout passes a one-sided 5 % test in the same direction (D7a convention; for two-sided claims the
+  # IS sign fixes the HO direction); contradicts iff the opposite of the claim holds with p < 0.05 IS; else inconclusive.
+  # Supported relationships go to R3 (strategies, std rule) - a relationship verdict is never a trading result.
+  # Multiple testing: Holm within each hypothesis; the program also reports a Romano-Wolf StepM / Benjamini-Yekutieli
+  # view across the whole batch (descriptive) so the reader can see how many survive family-wide.
+  H-RELX-1:
+    title: "Horizon signature of serial dependence (R2-a1)"
+    statement: "Pooled lag-1 robust ACF of mid / close returns is < 0 at 1m-5m and > 0 at 4h-1d across U, with lag-1..10 ACF / PACF and VR(q) reported per symbol and bar size."
+    rationale: "Sets the fade vs continuation horizon for every later rule; INTX-11 weekend continuation is one instance."
+    test: "Lobato-Nankervis-Savin robust ACF and Lo-MacKinlay VR per symbol; random-effects pooling; wild-bootstrap null; Holm over 6 bar sizes."
+    success: "rel (both signs must hold at their bar sizes)"
+    prior: 0.45
+    family: RELX-A
+    status: proposed
+  H-RELX-2:
+    title: "BTC -> alt cross-autocorrelation at minutes, rising with tier (R2-a2)"
+    statement: "r_alt,t+1 on r_BTC,t (and r_ETH,t) controlling own lag, at 1m / 5m / 15m: slope > 0, larger for T3 than T1."
+    rationale: "Slow diffusion to less liquid names; sub-second is synchronous (H-MS6) but minutes are untested."
+    test: "Pooled panel OLS, two-way clustered SEs; Jonckheere trend across tiers; DM on OOS MSE vs own-lag AR."
+    success: "rel"
+    prior: 0.4
+    family: RELX-A
+    status: proposed
+  H-RELX-3:
+    title: "Persistence of log-ratio cointegration (R2-a3)"
+    statement: "Among the 435 pairs of the top-30 by turnover, the share I(0) (EG ADF p < 0.05 and KPSS p > 0.10, 1h, 30-day windows, rolling beta) in window k+1 given I(0) in window k exceeds the unconditional share by >= 15 pp."
+    rationale: "A pairs book needs pair status to persist."
+    test: "Transition matrix vs independence (chi^2), window block bootstrap; simulated correlated random walks as null."
+    success: "rel"
+    prior: 0.35
+    family: RELX-A
+    status: proposed
+  H-RELX-4:
+    title: "OU half-life forecasts realised reversion (R2-a4)"
+    statement: "For pairs in H-RELX-3, the window-k AR(1) half-life predicts window-k+1 half-life (Spearman > 0) and the probability that a 2-sigma excursion closes within 2 HL."
+    rationale: "Bertram-style bands rely on a stable reversion speed."
+    test: "Spearman and probit with pair-clustered SEs; random-pair placebo."
+    success: "rel"
+    prior: 0.4
+    family: RELX-A
+    status: proposed
+  H-RELX-5:
+    title: "Spread mean reversion is a common, persistent state (R2-a5)"
+    statement: "PC1 of the panel of rolling 7-day lag-1 ACFs of alt/BTC log-ratio changes (1h) explains > 40 % of variance and predicts the next-7-day cross-sectional mean ACF beyond its own AR(1) and controls (BTC RV, dispersion, funding)."
+    rationale: "A gate for spread / pairs books."
+    test: "PCA; predictive regression with NW (lag = 7d overlap); pair-shuffled null."
+    success: "rel"
+    prior: 0.35
+    family: RELX-A
+    status: proposed
+  H-RELX-6:
+    title: "PCA factor structure and loading stability (R2-e1)"
+    statement: "Rolling 180-day PCA of z-returns (1h, 1d): Onatski test finds 2-4 factors; PC1 correlates > 0.95 with the EW basket; PC2 / PC3 Tucker congruence > 0.8 in >= 70 % of months."
+    rationale: "Risk model and hedge choice for factor-neutral books."
+    test: "Onatski eigenvalue-difference test; congruence with block bootstrap; Marchenko-Pastur edge."
+    success: "Supports iff all three criteria hold IS and HO; contradicts iff PC2 / PC3 congruence > 0.8 in < 40 % of months; else inconclusive."
+    prior: 0.6
+    family: RELX-E
+    status: proposed
+  H-RELX-7:
+    title: "Avellaneda-Lee residual s-score reversal beyond raw 24h reversal (R2-e2)"
+    statement: "The OU s-score of the cumulated residual on 3 rolling PCs (1h, 60-day window) predicts the next 4h / 24h residual return with slope < 0 beyond raw mom24 reversal and the BTC-beta residual reversal."
+    rationale: "Classic PCA stat-arb, untested on crypto here; must beat the known mom24 IC (-0.029)."
+    test: "Fama-MacBeth IC with NW; DM on rank IC vs both comparators."
+    success: "rel"
+    prior: 0.4
+    family: RELX-E
+    status: proposed
+  H-RELX-8:
+    title: "Residual momentum vs reversal at 7-30 days (R2-e4)"
+    statement: "Cumulative 30-day PCA-residual return (skip 1 day) predicts the next 7-day residual return (two-sided), beyond raw 30-day XS momentum and mom24."
+    rationale: "Raw XS momentum fails (XSEW); residual momentum works better in equities."
+    test: "Fama-MacBeth IC with NW."
+    success: "rel"
+    prior: 0.3
+    family: RELX-E
+    status: proposed
+  H-RELX-9:
+    title: "Kalman dynamic alt-on-BTC betas beat rolling betas (R2-f1)"
+    statement: "Random-walk beta (Q, R by MLE on IS, Student-t variant) gives lower OOS one-step MSE and better log score than 30-day rolling OLS, EWMA and constant beta at 1h / 4h."
+    rationale: "Hedge ratios for residual and pairs books."
+    test: "DM (HLN), model confidence set; Holm over TF x tier."
+    success: "rel"
+    prior: 0.45
+    family: RELX-F
+    status: proposed
+  H-RELX-10:
+    title: "Quantile autoregression: asymmetric persistence (R2-g1)"
+    statement: "QAR(1) of 1h / 4h z-returns: the lag coefficient differs across tau in {0.05..0.95} (Koenker-Xiao), lower-tail slope < upper-tail slope; pinball loss beats OLS + skew-t."
+    rationale: "Tail-aware sizing and asymmetric stops."
+    test: "Koenker-Xiao constancy test; pinball DM."
+    success: "rel"
+    prior: 0.4
+    family: RELX-G
+    status: proposed
+  H-RELX-11:
+    title: "Directional tail spillover BTC -> alts (R2-g3)"
+    statement: "Cross-quantilogram of BTC 1h returns at lag 1..3 vs alt 1h returns: lower-tail (tau 0.05) rho > 0 and > upper-tail (0.95) rho, beyond mean correlation."
+    rationale: "Alt risk-off rule after BTC tail hours."
+    test: "Han-Linton-Oka-Whang portmanteau with stationary bootstrap."
+    success: "rel"
+    prior: 0.4
+    family: RELX-G
+    status: proposed
+  H-RELX-12:
+    title: "Quantile stops beat k x ATR (R2-g4, price / OI / funding inputs only in batch 1)"
+    statement: "Linear QR for the conditional 90 % quantile of 4h / 24h maximum adverse excursion on sigma_hat, ATR14/price, funding pct and dlogOI gives lower pinball loss and better coverage than k x ATR14 and k x sigma_hat (k fitted IS)."
+    rationale: "Stop distances are a risk-engine input (sizing stays fixed-risk)."
+    test: "Pinball DM; Kupiec / Christoffersen coverage."
+    success: "rel"
+    prior: 0.45
+    family: RELX-G
+    status: proposed
+  H-RELX-13:
+    title: "Flush reversal (R2-c1)"
+    statement: "The slope of the next 4h / 24h z-return on the current 4h z-return is more negative when dlogOI_4h is in its bottom 5 % (forced deleveraging) than otherwise."
+    rationale: "Forced-closing price pressure reverts; differs from H-INTX-3 (no regime split)."
+    test: "Pooled interaction regression, two-way clustered SEs; Holm over 2 horizons."
+    success: "rel"
+    prior: 0.4
+    family: RELX-C
+    status: proposed
+  H-RELX-14:
+    title: "OI breakout predicts volatility (R2-c2)"
+    statement: "24h dlogOI above its trailing-90-day 95th pct adds to HAR (and HAR + volume z) for next 24h / 72h log RV; sign two-sided."
+    rationale: "Bessembinder-Seguin: expected OI dampens vol, unexpected may raise it."
+    test: "QLIKE DM; Holm over horizon."
+    success: "rel"
+    prior: 0.4
+    family: RELX-C
+    status: proposed
+  H-RELX-15:
+    title: "Latent leverage OI / volume predicts vol and the left tail (R2-c3)"
+    statement: "ln(OI notional / 24h turnover), controlling HAR RV, size, funding, predicts next 7-day log RV (+) and the 5 % quantile of the 7-day return (-)."
+    rationale: "Universe filter and sizing input."
+    test: "Fama-MacBeth with NW; pooled QR with cluster bootstrap."
+    success: "rel (both parts)"
+    prior: 0.35
+    family: RELX-C
+    status: proposed
+  H-RELX-16:
+    title: "Account long/short crowding predicts lower returns and a fatter left tail (R2-c5)"
+    statement: "High z of the 4h account buy ratio (vs trailing 90 days) predicts lower next 24h / 72h z-returns and a lower 5 % quantile, beyond the funding percentile."
+    rationale: "Retail crowding; funding is the known positioning effect."
+    test: "Pooled + Fama-MacBeth; QR at tau 0.05 / 0.5 / 0.95; history per symbol counted first (coverage recorded)."
+    success: "rel"
+    prior: 0.3
+    family: RELX-C
+    status: proposed
+  H-RELX-17:
+    title: "Breakout filters: volume, volatility contraction, ADX, OI confirmation (R2-d1..d4)"
+    statement: "On the same Donchian-20 breakout events (4h and 1d, long and short, first break after >= 5 bars inside), each filter (d1 volume z > 1.5; d2 ATR20/ATR100 bottom tercile or squeeze; d3 ADX14 > 25; d4 dlogOI > 0 and above trailing median) raises the mean next-K z-return and the continuation rate (MFE >= 1 sigma before MAE >= 1 sigma) vs unfiltered events."
+    rationale: "Common filters; no rigorous OOS crypto evidence with snooping control exists (lit gap)."
+    test: "Date-clustered block bootstrap of the filtered-minus-unfiltered difference; Romano-Wolf StepM over 4 filters x 2 TF x 2 sides; SPA vs random same-vol entries."
+    success: "Per filter: rel with StepM-adjusted p in place of Holm. The family supports iff >= 1 filter supports."
+    prior: 0.3
+    family: RELX-D
+    status: proposed
+  H-RELX-18:
+    title: "Funding differential conditions spread mean reversion (own hypothesis)"
+    statement: "For alt/alt and alt/BTC log-ratio spreads (1h), the reversion speed of a 2-sigma excursion is faster when the funding differential between the legs is in its top / bottom decile and points toward closing the spread (carry pressure), than when it is neutral."
+    rationale: "Orchestrator: perp funding is a carry force on each leg; extreme differentials should push spreads back."
+    test: "Threshold (Hansen) on the funding differential in an ECM of the spread; pair-clustered SEs."
+    success: "rel"
+    prior: 0.3
+    family: RELX-X
+    status: proposed
+  H-RELX-19:
+    title: "Vol-of-vol switches the sign of 1h serial dependence (own hypothesis)"
+    statement: "Lag-1 autocorrelation of 1h z-returns is positive when the trailing 24h vol-of-vol (abs HAR residual) is in its bottom tercile and negative in its top tercile (threshold AR on vol-of-vol)."
+    rationale: "Orchestrator: calm markets trend, turbulent markets mean-revert; would unify INTX-11 and the TVAR vol-regime effect."
+    test: "Hansen threshold test with bootstrap; pooled two-way clustered SEs; OOS DM vs linear AR."
+    success: "rel"
+    prior: 0.3
+    family: RELX-X
+    status: proposed
+  H-RELX-20:
+    title: "Weekend vs weekday autocorrelation signature (own hypothesis; mechanism behind H-INTX-11)"
+    statement: "Lag-1 (and lag-2) ACF of 1h z-returns is higher on weekends (Fri 20:00 - Sun 22:00 UTC) than on weekdays, across U, with BTC excluded from IS inference (INTX-11 BTC look disclosed)."
+    rationale: "Orchestrator: thinner weekend books and fewer arbitrageurs should slow price discovery, producing continuation."
+    test: "Pooled difference with symbol-clustered SEs; per-symbol meta-analysis; Holm over lag 1-2."
+    success: "rel"
+    prior: 0.45
+    family: RELX-X
+    status: proposed
+  H-RELX-21:
+    title: "A cross-sectional leverage factor (PC1 of dlogOI) predicts market vol and returns (own hypothesis)"
+    statement: "PC1 of 4h dlogOI across U (a market leverage factor) predicts next 24h market-factor log RV (+) and next 24h market-factor return (two-sided) beyond the market's own dlogOI, funding and HAR."
+    rationale: "Orchestrator: system-wide leverage build-ups precede cascades more than single-name OI."
+    test: "Predictive regressions with NW; QLIKE DM vs HAR for vol."
+    success: "rel"
+    prior: 0.35
+    family: RELX-X
+    status: proposed
+  H-RELX-22:
+    title: "Spread ACF structure co-moves with return ACF structure (own hypothesis; user: 'how these structures behave together')"
+    statement: "The rolling lag-1 ACF of alt/BTC log-ratio changes and the rolling lag-1 ACF of the alts' own returns (1h, 7-day windows) are negatively related across time (when single names trend, spreads revert, and vice versa), with the market-ACF as control."
+    rationale: "Orchestrator: if common trends dominate, spreads mean-revert; if idiosyncratic trends dominate, spreads trend - the regime for pairs vs trend books."
+    test: "Panel regression with two-way clustered SEs; NW for overlap."
+    success: "rel"
+    prior: 0.35
+    family: RELX-X
+    status: proposed
+  # RELX-R2a operational clarifications (2026-12-20 ~23:55 UTC, at registration, BEFORE any RELX-R2 statistic). Only coverage
+  # counts were computed (rows / first / last per store); no return, ACF, slope, IC or loss was read. They fix data paths, bar
+  # conventions, sample windows and the reading of ambiguous wording; statements, tests and success rules are unchanged.
+  # Coverage: TRX universe C bars data/research/trx/bars/C_{4h,1d}.parquet (191 symbols; member bars 4h IS 260,391 / HO 30,750,
+  #   1d IS 43,402 / HO 5,100); lake bybit last 1h for the 23 majors 2020-21 .. 2026-12-20; ALTWK 15m klines (778 perps incl.
+  #   delisted, 2024-12-01 .. 2026-12-18); VOLTF 5m for the 23 majors 2022-01-01 .. 2026-12-13; DCX k5 (777 perps) and k1
+  #   (BTC, ETH) 2024-12-01 .. 2026-12-18; lake flow_1m 2026-11-07 .. 2026-12-19 (239 symbols, mid present in >= 98 % of
+  #   minutes for crypto); 4h OI: lake for the 23 majors (BTC from 2020-08-04 .. HYPE from 2024-12-05, to 2026-12-20; the other
+  #   lake symbols start 2026-11) plus ALTWK raw/oi (775 perps, 2024-12-01 .. 2026-12-18); funding: lake (majors), ALTWK
+  #   raw/funding (778); ls_ratio 4h: lake, the 23 majors ONLY (2021-08-08 for 15, TRX / XLM 08-18, AVAX 09-15, NEAR / ATOM
+  #   10-11, SUI 2023-05-03, ENA 2024-04-02, HYPE 2024-12-05; to 2026-12-20; 4,561 .. 11,844 rows), ls_ratio 1h only 2026.
+  #   DCX PIT T1 = {BTC, ETH} only (T2 ever 51, T3 ever 184 perps; median 30 T1-T3 names per day).
+  # Universe U = TRX universe C exactly: 2021-01-01 .. 2024-12-31 the 23 lake majors (survivors, flagged), from 2025-01-01 the
+  #   symbol-days with DCX PIT code 1-3 (member flag of trx_data). Right edge = 2026-12-18 21:00 UTC (TRX / DCX edge) for every
+  #   store. Bars per size: 4h / 1d = TRX C bars; 1h = trx_data.build_c logic at 1h (lake 1h for the majors, complete 1h
+  #   aggregates of ALTWK 15m for the others); 15m / 5m = VOLTF 5m (majors, 2022-01-01 .. 2024-12-31; no 5m / 15m bars exist
+  #   for 2021) and DCX k5 from 2025-01-01 (15m = complete 3 x 5m aggregates); 1m = DCX k1 (T1 = BTC, ETH, both segments) and,
+  #   HO only, lake flow_1m close and mid for the PIT T1-T3 symbols of the collector. A return r_t = ln(C_t / C_{t-1}) uses
+  #   consecutive bars only and needs membership at t; sigma_hat_t = sqrt of EWMA(lambda 0.94) of r^2 over bars <= t (30-bar
+  #   warm-up); z_t = r_t / sigma_hat_{t-1}; h-bar target z = sum r_{t+1..t+h} / (sigma_hat_t sqrt h). OI is used only from
+  #   event_ts + 4h; dlogOI = log change between the last two OI values known at the bar close (dlogOI_24h: six values back);
+  #   funding from settlement; ls_ratio from event_ts + 4h. Never SPY / SPYUSDT.
+  # Forecast comparisons (H-RELX-2 DM, 9, 10, 12, 14, 19 DM, 21 DM): IS cell = fit on IS data before 2025-07-01, evaluate
+  #   2025-07-01 .. 2026-06-30 (embargo = target horizon); HO cell = fit on all IS data, evaluate HO. Loss differentials are
+  #   averaged across symbols per timestamp, then DM with the HLN correction and NW lag = horizon. Holm within a hypothesis
+  #   uses its listed cells; for a claim with several parts every part must hold (intersection: the cell p is the largest part p).
+  # H-RELX-1: per symbol, Lobato-Nankervis-Savin robust ACF t (demeaned r, lags 1..10), PACF by Durbin-Levinson and the
+  #   Lo-MacKinlay heteroskedasticity-robust VR(q), q = 2, 4, 8, 16 (reported); symbols with >= 500 returns in the segment;
+  #   pooled lag-1 rho by DerSimonian-Laird random effects with SE_i = rho_i / t_i; p = wild (Rademacher, per bar) bootstrap p
+  #   of the RE z (B = 499 at 1h / 4h / 1d, 199 at 1m / 5m / 15m; analytic RE p reported). Claim cells 1m, 5m (< 0), 4h, 1d
+  #   (> 0); 15m and 1h reported; Holm with m = 6. IS and HO both use close (last) returns (mid does not exist before
+  #   2026-11-07); HO mid-return ACF at 1m / 5m / 15m from flow_1m is reported beside it, not used for the verdict. 1m = T1.
+  # H-RELX-2: z-returns; pooled OLS z_alt,t+1 = a + b z_BTC,t + c z_alt,t over all members except BTC, two-way clustered
+  #   (symbol, timestamp) SEs; tier = the alt's PIT tier on the bar's day (2025+; 2022-24 majors enter the pooled slope only);
+  #   Jonckheere-Terpstra on per-symbol slopes ordered T1 (ETH) < T2 < T3. Cells {5m, 15m} x {b > 0, JT trend}, Holm m = 4.
+  #   1m: no alt 1m klines exist before 2026-11-07 in the existing stores -> 1m is 'not run (data)' IS; HO 1m from flow_1m is
+  #   reported only. The ETH-leader variant (alts excl. BTC / ETH) is reported. DM vs own-lag AR reported.
+  # H-RELX-3: windows = consecutive non-overlapping 30-day blocks from 2021-01-01 on the 1h grid; pair set = all pairs of the
+  #   top-30 U members by turnover over the 30 days before the window start (fewer names before 2025: all majors with bars);
+  #   a pair-window needs >= 90 % of the 720 bars for both legs; beta, alpha = OLS of ln P_A on ln P_B inside the window; EG =
+  #   statsmodels coint (constant, AIC lags) p < 0.05; KPSS (level) statistic < 0.347 (= p > 0.10). Transitions: pairs
+  #   eligible in k and k+1; effect = P(I0_k+1 | I0_k) - P(I0_k+1) pooled over windows; IS tests H0: effect <= 0.15 with a
+  #   window block bootstrap (B = 999); HO direction test H0: effect <= 0 (D7a); chi^2 independence and a correlated-random-walk
+  #   simulation (window covariance, 2,000 pair-windows) reported. Johansen triplets not run.
+  # H-RELX-4: I(0) pairs of window k; window k+1 spread uses beta_k, alpha_k (out of sample); HL = -ln2 / ln(1 + b) from the
+  #   AR(1) of Delta s (b >= 0 -> HL = 7,200 h cap). Cells: (i) Spearman(HL_k, HL_k+1) > 0, pair-cluster bootstrap; (ii) probit of
+  #   'closed' on 1 / HL_k (coefficient > 0), pair-clustered SEs, where an excursion = first bar with |s - mu_k| >= 2 sigma_k
+  #   (then non-overlapping repeats) and closed = s crosses mu_k within H_k = 2 x median HL_k of the window's I(0) pairs (a
+  #   common horizon, so a shorter own HL means a higher closing chance; 'within 2 HL' with an own horizon is mechanically
+  #   biased); share closed within own 2 HL_k and the random-pair placebo reported. 1h only. Holm m = 2.
+  # H-RELX-5: alts = U members except BTC; s = ln(P_alt / P_BTC), 1h; ACF_i,d = lag-1 ACF of Delta s over the 168 bars before
+  #   day d 00:00 UTC (>= 120 valid); PCA on the day x pair correlation matrix with same-day cross-sectional-mean fill; cell (i)
+  #   IS PC1 share > 40 % and above the 95th pct of a circular-shift pair-shuffled null (B = 199); cell (ii) slope > 0 of the
+  #   next-168-bar cross-sectional mean ACF on the PIT PC1 score (expanding PCA refit monthly), controls: current mean ACF
+  #   (own AR(1)), BTC 7-day RV, XS dispersion of 7-day returns, XS mean funding; NW lag 7 days. Holm m = 2.
+  # H-RELX-6: monthly windows of the prior 180 days, names = members with >= 90 % of bars (missing z = 0); Onatski ED (rmax 8):
+  #   criterion = median monthly estimate in [2, 4]; PC1 vs EW mean z-return correlation: median monthly > 0.95; Tucker
+  #   congruence of PC2 and PC3 loadings vs the previous month on common names: each > 0.8 in >= 70 % of months; contradicts iff
+  #   either share < 40 %. HO = months starting on / after 2026-07-01 (their windows overlap IS). MP edge count reported.
+  # H-RELX-7: decision every 4h at 1h bar closes; PCA on the prior 60 days of 1h z-returns of members with >= 90 % coverage,
+  #   3 eigenportfolio factors; residual regression with intercept over the last 60 1h bars; X = cumsum of residuals, AR(1)
+  #   on X, s = -m / sigma_eq (b in (0, 1)); target = next 4h / 24h residual return with the window betas. Cell per horizon:
+  #   FM slope of rank(s) < 0 in the daily cross-sectional regression of rank(target) on ranks of s, mom24 (raw 24h return) and
+  #   the BTC-beta residual 24h return, NW lag = horizon / 4h; IC and DM on rank IC reported. Holm m = 2.
+  # H-RELX-8: daily, 1d z-returns, PCA (K = 3) and betas on the prior 180 days; signal = sum of residuals d-30 .. d-2; target =
+  #   residual sum d+1 .. d+7; FM slope of rank(signal) controlling ranks of raw 30-day return (d-30 .. d-1) and mom24 (day d),
+  #   NW lag 7; two-sided, IS sign fixes the HO direction.
+  # H-RELX-9: alts = members except BTC with >= 2,000 fit bars; random-walk beta + alpha by Kalman, (Q, R) by MLE on a
+  #   log-grid with refinement; t variant = Student-t (nu = 5) weighted update. Comparators: 30-day rolling OLS beta, EWMA beta
+  #   (half-life 7 days), constant fit-sample OLS. Losses: squared one-step error and Gaussian / t predictive log score.
+  #   Cell = TF {1h, 4h} x tier {T1, T2, T3} (modal PIT tier 2025+; the 2022-24 majors by their modal tier); claim = Kalman
+  #   (better of Gaussian / t chosen on the fit sample) beats all three on both losses (intersection p). Holm m = 6.
+  # H-RELX-10: QAR(1) of z at 1h / 4h pooled over U at tau 0.05 .. 0.95 (0.05, 0.25, 0.5, 0.75, 0.95); Koenker-Xiao read as the
+  #   Koenker-Bassett Wald test of equal lag slopes across the five tau with a timestamp-clustered Powell sandwich; cells per TF:
+  #   (i) equality rejected, (ii) b_0.05 < b_0.95, (iii) pinball (sum over tau) of QAR < OLS + Hansen skew-t (DM); all three must
+  #   hold; Holm m = 2 over TF.
+  # H-RELX-11: 1h; alts = members except BTC; 'beyond mean correlation' = alt returns residualised on BTC lags 1..3 (OLS per
+  #   alt in the segment); quantile hits at the segment's sample quantiles; pooled statistic = cross-alt mean rho; cells (i) sum
+  #   over k = 1..3 of rho_0.05(k) > 0 (portmanteau direction), (ii) sum rho_0.05 - rho_0.95 > 0; stationary bootstrap of the
+  #   time index (mean block 24 h, B = 499). Holm m = 2.
+  # H-RELX-12: 4h C bars; entry at every member bar close, long and short stacked; MAE_K = ln(entry / min low) (long), ln(max
+  #   high / entry) (short) over the next K = 1 (4h) / 6 (24h) bars; pooled linear QR at tau 0.9 on sigma_hat sqrt K, ATR14 /
+  #   price, funding pct (rank of the last settled rate among the trailing 90 days) and dlogOI (S is batch 2); comparators
+  #   k x ATR14 / price, k x sigma_hat sqrt K, k = fit-sample 90 % quantile of the ratio; cell per horizon = pinball DM vs both
+  #   (intersection); Kupiec / Christoffersen reported. Holm m = 2.
+  # H-RELX-13: 4h C bars; flush = dlogOI_t at or below the 5 % point of the symbol's trailing 90-day dlogOI (rank incl.
+  #   current); pooled z_target = a + b z_t + c D_t + d z_t D_t, cell = d < 0 for h = 1, 6 bars; two-way clustered SEs. Holm m = 2.
+  # H-RELX-14: daily per symbol: RV_d = sum of squared 1h returns of the UTC day (>= 20 bars); log-HAR (1, 5, 22 days) pooled
+  #   with symbol intercepts; volume z = ln turnover_d vs trailing 50 days; OIB_d = 1{dlogOI_24h > its trailing-90-day 95th
+  #   pct}; cell per horizon (24h, 72h) = QLIKE DM of HAR + vol z + OIB vs HAR + vol z (better); coefficient sign reported. Holm m = 2.
+  # H-RELX-15: daily at 00:00 UTC: L = ln(OI x close / 24h turnover); controls log RV 1 / 7 / 30 days, ln 30-day mean daily
+  #   turnover (size), 7-day mean funding; (i) FM slope on L > 0 for next-7-day log RV (NW lag 7); (ii) pooled QR tau 0.05 of
+  #   the next-7-day z-return, slope on L < 0, 7-day-block cluster bootstrap (B = 199). Both parts; PIT 2025+ panel reported
+  #   separately.
+  # H-RELX-16: runs on the 23 majors only (the only ls_ratio history; member flag as C); ls_z = z of buy_ratio vs its trailing
+  #   540 values (90 days) incl. current; decision at each 4h close with the last known row; control = funding pct; cells
+  #   {24h, 72h} x {pooled mean slope < 0 (two-way clustered), QR tau 0.05 slope < 0 (timestamp-clustered sandwich)}, Holm
+  #   m = 4; FM and tau 0.5 / 0.95 reported. The 2025+ PIT alts: not run (no ls_ratio history).
+  # H-RELX-17: Donchian-20 on 4h / 1d C bars; first break = no close outside the prior-20 channel on bars t-5 .. t-1; target
+  #   side x z over K = 6 / 5 bars; continuation = MFE >= 1 sigma_hat_t before MAE >= 1 sigma_hat_t within K bars (both in one
+  #   bar = failure; neither = 0). d1: ln turnover minus its trailing-90-day mean of the same 4h-of-week (1d: day-of-week)
+  #   slot, z vs trailing 50 bars > 1.5; d2: ATR20 / ATR100 at t-1 in the bottom tercile of the symbol's trailing 365 days
+  #   (squeeze reported); d3: Wilder ADX14 > 25 at t-1; d4: dlogOI over the bar > 0 and > trailing-90-day median. Statistic =
+  #   mean(filtered) - mean(all events) per metric; date (UTC day) clustered bootstrap B = 999; StepM over 16 cells per metric;
+  #   a cell supports iff both metrics pass; a filter supports iff >= 1 of its 4 cells supports and none contradicts.
+  # H-RELX-18: pairs and windows of H-RELX-3 (all top-30 pairs, not only I(0)); out-of-sample spread in k+1 from beta_k,
+  #   mu_k, sigma_k; FD = f_A - beta f_B (last settled rates); aligned extreme = FD outside the 10 / 90 % points of the pair's
+  #   trailing 90 days AND sign(FD) = sign(s - mu); ECM on bars with |s_t-1 - mu| >= 2 sigma: Delta s = a + sum_g lambda_g (s -
+  #   mu) 1{g}, g in {aligned, neutral, opposing}; cell = lambda_aligned - lambda_neutral < 0, pair-clustered SEs; Hansen
+  #   sup-LR on aligned FD reported.
+  # H-RELX-19: x_t = ln(r_t^2 + eps); HAR (1, 24, 168 h) refit monthly on an expanding window per symbol; vv = mean |residual|
+  #   of the last 24 h; terciles = trailing-90-day per-symbol rank; three-regime pooled AR(1) of z; cells b_low > 0 and b_high <
+  #   0 (both), two-way clustered, Holm m = 2; Hansen sup-Wald (bootstrap) and DM vs linear AR reported.
+  # H-RELX-20: weekend pair = both bars of (z_t, z_t-k) inside Fri 20:00 - Sun 22:00 UTC; weekday = both outside; pooled
+  #   interaction slope, symbol-clustered; verdict cell lag 1 (Holm m = 2 with lag 2, which is reported as its own cell); BTC
+  #   excluded from IS inference, included in HO.
+  # H-RELX-21: PC1 of standardised 4h dlogOI (rolling 180-day PCA, members with >= 90 % coverage, sign: positive mean
+  #   loading); market = EW mean of member 1h returns; target RV = sum of the next 24 squared hourly market returns, return =
+  #   next 24h market return / sigma_hat; controls: BTC dlogOI ('the market's own'), EW mean funding, market log-HAR (1d, 7d,
+  #   30d); EW mean dlogOI as robustness; NW lag 6; cells (i) vol slope > 0, (ii) return slope != 0 (IS sign fixes HO); both.
+  # H-RELX-22: per alt and day: lag-1 ACF of 1h Delta ln(P_alt / P_BTC) and of the alt's own 1h returns over the prior 168
+  #   bars; market ACF = lag-1 ACF of the EW member return; pooled slope < 0, two-way clustered (alt, 7-day block).
+  # Batch view: Benjamini-Yekutieli and Holm over all IS verdict cells; Romano-Wolf joint resampling is only available inside
+  #   H-RELX-17 (a batch-wide RW across heterogeneous tests is approximated by the Holm step-down, stated as such).
