@@ -1,0 +1,79 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTX: options strategies and convex trend on Deribit BTC / ETH, validated on realistic NOTIONAL capital
+  # (written 2026-12-21 ~19:00 UTC, BEFORE any OPTX statistic). User (PT, translated): "the live-book limit is one thing;
+  # not considering a strategy in backtesting because we need more capital is another. When we need more capital we must
+  # validate the strategy anyway with larger fictitious capital. Most algos that work are trend following and options;
+  # dropping a strategy for lack of capital throws away potential edge - finding edges that can realistically be
+  # exploited is what matters most." RESEARCH / PAPER ONLY: options are not authorised live; live limits are unchanged and
+  # never used as a research filter here.
+  # Priors / disclosure: VOLX (research/reports/volx_2026-12-20.md) - forecast-driven two-sided straddles lose in all 18
+  # variants; an UNREGISTERED lead was seen: always-on 7d short straddle with a once-daily hedge positive in both coins
+  # and segments (BTC +0.12 %/wk IS t 0.9, +0.11 HO; ETH +0.23 IS t 1.3, +0.47 HO) - H-OPTX-1 tests it, confirmatory
+  # weight on the HO and a forward read. audit2 (2026-12-08): DVOL overstates the ATM vol actually sold; always-on weekly
+  # short lost at real prints over its window. TRB / TRX: unfiltered crypto trend 4h / 1d mildly positive, HRP lead.
+  # Capital: book notional USD 250,000 (sensitivity 100k / 1M); Deribit minimum sizes (0.1 BTC, 1 ETH) and tick sizes;
+  # margin from Deribit's standard (non-portfolio) margin formulas, reported as % of capital and peak usage; fees: options
+  # min(0.03 % x underlying, 12.5 % x option price) per leg + delivery fee; hedge: Bybit perp taker 5.5 bp + spread +
+  # funding (maker 2 bp sensitivity). Prices: real Deribit prints where available, else SVI mid + the VOLX half-spread
+  # model; never DVOL as a traded price. Period: as far back as data allow (SVI surfaces 2020+), so the 2020-22
+  # high-premium years that VOLX missed are included. Splits llm_in_sample < 2026-07-01 <= clean_holdout; HAC on weekly
+  # P&L; purged walk-forward; CPCV PBO; DSR counting all variants; Holm within each hypothesis.
+  # Reporting (information, never a filter): capacity (notional at which costs double), margin usage, CVaR95 / 99 per
+  # week, worst week, -30 % / +30 % 1-day gap stress, max drawdown, time to recover.
+  # Std rule: net > 0 with Holm p < 0.05 IS AND HO same sign with t >= 1 AND DSR >= 0.95 AND PBO < 0.5 AND beats its
+  # stated baseline; all also at 1.5x costs. For the VOLX-seen variant (H-OPTX-1) "supports" additionally needs the HO
+  # one-sided p < 0.05, and a 26-week forward paper read is registered (H-OPTX-F).
+  H-OPTX-1:
+    title: "Always-on short 7d ATM straddle with a once-daily delta hedge (BTC, ETH)"
+    statement: "Sell the Friday-weekly ATM straddle every week, hold to expiry, delta-hedge with the perp once a day at 08:00 UTC; net weekly P&L on USD 250k notional > 0, BTC and ETH."
+    rationale: "The VOLX lead; the variance risk premium is the classic options edge."
+    test: "Weekly P&L, HAC t; walk-forward; Holm over 2 coins; tail and margin reporting."
+    success: "std + HO one-sided p < 0.05 (VOLX lead seen)."
+    prior: 0.3
+    family: OPTX-V
+    status: proposed
+  H-OPTX-2:
+    title: "Regime-gated short straddle: stand aside in stress cells"
+    statement: "H-OPTX-1 sold only when the BTC v0 cell at entry is not R7 / R8 (stress) and the 24h RV is below its 90-day 80th percentile; net Sharpe beats the always-on version and the worst week improves."
+    rationale: "Short vol earns small and loses big in stress; a simple regime gate may cut the left tail."
+    test: "Paired block bootstrap of Sharpe and CVaR95 differences vs H-OPTX-1; walk-forward."
+    success: "Supports iff Sharpe difference > 0 with p < 0.05 IS, CVaR95 not worse, and HO difference > 0; contradicts iff worse with p < 0.05; else inconclusive."
+    prior: 0.35
+    family: OPTX-V
+    status: proposed
+  H-OPTX-3:
+    title: "25-delta short strangle vs ATM straddle"
+    statement: "Weekly short 25-delta strangle (same hedge rule) has higher net Sharpe and better CVaR95 than the ATM straddle on the same notional risk (vega-matched)."
+    rationale: "Wing premium and lower gamma near the money; tails differ."
+    test: "Paired block bootstrap; std on the strangle book itself."
+    success: "std on the strangle; comparison reported."
+    prior: 0.3
+    family: OPTX-V
+    status: proposed
+  H-OPTX-4:
+    title: "Convex trend: express the crypto trend signal with long options instead of perps"
+    statement: "For BTC and ETH, when the TRX EW trend signal (4h / 1d) is long buy a ~30d ATM call, when short buy a ~30d ATM put (sized to the same premium budget = 0.5 % of capital per signal), roll at 7d to expiry or on signal flip; net Sharpe and max drawdown vs the same signal traded with vol-targeted perps."
+    rationale: "Trend following with bounded downside; user: trend and options are where the working algos are."
+    test: "Walk-forward; paired bootstrap vs the perp version; std on the options book."
+    success: "std on the options book; and supports the 'convex beats linear' claim iff MDD is lower with p < 0.05 and Sharpe not lower (non-inferiority margin 0.1)."
+    prior: 0.25
+    family: OPTX-T
+    status: proposed
+  H-OPTX-5:
+    title: "Trend-conditional vol book: sell straddles when trendless, buy options when trending"
+    statement: "Combine H-OPTX-1 (active only when the trend signal is weak, |z| < 0.5) and H-OPTX-4 (active when |z| >= 1); net Sharpe beats each component alone."
+    rationale: "Short gamma in ranges, long gamma in trends."
+    test: "Paired bootstrap vs each component; std on the combined book."
+    success: "std on the combined book and Sharpe difference > 0 vs both components with p < 0.05 IS and HO difference > 0."
+    prior: 0.25
+    family: OPTX-T
+    status: proposed
+  H-OPTX-F:
+    title: "Forward paper read of the best OPTX book (registered now)"
+    statement: "Whichever OPTX book passes std (or H-OPTX-1 if none does) runs as a paper book from public Deribit data for 26 weeks, unchanged; supports iff net weekly mean > 0 with t >= 1.5 at week 26 and realised costs within 1.5x the model."
+    rationale: "Forward confirmation before any decision on options."
+    test: "Forward weekly P&L at week 26."
+    success: "As stated."
+    prior: 0.3
+    family: OPTX-F
+    status: proposed
