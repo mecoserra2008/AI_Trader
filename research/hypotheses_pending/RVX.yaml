@@ -1,0 +1,50 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RVX: realised-volatility forecasting from cross-venue 1m data as a risk input (stops / sizing) (written
+  # 2026-12-21 ~11:10 UTC, BEFORE any RVX statistic). Source lead: RELX-R2b side finding (research/reports/
+  # relx_r2b_2026-12-21.md, H-RELX-39 notes): ridge on the last 48 hourly realised variances computed from Binance 1m
+  # klines beat the Bybit-5m log-HAR for 4h log RV, and DLinear / PatchTST gains were matched by ridge on the same inputs.
+  # Disclosure: that comparison was seen (exploratory, not registered); RVX therefore judges confirmatory support on the
+  # clean holdout and on a registered 60-day forward read, with the IS reported for completeness.
+  # Data: R1 panels (data/research/relx, Binance USD-M 1m, 180 symbols), Bybit 5m / 1h klines, lake flow_1m (HO).
+  # Targets: log RV over the next 1h, 4h, 24h on Bybit 5m returns (the traded venue). Models (all walk-forward, purged by
+  # the horizon): M0 VOLTF log-HAR (+ diurnal) on Bybit 5m (the incumbent); M1 log-HAR on Binance-1m RV; M2 ridge on the
+  # last 48 hourly log RVs (Binance 1m) + diurnal dummies; M3 M2 + Bybit 5m RV lags; M4 M2 + |TFI| and VPIN-style
+  # imbalance (toxicity). Loss: QLIKE (primary), MSE of log RV. Splits llm_in_sample < 2026-07-01 <= clean_holdout.
+  # Universe: T1-T3 symbols with both venues (R1 mapping). Risk use (H-RVX-3) evaluates the forecast as a stop / size
+  # input; risk limits stay hard, sizing stays fixed-risk (the forecast only sets sigma).
+  H-RVX-1:
+    title: "Binance-1m ridge (M2) beats the incumbent log-HAR (M0) for Bybit log RV"
+    statement: "QLIKE(M2) < QLIKE(M0) at 1h, 4h and 24h, pooled over symbols and by tier."
+    rationale: "Higher-frequency, higher-volume venue data should measure and forecast vol better."
+    test: "DM on date-averaged QLIKE differentials, NW (lag = horizon); Holm over 3 horizons; tier breakdown descriptive."
+    success: "Supports iff the HO shows QLIKE(M2) < QLIKE(M0) with one-sided p < 0.05 at >= 2 of 3 horizons (Holm), IS reported; contradicts iff M2 is worse with p < 0.05 at >= 2 horizons in HO; else inconclusive."
+    prior: 0.6
+    family: RVX
+    status: proposed
+  H-RVX-2:
+    title: "Where the gain comes from: venue data vs model vs toxicity"
+    statement: "Ordering of QLIKE across M0..M4: M1 < M0 (venue / sampling effect), M2 <= M1 (lags beyond HAR), M3 adds nothing over M2, M4 adds nothing over M2."
+    rationale: "Separate the data effect from the model effect; RELX-R2b found toxicity adds nothing to HAR."
+    test: "Pairwise DM with Holm; model confidence set (Hansen-Lunde-Nason) at 90 %."
+    success: "Reported as the MCS and the pairwise table; supports iff M1 < M0 with Holm p < 0.05 in HO."
+    prior: 0.5
+    family: RVX
+    status: proposed
+  H-RVX-3:
+    title: "The better vol forecast improves stop coverage and risk-adjusted P&L of the trend book"
+    statement: "Using the H-RVX-1 winner's 4h forecast for the stop distance (k x sigma_hat, k fitted IS) and fixed-risk sizing in the TRB EW 4h book: the 90 % MAE coverage is closer to nominal (Kupiec) and the book's net Sharpe is not lower than with the incumbent sigma."
+    rationale: "R2a H-RELX-12: k x sigma_hat beats k x ATR; a better sigma_hat should help the risk engine input."
+    test: "Kupiec / Christoffersen coverage; paired block bootstrap of Sharpe differences (non-inferiority margin 0.05)."
+    success: "Supports iff coverage error is smaller with p < 0.05 and Sharpe non-inferior in HO; contradicts iff coverage is worse with p < 0.05; else inconclusive."
+    prior: 0.45
+    family: RVX
+    status: proposed
+  H-RVX-F:
+    title: "Forward read of H-RVX-1 (registered now)"
+    statement: "Run M0 and M2 live-shadow (paper, no orders) from the day RVX finishes for 60 days; QLIKE(M2) < QLIKE(M0) at 4h with one-sided DM p < 0.05 at day 60."
+    rationale: "The source comparison was seen; a clean forward read is the confirmatory test."
+    test: "Forward DM at day 60."
+    success: "As stated."
+    prior: 0.5
+    family: RVX
+    status: proposed
