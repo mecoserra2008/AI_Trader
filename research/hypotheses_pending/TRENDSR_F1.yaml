@@ -1,0 +1,30 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TRENDSR-F1: forward-only read of the trend-only futures book (written 2026-12-22 ~19:05 UTC, AFTER the TRENDSR
+  # results f07f5c2). POST-HOC, disclosed: V11 (trend sleeve only) was one of 13 registered robustness variants of
+  # H-TRENDSR-1 and it became a lead only after it turned out to be the best of them in-sample. In-sample context (llm_in_sample,
+  # 2005-01-04..2026-06-30): net Sharpe 0.57, HAC t 2.37, DSR 0.24 at N 424, cost drag 0.96 % of NAV/yr; it is selected on IS
+  # out of 13 variants, so the IS number is not evidence. Only the forward marks below decide. Coordinator request (relayed):
+  # register it as a forward-only read with a low prior. RESEARCH ONLY: paper marks on public yfinance data, no orders.
+  # FROZEN SPEC: engine.Cfg(sleeves=("trend",)) on run.futures_frames("cal", "FS") (39 yfinance '=F' futures + 7 index
+  # proxies), run.set_costs(..., "base") (1 tick + USD 2.50 per contract per side, both legs on roll days), run.fx_dict(),
+  # ^IRX accrual; trend = clip(0.5 norm(TS-EWMAC {16/64, 32/128, 64/256} on Panama prices) + 0.5 norm(XS z of the 256d
+  # return), +-20), normalised (mean |x| 10 over 256), EWM alpha 0.5; their vol estimate (0.7 EWM32 + 0.3 roll2560), vol
+  # and drawdown gates, correlation IDM (span 512, cap 4), 10 % buffer, 1280-session warm-up; decided at the close, filled at
+  # the next open; compounding from USD 100m in 2005 exactly as the backtest. Code frozen at commit a18d893:
+  # src/ai_trader/research/trendsr/{engine,data,run,forward}.py, sha256 of the four blobs concatenated in that order =
+  # 3017b68c2b0d6e8efe5a575aa4e38d6d936e6fb9c23d56a262f2cb6f948f193e (engine 43a84b0a, data d4664490, run 40055201,
+  # forward a7ba26bc). Any code change starts a new id.
+  # MARKS: `python -m ai_trader.research.trendsr.forward cycle` (idempotent): refreshes 3 months of yfinance bars over the
+  # frozen cache, rebuilds the book, appends to data/research/trendsr/forward/marks_firstseen.jsonl each completed session
+  # dated >= 2026-12-23 (positions decided at the 2026-12-22 close) not yet in it. The read uses the FIRST-SEEN marks
+  # (point in time; later yfinance revisions and roll re-detections do not rewrite them). Missed cycles are filled at the next
+  # cycle from the then-current data (flagged by first_seen > date + 3 days).
+  H-TRENDSR-F1:
+    title: "Forward read: the trend-only futures book (V11) earns a net Sharpe > 0 over 26 weeks of paper marks"
+    statement: "On the first-seen daily net marks of the frozen V11 book from 2026-12-23 to 2027-06-22 (26 weeks), the annualised net Sharpe (excluding T-bill interest) is > 0 with Newey-West t >= 1.5 on daily log net returns, and the realised cost drag (cost / NAV, annualised) is <= 1.5x the in-sample model drag (0.96 % of NAV/yr, so <= 1.44 %)."
+    rationale: "Multi-asset trend is the best-documented futures premium; on our 46 markets the trend sleeve was the only part of the trends-research composite that replicated (2008 +42 %, 2026 +12.8 %). It was chosen post hoc from 13 variants (DSR 0.24), so the prior is low and only clean forward data can decide. The cost check guards against turnover or roll costs that the backtest understated (no real fills exist: costs are the model applied to the realised trades)."
+    test: "Single read after the 2027-06-22 session: n sessions, Sharpe sqrt(252), NW HAC t (lag floor(4 (n/100)^(2/9))), CAGR, max DD, cost drag; per-class contribution descriptive; share of marks filled late."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.5 AND cost drag <= 1.44 % NAV/yr; contradicts iff Sharpe < 0 with t <= -1.5; else inconclusive. Read once; no interim verdicts. The IS context row (DSR 0.24) is recorded as llm_in_sample 'inconclusive' (post-hoc selection cannot support)."
+    prior: 0.2
+    family: TRENDSR-F1
+    status: proposed
