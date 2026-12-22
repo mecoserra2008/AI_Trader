@@ -18463,3 +18463,204 @@ hypotheses:
     prior: 0.2
     family: XTA-1
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block COTX: CFTC Commitments-of-Traders positioning -> forward futures returns (fade vs follow), pooled vs
+  # instrument-specific effects, decade persistence, rule books, cross-positioning relative value on log(Pa/Pb), and
+  # probabilistic models on positioning + walk-forward PCA of macro and positioning panels
+  # (written 2026-12-22, BEFORE any COTX statistic: no CFTC position history and no futures price has been loaded yet;
+  # only the CFTC market list / date ranges (metadata) and the cached macro file list were looked at).
+  # User (PT, translated): "Can we use historical positioning to find good buy/sell places for oil, gold, etc.? Given
+  # stretched positioning, is it better to fade or continue the move? Cumulative return? Fixed effect or a long,
+  # instrument-specific effect? Forward 3 business days, 5, 2 weeks, 1 month. Probabilistic models on these factors,
+  # cross-positioning for relative value with log(Pa/Pb) as the target on lagged variables, and probabilistic models on
+  # linear PCAs of macro components and positioning."
+  # RESEARCH ONLY: no orders, no venue writes, no harness / config edits; never SPY / SPYUSDT (the S&P ETF proxy is IVV);
+  # IBKR and cTrader are not called. Raw data: data/raw/cftc (CFTC public Socrata API, keyless, user-approved download),
+  # data/research/cotx (prices, features, results; git-ignored). Code: src/ai_trader/research/cotx*.py.
+  #
+  # PRIORS / DISCLOSURE (literature read in training = contamination; they set the registered prior signs below):
+  #   * Hedging pressure (Keynes / Hicks normal backwardation; Bessembinder 1992; de Roon, Nijman and Veld 2000):
+  #     hedgers pay speculators an insurance premium, so when hedgers are net short (speculators net long) expected
+  #     futures returns are higher -> speculator net LEVEL predicts returns POSITIVELY (follow).
+  #   * Kang, Rouwenhorst and Tang (2020, "A Tale of Two Premiums"): the level premium above is small; weekly CHANGES of
+  #     speculator positions are momentum-driven liquidity demand and are followed by REVERSALS at short horizons
+  #     (specs pay for immediacy) -> 1-week / 4-week changes predict NEGATIVELY (fade) at 3-10 days.
+  #   * Moskowitz, Ooi and Pedersen (2012, TSMOM): speculators ride trends and profit at short horizons; at EXTREME
+  #     positions trends partly reverse at longer horizons. Practitioner "COT index" lore (Briese / Williams): 3-year
+  #     min-max extremes (>= 90 % / <= 10 %) are contrarian over the following weeks to months. Academic support for the
+  #     extreme rule is weak; prior low.
+  #   * Repo priors (crypto, different market and data): H-RELX-16 (account long/short crowding, Binance 4h) supports
+  #     in both segments: crowded longs precede lower 24h / 72h returns (slope -0.026 IS / -0.076 HO) and a fatter left
+  #     tail; it works over time, not cross-sectionally. H-P1 (funding_contrarian) contradicted IS, holdout sign only;
+  #     H-TR-20 crowded-side entries earn less (IS p 0.034). They are retail / perp crowding signals, not hedger-vs-
+  #     speculator positioning; they make the FADE-at-extremes reading plausible but say nothing about futures COT.
+  #   * Never run in this repo: no CFTC history study exists (scripts/cftc_positioning.py is a current-snapshot tool).
+  #
+  # DATA (fixed here; coverage is counted after registration and reported per instrument):
+  #   COT (CFTC Socrata, by cftc_contract_market_code, futures-only): Disaggregated 72hh-3qpy (2006-06+; commodities):
+  #     speculator S = managed money, hedger H = producer / merchant / processor / user (swap dealers reported only);
+  #     TFF gpe5-46if (2006-06+; financials): S = leveraged funds, H = dealer / intermediary (asset managers = variant);
+  #     Legacy 6dca-aqww (1986+ where listed): S = non-commercial, H = commercial (used for 2000-2005 and as the
+  #     full-history variant). Net = long - short; netOI = net / open interest (all).
+  #   Universe (yfinance continuous front futures; class; CFTC code; ETF / spot proxy for robustness):
+  #     energy  CL=F 067651 USO | BZ=F 06765T BNO (CFTC Brent from 2011-10) | NG=F 023651 UNG
+  #     metals  GC=F 088691 GLD | SI=F 084691 SLV | HG=F 085692 CPER | PL=F 076651 PPLT
+  #     grains  ZC=F 002602 CORN | ZS=F 005602 SOYB | ZW=F 001602 WEAT
+  #     softs_livestock  KC=F 083731 - | SB=F 080732 CANE | CC=F 073732 - | LE=F 057642 -
+  #     equity  ES=F 13874A IVV | NQ=F 209742 QQQ | YM=F 124603 DIA | RTY=F 239742 (+ ICE 23977A 2008-07..2018-06) IWM
+  #     rates   ZT=F 042601 SHY | ZF=F 044601 IEI | ZN=F 043602 IEF | ZB=F 020601 TLT
+  #     fx      6E=F 099741 FXE | 6J=F 097741 FXY | 6B=F 096742 FXB | 6A=F 232741 FXA | 6C=F 090741 FXC |
+  #             6S=F 092741 FXF | DX=F 098662 UUP
+  #     crypto  BTC=F 133741 BTC-USD (2018-04+; one instrument: reported, never pooled into a class verdict)
+  #   Russell: the CME and ICE codes are spliced by taking, per report date, the code with the larger open interest.
+  #   Prices start ~2000 on yfinance, so effective samples are 2000+ (legacy) and 2006-06+ (disaggregated / TFF).
+  #   Macro (vintage-safe = market series that are never revised, read point-in-time from the repo's cached FRED files
+  #     data/research/macro/<id>.parquet using rule_ts (release timestamp) strictly BEFORE the entry date): DGS3MO, DGS2,
+  #     DGS10, T10YIE (2003+), DFII10 (2003+), BAA10Y, DTWEXBGS (2006+), VIXCLS, DFF. HY OAS (BAMLH0A0HYM2) is NOT used:
+  #     the FRED copy only goes back to 2023 (ICE licence). Revised monthly macro (CPI, payrolls) is deliberately left out
+  #     (no vintage handling needed; disclosed limitation). If the cache ends before the last entry, values are carried
+  #     forward (stale but known: PIT-valid).
+  #
+  # POINT-IN-TIME (the core of the design):
+  #   * Report date T (Tuesday). Release R = the Friday of that week at 15:30 ET, shifted to the next business day when
+  #     a US federal holiday (pandas USFederalHolidayCalendar incl. Juneteenth from 2021, plus listed federal closures:
+  #     2004-06-11, 2007-01-02, 2018-12-05, 2025-01-09 and the Christmas-Eve closures) falls on any day from the Monday
+  #     before T to the Friday (conservative: a later release only costs horizon, never adds look-ahead). Every shifted
+  #     week is flagged. Since 2026-12-14 the CFTC reports twice weekly (Monday data released Wednesday, Wednesday data
+  #     released Friday): one report per week is kept, the Wednesday one, R = its Friday.
+  #   * Government shutdowns delayed releases by weeks and the actual release dates are not reliably known: report dates
+  #     2013-10-01..2013-10-29, 2018-12-24..2019-02-26 and 2025-09-30..2026-01-13 are EXCLUDED (flagged in the coverage).
+  #   * Entry (base) = the close of the first trading day of the instrument with date > R (normally Monday). Most
+  #     commodity settlements precede the 15:30 ET release, so the Friday close is look-ahead-borderline; it is a
+  #     declared sensitivity (S-fri), never the base.
+  #   * Positioning features use only report dates <= T of the current row (rolling windows backward).
+  #   * Signals and features are computed on each instrument's full history; P&L / slopes are split by segment after.
+  #
+  # RETURNS: daily log returns of the continuous front series. Roll artefacts: a day is a candidate when |r_t| > 4
+  #   sigma_{t-1} (EWMA lambda 0.97 of past cleaned returns); it is a confirmed roll gap, and r_t is set to 0, when the
+  #   proxy exists on that day and |r_t - r_proxy_t| > 3 sigma_{t-1}. Without a proxy candidates are kept (primary) and
+  #   zeroed in sensitivity S-roll0. Days with a non-positive price (CL 2020-04-20) and the next day are NaN: windows that
+  #   contain them are dropped. Variants: V-raw (no cleaning), V-etf (proxy closes instead of futures, where they exist).
+  #   Forward targets from the entry close: y_h = sum_{k=1..h} r_{e+k} / (sigma_e sqrt(h)), h in {3, 5, 10, 21} trading
+  #   days, sigma_e = EWMA (lambda 0.97) daily sigma through the entry close (ex-ante). Student-t is the reference
+  #   distribution (fitted df reported).
+  #
+  # FEATURES (per instrument, per weekly report; S = speculator, H = hedger as above):
+  #   L  = z of netOI_S over the trailing 156 reports (min 52)                                  [primary "stretch"]
+  #   X  = signed COT-index extreme: +1 if the 156-report min-max index of netOI_S >= 0.90, -1 if <= 0.10, else 0
+  #   D1 = 1-report change of netOI_S / its trailing 156-report std;  D4 = 4-report change, same scaling
+  #   HL = z156 of netOI_H (hedger level); HD4 = hedger 4-report change (scaled)
+  #   Declared transform variants (reported, counted): window 52 / 260 instead of 156; fractional differencing of netOI_S
+  #   (d = 0.4, fixed, weights truncated at 1e-4) then z156; raw netOI_S level (stationarity diagnostics only). ADF and
+  #   KPSS per instrument on netOI_S, L, D1, D4 (IS) are reported before any regression on them.
+  #
+  # SEGMENTS / VALIDATION: llm_in_sample = entries < 2026-07-01 whose return window ends < 2026-07-01 (others purged);
+  #   clean_holdout = entries >= 2026-07-01 with a complete window (short: ~20 reports, so HO is read but rarely decides).
+  #   Pseudo out-of-sample walk-forward (WF): models trained on entries <= 2015-12-31 (expanding, refit every January,
+  #   purge = ceil(h / 5) + 1 reports before each test year), tested 2016-01-01..2026-06-30; reported separately from IS
+  #   and HO. Persistence periods: P0 2000-2005 (legacy only), P1 2006-2015, P2 2016-2026H1.
+  #   Inference: pooled panel = instrument fixed effects (within), Driscoll-Kraay SEs (Bartlett, lag max(ceil(h/5) + 1,
+  #   floor(4 (T/100)^(2/9)))); per-instrument = Newey-West with the same lag; Pesaran CD test reported (justifies DK).
+  #   Estimator variants (reported for every relationship cell, counted): OLS-DK (primary), Huber RLM, median (LAD) QR.
+  #   Every model reports its assumption checks (residual autocorrelation Ljung-Box, Breusch-Pagan, Jarque-Bera / t df,
+  #   ADF + KPSS on regressors, VIF / condition number where >1 regressor) and, when a spec fails, why.
+  #   Multiple testing: Holm within each family x segment as stated per hypothesis; DSR for strategy books with the
+  #   declared N_COTX = 250 (conservative count of all cells a strategy could be picked from, fixed now); CSCV / CPCV PBO
+  #   (16 blocks) over each strategy family.
+  # COSTS (strategy stage): per side 1 tick + USD 2.50 commission per contract, as a fraction of contract notional
+  #   (price x multiplier); expected rolls per holding = h / roll interval (21 trading days CL BZ NG BTC; 42 GC SI HG PL LE;
+  #   50 grains and softs; 63 equity, rates, fx) each costing 2 ticks + 2 commissions; sensitivity S-1.5x. Books run on
+  #   USD 10M notional (contract sizes never bind; margin ~ 5-10 % of notional and capacity reported as information only).
+  #   Risk units: 1 R = sigma_e sqrt(h) of the trade; trade P&L in R = side x y_h - cost / (sigma_e sqrt(h)).
+  #
+  # CLASSES: energy, metals, grains, softs_livestock, equity, rates, fx (7 classes) + crypto (BTC, reported only).
+  H-COTX-1:
+    title: "Speculator positioning LEVEL (z156 of net / OI) predicts forward vol-standardised returns; registered sign + (follow, hedging-pressure premium)"
+    statement: "In the pooled panel (instrument fixed effects, Driscoll-Kraay), the slope of y_h on L is > 0 for h in {10, 21}; per class the sign of the slope at each h in {3, 5, 10, 21} defines FOLLOW (> 0) or FADE (< 0)."
+    rationale: "Bessembinder 1992 / de Roon-Nijman-Veld 2000: hedgers pay speculators an insurance premium, so speculator net-long levels go with higher expected returns. The fade-vs-follow map by class answers the user's question directly."
+    test: "OLS-DK pooled-all and per class (7) x 4 horizons on IS; Huber and LAD as robustness; V-raw, V-etf, S-fri, S-roll0, windows 52 / 260 and fracdiff as declared variants; WF and HO slopes reported with the same spec."
+    success: "Pooled IS: supports iff slope > 0 with Holm p < 0.05 over the 4 horizons at h = 10 or 21 AND the same sign in the OLS, Huber and LAD estimates; contradicts iff slope < 0 with Holm p < 0.05 at h = 10 or 21; else inconclusive. HO per D7a (same sign + one-sided p < 0.05). Per class: a cell is FOLLOW / FADE when |t_DK| survives Holm over the 7 classes x 4 horizons (28) in IS, 'lean' when raw p < 0.05, else 'none'."
+    prior: 0.3
+    family: COTX-1
+    status: proposed
+  H-COTX-2:
+    title: "Changes in speculator positioning (1-week D1, 4-week D4) are followed by reversals at 3-10 days (fade; liquidity premium)"
+    statement: "Pooled FE slope of y_h on D1 and on D4 is < 0 for h in {3, 5, 10}; 21d reported."
+    rationale: "Kang-Rouwenhorst-Tang 2020: speculators' position changes demand liquidity that hedgers supply at a price, so returns reverse after speculator buying / selling."
+    test: "As H-COTX-1, separate regressions per feature (D1, D4), and a joint regression L + D4 (partial slopes, VIF reported)."
+    success: "IS supports iff the slope < 0 with Holm p < 0.05 over the 8 cells (2 features x h 3 / 5 / 10 / 21) for at least one feature at h <= 10, with the same sign in Huber and LAD; contradicts iff > 0 with Holm p < 0.05 at h <= 10; HO per D7a; per class cells as H-COTX-1."
+    prior: 0.35
+    family: COTX-2
+    status: proposed
+  H-COTX-3:
+    title: "COT-index extremes (3-year min-max >= 90 % / <= 10 %) are contrarian at 10-21 days"
+    statement: "Pooled FE slope of y_h on X is < 0 for h in {10, 21}."
+    rationale: "Practitioner COT-index rule and MOP 2012's reversal of extreme speculator positions at longer horizons; academic support is weak."
+    test: "As H-COTX-1 on X; also the conditional means of y_h when X = +1 and X = -1 separately (HAC), per class."
+    success: "IS supports iff slope < 0 with Holm p < 0.05 over the 4 horizons at h = 10 or 21 with the same sign in Huber / LAD; contradicts iff > 0 with Holm p < 0.05 at h = 10 or 21; HO per D7a."
+    prior: 0.25
+    family: COTX-3
+    status: proposed
+  H-COTX-4:
+    title: "Hedger positioning is the counter-signal and adds information beyond speculators"
+    statement: "Pooled FE slope of y_h on HL alone has the opposite sign of the H-COTX-1 slope; in the joint regression L + HL the partial HL slope is non-zero at h in {10, 21} (two-sided)."
+    rationale: "Hedgers (producers / dealers) are the other side of speculators; if their positioning carries fundamental information (e.g. producers hedge more at high prices) it is not a mirror of speculators."
+    test: "OLS-DK pooled and per class; the correlation of L and HL and the VIF are reported first (near-mirror = no separate information by construction)."
+    success: "IS supports iff the partial HL slope has Holm p < 0.05 over the 4 horizons at h = 10 or 21 AND the simple HL slope's sign is opposite to L's; contradicts iff the partial slope is ~0 (|t| < 1) at both h = 10 and 21; else inconclusive; HO per D7a for the partial slope (two-sided)."
+    prior: 0.3
+    family: COTX-4
+    status: proposed
+  H-COTX-5:
+    title: "The positioning effect is instrument-specific (slope heterogeneity) rather than one common pooled slope; and it is persistent across decades"
+    statement: "(a) For L and for D4 at h in {5, 21}, the HAC-robust Pesaran-Yamagata delta test (Blomquist-Westerlund 2013) rejects slope homogeneity across instruments; the mean-group (Pesaran-Smith) estimate and the pooled FE estimate are both reported. (b) With legacy non-commercial L (comparable 2000-2026), the pooled slope at h = 21 does not differ between P0 2000-2005, P1 2006-2015, P2 2016-2026H1 (DK Wald test of the period interactions)."
+    rationale: "User question 'fixed effect or a long, instrument-specific effect'. Hedging-pressure premia should differ by market (hedger structure), so heterogeneity is the prior; persistence across decades is what makes a positioning edge tradable."
+    test: "(a) Per-instrument NW slopes b_i, Swamy S, delta and delta_adj, MG with SE = sd(b_i)/sqrt(N), random-coefficient variance of b_i (Swamy), shrinkage (empirical-Bayes) instrument slopes; the instrument intercept FE are tested jointly (F) and reported as 'average return differences'. (b) DK pooled regression with period interactions, Wald chi2(2); horizon decay: slope per h on the same scale. 8 cells (2 features x 2 h x {a}) + 1 (b); Holm within (a)."
+    success: "(a) supports iff delta rejects homogeneity at Holm 5 % for at least 2 of the 4 cells; contradicts iff no cell rejects at raw 10 %; else inconclusive. (b) 'persistent' iff the Wald test does not reject at 5 % AND the slope has the same sign in all three periods; 'unstable' iff Wald rejects at 5 %; recorded as a separate row (H-COTX-5 pooled segment, metric part b). HO: per-instrument HO slopes reported, no verdict on (a) / (b) from ~20 reports (inconclusive by construction, stated)."
+    prior: 0.5
+    family: COTX-5
+    status: proposed
+  H-COTX-6:
+    title: "Rule books on stretched positioning earn net R > 0: the walk-forward sign-learned book (primary) and the fixed FADE / FOLLOW grid"
+    statement: "Primary: at each release-based entry, for each instrument with |L| > 1.5, side = sign(b_class,h) x sign(L), where b_class,h is the class slope of y_h on L estimated on data strictly before the trade (expanding, purged, refit each January; before 2009 no trade); hold h; net mean R per trade > 0 at h = 21 and h = 5. Grid (reported in full, counted): FADE-k and FOLLOW-k for k in {1.0, 1.5, 2.0} x h in {3, 5, 10, 21} (24 books) plus CHANGE-fade (side = -sign(D1) if |D1| > 1.5) at h in {3, 5, 10} (3 books)."
+    rationale: "Turns the Stage-1 relationships into trades without choosing the side on the full sample; the grid answers 'cumulative return of fade vs follow' for the user."
+    test: "Trade-level mean R with block bootstrap over report dates (10-report blocks) and HAC t of the daily vol-targeted book (10 % ann. per instrument, overlapping cohorts weighted 1 / ceil(h / 5), equal-weight across active instruments; USD 10M notional); per instrument and per class cumulative returns saved to CSV; Sharpe, DSR (N = 250), CSCV PBO over the 27 grid books + 2 primary; sensitivities S-1.5x costs, S-fri entry, V-etf; IS, WF (2016-2026H1, which for the sign-learned book is its natural out-of-sample) and HO."
+    success: "Primary book supports (IS) iff WF mean R > 0 with one-sided p < 0.05 AND the full-IS daily-book HAC t > 0 AND DSR >= 0.95 AND PBO < 0.5 AND mean > 0 at S-1.5x and S-fri; contradicts iff WF mean < 0 with p < 0.05; else inconclusive. Each grid book: same rule with Holm over the 27 books (no single grid book is promoted without it). HO per D7a."
+    prior: 0.2
+    family: COTX-6
+    status: proposed
+  H-COTX-7:
+    title: "Cross-positioning predicts relative value: forward change of log(Pa / Pb) on the lagged positioning differential"
+    statement: "For economically linked pairs, the forward spread target s_h = [log(Pa/Pb)_{e+h} - log(Pa/Pb)_e] / (sigma_spread,e sqrt(h)) has a non-zero partial slope on dL = L_a - L_b (and on dD4 = D4_a - D4_b) controlling for own-spread value (z of log(Pa/Pb) over 260 trading days) and own-spread momentum (20-day change / sigma); expected sign: dL + (follow), dD4 - (fade), value - (mean reversion)."
+    rationale: "If positioning premia are instrument-specific, the differential between linked markets isolates them from the common factor (dollar, risk appetite); log ratios per the user's convention."
+    test: "Pairs (12): GC/SI, CL/BZ, GC/HG, ZC/ZW, ZS/ZC, ES/NQ, NQ/RTY, ES/RTY, ZN/ZT, ZB/ZN, 6E/6S, 6A/6C; x h in {3, 5, 10, 21}: OLS with NW SEs (primary), Huber, LAD; pooled pair panel with pair FE (DK). Pair book: side = sign of the walk-forward predicted s_h from the 4-regressor OLS (expanding, purged, refit each January, trade when |prediction| > 0.1 sd), legs vol-balanced in log space, costs on both legs; V-etf for GC/SI (GLD/SLV), CL/BZ (USO/BNO), ES/NQ (IVV/QQQ)."
+    success: "IS: a pair x horizon cell supports iff the dL or dD4 partial slope has Holm p < 0.05 over the 96 cells (12 pairs x 4 h x 2 features) with the same sign in Huber / LAD; the hypothesis supports iff the pooled pair-panel dL or dD4 slope has Holm p < 0.05 over 8 (2 features x 4 h) OR >= 2 pair cells support; contradicts iff no cell reaches raw p < 0.05 beyond the 5 % expected by chance (binomial p > 0.5); else inconclusive. Pair book: as H-COTX-6 primary (WF one-sided p < 0.05, DSR N = 250, PBO < 0.5 over the 12 pair books). HO per D7a."
+    prior: 0.25
+    family: COTX-7
+    status: proposed
+  H-COTX-8:
+    title: "Probabilistic models on own positioning beat climatology out of sample (calibrated)"
+    statement: "Per class and pooled, an ordered logit on direction buckets (terciles of y_h, cut-offs from the training window) and linear quantile regressions (tau 0.05 / 0.25 / 0.5 / 0.75 / 0.95) using {L, D1, D4, HL} have positive WF skill vs climatology (training-window bucket frequencies / unconditional training quantiles) at h in {5, 21}."
+    rationale: "Positioning may move the distribution (tails, dispersion) more than the mean (cf. H-RELX-16, where the 5 % quantile slope was 4x the mean slope)."
+    test: "WF 2016-2026H1 and HO; scores: ranked probability score (RPS) and log score for buckets, pinball loss summed over the 5 quantiles; Diebold-Mariano on the per-report-date average loss difference with HAC (lag ceil(h/5) + 1); calibration: reliability curve of P(top bucket) (10 bins, ECE, calibration slope), quantile coverage. Variants (counted): ordered probit; multinomial L2 logit; isotonic recalibration on the training window; challengers: HistGradientBoosting (depth 3, 200 iters, l2 1.0) and an sklearn MLP (1 hidden layer 16, alpha 1e-2) on the same features (a small transformer is deferred: RAM-bound session, disclosed). Student-t: residual df of the median QR reported; QR is distribution-free."
+    success: "Supports iff the pooled ordered logit RPS skill > 0 with DM one-sided p < 0.05 at h = 5 or 21 (Holm over 2) in WF AND the reliability slope is within [0.7, 1.3]; or the pooled QR pinball skill > 0 with the same test. Contradicts iff the skill is < 0 with DM p < 0.05 for both model types at both horizons; else inconclusive. Per class reported with Holm over 7 classes x 2 h. HO per D7a on the same score difference."
+    prior: 0.3
+    family: COTX-8
+    status: proposed
+  H-COTX-9:
+    title: "Walk-forward PCA of macro and of the positioning panel adds out-of-sample skill to own-positioning probabilistic models"
+    statement: "The model OWN + MACRO_PC + POS_PC + interactions (macro PC1, PC2 x L) has a lower WF RPS (ordered logit) and pinball loss (QR) than OWN alone (H-COTX-8) at h in {5, 21}; MACRO-only and POS_PC-only are reported as comparators."
+    rationale: "Positioning premia may depend on the macro state (rates, dollar, credit, vol) and on cross-market crowding (common positioning factor); user's request for linear PCAs of macro and positioning as model inputs."
+    test: "Macro block (12 features, all PIT, stationary transforms): 4-week changes of DGS3MO, DGS2, DGS10, DFF; z156 (weekly) of the term spread DGS10-DGS3MO and of BAA10Y; 4-week change of BAA10Y, T10YIE, DFII10; 4-week log change of DTWEXBGS; z156 and 4-week change of log VIXCLS. Positioning block: L of all instruments (cross-section, missing = 0 after the instrument's start). Each block standardised and PCA-fit on the training window only (expanding, refit each January), number of components by Bai-Ng ICp2 (max 6). Compression variant: hierarchical clustering (1 - |rho|, average linkage, cut 0.5) on the training correlation of both blocks, first PC per cluster; VIF and condition numbers before / after reported. Interactions fixed here: MPC1 x L, MPC2 x L, PPC1 x L. Same scores, DM tests and calibration as H-COTX-8; ordered logit and QR primary, HGB and MLP challengers on the same inputs."
+    success: "Supports iff OWN+MACRO+POS(+int) beats OWN with DM one-sided p < 0.05 (Holm over 2 horizons x 2 model types = 4) in WF and the HO difference has the same sign; contradicts iff it is worse with DM p < 0.05 in WF at both horizons; else inconclusive. Comparator rows (MACRO-only, POS_PC-only, clustered blocks) reported as information, counted in N."
+    prior: 0.25
+    family: COTX-9
+    status: proposed
+  H-COTX-F:
+    title: "Forward read of whatever COTX relationship / book passes (registered now, defined at the result commit)"
+    statement: "Any H-COTX-1..9 cell that supports in IS / WF is re-read forward from its result commit date on new CFTC reports only (no refit of signs or parameters); the exact rows are listed in research/reports/cotx_2026-12-22.md at the time of the result commit."
+    rationale: "The clean holdout is ~20 weekly reports; forward accumulation is the only clean evidence for a weekly signal."
+    test: "Same statistic as the source cell, entries after the result commit."
+    success: "Read at 52 new weekly reports: supports iff same sign and one-sided p < 0.05; contradicts iff opposite sign with p < 0.05; else inconclusive (all clean_holdout)."
+    prior: 0.25
+    family: COTX-F
+    status: proposed
