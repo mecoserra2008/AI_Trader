@@ -20311,3 +20311,208 @@ hypotheses:
     status: proposed
   # D-XVB-1 (diagnostic, no verdict, POST-HOC): N1 default with the OHLC-path ordering heuristic at 1 minute (the 1h
   # heuristic applied to 1m bars) and Q1 / I1 at 1h, to bound how much of every result is intrabar-ordering assumption.
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block BOOKX (registered 2026-12-22, BEFORE any BOOKX statistic is computed). Governing rule: RESEARCH_PROTOCOL 3a,
+  # the book-candidate tier (user decision 2026-12-22, commit 8256340): a stream qualifies as a book candidate at one-sided
+  # p < 0.15 net of costs, pooled OR on one asset / asset class, with the same sign in holdout where one exists; candidates
+  # are judged jointly as a book whose SELECTION is tested out of sample (walk-forward), never a full-sample winners' book.
+  # Research only: no orders, no venue writes, no harness / config edits, never SPY / SPYUSDT, no downloads.
+  # UNIVERSE U: 323 daily net return streams read from the persisted outputs of the producing studies (nothing re-fitted):
+  #   data/research/bookx/streams.parquet sha256 54d7badbf0b3485770bb81690362d1c82ae18d0fc2103fca3b148f3f2ebc6f06,
+  #   manifest.json (sources + sha256 of every input) b597f1da3c145ad1e5c88a1f23844c608b5b669c6c5beb3c3bce502f2ac043e4,
+  #   builder src/ai_trader/research/bookx/streams.py; inventory research/programs/bookx_inventory_2026-12-22.md.
+  #   Families (n): COTX 78 (29 pooled books + 49 class streams), TRENDSR-FUT 55 (V0, V11, 7 classes, 46 instruments),
+  #   XTA-ETF 41, WS16-SPEC 25 (spec A/B pooled + 23 spec A per symbol), XTA-CRYPTO 24, OPTX-SHORTVOL 14, XSEQ 14,
+  #   XTA-CFD 12, OPTX-TREND 12, TRENDSR-ETF 8, CARRY 8, RELX 8, TRB 4, TRENDSR-SLEEVE 3, XSEW 3, RVX 3, PORT-EXT 3,
+  #   FUNDX 3, TRENDSR-CRYPTO 2, VOLTF 1, WKMMR 1, VOLX 1. Scopes: pooled 90, class 63, asset 170.
+  # SEEN BEFORE WRITING (disclosed): the parent studies' own reported results (inventory section 2, e.g. TRENDSR V11 IS
+  #   Sharpe 0.57 t 2.37, TRB HRP 1d HO Sharpe 1.08, XTA crypto IS 0.74, OPTX T4 HO 0.98..2.11, COTX per-instrument leans)
+  #   and the stream spans / booking counts. NOT computed or seen: any per-stream statistic in the BOOKX definitions, any
+  #   correlation, any book. Several parents are themselves post-hoc picks (V11 of 13 variants, the VOLX variant, CMP
+  #   picks); the walk-forward below is out of sample with respect to OUR selection only, not to the parents' designs.
+  # DEFINITIONS (all hypotheses below):
+  #   Segments: IS = llm_in_sample (< 2026-07-01); HO = clean_holdout (2026-07-01 .. 2026-12-22).
+  #   Stream statistic: one-sided Newey-West t (lag 10) of the mean of the RAW daily net series on the calendar-day grid
+  #     (zero on days without a booking inside the span), p = 1 - T_{n-1}(t). Sharpe = mean / sd x sqrt(365).
+  #   Vol scaling (ex ante, per stream): r_vs[t] = r[t] x 0.10 / sqrt(365) / s[t]; s = std of r over the trailing W calendar
+  #     days ending t-1 (W = 90 for daily streams, 182 for weekly-booked, 730 for monthly-booked; min W/2 days), floored at
+  #     0.25 x the expanding median of past s and 0.5 x the expanding std of all past r (the CMP floors).
+  #   Calendar: one calendar-day grid; TradFi weekends are zero-P&L days; covariances / correlations use WEEKLY sums
+  #     (Mon-Sun) of r_vs to absorb asynchronous closes and weekly / monthly bookings. Annualisation sqrt(365) on days,
+  #     sqrt(52) on weeks.
+  #   Walk-forward: reselection dates tau = every Jan 1 (A) and, as sensitivity, every quarter start (Q); OOS 2021-01-01 ..
+  #     2026-12-22. At tau a stream is ELIGIBLE iff first booking <= tau - 365 d, last booking >= tau - 31 d, and >= 20
+  #     non-zero bookings before tau. Selection rules on data strictly before tau: R15 = one-sided p < 0.15 (mean > 0);
+  #     R15s = R15 AND trailing-730-day mean > 0 (recency / same-sign); R05 = p < 0.05 (strict comparator for H-BOOKX-2).
+  #     Universes: P = pooled streams only; A = asset + class streams only; ALL = P + A.
+  #   Allocators (weights fixed between reselections, applied to the r_vs streams; a stream that stops booking contributes 0):
+  #     ERF-VT (PRIMARY): equal risk per FAMILY (1 / number of selected families), split equally among the family's selected
+  #       streams, then the book is scaled to 10 % annual vol by trailing-60-day realised book vol lagged one day, multiplier
+  #       capped at 4. ER: equal weight over selected streams (no family level). HRP: Lopez de Prado HRP on weekly r_vs over
+  #       the trailing 156 weeks before tau (single linkage on sqrt(0.5 (1 - rho)), inverse-variance bisection). MVLW:
+  #       w ~ Sigma_LW^-1 mu, Sigma_LW = Ledoit-Wolf (shrink to scaled identity) on the same weekly window, mu = 0.5 x the
+  #       trailing weekly mean (shrunk to 0), negatives set to 0, cap 0.25 per stream, renormalised; ER if all mu <= 0.
+  #       ER / HRP / MVLW are reported raw and with the same book vol target (VT); Sharpe comparisons use VT books.
+  #   Trial count of the book grid: N_BOOKX = 4 allocators x 3 rules x 2 frequencies x 3 universes = 72 (book DSR uses
+  #     N = 72 and the cross-config variance of OOS Sharpe). Screening trial count: 323 stream tests (C ids).
+  #   Book statistics (information unless named in a criterion): Sharpe, CAGR, vol, max DD, Calmar, worst month, HAC t
+  #     (lag 10) and one-sided p, per-year Sharpe, weight turnover at reselection, number of streams / families, tail
+  #     correlation (average pairwise weekly correlation in the worst-decile weeks of the equal-weight U average).
+  #   Paired comparisons: stationary block bootstrap (mean block 20 days, 2000 reps, seed 20261222) of the paired daily OOS
+  #     returns; one-sided p = share of resampled Sharpe differences <= 0.
+  #   Controls (part of H-BOOKX-1): C1 = the same walk-forward on streams demeaned over their booked days (sum of each
+  #     stream over its span = 0) and resampled jointly by stationary block bootstrap (mean block 20 days; activity masks
+  #     fixed); C2 = each raw stream multiplied by an independent random sign per calendar quarter. 200 reps each, primary
+  #     config and ER. Null p = share of null OOS Sharpes >= observed.
+  #   Static full-sample book (labelled IN-SAMPLE / OPTIMISTIC, comparison only, no verdict): streams with IS p < 0.15 on
+  #     all IS data, ERF-VT over 2021-01-01 .. 2026-12-22.
+  #   Cell verdicts for C ids: "candidate" = IS p < 0.15 with mean > 0 AND HO mean > 0 (HO has >= 10 bookings);
+  #     "candidate_IS_only" = IS p < 0.15, HO has < 10 bookings; "fails_HO_sign" = IS p < 0.15, HO mean <= 0; else "no".
+  #   Family verdicts for C ids: IS supports iff the number of cells with IS p < 0.15 (mean > 0) exceeds the Binomial(n,
+  #     0.15) null with upper-tail p < 0.15 (independence approximation; cells are correlated, disclosed); contradicts iff
+  #     no cell passes; else inconclusive. HO supports iff, among IS-passing cells with HO, the share with HO mean > 0
+  #     exceeds 0.5 with one-sided binomial p < 0.15; contradicts iff the share is < 0.5 with p < 0.15; else inconclusive.
+  H-BOOKX-C0:
+    title: "3a screen of the 90 POOLED streams (every pooled book in U)"
+    statement: "Pooled streams of U contain more 3a book candidates (IS one-sided NW p < 0.15 net, HO same sign) than chance."
+    rationale: "Inconclusive pooled books can still be useful diversifiers; 3a asks which qualify before the book judges them."
+    test: "Per-stream IS NW t / p and HO mean (definitions above); family binomial count."
+    success: "Family verdicts as defined above; per-stream cell verdicts recorded in metrics."
+    prior: 0.5
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C1:
+    title: "TRENDSR futures V0 per CLASS (7: Ags, Bond, Crypto, Equity, FX, Metals, OilGas) as 3a candidates"
+    statement: "Some asset classes of the futures composite earn a positive net return with IS one-sided p < 0.15 and HO same sign."
+    rationale: "Trend / carry premia differ by class (slow bond and FX trends, seasonal ags); parent N 424."
+    test: "As defined above, on the V0 class-contribution streams."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.5
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C2:
+    title: "TRENDSR futures V0 per INSTRUMENT (46) as 3a candidates"
+    statement: "Some single instruments of the futures composite earn a positive net return with IS one-sided p < 0.15 and HO same sign, more often than chance."
+    rationale: "Single-market trend is noisy; the binomial count guards against 46 x 0.15 ~ 7 chance passes. Parent N 424."
+    test: "As defined above, on per-instrument net P&L / prior NAV."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.35
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C3:
+    title: "TRENDSR ETF engine E1 per CLASS (7) as 3a candidates"
+    statement: "Some ETF classes earn a positive net return with IS one-sided p < 0.15 and HO same sign."
+    rationale: "Same engine as the futures book on ETF proxies; class effects should mirror the futures classes. Parent N 424."
+    test: "As defined above."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.4
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C4:
+    title: "XTA (spec A on TradFi) per ETF (40) as 3a candidates"
+    statement: "Spec A earns a positive net R on some single ETFs with IS one-sided p < 0.15 and HO same sign, more often than chance."
+    rationale: "The pooled E1 book failed (IS -0.16, HO -1.34) but spec A was built on crypto; metals / commodities / rates may trend where equity indices mean-revert. Parent N 207."
+    test: "As defined above."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.3
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C5:
+    title: "XTA spec A per CFD (11: metals, energy, FX, indices on 4h) as 3a candidates"
+    statement: "Spec A earns a positive net R on some single CFDs with IS one-sided p < 0.15 and HO same sign."
+    rationale: "Parent F4 pooled IS 0.11 / HO -2.62; per-instrument heterogeneity untested. Parent N 207."
+    test: "As defined above."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.25
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C6:
+    title: "XTA spec A per crypto perp (23) as 3a candidates"
+    statement: "Spec A earns a positive net R on some single perps with IS one-sided p < 0.15 and HO same sign, more often than chance."
+    rationale: "Pooled crypto C was the one XTA book positive in both segments (IS 0.74, HO 1.38). Parent N 207."
+    test: "As defined above."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.45
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C7:
+    title: "WS16 spec A per symbol (23, CMP re-walk) as 3a candidates"
+    statement: "Spec A earns a positive net R on some single perps with IS one-sided p < 0.15 and HO same sign, more often than chance."
+    rationale: "Per-coin trend persistence plausibly differs between majors and high-beta alts; parent WS16 zoo (DSR row H-WS16-11)."
+    test: "As defined above."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.4
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C8:
+    title: "OPTX per coin / bar-size cells (26: short vol S1/S2/S3/S1z/C5, option trend T4/G4, perp trend P4) as 3a candidates"
+    statement: "Some OPTX cells earn a positive net weekly return with IS one-sided p < 0.15 and HO same sign."
+    rationale: "ETH and BTC vol premia and trends differ; registered taker hedge (maker hedge is a hypothesis, flagged). Parent N 32."
+    test: "As defined above (weekly bookings; HO needs >= 10 weeks)."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.35
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C9:
+    title: "COTX positioning books per CLASS (49 = 7 exported books x 7 classes) as 3a candidates"
+    statement: "Some class-level COTX fade / follow books earn a positive net R with IS one-sided p < 0.15 and HO same sign, more often than chance."
+    rationale: "Hedging pressure differs by class (ags / livestock vs financials); parent per-instrument leans (live cattle follow, Brent fade) were at the chance rate. Parent N 250."
+    test: "As defined above; class trades booked at entry + h business days."
+    success: "Family / cell verdicts as defined above."
+    prior: 0.25
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-C10:
+    title: "VOLX selected ETH 7d always-short straddle (daily hedge) as a 3a candidate"
+    statement: "The persisted VOLX variant earns a positive net return with IS one-sided p < 0.15 and HO same sign."
+    rationale: "ETH implied vol rich vs realised; this variant was the only positive VOLX reference (post hoc, parent N 24)."
+    test: "As defined above."
+    success: "Cell verdict as defined above (family of 1)."
+    prior: 0.35
+    family: BOOKX-C
+    status: proposed
+  H-BOOKX-1:
+    title: "The walk-forward book of 3a candidates (ERF-VT, R15, annual, ALL) has OOS net Sharpe > 0 (p < 0.15), beats the walk-forward best single stream, and beats the selection nulls"
+    statement: "Over the walk-forward OOS 2021-01-01 .. 2026-06-30, the primary book (ERF-VT, rule R15, annual reselection, universe ALL) has net Sharpe > 0 with one-sided HAC p < 0.15, a Sharpe above the walk-forward best single stream (at each tau the eligible R15 stream with the highest past Sharpe, held vol-scaled for the year), and a Sharpe above the 85th percentile of both control nulls C1 and C2."
+    rationale: "3a: weak, low-correlation streams are what diversified books are built from; the selection procedure is what must be tested out of sample, and the controls show whether selection on noise alone manufactures Sharpe."
+    test: "Definitions above; HAC t lag 10; paired bootstrap of book minus best single (information); C1 / C2 200 reps each; book DSR at N 72."
+    success: "llm_in_sample (walk-forward OOS segment) supports iff all three conditions hold; contradicts iff OOS Sharpe <= 0; else inconclusive. clean_holdout (2026-07-01 .. 12-22 of the same walk-forward) supports iff Sharpe > 0 with one-sided p < 0.15, contradicts iff Sharpe < 0 with p(> 0) > 0.85, else inconclusive. Other allocators / rules / frequencies / universes are reported as sensitivities (N 72)."
+    prior: 0.35
+    family: BOOKX-1
+    status: proposed
+  H-BOOKX-2:
+    title: "Adding the marginal (0.05 <= p < 0.15) candidates raises the book Sharpe and lowers its risk"
+    statement: "In the primary configuration, the R15 book has a higher walk-forward OOS Sharpe than the R05 book (paired one-sided p < 0.15), its max drawdown at the 10 % vol target is not larger, and its un-targeted ER vol is not larger."
+    rationale: "3a judges candidates by their contribution to the book, not their stand-alone significance."
+    test: "Paired stationary bootstrap of the two OOS daily series; max DD of the VT books; vol of the raw ER books. Information: leave-one-family-out marginal contribution of every family to the primary book (delta Sharpe, delta vol of the un-targeted book, delta max DD)."
+    success: "llm_in_sample supports iff all three conditions hold; contradicts iff the R15 Sharpe < the R05 Sharpe with paired p(> 0) > 0.85; else inconclusive. clean_holdout: the same Sharpe comparison on the HO segment (supports iff difference > 0 with p < 0.15)."
+    prior: 0.4
+    family: BOOKX-2
+    status: proposed
+  H-BOOKX-3:
+    title: "Per-asset / per-class selection beats pooled-only selection inside the walk-forward"
+    statement: "The primary configuration on universe ALL has a higher walk-forward OOS Sharpe than on universe P (pooled only), paired one-sided p < 0.15."
+    rationale: "The user's point (1): strategies that work on one asset or class are discarded when only pooled results count."
+    test: "Paired stationary bootstrap of the two OOS daily series (definitions above); universe A reported as information."
+    success: "llm_in_sample supports iff difference > 0 with p < 0.15; contradicts iff difference < 0 with p(> 0) > 0.85; else inconclusive. clean_holdout: the same comparison on HO."
+    prior: 0.3
+    family: BOOKX-3
+    status: proposed
+  # D-BOOKX-1 (diagnostic, no verdict): correlation structure of the streams ever selected (full-period weekly correlation,
+  # rolling 52-week average pairwise correlation, worst-decile-week tail correlation, named stress windows 2020-03,
+  # 2022-05, 2022-11 and, for TradFi streams, 2008-09..12), and the static full-sample book (IN-SAMPLE / OPTIMISTIC).
+  # Forward read of the final book. The selection is made on all data through 2026-12-22 with the primary configuration
+  # (ERF-VT, R15, ALL); the stream list and weights are frozen and written to data/research/bookx/forward/frozen_book.json
+  # (sha256 recorded in the BOOKX result row). Marks = first-seen daily net returns of each frozen stream for sessions dated
+  # >= 2026-12-23, obtained by re-running each producer when its own forward loop or a coordinator re-run refreshes it;
+  # a day's book return uses the streams that have a first-seen mark for that day (missing marks = 0, coverage reported).
+  # No harness change is made by this registration: the marking loop needs the coordinator's / user's approval.
+  H-BOOKX-F1:
+    title: "Forward read: the frozen BOOKX book (selected 2026-12-22, ERF-VT) earns net Sharpe > 0 over 26 weeks of paper marks"
+    statement: "On first-seen daily marks from 2026-12-23 to 2027-06-22, the frozen book's annualised net Sharpe is > 0 with Newey-West t >= 1.04 (one-sided p < 0.15, the 3a level)."
+    rationale: "Only clean forward data can decide whether the book-level edge is real; 3a level by the user's decision."
+    test: "Single read after 2027-06-22: Sharpe sqrt(365), NW t (lag 10), max DD, risk-budget share with marks."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.04 AND >= 70 % of the frozen risk budget has marks on >= 80 % of days; contradicts iff Sharpe < 0 with t <= -1.04; else inconclusive. Read once."
+    prior: 0.3
+    family: BOOKX-F1
+    status: proposed
