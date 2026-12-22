@@ -20689,3 +20689,34 @@ hypotheses:
     prior: 0.3
     family: ACFR-F4
     status: proposed
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block BOOKX forward addendum (written 2026-12-22, BEFORE any forward data: the first marked session is 2026-12-23).
+  # Coordinator-approved paper tooling: src/ai_trader/research/bookx/forward.py (idempotent daily `cycle`, `status`).
+  # (1) DATED OPERATIONAL CLARIFICATION of H-BOOKX-F1, at the coordinator's direction. Only 46 of the 65 frozen streams have
+  #   a forward producer: TRENDSR-FUT 17, TRENDSR-ETF 4, XTA-ETF 4, XTA-CRYPTO 11, WS16-SPEC 9, CARRY grid1_P_HAR_zero 1.
+  #   Each re-runs the parent producer point in time, and each matched its stored BOOKX stream over the last 120 days
+  #   (correlation >= 0.97, std ratio 0.97..1.04). CARRY is the CARRY-F runner's own log of the same frozen cell.
+  #   Families with no v1 producer are excluded for the whole read: COTX, VOLTF, TRB, RVX, FUNDX, OPTX, and the 3 other
+  #   CARRY cells. The producibility rule was written in the diary before reconciliation. The list is frozen in
+  #   data/research/bookx/forward/producible.json (sha256 06eb376fb38074719f309596488710cfd33c7e0838e869ccee3a48942b74a0ac)
+  #   and never changes during the read.
+  #   The producible set is 43.75 % of the frozen risk budget, so H-BOOKX-F1's registered condition ">= 70 % of the frozen
+  #   risk budget marked" cannot be met. Both readings are recorded at the read:
+  #     (a) F1 as registered: inconclusive by its coverage condition unless it is met;
+  #     (b) F1-P, the producible sub-book: ERF weights recomputed on the 46 streams (equal per remaining family, i.e.
+  #         1/6, equal within family), vol scaling and the 10 % book target as in BOOKX. Supports iff Sharpe > 0, NW t
+  #         >= 1.04, and streams holding >= 70 % of the F1-P budget have marks on >= 80 % of their sessions; contradicts
+  #         iff Sharpe < 0 with t <= -1.04; else inconclusive.
+  #   F1-P is essentially a trend book (5 of 6 families are trend plus the carry cell). Disclosed.
+  #   Marks: for each stream and new complete day, cum = the sum over [2026-12-23, day] of the latest re-run daily net
+  #   returns. The point-in-time daily return is cum(day) - cum(previous recorded day), so revisions are booked when first
+  #   known. Missed cycles lump into the next recorded day; lumps are counted.
+  H-BOOKX-F2:
+    title: "Forward read: a quarterly-reselected HRP book on the producible BOOKX selection earns net Sharpe > 0 over 26 weeks of paper marks"
+    statement: "From 2026-12-23 to 2027-06-22, the F2 book's annualised net Sharpe on point-in-time daily marks is > 0 with Newey-West t >= 1.04 (one-sided p < 0.15, the 3a level). F2 = HRP over the 46 producible streams of producible.json, with rule R15 re-applied at each reselection (streams can only drop out; none can enter, since only these streams are marked). Reselection dates are 2026-12-23, 2027-01-01 and 2027-04-01. HRP weights come from weekly vol-scaled returns over the trailing 156 weeks before each date (the stored backtest streams up to 2026-12-22, then the forward marks). Vol scaling and the 10 % book target (trailing 60 days, cap 4) are as in BOOKX."
+    rationale: "In the BOOKX grid, quarterly reselection and HRP were the strongest construction choices (median WF Sharpe 1.13 quarterly vs 0.68 annual; HRP about 1.0 vs equal risk 0.71). They were chosen with hindsight from 216 configurations (best DSR 0.76, holdout negative), so only forward data can test them. Freezing the recipe now and letting forward data decide between F1-P and F2 is the honest way to choose a recipe."
+    test: "Single read after the 2027-06-22 session, with the same statistics as F1 (Sharpe sqrt(365), NW t lag 10, max DD, coverage, lumped-day count). Information only: the paired difference F2 minus F1-P (stationary bootstrap, block 5)."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.04 AND streams holding >= 70 % of the F2 budget have marks on >= 80 % of their sessions; contradicts iff Sharpe < 0 with t <= -1.04; else inconclusive. Read once; no interim verdicts. The recipe was chosen after seeing the BOOKX grid; disclosed."
+    prior: 0.3
+    family: BOOKX-F2
+    status: proposed
