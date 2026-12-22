@@ -19350,3 +19350,188 @@ hypotheses:
     prior: 0.2
     family: MODX-59
     status: proposed
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block ACFR: regime-specific dependence structure (ACF / PACF of returns, volatility and order flow by regime),
+  # roughness / long memory by regime, regime-dependent rough-kernel vol forecasts and regime-conditional return
+  # forecasts (written 2026-12-22 BEFORE any ACFR statistic: no ACFR bar panel, regime join, ACF, PACF, H, d, forecast or
+  # strategy has been computed). User (PT, translated): "Return autocorrelation may well not exist - that's why we use
+  # PACF and ACF on returns - but in volatility it almost certainly exists, as in Volterra processes. We can have
+  # regime-specific ACF and PACF." RESEARCH ONLY: no orders, no venue writes, no harness / config edits, never SPY /
+  # SPYUSDT, no new downloads (Binance 1m panels data/research/relx, the RELX-R2b hourly panel, the RVX prediction cache,
+  # MODX stage-1 fits, OPTX / TRX caches only).
+  # PRIORS / DISCLOSURE (known before registration, from reports and stored results only):
+  #   H-RFSV1 supports both segments: daily H (GJR structure function, Bybit 5m RV) median 0.129 IS / 0.139 HO, hourly
+  #     ~0.063 (biased low by RV noise); by v0 vol state IS high 0.154 / low 0.127 / normal 0.118 (range 0.036), HO low
+  #     0.167 / high 0.107 / normal 0.084 (range 0.083, ordering NOT stable); by v0 cell IS R1 0.089 .. R9 0.192.
+  #   H-RFSV2 inconclusive: RFSV-GJR vs log-HAR QLIKE 1h -2.0 % (t -1.7) IS / -0.8 % HO, 4h -3.7 % / +0.6 %, 24h +2.5 %
+  #     (t +2.0) / +1.1 %; RFSV beats log-HAR on MSE(log) at 1h in both segments.
+  #   H-VOLT1 contradicts: a power-law kernel of past z does not beat EWMA momentum (IC diff |t| < 1.5, net Sharpe < 0).
+  #   RELX-R2a: single-name return ACF is NEGATIVE at every bar size (1m -0.020, 5m -0.017, 4h -0.011, 1d -0.033 IS;
+  #     H-RELX-1 contradicts); weekend lag-1 ACF of 1h z LOWER than weekdays IS (interaction -0.021, t -8.6; HO +0.005
+  #     n.s.; H-RELX-20 contradicts); QAR(1) U-shaped; spread-ACF / own-ACF co-move (H-RELX-22 contradicts).
+  #   RVX: Binance-1m ridge on 48 hourly log RVs (M2) beats per-asset log-HAR (M0) in HO at 1h / 4h, mostly a per-asset
+  #     estimator effect; pooled log-HAR ~ M2 at 4h; M2 beats M0 on MSE(log) in both segments.
+  #   MODX stage 1: t-HMM states on z are short-lived scale-mixture states (median shortest duration 1.2-5.7 bars); the
+  #     stored MS-AR(1) fold parameters (seen while checking the stage-1 cache format for this design) show a
+  #     high-variance state with AR(1) ~ +0.25..+0.32 and a low-variance state with AR(1) ~ -0.085 on BTC 4h z, i.e. the
+  #     OPPOSITE of the LeBaron direction inside that model; MS-AR state labels are not ordered across folds.
+  #   MODX stage 4: Binance 15m taker-imbalance AR(1) ~ 0; switching models find flow-volatility regimes, not persistence.
+  #
+  # DESIGN (fixed here)
+  #   Universe A20: the 8 MODX crypto BTC ETH SOL XRP DOGE BNB ADA LINK + the 12 universe-L tokens with stored Binance
+  #     USD-M 1m klines LTC BCH AVAX DOT NEAR FIL UNI AAVE XLM SUI ENA HYPE (TRX, ATOM, ETC have no stored Binance 1m and
+  #     are excluded). An asset-segment enters a cell only with >= 180 days in that segment.
+  #   Bars: from Binance 1m klines (2021-01-01 .. 2026-12-19), UTC-aligned left-closed 5m / 15m / 1h / 4h / 1d. A bar is
+  #     valid iff >= 80 % of its 1m bars exist; r = log close-to-close return, kept only if the previous bar is valid;
+  #     RV = sum of 1m squared log returns in the bar x (n_full / n_present); signed flow f = (2 buy_q - quote_vol) /
+  #     quote_vol over the bar (quote-weighted taker imbalance).
+  #   Deseasonalisation (5m / 15m / 1h only): expanding hour-of-week profile s_how of log RV updated weekly from strictly
+  #     earlier weeks (>= 8 weeks; rough_vol_study.seasonal_profile logic); r_ds = r / exp(s_how / 2); lrv = log RV - s_how;
+  #     f_ds = f - expanding hour-of-week mean of f. At 4h / 1d: r_ds = r, lrv = log RV, f_ds = f.
+  #   Series: (a) returns: a1 z = r / sigma_{t|t-1} (EWMA lambda 0.94 at the bar frequency, frame.enrich_bars convention;
+  #     PRIMARY), a2 r_ds (raw, robust inference), a3 z_d = r_ds / sigma_day (EWMA of r_ds^2 with a 1-day half-life;
+  #     intraday only); (b) |r_ds| (PRIMARY vol proxy), r_ds^2, |z| (residual clustering after EWMA scaling); (c) lrv;
+  #     (d) f_ds.
+  #   Regime labels (point in time, FILTERED, never smoothed; the label of bar t is the regime known at bar t's OPEN):
+  #     G1 v0 cell R1..R9 and G2 v0 vol state low / normal / high: regimes.label on Binance daily bars (sigma_next = EWMA
+  #       0.94), the label at the close of day d-1 applies to every bar of day d.
+  #     G3 MODX stage-1 R-HMM-T2-z filtered state (states ordered by scale) and G4 R-MSAR1-z filtered state relabelled by the
+  #       fold's sigma2 (0 = low variance, 1 = high variance): data/research/modx/stage1/{sym}_4h.pkl, the fold whose test
+  #       window contains the bar (wf0..wf4 = 2022 .. 2026H1, holdout fold for >= 2026-07-01), state at the last completed
+  #       Bybit 4h close <= the bar open. 8 MODX crypto only, from 2022-01-01.
+  #     G5 weekend: bar open on Sat / Sun UTC. G6 US session: bar open in [09:30, 16:00) America/New_York Mon-Fri
+  #       (exchange holidays ignored; 5m / 15m / 1h only).
+  #     G7 trend: spec A signal s_zoo (trend_zoo.ensemble, 4h, bpd 6; Bybit MODX series cache for the 8 MODX crypto,
+  #       Binance 4h bars for the others) at the last completed 4h close <= bar open: trend iff |s| >= 0.3, else flat
+  #       (up / down split descriptive).
+  #   Within-regime ACF: rho_k(g) = sum e_t e_{t-k} / (0.5 sum (e_t^2 + e_{t-k}^2)) over the pair set P_k(g) = {t : bars t
+  #     and t-k valid, exactly k bars apart on the calendar grid, BOTH labelled g}; e = x standardised by the asset's
+  #     regime-g mean and sd within the segment. Pooled across assets as the ratio of sums. Lags k = 1..20; PACF k = 1..10
+  #     (AR(k) OLS on rows whose bars t..t-k are all valid and labelled g, White SEs, descriptive); long ACF k = 1..168 at
+  #     1h and 1..60 at 1d (part 2).
+  #   Inference (robust to conditional heteroskedasticity): (i) Taylor / Lo-MacKinlay robust SE for return series,
+  #     se^2 = sum (e_t e_{t-k})^2 / (0.5 sum (e_t^2 + e_{t-k}^2))^2 (valid under the martingale-difference null);
+  #     (ii) Driscoll-Kraay: influence psi_t = (A_t - rho B_t) / sum B with A_t = sum_i e_it e_i,t-k, B_t = sum_i 0.5 (e_it^2
+  #     + e_i,t-k^2) on the global time grid, Newey-West (Bartlett) lag = max(NW auto, k, 1 day of bars) - used for every
+  #     pooled test and for series (b)(c)(d); (iii) stationary bootstrap (Politis-Romano, mean block 1 day of bars, 499
+  #     reps, time blocks resampled jointly across assets) as a cross-check on the primary pooled cells. Bartlett bands
+  #     +-1.96 / sqrt(n) are shown for comparison only, with the share of cells where they disagree with (ii).
+  #   Regime-difference tests: Wald equality of rho_1 and of Q5 = sum_{k=1..5} rho_k (returns, flow) or Q20 (vol series)
+  #     across the values of a family, from the stacked psi_t (DK covariance); the IS-largest pairwise contrast (chosen on
+  #     IS only) is the one carried to the holdout. Holm within each hypothesis' declared cell family.
+  #   Assumption card per series (ADF + KPSS, Ljung-Box on levels and squares, ARCH-LM, JB, Hill alpha) logged.
+  #   Simulation null for vol-defined regimes (G2, G3 on raw scale): a single-H rough log-volatility model (fOU, H = the
+  #     pooled IS structure-function H, mean reversion and vol-of-vol matched to IS moments of 1h lrv, Student-t(4)
+  #     returns, hourly step aggregated to bars), 200 replications, labelled by the same rules (v0 labeller on the
+  #     simulated daily bars): within-state differences that the labelling alone produces (range restriction).
+  #   Splits: llm_in_sample < 2026-07-01 <= clean_holdout (by label / origin time); the holdout is read once per
+  #     hypothesis; selection only on IS. DSR trial count for every ACFR strategy variant: N_ACFR = 107 (H-ACFR-10 96 +
+  #     H-ACFR-11 5 + H-ACFR-12 6 declared variants, run or not).
+  H-ACFR-1:
+    title: "Volatility dependence is universal: |r| and log RV have positive ACF in every regime at every bar size"
+    statement: "For |r_ds| and lrv at 5m / 15m / 1h / 4h / 1d and every regime value of G2..G7 with >= 2000 pairs, the pooled within-regime rho_1 > 0 and Q20 = sum_{k=1..20} rho_k > 0 with the Driscoll-Kraay 95 % lower bound > 0."
+    rationale: "Volatility clustering / rough (Volterra) volatility predicts persistent positive dependence of vol proxies; regime conditioning (especially range restriction inside vol states) could weaken but should not remove it."
+    test: "Count eligible cells (freq x series x family-value x {rho_1, Q20}); share passing the DK lower-bound rule; per segment."
+    success: "Supports iff >= 95 % of eligible cells pass in both segments; contradicts iff < 50 % pass in either segment; else inconclusive."
+    prior: 0.95
+    family: ACFR-1
+    status: proposed
+  H-ACFR-2:
+    title: "Volatility dependence is regime-dependent beyond noise and beyond the labelling artefact"
+    statement: "For lrv (primary) at 1h and 4h, the within-regime rho_1 or Q20 differs across the values of at least one family G2, G3, G4, G5, G6 (1h only), G7 (Wald, DK covariance)."
+    rationale: "If the Volterra kernel itself changes with the state (e.g. faster decay after shocks, slower in calm trends), vol forecasts should be regime-specific."
+    test: "22 cells (6 families x 2 freqs x 2 statistics, minus G6 at 4h). Holm over the 22 IS p-values. For G2 / G3 a cell counts only if the IS-largest |contrast| also exceeds the 95th percentile of the simulated single-H null. |r_ds| reported as secondary. HO: the IS-largest contrast of each IS-passing cell, one-sided test in the IS direction."
+    success: "Supports iff >= 1 cell passes Holm p < 0.05 IS (and the simulated-null rule where it applies) and in HO the same contrast keeps its sign with one-sided p < 0.05; contradicts iff no IS cell has raw p < 0.05; else inconclusive."
+    prior: 0.6
+    family: ACFR-2
+    status: proposed
+  H-ACFR-3:
+    title: "Return autocorrelation is regime-dependent (some regime has a different lag-1 / lag-1..5 dependence)"
+    statement: "For z (primary), the within-regime rho_1 or Q5 differs across the values of at least one family G2..G7 at some bar size (5m / 15m / 1h / 4h / 1d)."
+    rationale: "The user's view: return ACF may not exist unconditionally but can exist inside regimes (reversal in some states, continuation in others); RELX-20 already found a weekend difference at 1h IS (opposite of the registered direction) and the MS-AR fits suggest state-dependent AR."
+    test: "Cells: freq x family x {rho_1, Q5} (G6 only at 5m / 15m / 1h; G3 / G4 8 crypto from 2022), Wald equality, DK covariance, Holm over all eligible IS cells. G1 (v0 cells) reported, not in the family. a2 / a3 transforms reported as variants (not in the Holm family) with the Taylor robust SE; stationary-bootstrap cross-check on the passing cells. HO: IS-largest contrast, one-sided in the IS direction."
+    success: "Supports iff >= 1 cell passes Holm p < 0.05 IS and its IS-largest contrast keeps the sign in HO with one-sided p < 0.05; contradicts iff no IS cell has raw p < 0.05; else inconclusive."
+    prior: 0.45
+    family: ACFR-3
+    status: proposed
+  H-ACFR-4:
+    title: "LeBaron effect: return autocorrelation declines as volatility rises"
+    statement: "In the pooled panel regression z_t = a + b z_{t-1} + c z_{t-1} v_{t-1} + d v_{t-1} + e_t, with v_{t-1} = (log sigma_{t|t-1} - its trailing 365-day mean) / trailing 365-day sd (point in time), c < 0."
+    rationale: "LeBaron (1992): first-order autocorrelation of index returns falls with volatility (non-synchronous trading / feedback). In crypto the MS-AR fits hint at the opposite (high-variance state AR > 0)."
+    test: "Per freq (5m / 15m / 1h / 4h / 1d), A20 pooled OLS, Driscoll-Kraay SE on the time grid (lag = max(NW auto, 1 day of bars)); Holm over the 5 freqs. Variants reported (not in the verdict): raw r_ds with v; the G2 contrast rho_1(high) - rho_1(low); LeBaron's exponential form rho(t) = phi0 + phi1 exp(-sigma^2 / theta) by NLS at 1h."
+    success: "Supports iff c < 0 with Holm p < 0.05 at >= 1 freq IS and at that freq c < 0 with one-sided p < 0.05 in HO; contradicts iff c > 0 with one-sided p(c > 0) < 0.05 at >= 3 freqs IS; else inconclusive."
+    prior: 0.3
+    family: ACFR-4
+    status: proposed
+  H-ACFR-5:
+    title: "Order-flow persistence is regime-dependent: signed taker flow is more autocorrelated in high-vol and trend states"
+    statement: "rho_1(f_ds | G2 high) - rho_1(f_ds | G2 low) > 0 and rho_1(f_ds | G7 trend) - rho_1(f_ds | G7 flat) > 0."
+    rationale: "Reflexivity / herding: order flow should persist (metaorders, momentum traders) when the market trends or is stressed; MODX stage 4 found flow-volatility regimes rather than persistence, so the prior is low."
+    test: "8 one-sided contrasts (2 families x 5m / 15m / 1h / 4h), DK SE, Holm over 8. Q5 contrasts and G3 / G4 / G5 / G6 reported."
+    success: "Supports iff >= 1 contrast passes Holm p < 0.05 IS and the same contrast has one-sided p < 0.05 in HO; contradicts iff all 8 IS contrasts are < 0; else inconclusive."
+    prior: 0.35
+    family: ACFR-5
+    status: proposed
+  H-ACFR-6:
+    title: "Roughness H is regime-dependent beyond noise and beyond the labelling artefact"
+    statement: "The GJR structure-function H (q = 2) of log volatility differs across the values of a regime family by >= 0.05, beyond block-bootstrap noise and beyond what a single-H rough model labelled by the same rule produces."
+    rationale: "RFSV1 found an IS vol-state range of 0.036 and an HO range of 0.083 with a different ordering, and cell values 0.09-0.19, never tested against noise or a labelling null."
+    test: "Daily: 0.5 log of 1m-based daily RV, D = 1..20, increments whose ORIGIN day is labelled g (origin-conditioned; variant: both endpoints labelled g), pooled over tokens; families G2, G7, G3, G4 (state at the day open). Hourly: 0.5 lrv (1m-based, deseasonalised), D = 2..48 (lag 1 excluded for RV noise), families G2, G3, G4, G5, G6, G7. Range R = max_g H_g - min_g H_g; moving-block bootstrap (30-day / 720-hour blocks resampled jointly across tokens, 300 reps) CI of the IS-argmax pairwise contrast; simulated single-H null (200 reps) 95th percentile of R. Holm over the 10 family-grid cells (bootstrap p)."
+    success: "Supports iff >= 1 cell has R >= 0.05, bootstrap Holm p < 0.05 and R above the simulated 95th percentile IS, and in HO the same pair keeps its ordering with bootstrap one-sided p < 0.05; contradicts iff every IS cell has R < 0.05 and lies inside the simulated 95 % band; else inconclusive."
+    prior: 0.25
+    family: ACFR-6
+    status: proposed
+  H-ACFR-7:
+    title: "Long memory (fractional d) of log volatility varies with the regime mix of the month"
+    statement: "Per token-month, the local Whittle d (m = n^0.65) of hourly lrv has a non-zero slope on the month's share of G2-high hours and of G7-trend hours."
+    rationale: "Cross-check of H by a different estimator on contiguous samples: if the vol kernel is state-dependent, months dominated by one state should show a different memory parameter."
+    test: "Panel OLS of d_LW on [share_high, share_trend] with token fixed effects, Driscoll-Kraay SEs by month; Holm over the 2 slopes. Reported: GPH d (m = n^0.5), monthly H (D = 2..24), the same on |r_ds|; time variation of monthly H / d beyond noise (between-month variance / mean within-month block-bootstrap variance vs the simulated single-H null); the power-law ACF decay exponent alpha (log rho_k on log k, k = 2..72, within-regime pairs at 1h) per family."
+    success: "Supports iff >= 1 slope passes Holm p < 0.05 IS and keeps its sign with one-sided p < 0.05 in HO; contradicts iff both IS slopes have |t| < 1; else inconclusive."
+    prior: 0.3
+    family: ACFR-7
+    status: proposed
+  H-ACFR-8:
+    title: "A regime-dependent rough-kernel predictor of log RV beats log-HAR and the single-H RFSV out of sample"
+    statement: "V2 = GJR rough predictor with H_g and level constant c_g per regime g at the origin (G2 v0 vol state) has lower QLIKE than log-HAR at 1h / 4h / 24h, and adds over the single-H RFSV."
+    rationale: "If H or the kernel level is state-dependent (H-ACFR-2 / -6), a regime-specific kernel should forecast better; RFSV2 found a single-H kernel ~ log-HAR."
+    test: "Hourly grid of the RELX-R2b panel (Bybit hourly rv, the RVX target log sum_{j=1..h} rv_{t+j}, RVX origins every hour) for A20 tokens present there. Inputs x = log rv - expanding hour-of-week profile; the target's seasonal sum is added back. Monthly expanding walk-forward, label-end-month buckets < the origin month (RVX scheme), first forecast month after >= 365 days; forecast level F = exp(pred + c), c = log mean(Y / exp(pred)) on training rows. Models: HAR_log (log back-means, RVX HAR_W windows), RFSV (single H from the training structure function, D = 1..48), RFSV_reg (OLS on the kernel predictor, H by training MSE on HGRID), V1 (H_g per regime, single c), V2 (H_g and c_g), V3 (single H, c_g: level-only control), V4 (RFSV_reg fully regime-interacted, H_g by training MSE), V5 (regime-interacted log-HAR control), RVX M2 (stored predictions, common rows). H_g = training structure-function H of origins labelled g. Regimes: G2 primary; G3 (8 crypto, from 2022) and G7 secondary. Loss QLIKE (primary) and MSE(log). DM: loss difference averaged over tokens per origin, Newey-West t with lag max(h, NW auto); Holm over the 3 horizons; MCS (90 %) reported."
+    success: "Supports in a segment iff QLIKE(V2) - QLIKE(HAR_log) < 0 with Holm p < 0.05 at >= 2 horizons, no horizon with t > +2, AND QLIKE(V2) < QLIKE(RFSV) with one-sided p < 0.05 at >= 1 of those horizons; contradicts iff QLIKE(V2) - QLIKE(HAR_log) >= 0 at all 3 horizons; else inconclusive. Pooled per the protocol."
+    prior: 0.2
+    family: ACFR-8
+    status: proposed
+  H-ACFR-9:
+    title: "Regime-conditional AR forecasts of returns beat unconditional AR out of sample"
+    statement: "C1 = AR(p) of z with regime-specific coefficients (regime at the origin) has lower squared error than U1 = unconditional AR(p) for the next bar's z, with calibrated P(up) beating the base rate."
+    rationale: "Operational form of H-ACFR-3 / -4: a regime-specific lag-k autocorrelation becomes a conditional forecast only if it survives estimation noise out of sample."
+    test: "z at 5m / 15m / 1h / 4h, A20 pooled (coefficients common across assets), families G2, G3, G4, G5, G6 (<= 1h), G7; p in {1 (primary), 5}. Annual expanding walk-forward (test years 2022 .. 2025, 2026H1 IS; HO fitted once on < 2026-07-01), purge 1 bar + embargo 1 bar. Loss: squared error of z_{t+1} (also vs U0 = 0); P(up) by Platt (logistic of the forecast fitted on the training fold, time-ordered 80 / 20 inner split) and isotonic variants: Brier, log loss, reliability / ECE. DM per timestamp (mean over assets), NW t; Holm over the 22 primary (freq x family, p = 1) cells."
+    success: "Supports iff >= 1 cell has MSE(C1) < MSE(U1) with Holm p < 0.05 IS and one-sided p < 0.05 in HO, AND that cell's Platt Brier is below the base-rate Brier in both segments; contradicts iff no IS cell has MSE(C1) < MSE(U1) with raw p < 0.05; else inconclusive."
+    prior: 0.15
+    family: ACFR-9
+    status: proposed
+  H-ACFR-10:
+    title: "Regime-conditional short-horizon momentum / reversal is profitable net of realistic costs"
+    statement: "Trading sign(forecast) of the H-ACFR-9 C1 model in its gated cells earns positive net R out of sample."
+    rationale: "Only relationships that survive are traded; costs dominated every earlier short-horizon ACF edge (RELX-1, HFFX-12)."
+    test: "Gate (IS only): freq x family cells (p in {1, 5}) where C1 beats U1 IS with Holm p < 0.05 in H-ACFR-9; if none, not run and recorded inconclusive (gate failed). Rule: position sign(yhat) when |yhat| > theta, theta = k x round-trip cost in z units, k in {1, 2} chosen on IS; hold 1 bar. Execution: taker 5.5 bp per side + 1 bp slippage; maker variant 2 bp per side, filled only if the next bar trades through the limit (else no trade), exit by maker limit else taker. P&L in R (r / sigma per unit) and % of a $1M notional per asset; capacity (median bar quote volume share) as information. Declared variants 96 = 4 freqs x 6 families x 2 orders x 2 executions (DSR N_ACFR = 107)."
+    success: "Supports iff the IS-best variant has net mean R > 0 with NW t > 2 and DSR > 0.95 IS, and HO net mean R > 0 with one-sided p < 0.05; contradicts iff every run variant has IS net mean R <= 0; else inconclusive."
+    prior: 0.05
+    family: ACFR-10
+    status: proposed
+  H-ACFR-11:
+    title: "The regime-rough vol forecast improves vol targeting of the trend book (risk use)"
+    statement: "Sizing the TRB EW 4h trend book (H-RVX-3 construction, rvx_risk) with sigma_hat from V2 instead of the incumbent M0 gives a non-inferior Sharpe and better k x sigma_hat stop coverage."
+    rationale: "A better vol forecast matters through sizing even if it is not tradeable on its own."
+    test: "Gate: runs iff V2's IS 4h QLIKE <= HAR_log's IS 4h QLIKE (point estimate) in H-ACFR-8; else not run (inconclusive). Books (5 declared): M0, HAR_log, RFSV, V2, M2 sigma at 4h. Sharpe non-inferiority V2 vs M0 (rvx_core.sharpe_noninf, margin 0.05 annualised, stationary bootstrap), coverage-error test (rvx_core.coverage_error_test) of 10 % k x sigma stops (k fitted on the R2a 2-fold scheme); capacity / CVaR / worst week reported."
+    success: "Supports iff Sharpe non-inferior (p < 0.05) AND coverage error smaller than M0's (p < 0.05) in both segments; contradicts iff V2's Sharpe is inferior beyond the margin (p < 0.05) in either segment; else inconclusive."
+    prior: 0.15
+    family: ACFR-11
+    status: proposed
+  H-ACFR-12:
+    title: "Timing weekly short-vol (VRP) with the regime-rough forecast beats always-on and log-HAR timing"
+    statement: "Selling the OPTX weekly ATM straddle (BTC, ETH) only when the implied-minus-forecast variance VRP_hat = iv_atm^2 x 7/365 - F_168h(V2) is positive (rule a) or above its IS median (rule b) earns a higher Sharpe than always-on and than the same rule with HAR_log."
+    rationale: "If the regime-rough forecast predicts realised variance better, the variance risk premium should be harvested better by trading only when implied exceeds the forecast."
+    test: "Gate: runs iff V2's IS 24h QLIKE <= HAR_log's IS 24h QLIKE (point estimate) in H-ACFR-8; else not run (inconclusive). F_168h: the H-ACFR-8 specs (HAR_log, RFSV, V2) refitted at h = 168 on the hourly grid, read at the OPTX entry hour (point in time). P&L: OPTX short_trades net_pct of the straddle at the existing size (zero when flat), weekly, BTC and ETH pooled. Variants 6 = 3 forecasters x 2 rules. Weekly Sharpe differences by stationary block bootstrap (mean block 4 weeks); capacity / margin / worst week reported."
+    success: "Supports iff the V2-timed book's Sharpe exceeds both always-on and HAR_log-timed (same rule) with one-sided bootstrap p < 0.05 IS and keeps both signs in HO with one-sided p < 0.05; contradicts iff the V2-timed Sharpe is below always-on under both rules IS; else inconclusive."
+    prior: 0.1
+    family: ACFR-12
+    status: proposed
