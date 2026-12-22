@@ -354,12 +354,17 @@ def irx() -> pd.Series:
 
 def crypto_frames(tf: str = "1d") -> dict[str, pd.DataFrame]:
     """Universe L from the TRX C bars (Bybit lake last bars, cost = taker 5.5 bp + ALTWK half spread, funding per bar)."""
-    import polars as pl
+    cache = OUT / f"crypto_L_{tf}.parquet"
+    if not cache.exists():
+        import polars as pl
 
-    b = pl.read_parquet(TRX_BARS / f"C_{tf}.parquet").filter(pl.col("sym").is_in(MAJORS))
+        (pl.scan_parquet(TRX_BARS / f"C_{tf}.parquet").filter(pl.col("sym").is_in(MAJORS))
+         .select("sym", "ts", "open", "close", "turnover", "cost", "fund").sink_parquet(cache))
+        return {}
+    b = pd.read_parquet(cache)
     out = {}
     for s in MAJORS:
-        x = b.filter(pl.col("sym") == s).sort("ts").to_pandas()
+        x = b[b.sym == s].sort_values("ts").reset_index(drop=True)
         if len(x) < 50:
             continue
         x.index = pd.to_datetime(x.ts, unit="ms")

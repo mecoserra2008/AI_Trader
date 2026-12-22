@@ -358,7 +358,7 @@ def _ffill(a: np.ndarray) -> np.ndarray:
     return a[idx, np.arange(a.shape[1])[None, :]]
 
 
-def ewm_corr_sum(X: np.ndarray, active: np.ndarray, span: float, min_periods: int, chunk: int = 96):
+def ewm_corr_sum(X: np.ndarray, active: np.ndarray, span: float, min_periods: int, chunk: int = 8):
     """portfolio.ewm_corr_sum: w'Cw for equal weights over the active set."""
     from scipy.signal import lfilter
 
@@ -451,6 +451,7 @@ def simulate(P: Panel, cfg: Cfg, rf_next: np.ndarray | None = None, cost_mult: f
     fin = np.zeros(T)
     interest = np.zeros(T)
     inst_pnl = np.zeros((T, K))
+    inst_gross = np.zeros((T, K))
     Npos = np.zeros((T, K))
     cum = np.zeros((T + 1, K))
     gdd_arr = np.ones((T, K))
@@ -511,6 +512,7 @@ def simulate(P: Panel, cfg: Cfg, rf_next: np.ndarray | None = None, cost_mult: f
                 fz = np.zeros(K)
             cum[t + 1] = cum[t] + gi
             inst_pnl[t + 1] = gi + fz - fill
+            inst_gross[t + 1] = gi
             pnl[t + 1] = float(gi.sum())
             fin[t + 1] = float(fz.sum())
             E = E + pnl[t + 1] + fin[t + 1] - cost[t + 1] + interest[t + 1]
@@ -525,7 +527,7 @@ def simulate(P: Panel, cfg: Cfg, rf_next: np.ndarray | None = None, cost_mult: f
     held = np.flatnonzero(npos > 0)
     t0 = int(held[0]) + 1 if len(held) else T
     return {"dates": P.dates, "net": net, "gross": gross, "total": total, "nav": nav, "pnl": pnl, "cost": cost,
-            "interest": interest, "idm": idm, "n_act": n_act, "N": Npos, "inst_pnl": inst_pnl, "t0": t0,
+            "interest": interest, "idm": idm, "n_act": n_act, "N": Npos, "inst_pnl": inst_pnl, "inst_gross": inst_gross, "t0": t0,
             "gdd": gdd_arr, "traded_notional": traded_notional, "names": P.names,
             "gross_notional": np.nansum(np.abs(Npos) * px * ps * fx, axis=1)}
 
