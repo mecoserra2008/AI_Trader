@@ -1,0 +1,190 @@
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block XBWB: external strategy X2 (research/programs/external_strategies.md), Petr Podhajsky's SPX put broken-wing
+  # butterfly: sell 2 x 20-delta puts, buy 1 x 30-delta put, buy 1 x 5-delta put, same expiry >= 100 DTE; take profit
+  # intraday at 30 % of the opening credit; stop when the loss equals the full credit; hold at most 10 days. Written
+  # 2026-12-22 BEFORE any XBWB statistic: no structure has been priced, no smile fitted for this block, no P&L computed.
+  # Only data acquisition and coverage checks were done (listed below). RESEARCH ONLY: options are not authorised live; no
+  # orders, no venue writes, no harness / config edits, never SPY / SPYUSDT, no IBKR / cTrader calls.
+  #
+  # AUTHOR'S CLAIMS AS SEEN (LinkedIn post, screenshot shared by the user 2026-12-22): backtest ~20 %/yr compounded after
+  #   fees, 17 % max drawdown, Sharpe 1.32, equity curve ~USD 150k -> ~1.3M (about 8.7x; at 20 %/yr that is ~12 years, i.e.
+  #   a backtest of roughly 2013-2025, period not stated). Fill model, sizing, entry frequency and data source not stated.
+  #   He adds that he generally prefers BUYING options for convexity, using short options to finance the longs.
+  #
+  # PRIORS / DISCLOSURE (known before registration):
+  #   OPTX (2026-12-21): Deribit weekly ATM short straddle on USD 250k: BTC -0.025 %/wk IS (t -0.19), ETH +0.048 (t 0.25);
+  #     the tail is large (worst week -13 / -26 %, max DD -47 / -55 %, IM peak 81 / 125 % of capital); the daily taker
+  #     hedge is the biggest cost; gating worsens Sharpe; 25-delta strangles worse than straddles. VOLX (2026-12-20):
+  #     long vol loses at traded prices; the always-on 7d short is the only positive reference (small, with the textbook
+  #     tail); BTC daily straddle half-spread ~4 % of mid; Deribit fee min(0.03 % S, 12.5 % price) per leg. Short-vol books
+  #     lost in 2020-23 and earned in 2024-26 (OPTX). The SVI 08:00 fits (alt_series deribit_svi) carry only ATM / RR25 /
+  #     BF25 at 7 / 30 / 90 d; OPTX's 3-point smile is FLAT beyond the 25-delta anchors, which would erase the skew this
+  #     structure trades, so it is not used for BTC (prints instead) and is extended for ETH (below).
+  #   Literature: index put skew is persistently rich (put-writing / PutWrite index, Israelov and others); short-skew
+  #   structures earn a premium with crash exposure. The structure here is short the 20-delta skew, long a far wing.
+  #
+  # DATA (coverage only):
+  #   BTC: Deribit option prints, hourly per-instrument aggregates (data/research/options btc_YYYY-MM, last_price, last_iv,
+  #     last_mark, last_index, mad_mark, volume) 2020-01-01 .. 2026-11-13, then OPX every-print files 2026-09-25 ..
+  #     2026-12-04 aggregated the same way (block / combo prints excluded). Quarterlies of 100+ DTE are present with ~60
+  #     strikes per expiry-month. Hourly BTC perp (Deribit until the Bybit splice, Bybit after; OPTX perp_hourly).
+  #   ETH: no option prints in the repo; daily 08:00 SVI fits (atm / rr25 / bf25 at 7 / 30 / 90 d) and the hourly perp.
+  #   SPX: no option history. yfinance daily ^SPX OHLC (1928-), ^VIX (1990-), ^VIX3M (2006-07-17), ^VIX6M (2008-01-02),
+  #     ^SKEW (1990-), ^VIX9D (2011-, calibration check only). One public ^SPX option-chain snapshot (yfinance, 2026-12-22,
+  #     expiries 60-250 DTE, 6,560 rows) is used ONLY to measure the model's error, never to fit it.
+  #
+  # STRUCTURE AND EXITS (all arms)
+  #   Legs: -2 x P(20 delta), +1 x P(30 delta), +1 x P(5 delta), one expiry = the listed expiry with the smallest DTE >= 100
+  #     (Deribit: from expiries with prints in the prior 7 days; SPX: 3rd-Friday monthlies). Delta = Black-76 forward delta
+  #     on the arm's smile (no premium adjustment). Strikes snapped to the listed grid (Deribit OPTX listed_strike grid;
+  #     SPX 5 points), distinct strikes required (else skip the day).
+  #   Opening credit C0 = executed net premium (sell 2 x P20 at bid, buy P30 and P5 at ask). Skip the day if the MID credit
+  #     <= 0 (report the skip share).
+  #   Marks: mid of each leg on the arm's surface. Profit_t = C0 - V_mid,t (V = cost to close at mid). TP: profit >= 0.30 x
+  #     C0. Stop: profit <= -C0 (loss = full credit). Max hold: 10 calendar days (Deribit) / 10 trading days (SPX). Exit
+  #     fills at the executable side (buy back 2 x P20 at ask, sell P30 / P5 at bid) plus fees. If TP and stop are both
+  #     crossed within one check interval, the stop is assumed (worst case).
+  #   TP / stop checking (default): Deribit hourly (spot from the hourly perp, smile = the latest daily fit, sticky
+  #     moneyness, = "intraday where data allow"); SPX at the daily close (flagged approximation). Variant: Deribit daily
+  #     08:00 only; SPX intraday approximation at the day's low and high with the prior close's surface (stop checked first).
+  #   Entry schedule (default E1): one position at a time; enter at the first decision time (Deribit 08:00 UTC, SPX the
+  #     close) on the day after an exit (or the first eligible day). Variants: E2 staggered = a new position every decision
+  #     day; E3 weekly = a new position every Friday (Deribit) / last trading day of the week (SPX); overlap allowed in E2 / E3.
+  #   Sizing (on notional capital, USD 1M, compounding): units per position so that the MAX EXPIRY LOSS (S_T <= K5: (K20 -
+  #     K5) - (K30 - K20) - C0 per unit) = 10 % of current equity (E1), 1 % (E2), 5 % (E3); Deribit min size 0.1 BTC / 1 ETH,
+  #     SPX 1 contract (x 100). Sizing grid 5 / 10 / 20 / 30 % for E1 reported as information (Sharpe barely moves; CAGR and
+  #     DD scale). Margin (information): SPX Reg-T defined-risk = max loss per unit; Deribit standard IM on the two short
+  #     puts (optx_core.im_short, no offset, conservative) and the net max loss; peak and mean in % of capital.
+  #
+  # ARMS
+  #   (a) Deribit BTC on prints (primary, best data). Smile at decision time t for the expiry: OTM prints (puts K < F, calls
+  #     K > F) in the hours [t - 24 h, t); IV = last_iv; forward F = index x median over prints of F_i / index_i, F_i solved
+  #     from the inverse-option relation price_btc = B76(F, K, iv, T) / F; per-strike median IV; raw SVI fit in total
+  #     variance vs k = ln(K / F) (weights sqrt(trade count), >= 5 distinct strikes, no-arbitrage bounds b >= 0, |rho| < 1),
+  #     SVI wings extrapolate; fallback (fit fails / < 5 strikes) = the arm (a') ETH-style smile from that day's SVI 7/30/90 d
+  #     fit (share reported). Half-spread per leg: IS median of mad_mark / last_mark for puts with 60-200 DTE by |delta|
+  #     bucket (< 0.08, 0.08-0.15, 0.15-0.25, 0.25-0.40), floored at half a tick (Deribit tick 0.0001 BTC below 0.005,
+  #     0.0005 above), fixed from IS rows only. Fees: min(0.03 % S, 12.5 % of price) per leg per side; no delivery (exit
+  #     before expiry). Options valued in USD (linear; coin-collateral effects ignored, as OPTX).
+  #   (a') Deribit ETH, modelled from the daily SVI fits: tenor points as OPTX (total-variance interpolation, flat vol beyond
+  #     90 d, flagged); the 3-point quadratic in x = ln(K/F)/sqrt(T) is EXTRAPOLATED beyond the 25-delta anchors (not flat),
+  #     vols bounded to [0.5, 3] x ATM; flat-wing variant reported. Half-spreads: BTC bucket shares; fees as BTC.
+  #   (b) SPX modelled (a MODEL, not prints). Per close: F = S (r = q, discounting ignored, flagged). Smile at tenor T in
+  #     u = ln(K/F)/sqrt(T): sigma(u) = max(s0(T) + b u + c u^2, 0.04) with c = |b|/2 (variant c = 0). b (one normalised skew
+  #     for all tenors) and s0(30 d) solve: model var-swap (2/T) int OTM/K^2 dK = (VIX/100)^2 and model BKM risk-neutral
+  #     skewness = (100 - SKEW)/10 at 30 d; s0(93 d) and s0(184 d) then match VIX3M and VIX6M. s0 at the expiry by linear
+  #     total-variance interpolation (flat beyond 184 d). Missing inputs carried <= 3 days, else no entry / mark that day.
+  #     Costs: half-spread per leg USD 0.10 + 0.5 % of mid (index points), commission + exchange fees USD 1.30 per contract
+  #     per side. Sample 2008-01-02 .. 2026-12-21 (VIX6M start).
+  #   (c) Financed long convexity (the author's stated preference): 1 x 2 put backspread, sell 1 x P(30 delta), buy 2 x
+  #     P(10 delta), same expiry rule, same schedules and sizing on max expiry loss ((K30 - K10) - net credit), exit at 10
+  #     days (no TP / stop). Secondary, labelled SHORT convexity: the caller's example ratio spread +1 x P30 / -2 x P10 (max
+  #     loss unbounded down to 0: sized on the loss at S_T = 0.5 F). Both on every arm.
+  #   Model-trust check (for SPX): (i) BTC functional-form check: each day, compute var-swap and BKM skewness AT THE BWB
+  #     EXPIRY from the BTC print smile, calibrate the (b)-model smile to those two numbers, re-price the same BTC BWB path,
+  #     compare with the print-based P&L (correlation of daily P&L, mean difference, credit ratio). (ii) SPX snapshot
+  #     2026-12-22: model IV vs chain IV (from bid/ask mids, F and discount factor by put-call parity) at the 30 / 20 / 5
+  #     delta strikes for expiries 100-200 DTE, and the model vs chain-mid BWB credit.
+  #
+  # VARIANTS (every one counts in DSR): per arm (BTC, ETH, SPX) schedule {E1, E2, E3} x fills {natural (default), mid +/-
+  #   0.5 x half, mid} x TP check {default, alternative} = 18; + hold-10d without TP / stop; + structure (c) and the ratio
+  #   spread; + SPX c = 0; + ETH flat wings. ~22 per arm, N_XBWB = 70.
+  #
+  # STATISTICS: daily P&L in % of equity (mark-to-model, all open positions), NW HAC t one-sided, annualised Sharpe (sqrt 365
+  #   Deribit, sqrt 252 SPX), CAGR (compounded), max DD, worst calendar week, CVaR 95 / 99 (daily and weekly), gap stress
+  #   (instantaneous -10 / -20 / -30 % spot with all leg vols x 1.5 / 2.0 / 2.5, on every day's open book: worst and median
+  #   loss in % of equity), capacity (Deribit: position size vs the legs' traded amount on entry day; SPX: snapshot volume /
+  #   open interest; information). Segments by P&L date: llm_in_sample < 2026-07-01 <= clean_holdout. DSR with N_XBWB, PBO
+  #   by CSCV (10 blocks) on the 18-variant daily matrix per arm. Verdict rule unless stated: supports iff IS one-sided 5 %
+  #   passes AND HO keeps the sign with one-sided p < 0.05; contradicts iff IS is on the wrong side at p < 0.05; else
+  #   inconclusive. OOM / MemoryError aborts are never recorded as results.
+  H-XBWB-1:
+    title: "X2 BWB on Deribit BTC (prints, default E1 / natural fills / hourly TP) earns positive net daily P&L"
+    statement: "Arm (a), default variant: mean daily net P&L (% of equity) > 0."
+    rationale: "Best data. Crypto put skew is milder than SPX and short-vol books lost 2020-23 (OPTX), so the structure's premium is uncertain."
+    test: "Daily P&L, NW HAC t, one-sided."
+    success: "Verdict rule of the block."
+    prior: 0.25
+    family: XBWB-1
+    status: proposed
+  H-XBWB-2:
+    title: "X2 BWB on Deribit ETH (SVI model, wings extrapolated) earns positive net daily P&L"
+    statement: "Arm (a'), default variant: mean daily net P&L > 0."
+    rationale: "Second coin; model prices (SVI 7d ATM sat ~1.3 vol pts above traded BTC IV in VOLX, i.e. short-vol books on SVI are optimistic)."
+    test: "As H-XBWB-1."
+    success: "Verdict rule of the block."
+    prior: 0.2
+    family: XBWB-2
+    status: proposed
+  H-XBWB-3:
+    title: "X2 BWB on modelled SPX (VIX term structure + SKEW surface) earns positive net daily P&L"
+    statement: "Arm (b), default variant (E1, natural fills, close-only checks), 2008-2026: mean daily net P&L > 0."
+    rationale: "The author's instrument; index put skew is rich on average. Model, not prints: the verdict is conditional on the model-trust check (H-XBWB-9)."
+    test: "As H-XBWB-1."
+    success: "Verdict rule of the block; reported as model-conditional."
+    prior: 0.35
+    family: XBWB-3
+    status: proposed
+  H-XBWB-4:
+    title: "Claim check: our modelled-SPX result is consistent with the author's Sharpe 1.32"
+    statement: "The author's Sharpe 1.32 lies inside the 90 % stationary block-bootstrap CI (block 20 days) of our arm (b) default annualised Sharpe; the max DD at the sizing that gives 20 %/yr CAGR is <= 17 % x 1.5."
+    rationale: "Separates 'the structure works' from 'the claimed numbers replicate'."
+    test: "IS (2008-2026H1) and full-sample CIs; sizing-matched DD from the E1 sizing grid (interpolated)."
+    success: "Supports iff both conditions hold IS; contradicts iff 1.32 is above the CI's upper bound IS; else inconclusive. HO row: the HO Sharpe point estimate vs 1.32, inconclusive unless the HO CI excludes 1.32."
+    prior: 0.2
+    family: XBWB-4
+    status: proposed
+  H-XBWB-5:
+    title: "The posted exits (TP 30 % / stop = credit / 10 d) beat holding the same entries for 10 days"
+    statement: "Per arm, default E1 vs hold-10d (same entry dates): mean daily P&L difference > 0."
+    rationale: "Early TP on short-premium structures is widely recommended; it truncates both theta and the left tail."
+    test: "Paired daily difference (block bootstrap, block 10), one-sided; Holm over the 3 arms."
+    success: "Supports iff some arm passes Holm IS and its HO difference > 0 at p < 0.05; contradicts iff every arm is worse at raw p < 0.05 IS; else inconclusive."
+    prior: 0.4
+    family: XBWB-5
+    status: proposed
+  H-XBWB-6:
+    title: "The author's preferred alternative, financed long convexity (1 x 2 put backspread), earns positive net P&L"
+    statement: "Structure (c), E1, 10-day hold: mean daily net P&L > 0 per arm (Holm 3)."
+    rationale: "Long tail convexity financed by selling the nearer put; usually negative carry when skew is rich."
+    test: "As H-XBWB-1 per arm, Holm 3."
+    success: "Supports iff some arm passes Holm IS and its HO 5 %; contradicts iff all three < 0 IS with one at p < 0.05; else inconclusive."
+    prior: 0.15
+    family: XBWB-6
+    status: proposed
+  H-XBWB-7:
+    title: "Financed long convexity beats the BWB on Sharpe (author's preference)"
+    statement: "Per arm, Sharpe(c, E1) - Sharpe(BWB default) > 0."
+    rationale: "The author says he prefers buying convexity; this tests whether that preference costs or pays here."
+    test: "Paired block bootstrap (block 20) of the Sharpe difference, one-sided; Holm 3."
+    success: "Supports iff some arm passes Holm IS and its HO difference > 0 at p < 0.05; contradicts iff every arm is worse at raw p < 0.05 IS; else inconclusive."
+    prior: 0.25
+    family: XBWB-7
+    status: proposed
+  H-XBWB-8:
+    title: "Staggered daily entries (E2) have a higher Sharpe than one-at-a-time (E1)"
+    statement: "Per arm, Sharpe(E2) - Sharpe(E1) > 0 (natural fills, default checks)."
+    rationale: "Time diversification of entry dates should smooth path dependence of the TP / stop rules."
+    test: "Paired block bootstrap (block 20), one-sided; Holm 3."
+    success: "As H-XBWB-7."
+    prior: 0.5
+    family: XBWB-8
+    status: proposed
+  H-XBWB-9:
+    title: "Model trust: the VIX/SKEW-style surface reproduces print-based BWB P&L on BTC"
+    statement: "BTC functional-form check: correlation of daily BWB P&L (model surface calibrated to the print smile's var-swap and skewness at the expiry vs the print smile itself) >= 0.7 and the model's mean daily P&L inside the print-based mean's 95 % bootstrap CI."
+    rationale: "SPX has no prints here; this measures how much P&L error the functional form alone produces on an underlying where both exist. The SPX snapshot check is reported beside it (descriptive)."
+    test: "Daily paired series over IS / HO."
+    success: "Supports iff both conditions hold in IS and HO; contradicts iff correlation < 0.4 IS; else inconclusive."
+    prior: 0.4
+    family: XBWB-9
+    status: proposed
+  H-XBWB-10:
+    title: "A selected XBWB variant survives deflation and overfitting checks"
+    statement: "For some arm, the IS-best of its 18 grid variants has DSR >= 0.95 with N_XBWB = 70, PBO (CSCV) < 0.5, and HO daily P&L > 0 with one-sided p < 0.05."
+    rationale: "Fill, schedule and check choices are the ambiguities; selection among them must be deflated."
+    test: "IS selection per arm; DSR / PBO / HO."
+    success: "Supports iff all three hold for some arm; contradicts iff no arm has DSR >= 0.5 IS; else inconclusive."
+    prior: 0.15
+    family: XBWB-10
+    status: proposed
