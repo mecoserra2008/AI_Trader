@@ -1,0 +1,164 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MODX stage 2 (written 2026-12-22 ~11:30 UTC, AFTER the stage-1 results d5ea514 and BEFORE any stage-2 fit).
+# Implements the grid registered as H-MODX-S2 (0a5f09c), narrowed / extended by the stage-1 diagnosis (disclosed):
+#   * scale models motivated by stage 1 (t-HMM on HAR-standardised residuals, Student-t-predictive Kalman, sticky
+#     (persistent) HMM, GARCH-t / MS-GARCH-t);
+#   * the classifier grid on next-bar and next-6-bar sign;
+#   * two gate trials from stage-1 POST-HOC leads (vol-state gate; pullback-vs-extension gate), tested on spec A trades
+#     of the 15 universe-L symbols NOT used in stage 1 (new data for the gate; the 8 stage-1 symbols reported as
+#     information only).
+# DEFERRED from the S2 grid (not run; named so the trial count is honest): particle-filter t-SV, Kalman DFM, HSMM with
+# explicit durations (the sticky-prior HMM is the persistent-regime variant run instead), UC cycles, quantile forests,
+# metric-learned kNN. They stay registered under H-MODX-S2 for a later block.
+# Same harness, series, folds, segments, purge / embargo, pooling and DM-HAC-HLN tests as stage 1 (block MODX) unless
+# stated. RESEARCH ONLY; never SPY; no new downloads (the 15 extra 4h series come from the lake).
+#
+# A. SCALE MODELS (target z_next density; 19 stage-1 series; same walk-forward folds; each variant is a trial):
+#   S-THMM2-har / S-THMM3-har: Student-t HMM (K 2 / 3, nu per state, 10 restarts, max_iter 500) on e_t = z_t / s_{t-1},
+#     s_t = sd of z_{t+1} under the fold's HAR-t (stage-1 har_mixture fitted on the fold's training rows); predictive
+#     of z_{t+1} = s_t x HMM predictive of e_{t+1}.
+#   S-STICKY-T2-z / S-STICKY-T2-r: Student-t HMM K 2 with a Dirichlet sticky prior on the transition rows (MAP-EM;
+#     pseudo-count kappa = 0.1 x training length on the diagonal, 0 elsewhere) on z / on raw r (persistent regimes).
+#   K-LL-z-t / K-TVB2-z-t: stage-1 K-LL-z-mle / K-TVB2-z-mle mean and variance with a Student-t predictive (variance =
+#     the Kalman F_{t+1}; nu by MLE on the training standardised innovations, floor 3).
+#   S-GARCH-t: GARCH(1,1)-t on 100 r (arch package, training MLE, parameters frozen per fold, filtered forward).
+#   S-MSGARCH-t: 2-regime MS-GARCH(1,1)-t on r (Haas-Mittnik-Paolella: separate variance recursions per regime,
+#     Hamilton filter; MLE by the stage-1 lockstep BFGS from 3 of 48 screened starts; nu shared).
+#   Comparators: HAR-t (incumbent), CLIM-t, and the stage-1 rows of R-HMM-T2-z / R-HMM-T3-z / K-LL-z-mle /
+#   K-TVB2-z-mle (identical splits and rows).
+#
+# B. CLASSIFIERS (targets sign_next = 1{r_{t+1} > 0} and sign6 = 1{sum r_{t+1..t+6} > 0}, horizon 6 -> purge 6 + embargo 1;
+#   19 series; same yearly folds; per-series fits). Inputs (all known at the close of t): z_{t-k} k 0..5, mean |z| over 6
+#   bars, s_zoo, vol-scaled momentum log(c_t / c_{t-k}) / (sigma_next_t sqrt k) for k 6 / 30 / 180 bars, EMA deviation
+#   (log c - EMA_k log c) / sigma for k 20 / 100, Donchian position (c - mid_k) / (high_k - low_k) for k 20 / 100, log
+#   EWMA vol ratio (0.94 vs 0.99), log(HAR var / EWMA var) (fold HAR), and the STACKED stage-1 features of the same fold:
+#   R-MSAR1-z predictive mean and the R-HMM-T3-z filtered state (one-hot).
+#   Transforms (scale-sensitive models only): raw, rz (causal rolling 250-bar z-score), rg (rank-Gauss fitted on the
+#   training rows). Trees are invariant to monotone transforms -> raw only.
+#   Models (cells = model x transform): LOGIT-L2, LOGIT-L1, LOGIT-EN (l1_ratio 0.5) with C chosen on an inner purged
+#   split (last 20 % of training, C in 1e-3 .. 1e2, 6 values), LDA (shrinkage), QDA (reg 0.5), GNB, KNN (k 200 on a
+#   30k training subsample), LINSVM (LinearSVC), RBF (Nystroem 200 components + L2 logistic), GAM (SplineTransformer
+#   5 knots + L2 logistic), MNL-Q5 (multinomial logit on training quintile classes of the target return; P(up) = mass
+#   above 0 with the straddling class split by its training share above 0), QR-LIN (linear quantile regression at 9
+#   quantiles, P(up) from the interpolated CDF at 0)  [12 models x 3 transforms = 36 cells]; RF, ET (100 trees, depth 6,
+#   min leaf 200, max_samples 20k), HGB (sklearn HistGB depth 3, lr 0.03, early stop on the inner split), LGBM (depth 3,
+#   lr 0.03, 300 rounds, early stop), XGB (hist, depth 3, lr 0.03, early stop), HGB-T (distributional: HistGB regression
+#   of the target return in vol units for the mean and of log squared residual for the scale, Student-t with training
+#   nu; P(up) from it) [6 cells, raw]; plus LOGIT-L2-rg-nostack (same as LOGIT-L2-rg without the stacked stage-1
+#   features) = 43 cells per target, 86 cells total.
+#   Calibration: none / Platt / isotonic / beta fitted on the inner split; the calibrator per cell is chosen by inner
+#   log loss (nested; never on OOS rows). All 4 calibrators count as trials (N_clf = 86 x 4 = 344).
+#   Reference baselines: BASE (training up-share) and LOGIT-L2-rg as the declared linear reference.
+#
+# C. GATES on spec A trades (data/research/xta/trades_crypto.parquet, deployed code), PRIMARY sample = the 15 universe-L
+#   symbols not used in stage 1 (LTC BCH AVAX DOT TRX NEAR ATOM ETC FIL UNI AAVE XLM SUI ENA HYPE; their 4h series built
+#   from the lake exactly as stage 1; same yearly folds, min training 3000 bars - symbols / folds without enough
+#   history are skipped and counted), evaluation exactly as H-MODX-5 (trade entry_ms = a 4h close; filtered quantities
+#   with the fold's frozen parameters; Delta = mean R(kept) - mean R(all); stationary block bootstrap over entry days,
+#   mean block 5, 4000 reps):
+#   G-VOL: stage-1 R-HMM-G2-r (Gaussian HMM K 2 on raw r, 5 restarts) with the stage-1 learned state gate (keep states
+#     whose training trades have mean R > 0 with n >= 20 ...).
+#   G-PB-K: keep iff side x (K-LL-z-mle predictive mean of z_{t+1}) < 0 (entry AGAINST the short-term Kalman drift).
+#   G-PB-EMA: keep iff side x (log c_t - EMA_20(log c)_t) / sigma_next_t < 0 (model-free pullback).
+#   DSR N_gate = 235 (232 + 3).
+#
+# PER-CELL SUCCESS RULES (fixed here):
+  H-MODX-21:
+    title: "Stage 2: some scale variant beats the log-HAR Student-t in next-bar density log score (per group)"
+    statement: "For a group (crypto_4h, crypto_1d, tradfi_1d), at least one of the 8 stage-2 scale variants has pooled mean log-score differential vs HAR-t > 0 out of sample."
+    rationale: "Stage 1: every state-space / HMM variant lost to HAR-t; HAR-standardised t-HMM, GARCH / MS-GARCH and t-predictive Kalman are the assumption-corrected versions."
+    test: "Pooled per label time DM-HAC-HLN one-sided, Holm over the 8 variants per group; HO rows the same."
+    success: "Per group: supports iff some variant has Holm p < 0.05 in llm_in_sample AND HO mean > 0 with one-sided p < 0.05; contradicts iff every variant has llm_in_sample mean < 0 with Holm p(mean < 0) < 0.05; else inconclusive."
+    prior: 0.25
+    family: MODX-21
+    status: proposed
+  H-MODX-22:
+    title: "Stage 2 assumption fix: a Student-t predictive repairs the Gaussian Kalman loss"
+    statement: "K-LL-z-t beats K-LL-z-mle and K-TVB2-z-t beats K-TVB2-z-mle in pooled log score, in each group (6 pairs)."
+    rationale: "Stage-1 diagnosis: the 0.12-0.14 nats/bar loss of the Gaussian Kalman models equals the Gaussian-climatology loss."
+    test: "DM-HAC-HLN one-sided per pair; Holm over the 6."
+    success: "Supports iff >= 5 of 6 pairs have Holm p < 0.05 in llm_in_sample and HO mean > 0; contradicts iff >= 4 of 6 favour the Gaussian version with Holm p < 0.05; else inconclusive."
+    prior: 0.9
+    family: MODX-22
+    status: proposed
+  H-MODX-23:
+    title: "Stage 2: t-HMM on HAR-standardised residuals beats t-HMM on EWMA-standardised z"
+    statement: "S-THMM2-har beats R-HMM-T2-z and S-THMM3-har beats R-HMM-T3-z in pooled log score, per group (6 pairs)."
+    rationale: "Stage 1 left ARCH in every model's PIT residuals; HAR standardisation removes more clustering before the HMM sees the data."
+    test: "DM-HAC-HLN one-sided per pair; Holm over the 6."
+    success: "Supports iff >= 4 of 6 pairs have Holm p < 0.05 in llm_in_sample and HO mean > 0; contradicts iff >= 4 of 6 are worse with Holm p < 0.05; else inconclusive."
+    prior: 0.6
+    family: MODX-23
+    status: proposed
+  H-MODX-24:
+    title: "Stage 2: persistent (sticky) regimes exist on vol-standardised returns without losing density skill"
+    statement: "S-STICKY-T2-z has median minimum expected state duration >= 20 bars across fits AND is not worse than R-HMM-T2-z in pooled log score (DM one-sided p(worse) >= 0.05), in >= 2 of 3 groups."
+    rationale: "Stage-1 HMM states on z lasted 1-6 bars (scale mixture, not regimes); the sticky prior tests whether persistent regimes are compatible with the data."
+    test: "Durations from the fitted transition matrices (all folds); DM-HAC-HLN on pooled log-score differences."
+    success: "Supports iff both conditions hold in >= 2 of 3 groups in llm_in_sample and the HO log-score difference is not significantly negative (p(worse) >= 0.05) in those groups; contradicts iff the sticky model is worse with p < 0.05 in >= 2 groups in llm_in_sample; else inconclusive."
+    prior: 0.3
+    family: MODX-24
+    status: proposed
+  H-MODX-25:
+    title: "Stage 2: some classifier cell has positive next-bar sign Brier skill vs the base rate (per group)"
+    statement: "At least one of the 43 sign_next cells has lower Brier than BASE out of sample."
+    rationale: "Most classifier families were never run here; stage 1 found no robust direction skill in state-space models."
+    test: "Pooled per label time Brier differential DM-HAC-HLN one-sided; Holm within family per group: linear family = LOGIT-L2/L1/EN, LDA, GNB, LINSVM, GAM, MNL-Q5, QR-LIN (x3 transforms) + LOGIT-L2-rg-nostack = 28 cells; nonlinear family = QDA, KNN, RBF (x3) + RF, ET, HGB, LGBM, XGB, HGB-T = 15 cells."
+    success: "Per group: supports iff some cell has Holm p < 0.05 in llm_in_sample AND the same cell has HO Brier skill > 0 with one-sided p < 0.05; contradicts iff every cell has llm_in_sample skill < 0 with Holm p(< 0) < 0.05; else inconclusive."
+    prior: 0.1
+    family: MODX-25
+    status: proposed
+  H-MODX-26:
+    title: "Stage 2: some classifier cell has positive 6-bar sign Brier skill vs the base rate (per group)"
+    statement: "As H-MODX-25 for sign6 (purge 6, HAC lags >= 6 for overlapping labels)."
+    rationale: "Trend-type information, if any, should show at multi-bar horizons rather than one bar."
+    test: "As H-MODX-25."
+    success: "As H-MODX-25."
+    prior: 0.12
+    family: MODX-26
+    status: proposed
+  H-MODX-27:
+    title: "Stage 2 complexity budget: some nonlinear classifier beats the linear reference LOGIT-L2-rg"
+    statement: "For a group x target, some nonlinear-family cell has lower Brier than LOGIT-L2-rg out of sample."
+    rationale: "House rule 1.6: a complex model must beat its simple counterpart out of sample with a proper test."
+    test: "DM-HAC-HLN one-sided, Holm over the 15 nonlinear cells per group x target (6 tests sets)."
+    success: "Per group x target: supports iff Holm p < 0.05 in llm_in_sample and the same cell has HO mean > 0 with one-sided p < 0.05; contradicts iff every nonlinear cell is worse with Holm p < 0.05; else inconclusive. Recorded per group with both targets."
+    prior: 0.15
+    family: MODX-27
+    status: proposed
+  H-MODX-28:
+    title: "Stage 2 stacking: the stage-1 state / drift features improve the linear classifier"
+    statement: "LOGIT-L2-rg (with stacked stage-1 features) beats LOGIT-L2-rg-nostack in Brier, per group x target."
+    rationale: "Tests whether latent states carry direction information beyond the raw inputs."
+    test: "DM-HAC-HLN one-sided per group x target; Holm over the 6."
+    success: "Supports iff >= 1 of 6 has Holm p < 0.05 in llm_in_sample with the same cell's HO mean > 0 and one-sided p < 0.05; contradicts iff >= 4 of 6 are worse with Holm p < 0.05; else inconclusive."
+    prior: 0.1
+    family: MODX-28
+    status: proposed
+  H-MODX-29:
+    title: "Stage 2 assumption check: rank-Gauss inputs beat raw inputs for scale-sensitive classifiers"
+    statement: "For the 12 scale-sensitive models, the rg cell beats the raw cell in log loss, pooled, for >= 50 % of model x group x target pairs (72 pairs)."
+    rationale: "Heavy-tailed, differently scaled inputs violate the implicit assumptions of distance / margin / Gaussian-class models."
+    test: "DM-HAC-HLN one-sided on log-loss differentials per pair; Holm over the 72."
+    success: "Supports iff >= 36 pairs favour rg with Holm p < 0.05 in llm_in_sample; contradicts iff >= 36 favour raw with Holm p < 0.05; else inconclusive. llm_in_sample only (descriptive check; HO reported)."
+    prior: 0.3
+    family: MODX-29
+    status: proposed
+  H-MODX-30:
+    title: "Stage 2 gate (new symbols): the vol-state gate G-VOL raises spec A net R per trade"
+    statement: "On spec A trades of the 15 universe-L symbols not used in stage 1, Delta = mean R(kept) - mean R(all) > 0 out of sample for G-VOL."
+    rationale: "Stage-1 post-hoc lead (8 symbols): +0.10 R IS (Holm 0.57), +0.13 R HO (p 0.08)."
+    test: "As H-MODX-5; Holm over the 3 stage-2 gates; DSR N 235."
+    success: "Supports iff llm_in_sample one-sided p < 0.05 (Holm over 3) AND clean_holdout Delta > 0 with one-sided p < 0.05 AND mean R(kept) > 0 in both; contradicts iff llm_in_sample Delta < 0 with Holm p < 0.05; else inconclusive."
+    prior: 0.15
+    family: MODX-30
+    status: proposed
+  H-MODX-31:
+    title: "Stage 2 gate (new symbols): pullback entries (against the short-term drift) raise spec A net R per trade"
+    statement: "On the same 15-symbol trades, Delta > 0 for G-PB-K (side x Kalman local-level drift < 0) and for G-PB-EMA (side x EMA-20 deviation < 0); two cells."
+    rationale: "Stage-1 post-hoc lead: drift-agree gates kept +0.13 R vs rejected +0.81 R (the rejected = pullback entries)."
+    test: "As H-MODX-30, per cell (Holm over the 3 stage-2 gates)."
+    success: "Per cell as H-MODX-30; the hypothesis supports iff at least one cell supports; contradicts iff both cells contradict; else inconclusive."
+    prior: 0.2
+    family: MODX-31
+    status: proposed
