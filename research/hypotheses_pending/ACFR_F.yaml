@@ -1,0 +1,85 @@
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block ACFR forward leads (written 2026-12-22 ~20:30 UTC, coordinator request). POST-HOC, DISCLOSED: all four come from the
+  # ACFR results (3fc52f5, 47aa9d0), which were seen in full; they are FORWARD-ONLY hypotheses on data from 2026-12-23 00:00
+  # UTC onward, no statistic of which exists. Each is read ONCE on its read date. RESEARCH ONLY: no orders, no venue writes,
+  # no harness / config edits by this registration, never SPY / SPYUSDT, no downloads (live lake only, plus the H-RVX-F
+  # style paper logger for H-ACFR-F4).
+  # What was seen (ACFR, Binance 1m, A20):
+  #   F1: within-regime lag-1 ACF of deseasonalised hourly log RV weekend 0.819 vs weekday 0.785 IS (Wald p 6e-7), 0.802 vs
+  #       0.700 HO (p 2e-6); 4h 0.826 vs 0.733 IS, 0.80 vs 0.56 HO (H-ACFR-2 supports).
+  #   F2: signed-flow lag-1 ACF high-vol minus low-vol (v0 vol state) +0.018 (5m) / +0.014 (15m) IS, Holm < 0.002; HO +0.011
+  #       (p 0.054) / +0.012 (p 0.051); the sign reverses at 1h / 4h (H-ACFR-5 inconclusive).
+  #   F3: monthly H (hourly log RV, D 2..24) dispersion between months exceeds within-month bootstrap noise (ratio 1.57 IS /
+  #       1.44 HO vs simulated single-H p95 1.21). NO statistic relating monthly H to NEXT-month RV level or vol-of-vol has
+  #       been computed, so F3 has no registered direction (two-sided).
+  #   F4: V2_g2 (GJR rough kernel, H and level constant per v0 vol state) vs per-asset log-HAR, 24h QLIKE: IS -3.1 % (DM t
+  #       -0.56), HO -10.3 % (t -3.46); V2 = V3 (the regime level, not regime H, carries the gain); V2 does not beat the
+  #       RVX M2 ridge on common rows (H-ACFR-8 inconclusive). Registered as a risk-input candidate under protocol 3a.
+  #
+  # COMMON DESIGN (F1-F3)
+  #   Universe: the 8 MODX crypto Bybit USDT perps BTC ETH SOL XRP DOGE BNB ADA LINK (live collector symbols; Binance 1m is
+  #     not collected forward, so the venue changes from the ACFR source; disclosed).
+  #   Data: lake flow_1m (venue bybit, category linear), read via Lake.read_asof with as_of = the read time. 1m log returns
+  #     from close (consecutive minutes only); hourly / 5m / 15m RV = sum of 1m squared returns (bar valid with >= 80 % of
+  #     its minutes); signed flow f = (buy_notional - sell_notional) / (buy_notional + sell_notional) per bar.
+  #   Deseasonalisation: expanding hour-of-week profile of log RV and of f, updated weekly from strictly earlier weeks,
+  #     using all lake history before each week (acfr.data.weekly_profile logic).
+  #   v0 vol state: regimes.label on the lake Bybit 1d bars; the state at day d-1's close labels every bar of day d.
+  #   Within-regime ACF and inference exactly as ACFR part 1 (pairs with both bars in the regime, exactly k bars apart,
+  #     per-asset / per-regime standardisation, ratio of sums, Driscoll-Kraay on daily influence sums, NW lag 7 days).
+  #   Window: bars with open >= 2026-12-23 00:00 UTC.
+  #   Read date F1 / F2: ONCE on 2027-06-01 (bars through 2027-05-31, ~23 weekends). If laptop standby / lake gaps leave
+  #     fewer than 120 days with >= 80 % of the 8 symbols' hours valid, read when 120 such days exist (latest 2027-09-30;
+  #     if still short, read then and report the shortfall).
+  #   Read date F3: ONCE on 2028-01-05 (predictor months 2027-01 .. 2027-11, target months 2027-02 .. 2027-12).
+  #   Segment recorded: clean_holdout.
+  H-ACFR-F1:
+    title: "Forward (post-hoc from ACFR): volatility is more persistent on weekends than on weekdays (weekend MM sigma)"
+    statement: "On forward data, the pooled within-regime lag-1 ACF of deseasonalised hourly log RV is higher for weekend pairs (both bars open Sat / Sun UTC) than for weekday pairs: rho1(weekend) - rho1(weekday) > 0."
+    rationale: "If a weekend vol shock decays more slowly, the weekend market-making sigma should carry more of Friday's / Saturday's shock forward than a weekday-calibrated HAR implies."
+    test: "One-sided DK z-test of rho1(weekend) - rho1(weekday) at 1h (primary). Reported: the same at 4h (Q20 undefined), and Q5 = sum rho_1..5 at 1h."
+    success: "Supports iff the 1h difference > 0 with one-sided p < 0.05; contradicts iff the 1h difference < 0 with one-sided p(diff < 0) < 0.05; else inconclusive. Recorded once, segment clean_holdout, at the read date."
+    prior: 0.4
+    family: ACFR-F1
+    status: proposed
+  H-ACFR-F2:
+    title: "Forward (post-hoc from ACFR): short-horizon signed taker flow is more autocorrelated in high-vol states"
+    statement: "On forward data, rho1(f_ds | v0 high) - rho1(f_ds | v0 low) > 0 for 5m and / or 15m bars (pairs with both bars in the state)."
+    rationale: "Reflexivity at short horizons: metaorder splitting and momentum participation should make flow more persistent when the market is stressed; ACFR found this at 5m / 15m (reversed at 1h / 4h) with the HO just short of significance."
+    test: "Two one-sided DK z-tests (5m, 15m), Holm over the 2. Reported: Q5 contrasts, the 1h / 4h contrasts (descriptive, ACFR sign reversed there) and the per-symbol contrasts."
+    success: "Supports iff >= 1 of the 2 contrasts is > 0 with Holm p < 0.05; contradicts iff both contrasts are < 0 and at least one has one-sided p(diff < 0) < 0.05; else inconclusive. Recorded once, segment clean_holdout, at the read date."
+    prior: 0.25
+    family: ACFR-F2
+    status: proposed
+  H-ACFR-F3:
+    title: "Forward (post-hoc from ACFR): month-level roughness H is a state variable that predicts next-month RV level or vol-of-vol beyond a monthly log-HAR"
+    statement: "Per symbol-month m, H_m (GJR structure-function H, q = 2, of 0.5 x deseasonalised hourly log RV, D = 2..24, months with >= 600 valid hours) has a non-zero incremental coefficient for the next month's (a) mean daily log RV or (b) sd of daily log RV, given the monthly log-HAR regressors."
+    rationale: "ACFR found that roughness varies from month to month beyond sampling noise but not with the v0 / HMM / trend regimes; if H is a genuine state (rough months = fast mean reversion, shock-dominated), it should carry information about the next month's vol level or vol-of-vol that RV lags do not."
+    test: "Pooled OLS over symbol-months (8 symbols x 11 transitions): (a) y = mean daily log RV of month m+1 on [1, last-day log RV, last-7-day mean log RV, month-m mean log RV, H_m]; (b) y = sd of daily log RV of month m+1 on [1, month-m sd of daily log RV, month-m mean log RV, H_m]. Daily RV = sum of 1m squared returns over the UTC day (>= 80 % of minutes). Driscoll-Kraay SEs by month (NW lag 1). Two-sided test of the H_m coefficient, Holm over (a), (b). Reported: the same with symbol fixed effects, and the out-of-sample (expanding, from the 6th transition) MSE ratio of the H-augmented vs baseline model."
+    success: "Supports iff the H_m coefficient has Holm p < 0.05 (two-sided) for >= 1 target; contradicts iff |t| < 1 for both targets; else inconclusive. Recorded once, segment clean_holdout, on 2028-01-05."
+    prior: 0.15
+    family: ACFR-F3
+    status: proposed
+  # H-ACFR-F4 design (same read design as H-RVX-F; protocol 3a risk-input candidate):
+  #   Models: V2_g2 and HAR_log at h = 24 exactly as acfr.p3vol (per-asset fits, GJR kernel with H_g from the training
+  #     structure function D = 1..48 on deseasonalised hourly log RV, level constants c_g per v0 vol state; HAR_log on log
+  #     back-means 24 / 168 / 720 h with its c), coefficients FROZEN from one final refit on all rows whose target ended by
+  #     2026-12-18 21:00 (the RELX-R2b panel edge), saved as JSON to data/models/acfr/ before the first forward origin.
+  #   Symbols: the A20 symbols with a frozen fit and live Bybit data.
+  #   Forward inputs and target: Bybit hourly RV from the H-RVX-F paper logger's realised Bybit 5m RV (public REST, no keys,
+  #     no orders); v0 vol state from the live lake 1d labeller; profile frozen at day 0 and then updated weekly from strictly
+  #     earlier weeks. Day 0 = 2026-12-23; every hourly origin logs both 24h forecasts; the realised 24h sum is filled once
+  #     its window has closed (rows with incomplete hours dropped). The logger is started by the user / desk (not by this
+  #     registration).
+  #   Read: ONCE at day 60 (2027-02-21): all hourly origins of days 1-60, daily-averaged QLIKE (mean over symbols and origins
+  #     of each UTC day), DM NW lag 5 with the HLN factor, one-sided. If fewer than 45 logged days exist at day 60, read once
+  #     at day 90 (2027-03-23) and report the shortfall.
+  H-ACFR-F4:
+    title: "Forward read of the regime-level rough 24h vol forecaster (V2_g2) vs log-HAR as a risk input (protocol 3a candidate)"
+    statement: "Over forward days 1-60, QLIKE(V2_g2, 24h) < QLIKE(HAR_log, 24h) on the daily-averaged loss differential."
+    rationale: "H-ACFR-8 HO showed -10.3 % QLIKE at 24h (t -3.46) after an IS of -3.1 % (t -0.56); the source comparison was seen, so a clean forward read is the confirmatory test; the gain comes from regime-specific level constants, which is cheap to deploy as a sigma input."
+    test: "Forward DM at day 60 (design above). Reported: the same for RFSV (single H) and V3_g2 (regime level only), and the coverage of 10 % k x sigma stops implied by each forecast (k from the frozen fit)."
+    success: "Supports iff mean QLIKE difference < 0 with one-sided DM p < 0.05; book-candidate (protocol 3a, risk-input tier) iff mean difference < 0 with 0.05 <= p < 0.15 (recorded as inconclusive with the tier flag in the note); contradicts iff mean difference > 0 with one-sided p(diff > 0) < 0.05; else inconclusive. Recorded once, segment clean_holdout."
+    prior: 0.3
+    family: ACFR-F4
+    status: proposed
