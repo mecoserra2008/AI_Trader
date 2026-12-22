@@ -1,0 +1,118 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MODX stage 3b: robustness of the NLinear-t density result (H-MODX-71) and a decision (use-case) test (written
+# 2026-12-22 ~21:30 UTC, after stage-3 results 46c7d1e and BEFORE any stage-3b fit). Research only; no orders; live /
+# paper risk untouched (the shadow inputs are read, never changed). Same harness, panel, scalings, heads, validation
+# (last 15 % of training label times, purged), folds F1 (crypto_4h train labels < 2025-01-01, test 2025-01-01 ..
+# 2026-07-01 = llm_in_sample) and HO (train < 2026-07-01, test >= 2026-07-01 = clean_holdout) as stage 3 (24fd338).
+#
+# A. ROBUSTNESS (crypto_4h, 8 perps).
+#   Candidates, 4h horizon (target z_{t+1}):
+#     LIN-T-96-gz, LIN-T-336-revin: plain linear heteroskedastic Student-t, no network: mu = a'x, log sigma = b'x,
+#       nu = 2.1 + softplus(c), x = [1, flattened scaled window], exact MLE by L-BFGS on <= 30,000 training windows
+#       (seeded subsample), L2 penalty on non-intercept weights chosen on the validation block from {1e-4, 1e-3, 1e-2, 1e-1}.
+#     T16 = the 8 stage-3 architectures (LSTM, GRU, TCN, TRF, DLINEAR, NLINEAR, PATCHTST, NBEATS) each with the Student-t
+#       head at (W 96, gz) and (W 336, revin) = 16 cells; max 40 epochs, early stopping patience 5 on the validation
+#       loss, best epoch restored; seeds 1, 2, 3 averaged (mixture); all other stage-3 training settings unchanged
+#       (12,000 windows per epoch, Adam 1e-3, wd 1e-4, micro-batches 64 accumulated to 256 at W 336 for LSTM / GRU /
+#       TRF, fused attention without attention dropout).
+#   Candidates, 24h horizon (target z24_t = (ln c_{t+6} - ln c_t) / (sigma_{t+1|t} sqrt 6), 4h origins, purge 6 bars +
+#     1 embargo): LIN-T-96-gz-24h, NLINEAR-96-gz-tnll-24h (40 epochs, 3 seeds).
+#   Comparators (same rows; matched on (series, 4h close = forecast origin)):
+#     4h: HAR-t (Garman-Klass, stage 1-2), S-THMM3-har (stage 2), RIDGE-W (stage 3, same window / scaling), RVX M0
+#       (= VOLTF 'M2' design log-HAR on 1m-based realised variance, per-asset, monthly walk-forward; data/research/rvx/
+#       pred_4.parquet, F = exp(m + s2/2)), RVX M2 (pooled ridge on 48 hourly Binance-1m ln RV lags + hod; same file),
+#       ACFR V2_g2 (regime-dependent rough-kernel log-RV predictor, monthly expanding walk-forward forecasts, the
+#       research-stage series of the frozen forecaster; data/research/acfr/p3/<SYM>.npz h4_V2_g2 = log F).
+#     24h: RVX M0 / M2 (pred_24.parquet) and ACFR V2_g2 (h24_V2_g2) - the frozen data/models/acfr/v2_24h.json is fitted
+#       through 2026-12-21, so it can only be compared FORWARD (H-MODX-89 if registered); the walk-forward series is its
+#       historical stand-in.
+#     Variance forecasts F become predictive densities for the z target exactly as HAR-t: Student-t with variance
+#       c F / (h sigma^2_{t+1|t}), c = mean(r_h^2) / mean(F) and nu (MLE, floor 3) fitted on the fold's training rows
+#       (rows < the fold's training end where the forecast exists).
+#   Rule (intersection, as stage 3): a cell passes IS iff its one-sided DM-HAC-HLN p vs EACH comparator, Holm-adjusted
+#   over the cells of its hypothesis (architecture for T16), is < 0.05; passes HO iff HO mean > 0 vs each comparator and
+#   one-sided p < 0.05 vs the comparator it beats by the least. HAC lags >= 6 at 24h.
+  H-MODX-81:
+    title: "Stage 3b: the plain linear heteroskedastic Student-t beats every 4h density comparator incl. 1m-RV log-HAR, RVX M2 and ACFR V2_g2"
+    statement: "LIN-T-96-gz or LIN-T-336-revin passes the intersection rule vs HAR-t, S-THMM3-har, RVX M0, RVX M2, ACFR V2_g2 and RIDGE-W."
+    rationale: "Tests whether the H-MODX-71 gain is 'linear Student-t MLE on a window' (no network) and whether it survives the stronger 1m-RV forecasters that the GK HAR did not represent."
+    test: "Intersection rule, Holm over the 2 cells."
+    success: "Supports iff a cell passes IS and HO; contradicts iff both cells are worse than RVX M0 in IS with Holm p(< 0) < 0.05; else inconclusive."
+    prior: 0.3
+    family: MODX-81
+    status: proposed
+  H-MODX-82:
+    title: "Stage 3b complexity budget: NLinear-t (40 epochs) beats the plain linear Student-t at the same window"
+    statement: "NLINEAR-96-gz-tnll beats LIN-T-96-gz and NLINEAR-336-revin-tnll beats LIN-T-336-revin in 4h log score."
+    rationale: "House rule 1.6: the network wrapper must beat its linear counterpart out of sample."
+    test: "DM-HAC-HLN one-sided per window, Holm over 2."
+    success: "Supports iff >= 1 window has Holm p < 0.05 IS and HO mean > 0 with one-sided p < 0.05; contradicts iff LIN-T is better at both windows with Holm p < 0.05 IS; else inconclusive."
+    prior: 0.3
+    family: MODX-82
+    status: proposed
+  H-MODX-83:
+    title: "Stage 3b: some Student-t-head architecture (16 cells) beats every 4h comparator and the linear Student-t"
+    statement: "Some T16 cell passes the intersection rule vs HAR-t, S-THMM3-har, RVX M0, RVX M2, ACFR V2_g2, RIDGE-W and LIN-T at its window."
+    rationale: "Stage 3 gave t heads to only 6 of 24 cells; this gives every architecture a fair density test."
+    test: "Intersection rule, Holm within architecture (2 cells each)."
+    success: "Supports iff some cell passes IS and HO; contradicts iff every cell is worse than RVX M0 in IS with Holm p(< 0) < 0.05; else inconclusive."
+    prior: 0.15
+    family: MODX-83
+    status: proposed
+  H-MODX-84:
+    title: "Stage 3b: at the 24h horizon the linear / NLinear Student-t beats ACFR V2_g2, RVX M0 and RVX M2"
+    statement: "LIN-T-96-gz-24h or NLINEAR-96-gz-tnll-24h passes the intersection rule vs ACFR V2_g2 (h24), RVX M0 (24h) and RVX M2 (24h) in z24 log score."
+    rationale: "ACFR V2_g2 is a 24h forecaster; the comparison must be at its horizon."
+    test: "Intersection rule, Holm over the 2 cells, HAC lags >= 6 (overlapping 24h labels at 4h origins)."
+    success: "Supports iff a cell passes IS and HO; contradicts iff both cells are worse than ACFR V2_g2 in IS with Holm p(< 0) < 0.05; else inconclusive."
+    prior: 0.2
+    family: MODX-84
+    status: proposed
+#
+# B. USE-CASE (decision) TEST. Model fixed in advance: NLINEAR-96-gz-tnll exactly as stage 3 (15 epochs, seeds 1-3,
+#   re-run to store the predictive parameters; F1 predictions must reproduce the stage-3 log scores to 1e-6, else
+#   the discrepancy is reported). Its 4h sigma = sigma_{t+1|t} x sd of the seed mixture of z_{t+1}.
+#   Sigma sources at each 4h close of the 8 perps, 2025-01-01 .. last bar: S0 robust_bc sigma_risk_next (in force for
+#   spec A; frame.add_robust_vol), S1 EWMA 0.94, S2 RVX M0 4h (the shadow risk inputs v1 primary sigma), S3 ACFR V2_g2
+#   4h, S4 NLinear-t. Segment = llm_in_sample before 2026-07-01, clean_holdout after.
+#   (a) Spec A sizing / stops: spec A (trend_sleeves.walk, deployed code, zoo_ew signal, 1h stop path, fixed risk,
+#     net_r 'peg' costs) re-walked from 2025-01-01 with stop distance d_t = k_src sigma_src,t: k_src chosen so that the
+#     median d over the llm_in_sample closes equals the median of 4 x S0 (equal average width; frozen for HO); plus
+#     'S2-shadow' = the shadow v1 stop as defined, d = K_M0 sigma_M0 (K_M0 = 1.5467, risk.shadow_inputs). Metrics: net R
+#     per trade, daily book R (sum over open positions, as XTA), annualised Sharpe (365), max drawdown in R. Primary
+#     contrast S4 - S0: paired stationary block bootstrap of the daily books (mean block 20 days, 2000 reps), one-sided
+#     Sharpe difference > 0.
+#   (b) Coverage of the next 4h move: miss_t = 1{|r_{t+1}| > band_t}. Bands: S4-q = the NLinear-t seed mixture's own
+#     central quantile band (no fitting); S0..S3 = k sigma_src with k fitted on the llm_in_sample rows to the nominal
+#     miss rate. Nominal p = 0.10 and p = 0.01 (the tail scale of the 4-sigma stop cap). Kupiec LR per source; coverage-
+#     error test (rvx_core.coverage_error_test, UTC-day bootstrap, 1999 reps) S4-q vs S0 and S4-q vs S2. Descriptive:
+#     the 4-sigma exceedance rate of each source at the median-matched width.
+  H-MODX-85:
+    title: "Use case (a): NLinear-t sigma improves spec A's risk-unit book (Sharpe) without a larger drawdown"
+    statement: "Re-walking spec A on the 8 perps with stop / risk unit from S4 (median-matched width) gives a higher daily-book Sharpe than S0 (robust_bc, in force), with max drawdown not larger."
+    rationale: "A density gain matters only through a decision; the stop distance sets both the risk unit and the stop-out path."
+    test: "Paired block bootstrap of the Sharpe difference (one-sided); max DD compared descriptively; S1, S2, S2-shadow, S3 reported alongside."
+    success: "Supports iff llm_in_sample Sharpe(S4) - Sharpe(S0) > 0 with one-sided p < 0.05 AND clean_holdout difference > 0 AND max DD(S4) <= max DD(S0) in both segments; contradicts iff llm_in_sample difference < 0 with p(< 0) < 0.05; else inconclusive."
+    prior: 0.15
+    family: MODX-85
+    status: proposed
+  H-MODX-86:
+    title: "Use case (b): the NLinear-t quantile band covers the next 4h move at nominal rate and better than robust_bc"
+    statement: "S4-q misses at the nominal rate (Kupiec p > 0.05) at p = 0.10 and p = 0.01, and its coverage error is smaller than S0's."
+    rationale: "The 4-sigma stop cap is a coverage prior (stop-cap memo); a calibrated scale source should hit the nominal tail rate."
+    test: "Kupiec per segment; coverage_error_test S4-q vs S0 in clean_holdout (S0's k is fitted on llm_in_sample, so only HO is a fair contest for the error test)."
+    success: "Supports iff S4-q Kupiec p > 0.05 at both nominal rates in both segments AND the HO coverage-error test favours S4-q over S0 (p < 0.05) at >= 1 nominal rate; contradicts iff S4-q Kupiec p < 0.01 at both rates in both segments; else inconclusive."
+    prior: 0.3
+    family: MODX-86
+    status: proposed
+  H-MODX-87:
+    title: "Use case: NLinear-t vs the shadow risk inputs v1 sigma (RVX M0) on both decisions"
+    statement: "S4 beats S2 (Sharpe of the spec A book at matched width; HO coverage error at p = 0.10 / 0.01)."
+    rationale: "Shadow v1 is the incumbent alternative sigma source already logged next to live risk."
+    test: "As H-MODX-85 / 86 with S2 in place of S0."
+    success: "Supports iff the Sharpe contrast supports (H-MODX-85 rule with S2) OR the HO coverage-error test favours S4-q (p < 0.05) at >= 1 rate; contradicts iff S2 is better on both with p < 0.05; else inconclusive."
+    prior: 0.2
+    family: MODX-87
+    status: proposed
+#   If H-MODX-85 or H-MODX-86 supports, a forward read block (frozen HO weights, idempotent logger CLI) is registered
+#   separately before any forward bar is read.
