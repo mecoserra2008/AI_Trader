@@ -19582,3 +19582,88 @@ hypotheses:
     prior: 0.1
     family: MODX-F2
     status: proposed
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MODX stage 3: sequence models (written 2026-12-22 ~16:20 UTC, after stage 2 (b4049b6) and MODX-F2 (a7e8232),
+# BEFORE any sequence-model fit). Implements H-MODX-S3 (0a5f09c) with a declared reduction for CPU / RAM (one process
+# <= 700 MB, torch on CPU, 2 threads): disclosed deviations from S3 are (a) 3 configs per architecture instead of 24,
+# one per window, scaling and loss drawn once by numpy default_rng(20261222) (table below; the draw was made before any
+# data was touched); (b) 2 refits instead of yearly ones (F1 and holdout); (c) groups crypto_4h (density + sign) and
+# tradfi_1d (density only); crypto_1d deferred (smallest sample per parameter; no stage-1/2 skill there);
+# (d) the 3 seeds are averaged into one prediction per config (mixture of the seeds' predictive densities; mean P(up)),
+# seed dispersion reported. Research only.
+#
+# DATA / TARGETS: the MODX series cache; target z_{t+1} (density) and 1{r_{t+1} > 0} (sign), identical rows to stages
+#   1-2 (comparators are matched on (series, row)). Input channels at each step s <= t (known at the close of s):
+#   z_s, g_s = clip(log(GK_s / sigma^2_{s|s-1}), -10, 10), s_zoo_s, lvr_s = log(sigma_.94 / sigma_.99). Window W bars
+#   ending at t; pooled panel per group (all series of the group in one model).
+# SCALING: revin = per-window, per-channel standardisation of the inputs (mean / sd over the window, eps 1e-5; targets
+#   are already vol-standardised so no output de-normalisation); gz = channel mean / sd of the training rows;
+#   rg = rank-Gauss per channel fitted on the training rows.
+# ARCHITECTURES (all < 50k parameters): LSTM 1x32; GRU 1x32 (last hidden state); TCN causal residual blocks 16 channels,
+#   kernel 3, dilations 1, 2, 4, ... until the receptive field >= W (W 24 -> 4 blocks, 96 -> 6, 336 -> 8); TRF =
+#   transformer encoder 2 layers, d 16, 2 heads, ff 32, learned positions, last token; DLINEAR (moving-average trend /
+#   remainder decomposition, kernel max(3, W // 4) odd, one linear map over time per part, channels mixed by a final
+#   linear); NLINEAR (subtract the last value per channel, linear over time); PATCHTST-lite (channel-independent
+#   patches 8 / stride 4, d 16, 1 encoder layer, 2 heads, flatten + linear); NBEATS-lite (2 generic blocks, MLP 64 x 2
+#   on the flattened window, backcast residual, summed forecasts).
+# LOSSES / HEADS: tnll = Student-t negative log-likelihood (mu, sigma = softplus + 1e-3, nu = 2.1 + softplus) -> density
+#   and P(up) = 1 - T_nu(-mu / sigma); huber (delta 1.345) on mu -> P(up) and density from a Student-t residual fitted
+#   on the validation residuals (scale, nu floor 3); focal (gamma 2) BCE -> P(up) only. P(up) is Platt-calibrated on
+#   the validation block for every loss.
+# TRAINING: Adam lr 1e-3, weight decay 1e-4, dropout 0.1 (where applicable), batch 256, each epoch = 12,000 training
+#   windows drawn at random (all if fewer), max 15 epochs, early stopping patience 3 on the validation loss with the
+#   best epoch restored; validation = the last 15 % of training label times, purge 1 bar + embargo 1 bar before it.
+#   Best-epoch index of every fit is logged.
+# FOLDS: F1 (llm_in_sample): crypto train labels < 2025-01-01, test 2025-01-01 .. 2026-07-01; tradfi train < 2018-01-01,
+#   test 2018-01-01 .. 2026-07-01. HO (clean_holdout): train < 2026-07-01, test >= 2026-07-01 (read once).
+# CONFIG TABLE (architecture, window, scaling, loss):
+#   LSTM 24 revin huber | LSTM 96 rg huber | LSTM 336 rg tnll | GRU 24 gz focal | GRU 96 rg huber | GRU 336 gz tnll |
+#   TCN 24 gz huber | TCN 96 gz focal | TCN 336 gz huber | TRF 24 gz focal | TRF 96 gz focal | TRF 336 revin huber |
+#   DLINEAR 24 revin focal | DLINEAR 96 gz focal | DLINEAR 336 rg focal | NLINEAR 24 gz huber | NLINEAR 96 gz tnll |
+#   NLINEAR 336 revin tnll | PATCHTST 24 revin tnll | PATCHTST 96 rg focal | PATCHTST 336 gz focal | NBEATS 24 gz huber |
+#   NBEATS 96 revin tnll | NBEATS 336 rg focal.
+#   (density cells = tnll / huber configs: 14; sign cells = all 24 configs on crypto_4h; tradfi runs the 14 density
+#   configs only). Seeds 1, 2, 3 per config and fold.
+# COMPARATORS (same rows): density - RIDGE-W (ridge mean + ridge log-variance on the flattened, identically scaled window,
+#   Student-t with training nu; one per (window, scaling) used by a cell), HAR-t, and the best stage-2 state model
+#   (S-THMM3-har on crypto_4h, S-THMM2-har on tradfi_1d); sign - BASE (training up-share), RIDGE-W logistic (L2, C 1,
+#   same window / scaling, Platt on the same validation block), LINSVM-rz (stage-2 best 4h cell).
+# INTERSECTION RULE (per cell): a cell 'passes IS' iff its one-sided DM-HAC-HLN p-value vs EACH comparator, Holm-adjusted
+#   within its architecture (over the architecture's cells of that group x target), is < 0.05; it 'passes HO' iff its
+#   HO mean differential is > 0 vs each comparator and the one-sided p vs the comparator with the best HO score is < 0.05.
+  H-MODX-71:
+    title: "Stage 3: some sequence-model cell beats ridge-same-window, HAR-t and S-THMM3-har in 4h crypto density"
+    statement: "Among the 14 density cells on crypto_4h, at least one passes the intersection rule (log score)."
+    rationale: "Stage-2 bar for density; RELX-R2b / WS12 found sequence-model gains came from inputs the baseline lacked - here every comparator sees comparable information (range, past z)."
+    test: "Pooled per-label-time log-score differentials, DM-HAC-HLN, intersection rule as above."
+    success: "Supports iff some cell passes IS and HO; contradicts iff every cell is worse than HAR-t in IS with Holm p(< 0) < 0.05 within its architecture; else inconclusive."
+    prior: 0.1
+    family: MODX-71
+    status: proposed
+  H-MODX-72:
+    title: "Stage 3: some sequence-model cell beats ridge-same-window, HAR-t and S-THMM2-har in TradFi daily density"
+    statement: "As H-MODX-71 on tradfi_1d with S-THMM2-har."
+    rationale: "TradFi is where the HAR-standardised t-HMM is holdout-confirmed (H-MODX-21)."
+    test: "As H-MODX-71."
+    success: "As H-MODX-71."
+    prior: 0.1
+    family: MODX-72
+    status: proposed
+  H-MODX-73:
+    title: "Stage 3: some sequence-model cell beats BASE, ridge-logit-same-window and LINSVM-rz in 4h next-bar sign Brier"
+    statement: "Among the 24 sign cells on crypto_4h, at least one passes the intersection rule (Brier)."
+    rationale: "Stage-2 direction bar (~+0.0008 Brier); the H-MODX-62 economic test already shows that size does not pay after costs, so a support here is informative only if it is materially larger."
+    test: "Pooled per-label-time Brier differentials, DM-HAC-HLN, intersection rule."
+    success: "Supports iff some cell passes IS and HO; contradicts iff every cell is worse than BASE in IS with Holm p(< 0) < 0.05 within its architecture; else inconclusive."
+    prior: 0.07
+    family: MODX-73
+    status: proposed
+  H-MODX-74:
+    title: "Stage 3 training diagnostic: early stopping does not collapse to the first epoch"
+    statement: "Across all stage-3 fits (configs x seeds x folds x groups), the share whose restored best epoch is 1 is < 50 %."
+    rationale: "Inventory flag: RELX-R2b LSTM best epoch 1 (near-constant model). A high share means the targets carry no learnable signal for these models (or the learning rate is too high) - reported with the full best-epoch distribution per architecture."
+    test: "Count of best epoch = 1 over all logged fits; per architecture / loss breakdown."
+    success: "Supports iff share < 0.5; contradicts iff share >= 0.8; else inconclusive. Recorded once (llm_in_sample = F1 fits; clean_holdout = HO fits)."
+    prior: 0.4
+    family: MODX-74
+    status: proposed
