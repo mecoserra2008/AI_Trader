@@ -1,0 +1,180 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MODX: model-family research program - state-space / HMM (stage 1, run now), classifiers (stage 2), sequence
+# models (stage 3), geometry x reflexivity (stage 4) on ONE common harness (src/ai_trader/research/modx/harness.py).
+# Written 2026-12-22, BEFORE any MODX statistic (the series cache data/research/modx/series was built for coverage only).
+# User (PT, translated): "list ALL state-space models and LSTMs and their performance under different model variations
+# across assets ... many models were run with a single specification and dropped ... a spec often fails because of the
+# model's assumptions, variable scaling, missing differencing ... I see the market geometrically ... reflexivity for the
+# autocorrelation of order flow even if it is a hidden variable." RESEARCH ONLY: no orders, no venue writes, no harness /
+# config edits; never SPY / SPYUSDT; no new downloads.
+# Inventory of what was fitted before (and why it may have failed): research/programs/modx_inventory_2026-12-22.md.
+# Catalogue (assumptions, checks, transforms, estimator variants, grids): research/programs/modx_catalogue_2026-12-22.md.
+# PRIORS / DISCLOSURE: WS07 (ghmm2/3, thmm3, msar2, tvtp3 on daily L returns, Gaussian or nu = 5 fixed, 2 starts then
+# warm starts) found a small vol gain (ghmm3 -0.0026 QLIKE vs log-HAR) and no direction (13/13); H-KF1/2 (LLT slope,
+# q-hat at the bound 65 %), H-KFD1 (local level K ~ 1), INTX / TVTP (TVTP - CTP +0.0003..0.0085 nats), H-TR-4 (ghmm3 trend
+# gate inconclusive), NNX / NNE / WS12 (scale learnable, sign not). These lower the direction / gate priors below.
+#
+# STAGE 1 DESIGN (fixed here)
+#   Series (21 declared, cache data/research/modx/series): crypto Bybit USDT perps BTC ETH SOL XRP DOGE BNB ADA LINK at 4h
+#   (group crypto_4h) and 1d (group crypto_1d) from the lake (research.frame.market_frame, listing burn-in), TradFi GLD TLT
+#   QQQ daily (group tradfi_1d) from the XTA yfinance cache (auto-adjusted; no new download). Row t = bar close t.
+#   Targets (harness.TARGETS): z_next = r_{t+1} / sigma_{t+1|t} (EWMA 0.94, frame.enrich_bars) - predictive density;
+#   sign_next = 1{r_{t+1} > 0} - event probability. Rows used: target finite and spec A signal s_zoo warm.
+#   Splits: expanding purged walk-forward, refit at each test-block start, purge = 1 bar (horizon) + embargo 1 bar; test
+#   blocks crypto = calendar years 2022, 2023, 2024, 2025, 2026H1 (to 2026-07-01); tradfi = 2010-13, 2014-17, 2018-21,
+#   2022-26H1; min training rows 3000 (4h) / 500 (1d). Holdout fold = labels >= 2026-07-01, fitted ONCE on every label
+#   < 2026-07-01 (minus the purge), filtered forward with frozen parameters. Segment by the label time.
+#   llm_in_sample statistics = the pooled out-of-sample walk-forward predictions before the cutoff (never in-fit).
+#   Filtering only (no smoothed states anywhere); parameters frozen per fold.
+#   Variants (23 per series; each one is a trial):
+#     Kalman family K (Gaussian, statsmodels state space, MLE L-BFGS or fixed signal-to-noise):
+#       K-LL-{z,r}-{mle,fix}: local level on z or on raw r (fix q = 1e-4); prediction = filtered level.
+#       K-LLT-{p,cz}-{mle,fix}: local linear trend on log price p or on cumulative z (vol-adjusted price); fix = smooth
+#         trend (level noise 0, slope q = 1e-6); prediction = level + slope - o_t.
+#       K-TVB1-z-{mle,fix}: z_t = a_t + b_t z_{t-1} + e (random-walk coefficients; fix q = 1e-5 var).
+#       K-TVB2-z-{mle,fix}: z_t = a_t + b_t z_{t-1} + c_t s_zoo_{t-1} + e.
+#     Regime family R:
+#       R-KIM-{z,r}: Kim (1994) 2-regime switching local level (observation and state noise switch), MLE by lockstep
+#         BFGS from 3 starts selected out of 48 random screening vectors.
+#       R-HMM-{G2,G3,T2,T3}-z, R-HMM-{G2,T2}-r: Gaussian / Student-t HMM (nu estimated per state by ECM, floor 3), EM with
+#         5 random starts, best training log-likelihood kept; BIC / AIC logged; states ordered by emission scale.
+#       R-MSAR1-z: Hamilton MS-AR(1), switching mean / AR / variance, statsmodels MLE with 5 random search reps.
+#       R-TVTP-vol-z / R-TVTP-trend-z: 2-regime MS mean / variance with logit transitions in x_t = log(sigma_EWMA0.94 /
+#         sigma_EWMA0.99) (vol ratio) or x_t = |s_zoo_t| (trend intensity - the "context intensity" proxy).
+#     Every predictive is a finite mixture mapped to z_{t+1} space (affine for r / p / cz inputs).
+#   Baselines (not trials): CLIM-t (Student-t fitted on training z, nu floor 3), CLIM-g (Gaussian), HAR-t (VOLTF M1-form
+#   log-HAR on Garman-Klass bar variance, windows 1/6/42 bars at 4h and 1/5/22 at 1d, bias-calibrated on training rows,
+#   Student-t with CLIM-t's nu), BASE (training share of up moves, sign only), ZOO-logit (logistic of sign_next on spec
+#   A's s_zoo, training rows; the incumbent trend forecaster).
+#   Pooled test statistic per group: d_t = mean over the group's series present at label time t of the per-row score
+#   difference; Diebold-Mariano with Newey-West HAC and the HLN factor, one-sided. Holm within (group x comparison x
+#   family K or R) = 12 (K) or 11 (R) tests. HO: the same statistic on clean_holdout rows.
+#   Assumption logs (every model run): input cards (ADF + KPSS, Ljung-Box on levels / squares, ARCH-LM, JB, skew, excess
+#   kurtosis, Hill alpha; min fractional d for log price), model diagnostics (converged, restart log-likelihoods, nu at
+#   floor, variance at the boundary, state durations), residual diagnostics on Phi^-1(PIT) (PIT chi-square / KS,
+#   Berkowitz LR, Ljung-Box, ARCH-LM, JB). The report explains every failure through these before rejecting a family.
+#   Selection overfitting: PBO by CSCV (10 blocks of label days, llm_in_sample OOS rows) over the 23 variants per group
+#   for the log-score and Brier differentials vs CLIM-t / BASE.
+#   DSR: N_MODX_gate = 232 (= the spec A lineage count 209 from XTA-b + 23 gate variants).
+#   Compute: governor light pool, <= 400 MB per job, 1 thread; failed fits are recorded with their error (a failure
+#   counts as a run variant).
+  H-MODX-1:
+    title: "Stage 1: some state-space / HMM variant beats climatology Student-t in next-bar density log score (per group)"
+    statement: "For a group G (crypto_4h, crypto_1d, tradfi_1d), at least one of the 23 variants has a pooled mean log-score differential vs CLIM-t > 0 in the walk-forward out-of-sample rows."
+    rationale: "z is EWMA-standardised; residual vol persistence, regime-dependent scale and tails are what the regime / switching models can add (WS07 ghmm3 found a small vol gain on daily L)."
+    test: "d_t = mean over series of [LS_variant - LS_CLIM-t] per label time; DM-HAC one-sided (mean > 0); Holm within family (K 12 / R 11) per group; HO rows the same."
+    success: "Per group: supports iff some variant has Holm p < 0.05 in llm_in_sample OOS AND the same variant has HO mean > 0 with one-sided p < 0.05; contradicts iff every variant has llm_in_sample mean < 0 with Holm p(mean < 0) < 0.05; else inconclusive. Recorded per group with all 23 variant rows in the metrics."
+    prior: 0.5
+    family: MODX-1
+    status: proposed
+  H-MODX-2:
+    title: "Stage 1: some state-space / HMM variant beats the log-HAR (Garman-Klass) Student-t in density log score"
+    statement: "As H-MODX-1 with HAR-t as the comparator (the incumbent vol forecaster, VOLTF M1 form)."
+    rationale: "HAR uses range information the z-only models do not see; a win means the latent-state dynamics carry information beyond realised-range persistence."
+    test: "As H-MODX-1 with LS_HAR-t."
+    success: "As H-MODX-1."
+    prior: 0.3
+    family: MODX-2
+    status: proposed
+  H-MODX-3:
+    title: "Stage 1: some state-space / HMM variant has positive Brier skill for next-bar sign vs the training base rate"
+    statement: "At least one variant's P(z_{t+1} > 0) has lower Brier score than BASE (training share of up moves) in the walk-forward OOS rows."
+    rationale: "Direction has never been learnable in this repo (NNX, NNE, WS07, WS12); the Kalman drift / TV-AR / MS-AR states are the classical direction carriers and were never run with this many variants."
+    test: "d_t = mean over series of [Brier_BASE - Brier_variant]; DM-HAC one-sided; Holm within family per group; reliability, ECE and the Murphy decomposition reported."
+    success: "As H-MODX-1 (with Brier differentials)."
+    prior: 0.12
+    family: MODX-3
+    status: proposed
+  H-MODX-4:
+    title: "Stage 1: some state-space / HMM variant beats the spec A signal logistic (ZOO-logit) in next-bar sign Brier"
+    statement: "At least one variant's P(up) has lower Brier than ZOO-logit (logistic of sign_next on s_zoo fitted on training rows)."
+    rationale: "Spec A's ensemble is the incumbent trend forecaster; a state-space drift that beats it at one bar would be a candidate input to the trend book."
+    test: "As H-MODX-3 with Brier_ZOO-logit as comparator."
+    success: "As H-MODX-1 (with Brier differentials)."
+    prior: 0.1
+    family: MODX-4
+    status: proposed
+  H-MODX-5:
+    title: "Stage 1: a filtered state / drift used as a gate improves spec A net R per trade out of sample"
+    statement: "On spec A trades (data/research/xta/trades_crypto.parquet, deployed code, universe L restricted to the 8 stage-1 symbols, 4h models of the trade's own symbol), keeping only trades that pass the gate raises mean net R per trade: Delta = mean R(kept) - mean R(all) > 0 on out-of-sample trades."
+    rationale: "Trend following should work better in persistent / trending states; spec A trades are skewed (26-28 % hit), so the gate is judged on mean R, never on P(win) (the H-WS12-6 / H-TR3 mistake)."
+    test: "Gate per variant, evaluated at the 4h close equal to the trade's entry_ms with that fold's frozen parameters (filtered quantities only). Kalman family: keep iff side x predictive mean of z_{t+1} > 0 (drift agrees). Regime family: learned state gate - in each fold, training trades (exit before the test block start) are labelled by the dominant filtered state at entry under the fold's parameters; keep states whose training mean R > 0 with n >= 20, keep states with n < 20, and if every state with n >= 20 has mean R <= 0 keep all (gate off). OOS trades = entries in the fold's test block (llm_in_sample = walk-forward blocks, clean_holdout = holdout fold). p-value: stationary block bootstrap over entry days (mean block 5 days, 4000 reps, paired: kept and all from the same resample), one-sided Delta > 0. Reported: share kept, mean R kept / rejected / all, sum R kept vs all, per-trade Sharpe and DSR (N = 232)."
+    success: "Per variant: supports iff llm_in_sample Holm (23 variants) p < 0.05 AND clean_holdout Delta > 0 with one-sided p < 0.05 (Holm over the variants that passed IS) AND mean R(kept) > 0 in both segments; contradicts iff llm_in_sample Delta < 0 with Holm p(Delta < 0) < 0.05; else inconclusive. Recorded as one row per segment with all variants in the metrics."
+    prior: 0.12
+    family: MODX-5
+    status: proposed
+  H-MODX-6:
+    title: "Stage 1 assumption check: Student-t emissions beat Gaussian emissions (HMM) in density log score"
+    statement: "R-HMM-T2-z beats R-HMM-G2-z and R-HMM-T3-z beats R-HMM-G3-z in pooled OOS log score, in each group."
+    rationale: "House rule 1.2; the inventory flags Gaussian emissions on kurtosis ~ 9 returns and fixed nu as recurring problems."
+    test: "DM-HAC one-sided on pooled log-score differentials, 2 pairs x 3 groups, Holm over the 6."
+    success: "Supports iff >= 4 of 6 pairs have Holm p < 0.05 in llm_in_sample and HO means > 0 for those pairs (one-sided p < 0.05 for at least half of them); contradicts iff >= 4 of 6 have llm_in_sample mean < 0 with Holm p < 0.05; else inconclusive."
+    prior: 0.8
+    family: MODX-6
+    status: proposed
+  H-MODX-7:
+    title: "Stage 1 assumption check: vol-standardised inputs beat raw-return inputs for the same model"
+    statement: "Pairs K-LL-z-mle vs K-LL-r-mle, R-HMM-G2-z vs R-HMM-G2-r, R-HMM-T2-z vs R-HMM-T2-r, R-KIM-z vs R-KIM-r: the z-input version has the higher pooled OOS log score, per group."
+    rationale: "Raw returns violate the constant-variance assumptions of these models; regime states fitted on raw returns become vol states (inventory: WS07, SHMM, INTX)."
+    test: "DM-HAC one-sided, 4 pairs x 3 groups, Holm over the 12."
+    success: "Supports iff >= 8 of 12 pairs have Holm p < 0.05 in llm_in_sample with HO means > 0; contradicts iff >= 8 of 12 favour raw inputs with Holm p < 0.05; else inconclusive."
+    prior: 0.7
+    family: MODX-7
+    status: proposed
+  H-MODX-8:
+    title: "Stage 1 assumption check: EM / MLE restarts matter (single-start fits land on worse optima)"
+    statement: "In >= 10 % of HMM (6 variants) and Kim (2 variants) fits, the best of the starts exceeds the FIRST start's training log-likelihood by more than 1 nat."
+    rationale: "The inventory found single starts or warm starts in SHMM, MS-VECM, PARTICIPANTS, FUNDX and WS07."
+    test: "Count over every (series, fold, variant) fit of the 8 multi-start variants: restart_gain_first (HMM) or max - first start llf (Kim) > 1."
+    success: "Supports iff the share is >= 10 % in the walk-forward fits (llm_in_sample) and >= 10 % in the holdout fits (clean_holdout = the fits made for the holdout fold); contradicts iff < 5 % in both; else inconclusive. Descriptive (no p-value)."
+    prior: 0.5
+    family: MODX-8
+    status: proposed
+  H-MODX-9:
+    title: "Stage 1 selection diagnostic: picking the best of the 23 variants per group is not overfit (PBO < 0.5)"
+    statement: "PBO by CSCV of choosing the best variant by log-score differential vs CLIM-t (and by Brier differential vs BASE) is < 0.5 in each group."
+    rationale: "A family that 'works' only through the luckiest variant should not be promoted (rule-robustness memo)."
+    test: "pbo_cscv on the (label day x variant) matrix of daily mean differentials, 10 blocks, llm_in_sample OOS rows only; 3 groups x 2 targets."
+    success: "Supports iff PBO < 0.5 in >= 4 of 6; contradicts iff PBO >= 0.5 in >= 4 of 6; else inconclusive. Recorded in llm_in_sample only (selection is never done on the holdout)."
+    prior: 0.5
+    family: MODX-9
+    status: proposed
+  H-MODX-F:
+    title: "Stage 1 forward read of any supporting MODX cell (density, sign or gate)"
+    statement: "Every (group, variant) cell that supports in H-MODX-1..5 is re-read forward from the result commit on new bars only, parameters frozen at the holdout fit."
+    rationale: "The clean holdout is ~170 days; forward accumulation is the only clean evidence."
+    test: "Same statistic as the source cell on rows with label time after the result commit."
+    success: "Read when the forward sample equals the holdout sample size: supports iff same sign and one-sided p < 0.05; contradicts iff opposite sign with p < 0.05; else inconclusive (clean_holdout)."
+    prior: 0.3
+    family: MODX-F
+    status: proposed
+  # -------------------------------------------------------------------------------------------------------------------
+  # LATER STAGES (registered now with their grids; NOT run in this commit; each stage writes its exact per-cell success
+  # thresholds into its own pending block as H-MODX-2xx / 3xx / 4xx BEFORE it computes anything - counted as new trials).
+  H-MODX-S2:
+    title: "Stage 2 (classifiers): some classifier beats BASE / ZOO-logit for next-bar and next-6-bar sign and the spec A gate"
+    statement: "On the same series, folds, targets and harness as stage 1 (plus sign over 6 bars with purge 6), at least one classifier variant improves Brier / log loss over BASE and ZOO-logit, and as a spec A gate improves net R per trade."
+    rationale: "Most classifier families were never run here (the inventory lists logistic, LightGBM / XGB, MLP only, mostly single configs, often with p > 0.5 gates on skewed P&L)."
+    test: "Grid (each cell a trial): models = L1 / L2 / elastic-net logistic (C in 1e-3..1e2 log grid, l1_ratio 0.2 / 0.5 / 0.8, inner purged CV), ordinal logit (5 z-quantile classes), multinomial logit, LDA, QDA (reg 0.1 / 0.5), Gaussian naive Bayes, kNN (k 25 / 100 / 400, distance on standardised inputs), linear SVM and RBF SVM (Platt-calibrated, subsampled), random forest and extra-trees (depth 3 / 6, min leaf 200), HistGB / LightGBM / XGBoost (depth 2 / 3, monotone constraints where economic, lr 0.03, early stop on an inner purged block), GAM with cubic splines (pygam not installed -> sklearn SplineTransformer + logistic), NGBoost-style distributional regression (sklearn HistGB on mean + log-scale of z, Student-t likelihood), quantile regression and quantile forests (sklearn GradientBoosting quantile loss), conformal intervals (split conformal on the inner block) ; calibration variants: none / Platt / isotonic / beta (each probability model). Inputs (lagged, known at t): z lags 1..6, s_zoo and its 21 member signals compressed by PCA (k by Bai-Ng / 90 % variance) and by hierarchical clustering (average linkage, corr distance 0.5) with block means, log RV ratios (EWMA / HAR), stage-1 filtered state probabilities and Kalman drift (the stacking test), funding / OI changes (crypto only). Non-stationarity variants per input: raw / rolling 250-bar z-score / rank-Gauss (fit on training) / fractional difference with ADF-chosen d (log price, distance to levels). Validation: the stage-1 walk-forward + CPCV (6 groups, 2 test, purge = horizon, embargo 1 day) + PBO; Holm within model family; DSR counts every cell."
+    success: "Fixed per cell in the stage-2 pending block before it runs; the default is the stage-1 rule (Holm p < 0.05 IS + HO one-sided p < 0.05, PBO < 0.5, gate Delta > 0 with DSR >= 0.95)."
+    prior: 0.12
+    family: MODX-S2
+    status: proposed
+  H-MODX-S3:
+    title: "Stage 3 (sequence models): some small sequence model beats the best linear / stage-1 model on the same targets"
+    statement: "LSTM, GRU, TCN, a small transformer, DLinear / NLinear, PatchTST-lite and N-BEATS-lite, each with declared scaling / windowing / loss variants, beat the best linear model (ridge / logistic on the same window) and the best stage-1 model in density log score or Brier, out of sample."
+    rationale: "RELX-R2b ran LSTM / DLinear / PatchTST once each (single config, best epoch 1); WS12 GRU / TCN won only through an input the baseline lacked. The second look varies the assumptions that usually break these models."
+    test: "Grid: architectures {LSTM 1x32, GRU 1x32, TCN 3 blocks x 16 ch dilation 1/2/4, transformer 2 layers d 16 heads 2, DLinear, NLinear, PatchTST-lite patch 8 stride 4 d 16, N-BEATS-lite 2 stacks x 64}; input scaling {per-window z-score (RevIN), global training z-score, rank-Gauss}; window {24, 96, 336 bars at 4h; 20, 60, 250 at 1d}; target {z_next with Student-t NLL head, sign with BCE, 5-class ordinal}; loss variants {NLL, Huber on z, focal BCE}; regularisation {weight decay 1e-4 / 1e-2, dropout 0 / 0.2}; 3 seeds each, early stop on an inner purged block, CPU torch <= 2 threads, < 50k params. Random search of 24 configs per architecture (declared seeds), all counted in DSR. Same splits, harness, scores, Holm within architecture family, MCS across families."
+    success: "Fixed in the stage-3 pending block before it runs; default: DM-HAC one-sided p < 0.05 (Holm within architecture) vs the best linear model IS and HO same sign with p < 0.05."
+    prior: 0.08
+    family: MODX-S3
+    status: proposed
+  H-MODX-S4:
+    title: "Stage 4 (geometry x reflexivity): level-respect probability depends on context direction / intensity and on a latent order-flow-persistence state"
+    statement: "At structural / psychological levels (SRZ zones: round numbers, prior day / week / month extremes, unswept swings, leg origins, profile POC / VAH / VAL), P(hold) relative to the geometric null is a function of (i) context direction and intensity relative to the approach (spec A s_zoo sign and |s_zoo|, funding / OI, vol regime, news tone where available) and (ii) a latent flow-persistence state estimated by an HMM / switching Kalman on signed flow (lake flow_1m / flow_3s, Binance taker-buy volume) - with-context approaches in a persistent-flow state break more, against-context approaches in a non-persistent state hold more."
+    rationale: "SRZ stage A found zones hold slightly less than placebo overall (R-PX-4) with no conditioning on context direction relative to the approach or on flow persistence; the user's geometric / reflexivity view is exactly that interaction."
+    test: "Grid: level kinds (SRZ kinds) x context {aligned / opposed / neutral by s_zoo sign vs approach direction} x intensity terciles of |s_zoo| x flow state {persistent / not} from (a) 2-3 state Gaussian / Student-t HMM on signed 1m flow imbalance, (b) switching local level (Kim) on signed flow with regime-dependent AR persistence, (c) TV-AR(1) Kalman coefficient on signed flow; models: logistic with interactions (Holm over the registered interaction terms only), ordinal logit on outcome {hold, chop, break}, LightGBM depth 2 as challenger; HOLD defined exactly as SRZ stage A (1 sigma back before 1 sigma beyond within 24h, 1m first-touch order), placebo-level null; purged walk-forward by month."
+    success: "Fixed in the stage-4 pending block before it runs; default: the aligned-x-persistent minus opposed-x-not-persistent hold-rate contrast below 0 (break more) with HAC / cluster-by-day p < 0.05 IS and same sign p < 0.05 HO."
+    prior: 0.15
+    family: MODX-S4
+    status: proposed
