@@ -1,0 +1,187 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TRENDSR: replication and stress test of Lucas Joly's public "trends-research" futures book (MSc thesis S183 and
+  # the 2026 paper book on https://lucas-joly-gh.github.io/trends-research/), the same rules on Bybit crypto perps and on
+  # the 40-ETF XTA set, and the futures + crypto combination (written 2026-12-22 ~20:30 UTC, BEFORE any TRENDSR statistic).
+  # User (PT, translated): "Look into this strategy link and extract the strategy; test it rigorously like the others, on
+  # the same assets and on other assets/instruments with realistic execution fees."
+  # RESEARCH ONLY: no orders, no venue writes, harness / configs untouched; never SPY / SPYUSDT (S&P proxies: ES future,
+  # IVV ETF). Their repository was cloned read-only outside this repo (commit e91a7f3) and READ, never executed.
+  # SPEC (research/programs/trendsr_spec_2026-12-22.md, every constant cited to file:line). We replicate the LIVE code
+  # (Live/2_Engine/trading_book.py + Live/3_Portfolio/portfolio.py), the one that produces the website's numbers, because
+  # the thesis S183 helpers are private. It is a 4-sleeve composite, not pure trend: 25 % trend (0.5 TS-EWMAC
+  # {16/64, 32/128, 64/256} on Panama price levels + 0.5 cross-sectional z of the 256d return), 25 % carry (F1 vs F2),
+  # 25 % inverted 256d skew, 25 % inverted vol-of-vol x sign(64d change); each sleeve normalised to mean |x| = 10 over
+  # 256 sessions (cap 20); pooled FDM (EWM corr span 512, cap 2); renormalised, EWM alpha 0.5, cap 20. Sizing: N =
+  # trunc(NAV x SIGNAL/10 x 0.20 x (1/n_active) x IDM / (vol_abs x pointsize x 16 x FX) x vol gate x drawdown gate), IDM
+  # = 1/sqrt(w'Cw) from EWM correlations of daily returns (span 512, cap 4), 10 % no-trade buffer, 1280-session warm-up
+  # per instrument, decided at the close and filled at the next open, USD 100m compounding NAV.
+  # DISCLOSURE (seen before registration; it shapes the priors): (a) their README headline for S183 (62 futures,
+  # 1990-2026, raw Sharpe 0.97, BHY 0.78, CAGR 15.5 %, max DD 21.6 %, decade Sharpes 0.90 / 1.02 / 1.19 / 0.74; paper
+  # 2026-01..05 Sharpe +0.44); (b) the website's 2026 paper book (as of 2026-12-21: net Sharpe 1.78 excl. interest, net
+  # 17.15 % a year, vol 9.6 %, max DD -5.6 %, costs 1.52 %/yr, equity 100m -> 122.3m incl. interest) and its published
+  # daily 2026 returns; (c) the live pipeline's 1990-2025 backtest moments (about 12.2 %/yr at 11.8 % vol, Sharpe ~1.0,
+  # worst DD -18.1 %) and its calendar-year returns 1990-2025. (d) yfinance coverage of the 63 contracts (rows, first /
+  # last dates, open-field quality) and the detected-roll counts per year for 10 instruments, looked at to set the roll
+  # calendar anchors (no return, P&L or signal was computed). Nothing else was looked at.
+  # PRIORS FROM THIS REPO (they lower the priors): XTA (research/reports/xta_2026-12-21.md): spec A trend on the 40 ETFs,
+  # daily since 1996, IS -0.030 R/trade, pre-2020 about -0.025 R, HO -0.18 R (p 0.003); 209 trials. TRX
+  # (trx_2026-12-20.md): 10 simple trend rules, crypto 4h weakly positive, TradFi CFD trend loses net (-0.036 / -0.143 R);
+  # 78 trials. TRB (trb_2026-12-20.md): unfiltered crypto trend book, 4h net Sharpe 0.62 IS / 0.44 HO, 1d 0.23 / 0.56,
+  # alpha not significant after deflation; risk-based weighting (HRP) a HO lead only. WS16 (ws16_2026-11-27.md): crypto 4h
+  # zoo_ew +0.317 R/trade, FRAGILE; 111 trials. COTX (cotx_2026-12-22.md): the yfinance continuous-futures pipeline (28
+  # instruments, 2000+, roll gaps mostly left in) and its 1 tick + USD 2.50 per side cost convention. Literature (read,
+  # contamination flagged): managed-futures trend positive over decades, strongest pre-2010, weak 2011-2019, strong 2022;
+  # carry and skew premia documented in futures (Koijen et al. 2018; Fernandez-Perez et al. 2018).
+  #
+  # DATA (fixed here; per-instrument coverage reported):
+  #   U_Y (primary, 46 of the 63): yfinance daily OHLCV, period max, all series cut to start 2000-01-01.
+  #     F-tier (the same future, '=F' front contract, unadjusted, 39): 6A 6B 6C 6E 6J 6M 6N 6S ZT ZF ZN ZB UB ES NQ RTY
+  #     NIY CL BRN(BZ=F) RB HO NG GC SI HG PL PA ZC ZS ZL ZM ZW KC SB LE HE GF BTC ETH.
+  #     S-tier (spot / cash-index proxy, no roll, price return, 7): DX (DX-Y.NYB), FESX9 (^STOXX50E), FDAX9 (^GDAXI), LFT9
+  #     (^FTSE), HSI (^HSI), YAP4 (^AXJO), SXF (^GSPTSE; multiplier scaled to the TSX60 contract notional).
+  #     Gaps (17, documented, not substituted): SR3 LEU9 SO3 VX FGBS9 FGBM9 FGBL9 LLG CGB YXT4 SJB EMD GAS EUA CC CT RS.
+  #     Survivorship: today's contract list (as theirs).
+  #   ROLLS (src/ai_trader/research/trendsr/data.py, registered primary 'cal'): per instrument, calendar windows of +-6
+  #     business days around Yahoo's observed roll anchor for each listed month; in each window the session with the
+  #     largest |overnight log gap| / ex-ante gap sigma (EWMA 0.97 of out-of-window gaps) is the roll day if that ratio
+  #     > 2 or the volume ratio V_t/V_{t-1} > 2.5. On a roll day the overnight gap is removed (Panama price and returns:
+  #     the close-to-close change becomes open-to-close of the new contract). CARRY = that removed gap, log(F1/F2) x
+  #     listed months per year, held until the next roll (a gap-implied F1-F2 estimate; their code uses the actual F2);
+  #     no estimate (S-tier, before the first roll) -> carry sleeve = 0 (registered deviation from the polars null).
+  #     Roll costs: both legs on the detected roll day of each window, else on the window's middle session.
+  #     Bad opens (missing, <= 0, equal to the close, or outside [low, high]) -> that bar fills at its close.
+  #   FX: currency-future closes (6E 6B 6A 6C 6J, as their FX_CCY), HKD fixed 1/7.80. T-bill: ^IRX (bond-equivalent
+  #     accrual as their build_irx); interest is earned on NAV and EXCLUDED from the net Sharpe (as theirs).
+  #   COSTS (futures, base): per contract per side 1 tick x multiplier (x FX) + USD 2.50 (the COTX house convention:
+  #     about 2x their "one tick + ~$5 per round trip"), both legs on roll days. C0 (their model): their
+  #     total_avg_cost_rt / 2 per side. Sensitivities x1.5, x2.
+  #   CRYPTO (H-TRENDSR-3a/b): universe L (23 Bybit linear perps) from the TRX C bars (Bybit lake last 1d / 4h, 2020+,
+  #     AS_OF 2026-12-18 21:00 UTC; cost = taker 5.5 bp + ALTWK half-spread model per side, funding per bar: longs pay /
+  #     shorts receive). Maker sensitivity: 2.0 bp per side, no spread (optimistic, flagged). Same rules; 1d =
+  #     time-equivalent, 4h = the same lookbacks in BARS (6x faster). Warm-up 256 sessions instead of 1280 (the lake
+  #     starts 2020; the signals themselves still need ~600 sessions). Sizing annualisation sqrt(365) (1d) / sqrt(2190)
+  #     (4h). Fractional units.
+  #   ETFs (H-TRENDSR-3c): the 40 XTA ETFs (data/research/xta/raw, auto-adjusted total return, never SPY), next-open
+  #     fills, per-side cost tiers 2 / 5 / 10 bp (doubled before 2010-01-01, as XTA), excess-return financing (longs pay
+  #     ^IRX, shorts earn ^IRX minus 0.50 %/yr borrow), carry sleeve 0 (no curve), warm-up 1280 sessions, fractional shares.
+  #   BENCHMARKS: B1 long-only vol-targeted = the same pipeline with forecast +10 wherever the instrument is sizeable,
+  #     gates off, buffer on, same IDM / tau / costs. B2 60/40 = 0.6 IVV + 0.4 IEF total return, rebalanced monthly,
+  #     minus ^IRX (excess return).
+  #
+  # STATISTICS: daily net returns (excluding interest; futures and perps are excess-return instruments, ETFs are made so by
+  # the financing convention); test statistic on daily LOG net returns, Newey-West t (Bartlett, lag floor(4 (n/100)^(2/9))),
+  # one-sided; Sharpe annualised sqrt(252) (sqrt(365) crypto 1d, sqrt(2190) 4h); CAGR, max DD, vol, skew reported;
+  # returns also shown scaled to 10 % vol. Segments: llm_in_sample (IS) < 2026-07-01 <= clean_holdout (HO); IS split
+  # into 2000-2009 (trading starts ~2005 after the 1280-session warm-up), 2010-2019, 2020-2026H1; their live window
+  # 2026-01-02..2026-12-21 reported separately. DSR (Bailey-Lopez de Prado) with N = 424 = WS16 111 + TRX 78 + XTA 209 +
+  # TRENDSR 26 (futures variants V0-V12, B1, B2, crypto 1d/4h x taker/maker, ETF base / x1.5, 3 combinations, 2 spare),
+  # trial Sharpe variance = max(cross-variant variance of the TRENDSR futures variants' daily Sharpe, 1/T). PBO = CSCV
+  # (16 blocks) on the daily net IS returns of the futures grid V0-V12. Paired Sharpe differences: stationary bootstrap of
+  # days (mean block 20, 4000 draws, seed 20261222), one-sided. Nothing is fitted except the H-TRENDSR-4 weights, which are
+  # walk-forward (trailing windows only, monthly rebalance). Capacity, margin (about 10 % of gross notional) and
+  # position / ADV are reported as information, never as a filter.
+  # Verdict template (protocol D7a): IS supports iff HAC one-sided p < 0.05 for mean > 0 AND DSR >= 0.95 (where stated);
+  # IS contradicts iff mean < 0 with one-sided p < 0.05; else inconclusive. HO supports iff IS supports AND HO mean > 0
+  # with one-sided HAC p < 0.05; HO contradicts iff HO mean < 0 with p < 0.05; else inconclusive (HO is ~5.5 months).
+  H-TRENDSR-1:
+    title: "Faithful replication of the trends-research live book on the 46 sourceable futures earns a net Sharpe > 0"
+    statement: "V0 = the live code ported line by line (spec file), on U_Y (39 yfinance futures + 7 cash-index proxies), roll mode 'cal', base costs (1 tick + USD 2.50 per side, both legs on rolls), next-open fills, USD 100m compounding NAV, tau 0.20, has a daily net return (excluding T-bill interest) with mean > 0."
+    rationale: "Managed-futures trend, carry and skew premia are documented over decades; their published backtest (~12 %/yr, Sharpe ~1.0) and 2026 paper Sharpe 1.78 claim this book captures them. Our data are worse (yfinance front-month splices, 46 of 63 markets, 2000+ only, a gap-implied carry), and our costs are about 2x theirs, so the Sharpe should be lower; the question is whether it is still positive."
+    test: "Daily log net returns, NW HAC t one-sided, Sharpe, CAGR, max DD, vol; DSR (N 424); per asset class contribution; decades; HO."
+    success: "Template with DSR >= 0.95 in the IS gate."
+    prior: 0.5
+    family: TRENDSR-1
+    status: proposed
+  H-TRENDSR-1b:
+    title: "V0 beats a long-only vol-targeted book on the same universe"
+    statement: "Sharpe(V0) - Sharpe(B1) > 0 on the common dates."
+    rationale: "Their site compares with buy and hold of the same universe (Sharpe 0.55 for 1998-2025, -0.34 in 2026). A trend / carry composite should add value over passive risk-parity-like exposure."
+    test: "Paired stationary bootstrap of daily net returns (block 20, 4000 draws), one-sided; correlation reported."
+    success: "IS supports iff difference > 0 with p < 0.05; contradicts iff < 0 with p < 0.05; HO per template on the HO difference (one-sided bootstrap)."
+    prior: 0.35
+    family: TRENDSR-1
+    status: proposed
+  H-TRENDSR-1c:
+    title: "V0 beats buy and hold of a 60/40 proxy (IVV / IEF)"
+    statement: "Sharpe(V0) - Sharpe(B2) > 0 on the common dates (both excess of T-bill)."
+    rationale: "The usual benchmark for a diversifying CTA allocation; 2009-2021 was a very strong 60/40 period."
+    test: "As H-TRENDSR-1b; also the correlation and the Sharpe of 50/50 risk V0 + B2 vs B2 (descriptive)."
+    success: "As H-TRENDSR-1b."
+    prior: 0.3
+    family: TRENDSR-1
+    status: proposed
+  H-TRENDSR-2a:
+    title: "Lookback neighbourhood: V0 with every signal lookback x0.5 and x1.5 stays positive"
+    statement: "V1 (x0.5) and V2 (x1.5) of the EWMAC pairs, skew window, VoV windows and XS lookback (normalisation, FDM, IDM, vol and gate windows unchanged) both have a daily net mean > 0."
+    rationale: "An edge that exists only at their published lookbacks is parameter-selected; trend premia are usually broad in lookback."
+    test: "HAC t per variant; Holm over the two."
+    success: "IS supports iff both pass HAC p < 0.05 (Holm); contradicts iff either has mean < 0 with p < 0.05; else inconclusive. HO per template applied to the weaker variant."
+    prior: 0.4
+    family: TRENDSR-2
+    status: proposed
+  H-TRENDSR-2b:
+    title: "Costs x1.5 and x2: V0 stays positive"
+    statement: "V3 (costs x1.5) and V4 (x2) have a daily net mean > 0."
+    rationale: "Cost robustness; their costs are about half ours already."
+    test: "HAC t per variant; Holm over the two; their own cost model (V5) reported."
+    success: "As H-TRENDSR-2a."
+    prior: 0.45
+    family: TRENDSR-2
+    status: proposed
+  H-TRENDSR-2c:
+    title: "V0 is positive in each decade: 2000-2009 (trading from ~2005), 2010-2019, 2020-2026H1"
+    statement: "The daily net mean of V0 is > 0 in each of the three IS sub-periods."
+    rationale: "Their decade Sharpes (0.90 / 1.02 / 1.19 / 0.74) claim stability; the literature says 2010-2019 was weak for trend."
+    test: "HAC t per decade, Holm over 3; Sharpe, CAGR, max DD per decade and asset class."
+    success: "IS supports iff all three pass HAC p < 0.05 (Holm); contradicts iff any decade has mean < 0 with p < 0.05; else inconclusive. Recorded IS only (the HO is H-TRENDSR-1's)."
+    prior: 0.25
+    family: TRENDSR-2
+    status: proposed
+  H-TRENDSR-2d:
+    title: "Quasi-forward check: our replication over their 2026 live window tracks their published book and is positive"
+    statement: "On 2026-01-02..2026-12-21, the daily correlation between V0's net returns and their published live daily net returns is >= 0.5, and V0's mean over that window is > 0."
+    rationale: "Their 2026 paper book is the only genuine out-of-sample record. A high correlation shows the port and the data are faithful; a positive mean shows the 2026 result is not specific to their data / fills."
+    test: "Pearson and Spearman on common dates (and weekly sums); V0 HAC t over the window; their Sharpe 1.78 vs ours."
+    success: "Recorded as 'pooled' (the window straddles the cutoff): supports iff rho >= 0.5 AND V0 mean > 0 with one-sided HAC p < 0.05; contradicts iff rho < 0.2 OR V0 mean < 0 with p < 0.05; else inconclusive."
+    prior: 0.4
+    family: TRENDSR-2
+    status: proposed
+  H-TRENDSR-3a:
+    title: "The same rules on Bybit universe-L perps at 1d earn a net Sharpe > 0"
+    statement: "X1 = the live rules on the 23 universe-L perps, daily bars (time-equivalent), taker 5.5 bp + half-spread per side, funding charged, has a daily net mean > 0."
+    rationale: "Crypto trend at 1d is weakly positive in TRB (net Sharpe 0.23 IS / 0.56 HO); the composite adds carry (here 0: perps have no curve; funding is charged), skew and VoV."
+    test: "Template with DSR (N 424, sqrt(365)); maker sensitivity X2 reported."
+    success: "Template with DSR >= 0.95 in the IS gate."
+    prior: 0.3
+    family: TRENDSR-3
+    status: proposed
+  H-TRENDSR-3b:
+    title: "The same rules on Bybit universe-L perps at 4h (bar-equivalent) earn a net Sharpe > 0"
+    statement: "X3 = the live rules with the same lookbacks counted in 4h bars, taker + half-spread, funding, has a 4h-bar net mean > 0 (tested on daily sums)."
+    rationale: "TRB / TRX / WS16 found crypto trend strongest at 4h; 6x faster lookbacks raise turnover and costs."
+    test: "Template on daily sums of 4h net returns; maker sensitivity X4 reported."
+    success: "Template with DSR >= 0.95 in the IS gate."
+    prior: 0.25
+    family: TRENDSR-3
+    status: proposed
+  H-TRENDSR-3c:
+    title: "The same rules on the 40 XTA ETFs earn a net Sharpe > 0"
+    statement: "E1 = the live rules on the 40 ETFs (carry sleeve 0), next-open fills, XTA cost tiers, excess-return financing, has a daily net mean > 0."
+    rationale: "XTA found spec A trend negative on these ETFs (-0.03 R IS, -0.18 R HO); the composite differs (cross-sectional trend, skew, VoV, risk-parity sizing)."
+    test: "Template with DSR; cost x1.5 (E2) reported."
+    success: "Template with DSR >= 0.95 in the IS gate."
+    prior: 0.2
+    family: TRENDSR-3
+    status: proposed
+  H-TRENDSR-4:
+    title: "Adding the crypto sleeve to the futures book raises its Sharpe"
+    statement: "On the common window (first X1 trade .. end), K1 = V0 + X1 at equal risk (each scaled walk-forward to the same trailing 252-day vol, monthly rebalance) has a higher Sharpe than V0 alone."
+    rationale: "Crypto trend and futures trend are weakly correlated (crypto trades on its own cycle); TRB found risk-based weighting helps in its HO. Equal-risk across class sleeves (K3) and HRP across the 7 futures class sleeves + crypto (K2, trailing 504-day covariance, monthly) are reported."
+    test: "Paired stationary bootstrap of Sharpe(K1) - Sharpe(V0) (block 20, 4000 draws), one-sided; correlations V0 vs X1 (daily, weekly); K2 and K3 vs K1 descriptive."
+    success: "IS supports iff difference > 0 with p < 0.05; contradicts iff < 0 with p < 0.05; HO per template on the HO difference."
+    prior: 0.3
+    family: TRENDSR-4
+    status: proposed
+  # Storage: data/research/trendsr/ (raw yfinance, panels, daily returns, results.json; cap 300 MB). Code:
+  # src/ai_trader/research/trendsr/{data,engine,run}.py (+ tests/test_trendsr.py: normalise_signal and ewm parity with the
+  # published polars code, truncation causality, next-open P&L timing). Report research/reports/trendsr_2026-12-22.md.
