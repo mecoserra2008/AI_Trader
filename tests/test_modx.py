@@ -157,3 +157,38 @@ def test_kalman_models_shapes_and_causality():
     m = Mo.LocalLinearTrend("fixed").fit(p[:400])
     mix, ex = m.predict(p)
     assert np.isfinite(ex["drift"][:-1]).all()
+
+
+def test_stage2_scale_models_causal_and_sane():
+    from ai_trader.research.modx import models2 as M2
+
+    rng = np.random.default_rng(7)
+    T = 1500
+    r = rng.standard_t(5, T) * 0.01
+    for m in (M2.GARCHt(), M2.MSGARCHt(n_starts=2, maxiter=10)):
+        m.fit(r[:1000])
+        mix, _ = m.predict(r)
+        r2 = r.copy()
+        r2[1200:] *= 10
+        mix2, _ = m.predict(r2)
+        assert np.allclose(mix.s[:1199], mix2.s[:1199]) and np.isfinite(mix.logpdf(r)).all()
+    kt = M2.KalmanT(Mo.LocalLevel("fixed")).fit(rng.standard_t(4, 800))
+    assert 3.0 <= kt.nu < 30
+
+
+def test_sticky_prior_lengthens_durations():
+    o, _ = _sim_hmm(T=2000, seed=3)
+    a = Mo.HMM(2, "g", n_starts=2, seed=1).fit(o)
+    b = Mo.HMM(2, "g", n_starts=2, seed=1, kappa_frac=0.2).fit(o)
+    assert min(b.info["durations"]) >= min(a.info["durations"])
+
+
+def test_calibrator_choice_and_cells():
+    from ai_trader.research.modx import stage2_clf as C
+
+    rng = np.random.default_rng(8)
+    p = rng.uniform(0.3, 0.7, 2000)
+    y = (rng.uniform(size=2000) < 0.5 + 0.5 * (p - 0.5)).astype(float)
+    name, fn, sc = C.choose_calibrator(p, y)
+    assert name in sc and np.all((fn(p) > 0) & (fn(p) < 1))
+    assert len(C.cells()) == 43 and C.family("QDA-rg") == "nonlinear" and C.family("LOGIT-L2-rg-nostack") == "linear"

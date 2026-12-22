@@ -378,8 +378,10 @@ class HMM:
 
     name = "hmm"
 
-    def __init__(self, K: int = 2, dist: str = "g", n_starts: int = 5, max_iter: int = 200, tol: float = 1e-5, seed: int = 0):
+    def __init__(self, K: int = 2, dist: str = "g", n_starts: int = 5, max_iter: int = 200, tol: float = 1e-5, seed: int = 0,
+                 kappa_frac: float = 0.0):
         self.K, self.dist, self.n_starts, self.max_iter, self.tol, self.seed = K, dist, n_starts, max_iter, tol, seed
+        self.kappa_frac = kappa_frac          # sticky Dirichlet prior: kappa = kappa_frac x T pseudo-counts on the diagonal (MAP-EM)
         self.info = {}
 
     def n_params(self) -> int:
@@ -412,7 +414,7 @@ class HMM:
             xi = np.exp(_hmmc.compute_log_xi_sum(fwd, A, bwd, lf))
             pi = np.maximum(gam[0], 1e-6)
             pi /= pi.sum()
-            A = np.maximum(xi, 1e-8)
+            A = np.maximum(xi + np.eye(K) * self.kappa_frac * T, 1e-8)
             A /= A.sum(1, keepdims=True)
             if self.dist == "t":
                 x = (o[:, None] - mu[None]) / sd[None]
@@ -430,7 +432,8 @@ class HMM:
             prev = llf
         lf = _emis_logpdf(o, mu, sd, nu)
         llf, _ = _hmmc.forward_log(pi, A, lf)
-        return {"llf": float(llf), "mu": mu, "sd": sd, "nu": nu, "A": A, "pi": pi, "iters": it + 1,
+        obj = float(llf) + self.kappa_frac * T * float(np.sum(np.log(np.diag(A))))     # MAP objective (= llf when kappa 0)
+        return {"llf": float(llf), "obj": obj, "mu": mu, "sd": sd, "nu": nu, "A": A, "pi": pi, "iters": it + 1,
                 "converged": it + 1 < self.max_iter}
 
     def fit(self, o, X=None):
@@ -438,14 +441,14 @@ class HMM:
         o = o[np.isfinite(o)]
         rng = np.random.default_rng(self.seed)
         runs = [self._em(o, rng) for _ in range(self.n_starts)]
-        lls = np.array([r["llf"] for r in runs])
+        lls = np.array([r["obj"] for r in runs])
         b = runs[int(np.argmax(lls))]
         order = np.argsort(b["sd"])                          # states ordered by emission scale (0 = calm)
         self.mu, self.sd, self.nu = b["mu"][order], b["sd"][order], b["nu"][order]
         self.A, self.pi = b["A"][np.ix_(order, order)], b["pi"][order]
         T = len(o)
         k = self.n_params()
-        self.info = {"llf": b["llf"], "bic": -2 * b["llf"] + k * math.log(T), "aic": -2 * b["llf"] + 2 * k, "k": k,
+        self.info = {"llf": b["llf"], "obj": b["obj"], "bic": -2 * b["llf"] + k * math.log(T), "aic": -2 * b["llf"] + 2 * k, "k": k,
                      "start_llfs": lls.tolist(), "restart_gain_first": float(lls.max() - lls[0]),
                      "restart_spread": float(lls.max() - lls.min()), "converged": bool(b["converged"]), "iters": b["iters"],
                      "mu": self.mu.tolist(), "sd": self.sd.tolist(), "nu": self.nu.tolist(),

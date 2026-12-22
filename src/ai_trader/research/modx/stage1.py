@@ -149,7 +149,8 @@ def zoo_logit_p(d: pl.DataFrame, y_sign: np.ndarray, train: np.ndarray) -> np.nd
 
 
 # ====================================================================================================== run
-def run_series(group: str, sym: str, fq: str, only: set[str] | None = None) -> dict:
+def run_series(group: str, sym: str, fq: str, only: set[str] | None = None, vlist: list | None = None, hook=None) -> dict:
+    """vlist: variants to run (default: stage-1 variants()); hook(I, base, tr): adds fold-dependent inputs (stage 2)."""
     d = D.load(sym, fq)
     I = inputs(d)
     cms = d["close_ms"].to_numpy()
@@ -174,11 +175,13 @@ def run_series(group: str, sym: str, fq: str, only: set[str] | None = None) -> d
         base["CLIM-t"] = H.student(np.full(len(yz), loc), np.full(len(yz), sc), nu)
         base["CLIM-g"] = H.climatology(yz[tr], len(yz), "g")
         base["HAR-t"] = har_mixture(d, fq, tr, nu)
+        if hook is not None:
+            hook(I, base, tr)
         recs = {}
         for name, mix in base.items():
             recs[name] = (mix.take(te), None, None)
         p_zoo = zoo_logit_p(d, ys, tr)
-        for v in variants():
+        for v in (vlist if vlist is not None else variants()):
             if only and v.vid not in only:
                 continue
             o = I["o"][v.inp]
