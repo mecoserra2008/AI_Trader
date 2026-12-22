@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MODX stage 4 forward leads (written 2026-12-22, AFTER the stage-4 results 25c3687; POST-HOC, disclosed).
+# Both ids come from patterns SEEN in the stage-4 results: H-MODX-58 from the clean_holdout direction effect (aligned
+# approaches held 2-3 pp less in 2026-07..12 after an llm_in_sample null: s_zoo IS z -0.36 / HO p 0.06, tsmom 30d IS
+# z -0.53 / HO p 0.011); H-MODX-59 from the break-continuation lens (aligned breaks ran ~0.05-0.2 sigma_1 further in
+# every level type, both segments; H-MODX-51 IS Holm < 0.001, HO p 0.14). The stage-4 holdout is therefore NOT
+# evidence for either id: both are FORWARD-ONLY, read once on events after registration. Counted as 2 new trials
+# (N_S4 63 -> 65). No statistic on forward data has been computed. RESEARCH ONLY.
+# DESIGN (fixed here)
+#   Universe: the 8 MODX crypto Bybit USDT perps (BTC ETH SOL XRP DOGE BNB ADA LINK); never SPY / SPYUSDT.
+#   Events: SRZ forward rows (src/ai_trader/research/srz/forward.py: emit per origin hour, rank 0 nearest zone per
+#     side, zone builder = the SRZ stage-A zones, point in time) whose near edge is touched within the origin's first
+#     hour; touch minute and first-touch order from the live lake Bybit 1m bars (flow_1m high / low, category linear,
+#     read via Lake.read_asof with as_of = read time); SRZ censoring rules unchanged.
+#   Outcome: HOLD = 1 sigma_1 back beyond the near edge before 1 sigma_1 beyond the far edge within 24 h (k = m = 1,
+#     the SRZ / stage-4 primary); geometric null p0 = (w + s) / (w + 2 s). C4 = max excursion beyond the far edge within
+#     240 min after the break minute, sigma_1 units.
+#   Context (known at the origin, from the live lake 4h bars, same code as stage 4): s_zoo = trend_zoo.ensemble at the
+#     last 4h close <= origin; tsmom = sign log(C_t / C_{t-180 4h bars}). aligned iff sign(signal) = side (side +1 =
+#     resistance approached from below), opposed iff -side; for s_zoo neutral iff |s_zoo| < 0.10 (excluded).
+#   Forward window: events with origin >= 2026-12-23 00:00 UTC (the day after registration) and origin + 24 h <= the
+#     read time. READ ONCE on 2027-05-29 (157 days = the stage-4 holdout length) or, if laptop standby / lake gaps
+#     leave fewer than 120 distinct UTC days with resolved events by then, on the first day that count reaches 120
+#     (latest 2027-08-31; if still short, read then and report the shortfall). Inference: standard errors clustered by
+#     UTC day of the origin (all symbols of a day in one cluster). Segment recorded: clean_holdout.
+  H-MODX-58:
+    title: "Forward (post-hoc from the stage-4 holdout): trend-pushed approaches to SRZ zones hold less than opposed approaches"
+    statement: "On forward zone events, beta_aligned < 0 in the logit of HOLD with offset logit(p0), intercepts for the 6 SRZ group indicators and side, and an aligned dummy (opposed = baseline), for direction D2 tsmom 30d or D1 s_zoo."
+    rationale: "The user's geometric view (levels give way when the context pushes into them). Stage 4: null over 4.5 years in-sample, but -10 to -14 logit points (about -2.5 to -3.6 pp) in the 2026-07..12 holdout; only fresh data can arbitrate."
+    test: "Two cells (D2 tsmom, D1 s_zoo; neutral s_zoo events excluded from D1), Newton logit with the CR1 day-clustered sandwich (s4_analyse.logit_effect_np), one-sided p(beta < 0); Holm over the 2 cells. Reported with the excess-hold difference aligned - opposed (pp) and the event / day counts."
+    success: "Supports iff some cell has beta < 0 with Holm p < 0.05; contradicts iff both cells have beta > 0 and at least one has one-sided p(beta > 0) < 0.05; else inconclusive. Recorded once, segment clean_holdout, at the read date above."
+    prior: 0.1
+    family: MODX-58
+    status: proposed
+  H-MODX-59:
+    title: "Forward (post-hoc from stage 4): breaks with the trend run further than breaks against it (trailing-target relevance)"
+    statement: "Among forward zone events that BREAK (k = m = 1), mean log C4 (aligned D1 s_zoo) - mean log C4 (opposed D1 s_zoo) > 0."
+    rationale: "Stage 4 found aligned breaks run ~4 % further in sigma_1 units (H-MODX-51 IS, all flow variants; HO same sign, p 0.14), in every level type. If real, targets after an aligned break should trail rather than sit at a fixed 1-2 sigma_1."
+    test: "OLS of log C4 on aligned / opposed dummies (neutral excluded; unconditional on any flow state), difference of the cell means with the day-clustered CR1 covariance (s4_analyse.contrast); one-sided p(diff > 0). Reported with the median C4 per cell."
+    success: "Supports iff diff > 0 with one-sided p < 0.05; contradicts iff diff < 0 with one-sided p < 0.05; else inconclusive. Recorded once, segment clean_holdout, at the read date above."
+    prior: 0.2
+    family: MODX-59
+    status: proposed
