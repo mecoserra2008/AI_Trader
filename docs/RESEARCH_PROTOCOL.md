@@ -34,6 +34,24 @@ Changing a hypothesis after seeing results means registering a **new** id (e.g. 
 - Survivorship: the research universe is today's survivors, so cross-sectional claims carry that bias (docs/DATA_SOURCES.md).
 - Multiple testing: count every hypothesis × segment × variant tested. Treat |t| ≈ 2 as interesting, not proven.
 
+### 3a. Book-candidate tier and book-level judgement (user decision 2026-12-22)
+
+A strategy that fails the strict "std" rule is not discarded if it qualifies as a **book candidate**.
+
+**What qualifies:**
+
+- one-sided p < 0.15 (Newey–West or the registered test), net of realistic costs;
+- on the pooled universe, **or on one asset or asset class** with an economic rationale for why it works there;
+- the same sign in walk-forward or holdout, where any exists.
+
+**How candidates are judged:**
+
+- **Jointly, as a book.** What matters is the book's net Sharpe and drawdown over long periods: a candidate earns its place if adding it raises the book's Sharpe or lowers its risk. Its stand-alone significance does not decide that.
+- **The selection procedure itself is tested out of sample.** Candidates are picked using past data only, in a rolling or expanding walk-forward, and weighted by a declared allocator (equal-risk, HRP, or shrunk mean-variance). The verdict is the walk-forward book's out-of-sample Sharpe, never a book assembled from full-sample winners.
+- **Per-asset results** found while analysing a pooled study are registered as their own ids, with the parent trial count disclosed. They then count once the registered test passes at p < 0.15.
+
+Live risk limits stay hard and unchanged.
+
 ## 3b. Lessons from prior projects (research/notes/SYNTHESIS_prior_projects.md)
 
 - **A holdout used for selection is in-sample.** Automated or agent research loops may select variants only on `llm_in_sample`. `clean_holdout` is read once per registered hypothesis.
