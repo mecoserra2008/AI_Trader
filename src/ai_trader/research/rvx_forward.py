@@ -77,14 +77,26 @@ class Http:
         raise RuntimeError(f"GET failed {url}: {err}")
 
 
-def bybit_5m(http: Http, sym: str, start: int, end: int) -> dict[int, float]:
-    """Closed Bybit linear 5m closes {bar open ms: close} with open in [start, end)."""
+def _ok_bybit(d: object) -> bool:
+    return isinstance(d, dict) and d.get("retCode", 0) == 0 and isinstance(d.get("result"), dict)
+
+
+def bybit_5m(http: Http, sym: str, start: int, end: int, tries: int = 3) -> dict[int, float]:
+    """Closed Bybit linear 5m closes {bar open ms: close} with open in [start, end). A page whose retCode is not 0 (e.g. a
+    rate-limit reply with an empty list) is retried and then raises (fix 2026-12-22: it used to be skipped silently,
+    leaving a hole)."""
     out, cur = {}, start
     while cur < end:
-        d = http.get(BYBIT, "/v5/market/kline", {"category": "linear", "symbol": sym, "interval": "5", "start": cur,
-                                                  "end": min(end, cur + 1000 * M5) - 1, "limit": 1000})
-        rows = (d.get("result") or {}).get("list") or [] if isinstance(d, dict) else []
-        for r in rows:
+        params = {"category": "linear", "symbol": sym, "interval": "5", "start": cur, "end": min(end, cur + 1000 * M5) - 1, "limit": 1000}
+        d = None
+        for i in range(tries):
+            d = http.get(BYBIT, "/v5/market/kline", params)
+            if _ok_bybit(d):
+                break
+            time.sleep(1.0 + 2 * i)
+        else:
+            raise RuntimeError(f"Bybit kline {sym}: retCode {d.get('retCode') if isinstance(d, dict) else d!r}")
+        for r in d["result"].get("list") or []:
             t = int(r[0])
             if start <= t < end:
                 out[t] = float(r[4])
@@ -92,13 +104,21 @@ def bybit_5m(http: Http, sym: str, start: int, end: int) -> dict[int, float]:
     return out
 
 
-def binance_1m(http: Http, sym: str, start: int, end: int) -> dict[int, float]:
-    """Closed Binance USD-M 1m closes {bar open ms: close} with open in [start, end)."""
+def binance_1m(http: Http, sym: str, start: int, end: int, tries: int = 3) -> dict[int, float]:
+    """Closed Binance USD-M 1m closes {bar open ms: close} with open in [start, end). A non-list reply (an error object) is
+    retried and then raises (fix 2026-12-22: it used to be skipped silently)."""
     out, cur = {}, start
     while cur < end:
-        rows = http.get(BINANCE, "/fapi/v1/klines", {"symbol": sym, "interval": "1m", "startTime": cur,
-                                                     "endTime": min(end, cur + 1500 * M1) - 1, "limit": 1500})
-        for r in rows if isinstance(rows, list) else []:
+        params = {"symbol": sym, "interval": "1m", "startTime": cur, "endTime": min(end, cur + 1500 * M1) - 1, "limit": 1500}
+        rows = None
+        for i in range(tries):
+            rows = http.get(BINANCE, "/fapi/v1/klines", params)
+            if isinstance(rows, list):
+                break
+            time.sleep(1.0 + 2 * i)
+        else:
+            raise RuntimeError(f"Binance klines {sym}: {str(rows)[:120]}")
+        for r in rows:
             t = int(r[0])
             if start <= t < end:
                 out[t] = float(r[4])
@@ -185,9 +205,12 @@ class Cache:
 
 
 def update(http: Http, cache: Cache, venue: str, sym: str, bar_ms: int, start: int, end: int) -> dict[int, float]:
-    d = {k: v for k, v in cache.load(venue, sym).items() if k >= start}
+    """Cached closes on [start, end). Refetches from the first missing bar of the window (the last cached bar is always
+    refetched), so a hole left by a failed page is filled on a later cycle (fix 2026-12-22)."""
+    d = {k: v for k, v in cache.load(venue, sym).items() if start <= k < end}
+    miss = next((int(t) for t in range(start, end, bar_ms) if t not in d), end)
     have = sorted(d)
-    s0 = have[-1] - bar_ms if have and have[0] <= start + bar_ms else start         # refetch the last cached bar
+    s0 = min(miss, have[-1] if have else start)
     fn = bybit_5m if venue == "by" else binance_1m
     d.update(fn(http, sym, max(s0, start), end))
     cache.save(venue, sym, d, start)
@@ -253,8 +276,10 @@ def cycle(now_ms: int | None = None, http: Http | None = None, root: Path = FWD)
 def read(root: Path = FWD, days: int = FORWARD_DAYS) -> dict:
     from ai_trader.research import relx_r2a_stats as S
 
-    fc = {(r["origin"], r["sym"]): r for r in read_jsonl(root / "forecasts.jsonl")}
-    rl = {(r["origin"], r["sym"]): r["rv"] for r in read_jsonl(root / "realised.jsonl") if r.get("rv") is not None}
+    flags = {(r["origin"], r["sym"]) for r in read_jsonl(root / "flags.jsonl")}       # audit exclusions (diary 2026-12-22)
+    fc = {(r["origin"], r["sym"]): r for r in read_jsonl(root / "forecasts.jsonl") if (r["origin"], r["sym"]) not in flags}
+    rl = {(r["origin"], r["sym"]): r["rv"] for r in read_jsonl(root / "realised.jsonl")
+          if r.get("rv") is not None and (r["origin"], r["sym"]) not in flags}
     if not fc:
         return {"status": "no forecasts yet"}
     day0 = min(o for o, _ in fc) // K.DAY

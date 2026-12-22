@@ -87,3 +87,68 @@ def test_cycle_logs_forecasts_then_realised(tmp_path, monkeypatch):
     assert rl["origin"] == row["origin"] and rl["rv"] > 0
     out = F.read(root)
     assert out["status"] == "too few scored rows"
+
+
+# ---------------------------------------------------------------- 2026-12-22 fix: no silent empty pages; holes refetched; audit
+
+
+def test_bybit_empty_page_with_error_code_is_retried_then_raises(monkeypatch):
+    monkeypatch.setattr(F.time, "sleep", lambda s: None)
+    calls = {"n": 0}
+
+    def flaky(url):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return json.dumps({"retCode": 10006, "retMsg": "Too many visits", "result": {}}).encode()
+        return fake_get(url)
+
+    d = F.bybit_5m(F.Http(get_raw=flaky, min_gap=0), "BTCUSDT", T0, T0 + K.HOUR)
+    assert len(d) == 12 and calls["n"] == 2
+    bad = lambda url: json.dumps({"retCode": 10006, "result": {}}).encode()       # noqa: E731
+    with pytest.raises(RuntimeError):
+        F.bybit_5m(F.Http(get_raw=bad, min_gap=0, attempts=1), "BTCUSDT", T0, T0 + K.HOUR)
+    with pytest.raises(RuntimeError):
+        F.binance_1m(F.Http(get_raw=lambda u: json.dumps({"code": -1003, "msg": "banned"}).encode(), min_gap=0, attempts=1),
+                     "BTCUSDT", T0, T0 + K.HOUR)
+
+
+def test_update_refetches_a_hole(tmp_path):
+    cache = F.Cache(tmp_path)
+    full = {t: px(t + F.M5 - 60_000, "by") for t in range(T0, T0 + 2 * K.HOUR, F.M5)}
+    holed = {t: v for t, v in full.items() if not (T0 + 20 * F.M5 <= t < T0 + 23 * F.M5)}
+    cache.save("by", "BTCUSDT", holed, T0)
+    d = F.update(F.Http(get_raw=fake_get, min_gap=0), cache, "by", "BTCUSDT", F.M5, T0, T0 + 2 * K.HOUR)
+    assert all(t in d for t in full)
+
+
+def test_audit_flags_incomplete_window_and_read_excludes_it(tmp_path, monkeypatch):
+    from ai_trader.research import rvx_forward_audit as A
+
+    models = tmp_path / "models"
+    models.mkdir()
+    b0 = [0.0, 0.5, 0.3, 0.1] + [0.0] * 8
+    (models / "m0_4h.json").write_text(json.dumps({"fits": {"BTCUSDT": {"b": b0, "s2": 0.3}}}))
+    (models / "m2_4h.json").write_text(json.dumps({"b": [0.0] + [1.0 / 48] * 48 + [0.0] * 23, "s2": 0.4}))
+    (models / "forward_symbols.json").write_text(json.dumps({"symbols": [{"bybit": "BTCUSDT", "binance": "BTCUSDT", "tier": 1}]}))
+    monkeypatch.setattr(F, "MODELS", models)
+    root = tmp_path / "fwd"
+    now = T0 + 10 * 24 * K.HOUR + 6 * 60_000
+    origin = now // K.HOUR * K.HOUR
+
+    def late_binance(url):                     # the last 2 Binance 1m bars before the origin are not published yet
+        u = urllib.parse.urlparse(url)
+        if "binance" in u.netloc:
+            rows = json.loads(fake_get(url))
+            return json.dumps([r for r in rows if r[0] < origin - 2 * F.M1]).encode()
+        return fake_get(url)
+
+    F.cycle(now, F.Http(get_raw=late_binance, min_gap=0), root)
+    F.cycle(now + K.HOUR, F.Http(get_raw=fake_get, min_gap=0), root)                   # complete from here on
+    lo, hi = origin - F.HIST_H * K.HOUR - F.M5, origin + 2 * K.HOUR
+    fetch = {("by", "BTCUSDT"): {t: px(t + F.M5 - 60_000, "by") for t in range(lo, hi, F.M5)},
+             ("bn", "BTCUSDT"): {t: px(t, "bn") for t in range(origin - 60 * K.HOUR, hi, F.M1)}}
+    out = A.audit(root, fetch=fetch)
+    fl = F.read_jsonl(root / "flags.jsonl")
+    assert [(f["origin"], f["kind"]) for f in fl] == [(origin, "forecast")] and "contaminated" in fl[0]["reason"]
+    assert len(out["contaminated_finite"]) == 1 and out["forecasts_checked"] == 2
+    assert A.audit(root, fetch=fetch)["flags_written"] == 0                           # idempotent
