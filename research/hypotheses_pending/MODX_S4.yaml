@@ -1,0 +1,257 @@
+# -------------------------------------------------------------------------------------------------------------------
+# Block MODX stage 4: geometry x reflexivity (written 2026-12-22, AFTER the stage-1 results d5ea514 and the stage-2
+# registration 4170c90, BEFORE any stage-4 statistic: no stage-4 event table, flow series, flow-state fit, context
+# join or outcome re-resolution has been computed). Refines the grid registered as H-MODX-S4 (0a5f09c) with exact
+# per-cell rules. User (PT, translated): "I see the market geometrically: there are clear psychological points that
+# are candidate supports / resistances, and depending on the direction and intensity of the fundamental context these
+# levels may or may not be respected. We can use reflexivity theory for the autocorrelation of order flow, even if it
+# is a hidden variable through history." RESEARCH ONLY: no orders, no venue writes, no harness / config edits, never
+# SPY / SPYUSDT, no new downloads.
+# PRIORS / DISCLOSURE (known before registration, from reports only): SRZ stage A (H-SRZ-3 supports IS / HO): zones
+# hold 0.56 pp (IS) / 0.87 pp (HO) LESS than placebo vol barriers; confluence and first tests break MORE (H-SRZ-4/5
+# contradict IS); funding z / OI 24h / v0 vol / approach speed lenses show no hold difference (SRZ lens table); a
+# break runs a median ~1.9 sigma_1 beyond the far edge within 4 h. R-PX-4: break slightly more often than hold.
+# MODX stage 1: HMM states on vol-standardised returns are outlier states, not persistent regimes (median shortest
+# duration 1.2-5.7 bars), so persistence must be modelled as a switching AR coefficient, not a switching scale.
+# RELX: Binance 1m taker-imbalance ACF is small (negative at 5m after AR controls). No flow or alignment statistic at
+# levels has ever been computed in this repo (H-SRZ-F1 is forward-only and unread).
+#
+# DESIGN (fixed here)
+#   Universe: the 8 MODX crypto Bybit USDT perps BTC ETH SOL XRP DOGE BNB ADA LINK ("lake majors" of stage 1).
+#   Events: SRZ stage-A zone events (src/ai_trader/research/srz, data/research/srz/events_{is,ho}; reused, not rebuilt):
+#     an hourly origin whose NEAREST zone (rank 0) on a side is touched within the origin's first hour; zones = merged
+#     round numbers (major / minor by price scale), prior day / week / month high-low, period opens, unswept 1h / 4h /
+#     1d swings, untouched leg origins, 24h / 7d profile POC / VAH / VAL, all point in time (SRZ PIT test). Touch minute
+#     from 1m bars (Bybit 1m backfill IS, IX 1m files HO; the SRZ sources). Placebo events: SRZ vol barriers at
+#     +-0.5 / +-1 sigma_1 (width 0), same resolution. side = +1 (zone above: resistance, approached from below), -1
+#     (support, approached from above). Every SRZ event is used (overlapping hourly events; dependence handled by
+#     clustering by UTC day). Level type = membership of the zone in the 6 SRZ kind groups (swing, pext, popen, leg,
+#     profile, round); a zone may belong to several.
+#   Scale unit ("ATR" of the brief): sigma_1 = the desk 1-hour sigma at the origin (SRZ unit). ATR(14, 1h) / sigma_1 is
+#     reported descriptively.
+#   Outcome grid: HOLD(k, m) = price trades k sigma_1 back beyond the near edge before it trades m sigma_1 beyond the
+#     far edge, within 24 h of the touch minute, 1m first-touch order, SRZ censoring (hold hit inside the touch minute,
+#     both in the same minute, missing minute before resolution -> censored; neither in 24 h -> unresolved; both
+#     excluded and counted). k in {0.5, 1, 2} x m in {0.5, 1, 2}; PRIMARY k = m = 1 (= the SRZ definition).
+#     Geometric null p0 = (w + m s) / (w + (k + m) s) (driftless walk from the near edge; w = zone width, s = sigma_1).
+#     Excess hold e = 1{hold} - p0. Continuation after a break: C4 = max excursion beyond the far edge within 240 min
+#     after the break minute, sigma_1 units (regressions on log C4). Ordinal outcome (k = m = 1): 0 hold, 1 shallow
+#     break (max excursion beyond the far edge within 4 h of the touch < 2 sigma_1), 2 deep break (>= 2 sigma_1).
+#   Context (known at the origin; 4h quantities at the last 4h close <= origin; stage-1 quantities = the frozen-fold
+#     filtered outputs in data/research/modx/stage1/*.pkl of the fold whose test block contains the origin):
+#     D1 s_zoo (spec A signal, modx series cache): aligned iff sign(s_zoo) = side (the trend pushes INTO the level),
+#        opposed iff sign(s_zoo) = -side, neutral iff |s_zoo| < 0.10.
+#     D2 tsmom: sign of log(C_t / C_{t-180 4h bars}) (30 days) vs side.
+#     D3 Kalman: sign of the stage-1 K-LL-z-mle predictive drift vs side.
+#     D4 MS-AR: sign of the stage-1 R-MSAR1-z predictive drift vs side.
+#     Intensity: u = side x s_zoo (continuous; > 0 = trend into the level); |s_zoo| terciles with cut points fixed from
+#        the pooled 4h bars of the 8 symbols closing before 2022-01-01 (before any test block); vol ratio
+#        log(sigma_EWMA0.94 / sigma_EWMA0.99) on 4h returns; stage-1 R-HMM-G2-r filtered state (vol state);
+#        side x funding z (Binance funding rate at the last settlement <= t, z vs the trailing 90 days); OI 24h z
+#        (Binance 5m sum_open_interest_value, delta log over 24 h, z vs the trailing 90 days of hourly samples; a 5m
+#        value is known 5 min after its timestamp); OI flush (1h delta log OI z < -2: the liquidation-burst PROXY;
+#        recorded liquidations exist only from 2026-11-08); approach speed side x mv4 / (2 sigma_1) (SRZ mv4).
+#        News tone: no point-in-time hourly tone series exists for 2021-2026 -> not used (declared, not a trial).
+#   Flow (the hidden reflexivity variable): Binance USDT-M 1m klines with taker-buy quote volume
+#     (data/research/relx/binance_klines_1m; 2021-01-01 .. 2026-12-19): per 15m bar x = (2 buy_q - quote_vol) /
+#     quote_vol (sums over the bar). Deseasonalised per fold: x~ = (x - m_how) / s_how, hour-of-week (168) mean / sd
+#     from that fold's training window. Feature time = the last COMPLETED 15m bar ending at or before the touch minute
+#     (the touch minute itself excluded). Approach flow A1h = side x mean x~ over the 4 bars ending at the feature bar;
+#     flow into the level iff A1h > 0. Bybit lake flow_1m (from 2026-11-07) is used only for the concordance check.
+#   Flow-state variants (each a trial; fitted per symbol per fold on the last 180 days = 17,280 bars of x~ before the
+#     fold's test start; folds = test years 2022, 2023, 2024, 2025, 2026H1 and the holdout fold fitted on bars before
+#     2026-07-01; filtered forward with frozen parameters; filtered quantities only):
+#     F-a1 MSAR-t: 2-state Hamilton MS-AR(1) x~_t = mu_S + phi_S x~_{t-1} + sigma_S eps, eps Student-t (nu per state,
+#          floor 3), ECM with 8 random starts (best training log-likelihood); persistent state = the higher phi;
+#          persistent iff filtered P(high-phi) > 0.5.
+#     F-a2 MSAR-g: the same with Gaussian errors (assumption check).
+#     F-b  KIM: latent AR(1) signal plus noise with a switching coefficient: x~_t = c + f_t + e_t, e ~ N(0, R);
+#          f_t = phi_S f_{t-1} + eta, eta ~ N(0, Q_S), S 2-state Markov; Kim (1994) collapsing filter; MLE by lockstep
+#          BFGS from the best 3 of 32 screened random starts; phi_S = 0.99 tanh(.); persistent iff P(high-phi) > 0.5.
+#     F-c1 TVAR-mle: x~_t = c_t + phi_t x~_{t-1} + e, (c_t, phi_t) random walks, Gaussian, MLE (statsmodels Kalman);
+#          persistence index = filtered phi_t; persistent iff phi_t > the 67th percentile of the fold's training
+#          filtered phi.
+#     F-c2 TVAR-fix: the same with state variances fixed at 1e-4 var(x~) (discount; stage 1 found MLE W -> 0).
+#     Assumption card per fit: ADF + KPSS, Ljung-Box (levels / squares), ARCH-LM, JB, Hill on x~; restart
+#     log-likelihoods; nu at floor; phi_hi - phi_lo; expected durations; boundary flags; PIT checks of the one-step
+#     predictive.
+#   Samples. IS effect tests use events with origin in [2022-01-01, 2026-07-01) and origin + 24 h before the cutoff
+#     (every flow state then comes from an out-of-sample filtered fold). HO = clean_holdout events: origin >=
+#     2026-07-01 and origin + 24 h <= 2026-12-06 (SRZ HO_END). Holdout access logged in
+#     data/research/fpt/sealed/holdout_access.jsonl; the holdout is read once and never used for selection.
+#   Effect inference: estimators on the event rows; standard errors clustered by UTC day of the origin (all symbols of
+#     a day in one cluster). Logistic effect models carry offset logit(p0) and intercepts for the 6 group indicators,
+#     side and confluence ("base rate by level type").
+#   Predictive models (k = m = 1; zones): purged walk-forward by month: test months 2022-01 .. 2026-06, training =
+#     every zone event with origin + 48 h <= the test-month start (24 h horizon purge + 24 h embargo), expanding;
+#     holdout = one fit on every IS event (same purge vs 2026-07-01), predicting HO events. Inputs standardised on
+#     training rows. Flow variant F-a1 is the declared flow input of the predictive models (not selected).
+#     B0: p0 (geometry only). B1 (the R-PX-4 base rate by level type): logistic, offset logit(p0), 6 group
+#       indicators + side + confluence, L2 C = 1.
+#     M1 logistic with the registered interactions: B1 + aligned(D1) + neutral(D1) + u + |s_zoo| tercile-high +
+#       persistent + P_pers + A1h + aligned x persistent + persistent x A1h + aligned x tercile-high + group x aligned
+#       (6) + vol ratio + side x funding z + OI 24h z + OI flush + speed; L2 C = 1.
+#     M2 GAM: SplineTransformer (5 knots, cubic) on u, A1h, P_pers, vol ratio, side x funding z, OI 24h z, speed,
+#       width / sigma_1, logit(p0) plus M1's binary and interaction terms; logistic L2 C = 1.
+#     M3 LightGBM: depth 2, 300 trees, learning rate 0.03, min_child_samples 500, init_score logit(p0), early stopping
+#       on the last 3 months of the training window (purged 48 h from the rest).
+#     M4 = M3 + isotonic calibration fitted on that inner block.
+#     O-base / O1 (ordinal): ordered logit (statsmodels OrderedModel) on {hold, shallow break, deep break}; O-base =
+#       logit(p0) + groups + side + confluence; O1 = O-base + M1's main effects.
+#   DSR / trial count: N_S4 = 63 inferential cells (H-MODX-41 5, 42 5, 43 4, 44 1, 45 6, 46 1, 47 5, 48 4, 49 6, 50 1,
+#     51 5, 52 9, 53 5, 56 6). Descriptive checks H-MODX-54 / 55 are not counted.
+#   Compute: governor light pool, <= 600 MB per process, one process at a time; MemoryError aborts the run and is
+#     never recorded as a model failure; a failed fit (non-memory) is recorded with its error and counts as run.
+  H-MODX-41:
+    title: "Stage 4 primary: aligned-context x persistent-flow approaches hold less than opposed-context x non-persistent-flow approaches (excess over the geometric null)"
+    statement: "At SRZ zone touches (k = m = 1), Delta = mean e(aligned D1, persistent) - mean e(opposed D1, not persistent) < 0, for a flow-state variant F in {F-a1, F-a2, F-b, F-c1, F-c2}."
+    rationale: "The user's geometric / reflexivity view: a level breaks when the context pushes into it and order flow is in a self-reinforcing state, and holds when the context opposes the approach and flow is dissipative. Registered default of H-MODX-S4."
+    test: "OLS of e on the 4 (aligned / opposed) x (persistent / not) cell dummies (no intercept; neutral events excluded), Delta = difference of the two cell means, SE clustered by UTC day; one-sided p(Delta < 0); Holm over the 5 flow variants. HO: the same estimator on HO events."
+    success: "Supports iff some variant has IS Holm p < 0.05 AND the same variant has HO Delta < 0 with one-sided p < 0.05 (Holm over the variants that passed IS); contradicts iff >= 3 of 5 variants have IS Delta > 0 with Holm p(Delta > 0) < 0.05; else inconclusive. One row per segment with all 5 variants in the metrics."
+    prior: 0.12
+    family: MODX-41
+    status: proposed
+  H-MODX-42:
+    title: "Stage 4: the context x flow-state contrast is level-specific (stronger at zones than at placebo vol barriers)"
+    statement: "Delta_zone - Delta_placebo < 0, with Delta as in H-MODX-41 computed on zone events and on SRZ placebo events (+-0.5 / +-1 sigma_1 barriers, w = 0), per flow variant."
+    rationale: "If momentum and flow persistence make ANY price break, levels are not special; the user's claim is about levels. Control for the generic effect with the placebo barriers at the same horizon and rule."
+    test: "Stacked OLS on zone and placebo events with cell x kind dummies; difference-in-differences coefficient; SE clustered by UTC day; one-sided; Holm over 5 variants."
+    success: "Supports iff some variant has IS Holm p < 0.05 with IS Delta_zone < 0, AND HO difference < 0 with one-sided p < 0.05 for that variant; contradicts iff >= 3 of 5 variants have IS difference > 0 with Holm p < 0.05; else inconclusive."
+    prior: 0.08
+    family: MODX-42
+    status: proposed
+  H-MODX-43:
+    title: "Stage 4: approaches aligned with the trend (context pushes into the level) hold less than opposed approaches"
+    statement: "In the logistic effect model (offset logit(p0), groups, side, confluence) with aligned and neutral dummies (opposed = baseline), beta_aligned < 0, for a direction definition in {D1 s_zoo, D2 tsmom 30d, D3 Kalman drift, D4 MS-AR drift}."
+    rationale: "Direction of the fundamental context relative to the approach; D3 / D4 reuse the stage-1 latent-state models as the user asked."
+    test: "Logit with day-clustered SE; one-sided p(beta < 0); Holm over the 4 definitions; HO the same model on HO events."
+    success: "Supports iff some definition has IS Holm p < 0.05 AND HO beta < 0 with one-sided p < 0.05 for that definition; contradicts iff >= 3 of 4 definitions have IS beta > 0 with Holm p < 0.05; else inconclusive."
+    prior: 0.2
+    family: MODX-43
+    status: proposed
+  H-MODX-44:
+    title: "Stage 4: signed context intensity u = side x s_zoo lowers the hold probability"
+    statement: "beta_u < 0 in the logistic effect model with u (continuous)."
+    rationale: "Intensity of the context pushing into (u > 0) or away from (u < 0) the level, as a dose-response."
+    test: "Logit (offset logit(p0), groups, side, confluence, u), day-clustered SE, one-sided."
+    success: "Supports iff IS p < 0.05 AND HO beta < 0 with p < 0.05; contradicts iff IS beta > 0 with p < 0.05; else inconclusive."
+    prior: 0.2
+    family: MODX-44
+    status: proposed
+  H-MODX-45:
+    title: "Stage 4: some other intensity covariate changes the hold probability (two-sided)"
+    statement: "Among {vol ratio, stage-1 R-HMM-G2-r vol state, side x funding z, OI 24h z, OI flush proxy, side-signed approach speed}, at least one coefficient differs from 0 in the logistic effect model (each covariate in its own model)."
+    rationale: "Intensity proxies of the 'fundamental context'; SRZ lenses (unconditional on direction) found nothing for funding / OI / vol / speed, so the prior is low."
+    test: "Six logits, day-clustered SE, two-sided p; Holm over 6; HO one-sided in the IS sign."
+    success: "Per covariate: supports iff IS Holm p < 0.05 AND HO same sign with one-sided p < 0.05; the block supports iff >= 1 covariate supports; contradicts iff none has unadjusted IS p < 0.20 (all clearly null); else inconclusive."
+    prior: 0.15
+    family: MODX-45
+    status: proposed
+  H-MODX-46:
+    title: "Stage 4: taker flow into the level in the last hour before the touch lowers the hold probability"
+    statement: "beta_A1h < 0 in the logistic effect model with A1h (side x mean deseasonalised imbalance over the 4 completed 15m bars before the touch)."
+    rationale: "Order flow pressing into a level should consume resting liquidity; the observable part of the reflexivity view."
+    test: "Logit with A1h, day-clustered SE, one-sided."
+    success: "Supports iff IS p < 0.05 AND HO beta < 0 with p < 0.05; contradicts iff IS beta > 0 with p < 0.05; else inconclusive."
+    prior: 0.25
+    family: MODX-46
+    status: proposed
+  H-MODX-47:
+    title: "Stage 4 reflexivity interaction: flow into the level breaks it more when the latent flow state is persistent"
+    statement: "beta(persistent x A1h) < 0 in the logit with A1h, persistent and their product, per flow variant."
+    rationale: "Persistent (reflexive) flow keeps pushing; dissipative flow exhausts at the level."
+    test: "Logit (offset logit(p0), groups, side, confluence, A1h, persistent, persistent x A1h), day-clustered SE, one-sided; Holm over 5 variants."
+    success: "As H-MODX-41 (Holm 5, HO one-sided p < 0.05 for an IS passer; contradicts iff >= 3 of 5 IS > 0 with Holm p < 0.05)."
+    prior: 0.1
+    family: MODX-47
+    status: proposed
+  H-MODX-48:
+    title: "Stage 4 prediction: context + flow models predict level respect better than the base rate by level type"
+    statement: "Some model in {M1 logistic with registered interactions, M2 GAM, M3 LightGBM depth 2, M4 M3 + isotonic} has lower out-of-sample log loss than B1 (offset logit(p0) + group / side / confluence intercepts)."
+    rationale: "The forecasting form of the user's view; B1 is the R-PX-4 'break slightly more than hold' baseline made type- and geometry-specific."
+    test: "Monthly purged walk-forward (IS) and the single holdout fit (HO); d_day = mean over the day's events of [logloss_B1 - logloss_M]; DM-HAC one-sided (mean > 0) with the HLN factor on the daily series; Holm over 4 models. Reliability / ECE and the gain vs B0 reported."
+    success: "Supports iff some model has IS Holm p < 0.05 AND HO mean > 0 with one-sided p < 0.05 for that model; contradicts iff all 4 have IS mean < 0 with Holm p(mean < 0) < 0.05; else inconclusive."
+    prior: 0.12
+    family: MODX-48
+    status: proposed
+  H-MODX-49:
+    title: "Stage 4 by level type: M1 beats B1 in log loss on the events of a given level group"
+    statement: "For a group g in {swing, pext, popen, leg, profile, round}, M1's out-of-sample log loss is below B1's on zone events containing g."
+    rationale: "The user asked 'by level type': psychological round numbers vs structural extremes / swings / profile levels may respond to context differently."
+    test: "As H-MODX-48 restricted to events of group g (same predictions); Holm over 6 groups."
+    success: "Per group: supports iff IS Holm p < 0.05 AND HO one-sided p < 0.05; the row supports iff >= 1 group supports; contradicts iff all 6 IS means < 0 with Holm p < 0.05; else inconclusive. Per-group verdicts in the metrics."
+    prior: 0.12
+    family: MODX-49
+    status: proposed
+  H-MODX-50:
+    title: "Stage 4 ordinal: context + flow improve the ranked probability score of {hold, shallow break, deep break}"
+    statement: "O1 (ordered logit with M1's main effects) has lower out-of-sample RPS than O-base."
+    rationale: "Joint model of respect and break magnitude (the catalogue's ordinal logit)."
+    test: "Monthly purged walk-forward; daily mean RPS difference; DM-HAC one-sided."
+    success: "Supports iff IS p < 0.05 AND HO p < 0.05 (one-sided, mean improvement > 0); contradicts iff IS mean < 0 with p < 0.05; else inconclusive."
+    prior: 0.1
+    family: MODX-50
+    status: proposed
+  H-MODX-51:
+    title: "Stage 4 continuation: after a break, aligned-context x persistent-flow breaks run further"
+    statement: "Among breaks (k = m = 1), mean log C4 (aligned D1, persistent) - mean log C4 (opposed D1, not persistent) > 0, per flow variant."
+    rationale: "Catalogue use (3) of the flow state: continuation after a level break (SRZ: median ~1.9 sigma_1)."
+    test: "OLS of log C4 on the 4 cell dummies, day-clustered SE, one-sided; Holm over 5 variants."
+    success: "As H-MODX-41 with the sign reversed (> 0)."
+    prior: 0.2
+    family: MODX-51
+    status: proposed
+  H-MODX-52:
+    title: "Stage 4 robustness: the primary contrast keeps its sign across the k / m outcome grid"
+    statement: "Delta of H-MODX-41 for flow variant F-a1 is < 0 in most of the 9 (k, m) cells."
+    rationale: "The hold / break definition is a choice; a real effect should not depend on one barrier pair."
+    test: "Delta and its day-clustered one-sided p per cell; Holm over 9 cells."
+    success: "Supports iff >= 7 of 9 IS Delta < 0 with >= 5 of 9 Holm p < 0.05, AND >= 7 of 9 HO Delta < 0 with >= 3 of 9 HO one-sided p < 0.05 (unadjusted); contradicts iff >= 7 of 9 IS Delta > 0 with >= 5 Holm p(Delta > 0) < 0.05; else inconclusive."
+    prior: 0.1
+    family: MODX-52
+    status: proposed
+  H-MODX-53:
+    title: "Stage 4 validity of the hidden state: the latent flow-persistence models forecast next-bar deseasonalised flow better than a constant AR(1)-t"
+    statement: "For a flow variant F, the one-step predictive log score of x~_{t+1} (15m) beats FLOW-AR-t (a constant-coefficient AR(1) with Student-t errors fitted on the same training window) out of sample."
+    rationale: "Reflexivity as a hidden variable implies time-varying persistence that a constant AR cannot capture; tested on flow itself, independently of levels."
+    test: "Yearly folds; pooled per 15m bar time across symbols; daily means of the per-bar log-score differential; DM-HAC one-sided with HLN; Holm over 5 variants; HO the holdout fold's bars (2026-07-01 .. 2026-12-19)."
+    success: "Supports iff some variant has IS Holm p < 0.05 AND HO mean > 0 with one-sided p < 0.05; contradicts iff all 5 IS means < 0 with Holm p < 0.05; else inconclusive."
+    prior: 0.4
+    family: MODX-53
+    status: proposed
+  H-MODX-54:
+    title: "Stage 4 assumption card: a persistent flow regime is identified (descriptive)"
+    statement: "For F-a1 / F-a2 / F-b, phi_hi - phi_lo >= 0.10 and the persistent state's expected duration >= 4 bars (1 h) in >= 75 % of (symbol, fold) fits; for F-c1 the phi state variance is off the boundary (> 1e-8) in >= 50 % of fits."
+    rationale: "Stage 1 showed HMM states can be outlier states rather than regimes; check identification before reading level results. Restart gains (best vs first start > 1 nat) are reported as in H-MODX-8."
+    test: "Count over the fits."
+    success: "Supports iff all four criteria hold (llm_in_sample = walk-forward fits; clean_holdout = holdout-fold fits); contradicts iff none holds; else inconclusive. Not counted in N_S4."
+    prior: 0.5
+    family: MODX-54
+    status: proposed
+  H-MODX-55:
+    title: "Stage 4 data validity: Binance 15m taker imbalance tracks Bybit lake flow_1m imbalance (descriptive)"
+    statement: "Median over the 8 symbols of the Pearson correlation between Binance and Bybit (lake flow_1m, buy_notional / sell_notional) 15m imbalance over 2026-11-07 .. 2026-12-19 is >= 0.5."
+    rationale: "The history uses Binance flow as the proxy for the venue-wide hidden flow; the lake has Bybit flow only from 2026-11-07."
+    test: "Correlation per symbol on common 15m bars."
+    success: "Supports iff median >= 0.5; contradicts iff median < 0.3; else inconclusive. clean_holdout only; not counted in N_S4."
+    prior: 0.6
+    family: MODX-55
+    status: proposed
+  H-MODX-56:
+    title: "Stage 4 strategy: fade levels the model says hold, follow breaks it says break, net of realistic costs"
+    statement: "With M* = the M1..M4 model with the best IS walk-forward log loss (selection on IS only), trades on its out-of-sample predictions earn mean net R per trade > 0."
+    rationale: "The trading form of the user's view; runs in every case so the economics are known, but can support only if the relationship survives."
+    test: "At each resolved zone event (k = m = 1 barrier geometry), edge = p_hat - p0. FADE iff edge > tau: limit entry at the near edge at the touch, take-profit (maker) k sigma_1 back, stop (taker) m sigma_1 beyond the far edge; gross R = k s / (w + m s) on hold, -1 on break. FOLLOW iff edge < -tau: taker entry at the near edge at the touch in the break direction, target (maker) m sigma_1 beyond the far edge, stop (taker) k sigma_1 back; gross R = (w + m s) / (k s) on break, -1 on hold. Unresolved at 24 h: exit at the 24 h close. Variants tau in {0.02, 0.05} x {fade only, follow only, both} = 6 (selection on IS). Costs: Bybit perps maker 2.0 bp, taker 5.5 bp, plus 1.0 bp half-spread / slippage per taker leg; cost in R = cost bp / risk distance bp. One open position per symbol (events during an open trade skipped). Pessimistic fill sensitivity (reported, not a trial): a fade fills only if the touch-hour 1m extreme trades >= 2 bp beyond the near edge. p: stationary block bootstrap over event days (mean block 5 days, 4000 reps), one-sided; DSR with N = 63 on per-trade net R; Sharpe of daily R sums. Capacity (information): notional per trade at 1 % of the median Binance quote volume of the 15 min before the touch."
+    success: "Supports iff (H-MODX-48 or H-MODX-41 passed its IS test) AND the IS-selected variant has IS mean net R > 0 with p < 0.05 AND DSR >= 0.95 AND HO mean net R > 0 with p < 0.05; contradicts iff the IS-selected variant has IS mean net R < 0 with p(< 0) < 0.05; else inconclusive."
+    prior: 0.05
+    family: MODX-56
+    status: proposed
+  H-MODX-57:
+    title: "Stage 4 forward read of any supporting stage-4 cell"
+    statement: "Every cell that supports in H-MODX-41..53 / 56 is re-read forward on events after the result commit, models frozen at the holdout fit."
+    rationale: "The clean holdout is ~157 days."
+    test: "Same statistic as the source cell on events with origin after the result commit (Bybit 1m via lake flow_1m for resolution, lake flow for flow states)."
+    success: "Read when the forward sample equals the holdout sample size: supports iff same sign and one-sided p < 0.05; contradicts iff opposite sign with p < 0.05; else inconclusive (clean_holdout)."
+    prior: 0.3
+    family: MODX-57
+    status: proposed
