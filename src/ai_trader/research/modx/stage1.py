@@ -11,6 +11,7 @@ state / drift at a spec A entry close as a gate on spec A trades (universe L tra
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import pickle
@@ -204,11 +205,15 @@ def run_series(group: str, sym: str, fq: str, only: set[str] | None = None) -> d
                     state[okf] = np.argmax(fl[okf], 1)
                 full[(v.vid, f.name)] = {"drift": drift.astype(np.float32), "state": state}
                 recs[v.vid] = (mixz.take(te), m.info, time.time() - t0)
+            except MemoryError:
+                raise                                                # the RAM cap is not a model failure: abort the run
             except Exception as e:                                   # a failed fit is a result (recorded with its error)
                 info["models"].setdefault(v.vid, []).append({"fold": f.name, "error": f"{type(e).__name__}: {e}",
                                                              "trace": traceback.format_exc()[-800:]})
                 continue
             info["models"].setdefault(v.vid, []).append({"fold": f.name, "secs": round(time.time() - t0, 2), **_jsonable(m.info)})
+            del m, mix, ex
+            gc.collect()
         for name, (mx, _, _) in recs.items():
             ls = mx.logpdf(yz[te])
             pu = mx.p_up()
@@ -260,6 +265,9 @@ def run_group(group: str, only: set[str] | None = None, syms: list[str] | None =
         t0 = time.time()
         r = run_series(group, sym, fq, only)
         r["secs"] = time.time() - t0
+        rows = r.pop("rows")
+        if rows is not None:
+            rows.write_parquet(OUT / f"{sym}_{fq}_rows.parquet")
         with open(p, "wb") as fh:
             pickle.dump(r, fh)
         print(f"{sym} {fq} done in {r['secs']:.0f}s", flush=True)

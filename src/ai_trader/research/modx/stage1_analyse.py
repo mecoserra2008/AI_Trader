@@ -24,15 +24,31 @@ BASELINES = ("CLIM-t", "CLIM-g", "HAR-t", "ZOO-logit", "BASE")
 ROOT = S.D.ROOT
 
 
-def load_all() -> tuple[pl.DataFrame, dict]:
-    rows, res = [], {}
+def load_all() -> tuple[None, dict]:
+    res = {}
     for p in sorted(S.OUT.glob("*.pkl")):
         with open(p, "rb") as fh:
-            r = pickle.load(fh)
-        res[p.stem] = r
-        if r["rows"] is not None:
-            rows.append(r["rows"])
-    return pl.concat(rows), res
+            res[p.stem] = pickle.load(fh)
+    return None, res
+
+
+def load_rows(group: str, res: dict) -> pl.DataFrame:
+    """Rows of one group, compact dtypes (categorical strings, float32 scores) to stay under the RAM cap."""
+    try:
+        pl.enable_string_cache()
+    except Exception:
+        pass
+    parts = []
+    for key in res:
+        if _group_of(key) != group:
+            continue
+        rp = S.OUT / f"{key}_rows.parquet"
+        if rp.exists():
+            parts.append(pl.scan_parquet(rp).select(
+                pl.col("group").cast(pl.Categorical), pl.col("sym").cast(pl.Categorical), pl.col("fold").cast(pl.Categorical),
+                pl.col("segment").cast(pl.Categorical), pl.col("model").cast(pl.Categorical), pl.col("row").cast(pl.Int32),
+                "label_ms", *(pl.col(c).cast(pl.Float32) for c in ("y", "ys", "ls", "pup", "pit"))).collect())
+    return pl.concat(parts, how="vertical_relaxed") if parts else pl.DataFrame()
 
 
 def variant_ids() -> list[str]:
@@ -175,8 +191,8 @@ def gate(res: dict, df: pl.DataFrame) -> dict:
     tr = pl.read_parquet(ROOT / "data" / "research" / "xta" / "trades_crypto.parquet").filter(pl.col("sym").is_in(S.D.CRYPTO))
     vids = variant_ids()
     vmap = {v.vid: v for v in S.variants()}
-    test_rows = df.filter(pl.col("group") == "crypto_4h").select("sym", "fold", "row", "segment").unique()
-    recs = []
+    test_rows = df.with_columns(pl.col("sym", "fold", "segment").cast(pl.String)).select("sym", "fold", "row", "segment").unique()
+    recs, match = [], {}
     for sym in S.D.CRYPTO:
         key = f"{sym}_4h"
         if key not in res:
@@ -187,6 +203,7 @@ def gate(res: dict, df: pl.DataFrame) -> dict:
         idx = np.searchsorted(cms, t["entry_ms"].to_numpy())
         okm = (idx < len(cms)) & (cms[np.minimum(idx, len(cms) - 1)] == t["entry_ms"].to_numpy())
         tr_sym = t.with_columns(pl.Series("row", np.where(okm, idx, -1)), pl.Series("matched", okm))
+        match[sym] = [int(okm.sum()), int(len(okm))]
         fold_of = {(rr["row"]): (rr["fold"], rr["segment"]) for rr in test_rows.filter(pl.col("sym") == sym).iter_rows(named=True)}
         fstart = {}
         for fname in {v[0] for v in fold_of.values()}:
@@ -220,7 +237,7 @@ def gate(res: dict, df: pl.DataFrame) -> dict:
                             dv = float(dr[x["row"]])
                             recs.append((vid, fname, fold_of[x["row"]][1], sym, x["entry_day"], x["R"], bool(np.isfinite(dv) and x["side"] * dv > 0)))
     g = pl.DataFrame(recs, schema=["vid", "fold", "segment", "sym", "day", "R", "keep"], orient="row")
-    out = {"n_trades_matched": {}, "variants": {}}
+    out = {"n_trades_matched": match, "variants": {}}
     sr_list = []
     for vid in vids:
         gv = g.filter(pl.col("vid") == vid)
@@ -309,11 +326,12 @@ def pbo(df: pl.DataFrame, vids: list[str], ref: str, col: str, sign: float) -> d
 
 # ====================================================================================================== main
 def analyse(record: bool = False) -> dict:
-    df, res = load_all()
+    _, res = load_all()
     vids = variant_ids()
     out = {"groups": {}, "n_variants": len(vids)}
+    gate_rows = None
     for g in GROUPS:
-        dg = df.filter(pl.col("group") == g)
+        dg = load_rows(g, res)
         if dg.height == 0:
             continue
         present = [v for v in vids if dg.filter(pl.col("model") == v).height]
@@ -343,7 +361,12 @@ def analyse(record: bool = False) -> dict:
         gr["pbo_sign"] = pbo(bri, present, "BASE", "brier", -1.0)
         gr["inputs"] = {k: r["info"]["inputs"] for k, r in res.items() if _group_of(k) == g}
         out["groups"][g] = gr
-    out["gate"] = gate(res, df) if any(_group_of(k) == "crypto_4h" for k in res) else None
+        if g == "crypto_4h":
+            gate_rows = dg.select("group", "sym", "fold", "row", "segment").unique()
+        del dg, bri
+        import gc
+        gc.collect()
+    out["gate"] = gate(res, gate_rows) if gate_rows is not None else None
     out["h6"] = _pairs_verdict([out["groups"][g]["c6"] for g in out["groups"]], need=4)
     out["h7"] = _pairs_verdict([out["groups"][g]["c7"] for g in out["groups"]], need=8)
     out["h8"] = _restarts(out)
@@ -351,6 +374,8 @@ def analyse(record: bool = False) -> dict:
     out["secs"] = {k: r.get("secs") for k, r in res.items()}
     S.OUT.mkdir(parents=True, exist_ok=True)
     (S.OUT / "results.json").write_text(json.dumps(S._jsonable(_strip(out)), indent=1), encoding="utf-8")
+    rep = ROOT / "research" / "reports" / "modx_stage1_tables_2026-12-22.md"
+    rep.write_text(tables(S._jsonable(out)), encoding="utf-8")
     if record:
         _record(out)
     return out
@@ -456,3 +481,61 @@ def _record(out: dict) -> None:
         record("H-MODX-8", seg, h8["by_segment"][seg], {"share_gt1": h8["share_gt1"], "n_fits": h8["n_fits"], "overall": h8["verdict"]},
                data=data, note="restart gain = best start minus first start training log-likelihood")
     record("H-MODX-9", "llm_in_sample", out["h9"]["verdict"], out["h9"], data=data, note="PBO by CSCV, 10 blocks of label days")
+
+
+# ====================================================================================================== tables
+def _f(x, nd=4):
+    if x is None or (isinstance(x, float) and not math.isfinite(x)):
+        return "-"
+    return f"{x:+.{nd}f}" if isinstance(x, float) else str(x)
+
+
+def tables(out: dict) -> str:
+    L = ["# MODX stage 1 tables (generated by ai_trader.research.modx.stage1_analyse)", ""]
+    for g, gr in out["groups"].items():
+        L += [f"## {g}  (series: {', '.join(gr['series'])}; OOS rows IS {gr['rows']['llm_in_sample']}, HO {gr['rows']['clean_holdout']})", ""]
+        for title, key, vk in (("density log score vs CLIM-t (mean nats per bar, pooled)", "dens_vs_clim", "v1"),
+                               ("density log score vs HAR-t", "dens_vs_har", "v2"),
+                               ("sign Brier skill vs BASE (Brier_BASE - Brier_model)", "sign_vs_base", "v3"),
+                               ("sign Brier vs ZOO-logit", "sign_vs_zoo", "v4")):
+            v = gr.get(vk, {})
+            holm = {}
+            for fam in v.get("families", {}).values():
+                holm.update(fam["holm_p_gt0"])
+            L += [f"### {title} - verdict {v.get('verdict', '-')}", "",
+                  "| model | IS mean | IS DM t | IS Holm p | HO mean | HO t | HO p |", "|---|---|---|---|---|---|---|"]
+            for m, r in gr[key].items():
+                a, b = r.get("llm_in_sample", {}), r.get("clean_holdout", {})
+                L.append(f"| {m} | {_f(a.get('mean'), 5)} | {_f(a.get('t'), 2)} | {_f(holm.get(m), 3) if m in holm else '-'} | "
+                         f"{_f(b.get('mean'), 5)} | {_f(b.get('t'), 2)} | {_f(b.get('p_gt0'), 3)} |")
+            L.append("")
+        L += ["### calibration and residual diagnostics (llm_in_sample OOS)", "",
+              "| model | mean LS | PIT KS p | Berkowitz p | median LB p (Phi^-1 PIT) | share ARCH-LM reject | Brier | ECE | resolution |",
+              "|---|---|---|---|---|---|---|---|---|"]
+        for m, c in gr["calib"].items():
+            c = c.get("llm_in_sample", {})
+            p, rel = c.get("pit", {}), c.get("rel", {})
+            L.append(f"| {m} | {_f(c.get('mean_ls'))} | {_f(p.get('ks_p'), 3)} | {_f(p.get('berkowitz_p'), 3)} | {_f(c.get('median_lb_p'), 3)} | "
+                     f"{_f(c.get('share_arch_reject'), 2)} | {_f(rel.get('brier'))} | {_f(rel.get('ece'))} | {_f(rel.get('res'), 5)} |")
+        L += ["", "### model diagnostics (all folds)", "",
+              "| variant | fits | errors | converged | restart gain >1 nat | nu at floor | boundary | min state duration (median, bars) | secs |",
+              "|---|---|---|---|---|---|---|---|---|"]
+        for vid, d in gr["diag"].items():
+            L.append(f"| {vid} | {d['fits']} | {d['errors']} | {_f(d['conv_share'], 2)} | {_f(d['restart_gain_gt1_share'], 2)} | "
+                     f"{_f(d['nu_floor_share'], 2)} | {_f(d['boundary_share'], 2)} | {_f(d['min_duration_median'], 1)} | {_f(d['secs_total'], 0)} |")
+        L += ["", f"PBO density {_f(gr['pbo_density'].get('pbo'), 3)}; PBO sign {_f(gr['pbo_sign'].get('pbo'), 3)}", ""]
+    gt = out.get("gate")
+    if gt:
+        L += ["## spec A gate (H-MODX-5; 8 symbols, 4h models)", "", f"base: {gt['base_by_segment']}", "",
+              "| variant | IS n | IS kept | IS mean all | IS mean kept | IS mean rej | IS Delta | IS p(D<=0) | IS Holm | HO n | HO kept | HO Delta | HO p | HO mean kept |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for vid, o in gt["variants"].items():
+            a, b = o.get("llm_in_sample", {}), o.get("clean_holdout", {})
+            L.append(f"| {vid} | {a.get('n', '-')} | {_f(a.get('share_kept'), 2)} | {_f(a.get('mean_all'), 3)} | {_f(a.get('mean_kept'), 3)} | "
+                     f"{_f(a.get('mean_rej'), 3)} | {_f(a.get('delta'), 3)} | {_f(a.get('p_le0'), 3)} | {_f(gt['holm_is'].get(vid), 3)} | "
+                     f"{b.get('n', '-')} | {_f(b.get('share_kept'), 2)} | {_f(b.get('delta'), 3)} | {_f(b.get('p_le0'), 3)} | {_f(b.get('mean_kept'), 3)} |")
+        L.append("")
+    L += [f"H-MODX-6 (t > Gaussian): {out['h6']['verdict']}; wins {out['h6']['wins_is_holm_ho_pos']}; losses {out['h6']['losses_is_holm']}",
+          f"H-MODX-7 (z > raw): {out['h7']['verdict']}; wins {out['h7']['wins_is_holm_ho_pos']}; losses {out['h7']['losses_is_holm']}",
+          f"H-MODX-8 (restarts): {out['h8']}", f"H-MODX-9 (PBO): {out['h9']}", ""]
+    return "\n".join(L)

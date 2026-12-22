@@ -495,7 +495,7 @@ class MSAR1:
             warnings.simplefilter("ignore")
             mod = MarkovAutoregression(o, k_regimes=2, order=1, switching_ar=True, switching_variance=True)
             res = mod.fit(search_reps=self.search_reps, disp=False, maxiter=100)
-        self.mod, self.params = mod, np.asarray(res.params)
+        self.params = np.asarray(res.params)
         P = mod.regime_transition_matrix(self.params)[:, :, 0]         # [i, j] = P(S_t = i | S_{t-1} = j)
         self.Pt = P.T                                                  # [from, to]
         names = mod.param_names
