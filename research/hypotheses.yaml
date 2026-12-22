@@ -19535,3 +19535,50 @@ hypotheses:
     prior: 0.1
     family: ACFR-12
     status: proposed
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MODX-F2: forward reads of the stage-2 leads (written 2026-12-22 ~16:00 UTC, after the stage-2 result commit
+# b4049b6 and BEFORE reading any bar after it; nothing in this block has been computed). Forward data = label times
+# strictly after 2026-12-22 16:00 UTC (FWD0). Parameters are frozen at the stage-2 HOLDOUT fit (training labels
+# < 2026-07-01, same code, same seeds -> deterministic refit; the stage-2 classifiers were not pickled, so the read
+# refits them on exactly the holdout training rows and asserts the holdout predictions reproduce the recorded ones to
+# 1e-6 before predicting forward). Research only; no orders.
+#
+# READ SCHEDULE (all cells): one verdict read when the forward sample reaches the clean-holdout sample size of the same
+# cell (crypto 4h: 8,352 pooled label rows ~ 174 days; TradFi 1d: 363 rows ~ 121 trading days; gate: 100 trades);
+# interim looks are descriptive only (no verdict, counted nowhere). Segment of every forward row: clean_holdout.
+  H-MODX-61:
+    title: "Forward: the 4h next-bar direction cells LINSVM-rz and XGB-raw keep positive Brier skill vs the base rate"
+    statement: "On the 8 crypto 4h series, pooled forward Brier_BASE - Brier_cell > 0 for each of the two cells (BASE = holdout-fit training up-share)."
+    rationale: "H-MODX-25 support (stage 2): +0.0006 / +0.0010 Brier HO; same size as the stage-1 MS-AR sliver."
+    test: "DM-HAC-HLN one-sided on the pooled per-label-time differential; Holm over the 2 cells."
+    success: "Per cell: supports iff Holm p < 0.05 and mean > 0; contradicts iff mean < 0 with one-sided p < 0.05; else inconclusive. The hypothesis supports iff >= 1 cell supports."
+    prior: 0.3
+    family: MODX-F2
+    status: proposed
+  H-MODX-62:
+    title: "Sign-or-skip book on the 4h direction cells earns positive net return after realistic costs"
+    statement: "Per series and bar: position s_t = sign(p_t - 0.5) if |p_t - 0.5| >= tau else 0, held from the 4h close t to t+1 (P&L s_t x r_{t+1}, simple returns for dollar P&L), cost c per unit of |s_t - s_{t-1}| per series; book = equal notional across the 8 series (USD 1M total, 125k per series, information only); net mean return per bar > 0."
+    rationale: "A Brier edge of ~0.001 is ~0.5-1 % hit-rate excess; it may not survive 4h turnover costs. The economic test decides."
+    test: "Two cells (LINSVM-rz, XGB-raw) x cost base c = 6.5 bp per unit turnover (taker 5.5 + 1 slippage) with sensitivity c = 3.3 bp (pegged maker 2.0 + 1.3). tau chosen PER CELL on llm_in_sample OOS rows only from {0, 0.005, 0.01, 0.02, 0.03} by maximal net mean per bar at c = 6.5 bp (deterministic, computed by the read code; the chosen tau is printed and frozen before the HO / forward rows are scored). Statistic: HAC (Newey-West) t of the book's per-bar net return; Sharpe (annualised by 2190 bars), turnover, % of capital, worst week reported; DSR with N = 344 + 10 (the classifier grid + this block)."
+    success: "Per segment and cell: supports iff net mean > 0 with one-sided HAC p < 0.05 at c = 6.5 bp (Holm over the 2 cells) AND net mean > 0 at c = 3.3 bp; contradicts iff net mean < 0 with one-sided p < 0.05 at c = 6.5 bp; else inconclusive. Read on llm_in_sample (selection segment, weak evidence), clean_holdout (once, now) and forward (at the schedule above)."
+    prior: 0.1
+    family: MODX-F2
+    status: proposed
+  H-MODX-63:
+    title: "Forward: TradFi HAR-standardised Student-t HMM (S-THMM2-har) keeps beating log-HAR-t in density"
+    statement: "On GLD / TLT / QQQ daily, pooled forward log-score differential S-THMM2-har - HAR-t > 0."
+    rationale: "H-MODX-21 support on TradFi (+0.013 nats HO, p 0.021) - the only holdout-confirmed density gain over HAR in MODX."
+    test: "DM-HAC-HLN one-sided on the pooled per-label-time differential, holdout-fit parameters frozen."
+    success: "Supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0 with p < 0.05; else inconclusive."
+    prior: 0.35
+    family: MODX-F2
+    status: proposed
+  H-MODX-64:
+    title: "Forward (information only): the vol-state gate G-VOL on spec A trades of all 23 universe-L symbols"
+    statement: "Delta = mean R(kept) - mean R(all) of spec A trades entered after FWD0, with the holdout-fit R-HMM-G2-r per symbol and the stage-1 learned state rule (training trades < 2026-07-01)."
+    rationale: "Stage-1 post-hoc lead; did not replicate on new symbols (H-MODX-30 inconclusive, +0.042 R IS / +0.006 R HO). Kept as information; it decides nothing."
+    test: "As H-MODX-5 / H-MODX-30 on forward trades (stationary block bootstrap by entry day)."
+    success: "Information only: recorded as inconclusive unless Delta > 0 with p < 0.01 at >= 100 forward trades (then 'supports', still information only - no gate is deployed on this evidence)."
+    prior: 0.1
+    family: MODX-F2
+    status: proposed
