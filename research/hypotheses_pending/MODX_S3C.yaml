@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Block MODX stage 3c: spec A stop / risk-unit sigma from the 1m-RV forecasters (written 2026-12-23 ~03:40 UTC, after
+# the stage-3b results 3ea2d25 and BEFORE any stage-3c computation). Protocol section 3a (book-candidate tier,
+# p < 0.15). POST-HOC origin, disclosed: the lead was seen in stage 3b (8 majors, 2025-01 .. 2026-12: Sharpe S2 0.35 /
+# S3 0.34 vs S0 0.30 IS, 2.06 / 2.02 vs 1.83 HO, max DD 44 vs 52 R IS) and was NOT a registered hypothesis there; the
+# 8 majors' 2025-2026 trades are therefore partly seen data. Trial count: stage-3b decision family 7 + these 2 sources.
+# Research only; no orders; live / paper risk unchanged (a forward read would be shadow-only).
+#
+# DESIGN
+#   Universe: universe L (agent.trend_sleeves.UNIVERSE_L, 23 perps) minus TRXUSDT, ATOMUSDT, ETCUSDT, which have no
+#   RVX / ACFR forecasts (RVX pred_4 and ACFR p3 were never computed for them) -> 20 symbols. Out-of-symbol check: the
+#   12 of these 20 that are not among the stage-3b 8 majors (LTC BCH AVAX DOT NEAR FIL UNI AAVE XLM SUI ENA HYPE).
+#   Period: 4h closes from 2023-01-01 (spec A state walked from there; entries only at closes where all three sigma
+#   sources are finite); llm_in_sample = entries / book days before 2026-07-01, clean_holdout after.
+#   Spec A: deployed code (trend_sleeves.signals_from_frame on market_frame 4h, zoo_ew, theta 0.30, exit at s x side
+#   <= 0, re-arm rule, 1h stop path, net_r 'peg' costs, fixed risk), stop distance d_t = k_src sigma_src,t instead of
+#   4 sigma_risk_next. Sources: S0 robust_bc sigma_risk_next (in force), S2 RVX M0 4h sigma = sqrt(exp(m + s2 / 2))
+#   (data/research/rvx/pred_4.parquet, monthly walk-forward), S3 ACFR V2_g2 4h sigma = sqrt(exp(h4_V2_g2))
+#   (data/research/acfr/p3). k_src chosen so that the median d over all llm_in_sample closes of the 20 symbols equals
+#   the median of 4 x S0 (equal average width), frozen for the holdout.
+#   Book: daily marked R summed over symbols (XTA convention); Sharpe annualised by 365; max drawdown of cumulative R.
+#   Tests: paired stationary block bootstrap of daily books (mean block 20 days, 4000 reps, seed 20261223):
+#   Sharpe(Sk) - Sharpe(S0) one-sided > 0 (Holm over the 2 sources); MaxDD(S0) - MaxDD(Sk) one-sided > 0. Coverage:
+#   band k sigma fitted on llm_in_sample to miss rates 10 % and 1 %; Kupiec per source per segment;
+#   rvx_core.coverage_error_test Sk vs S0 in clean_holdout.
+  H-MODX-91:
+    title: "Spec A stops sized with RVX M0 sigma (matched width) raise the book Sharpe vs robust_bc on universe L (section 3a)"
+    statement: "On the 20-symbol universe L book, Sharpe(S2) - Sharpe(S0) > 0."
+    rationale: "1m-RV forecasts are the best 4h scale forecasts in MODX (stage 3b); a better scale should place stops where noise rarely reaches and size risk units more evenly."
+    test: "Paired bootstrap as above; Holm over S2 / S3; DD and coverage reported."
+    success: "Section-3a tier: supports iff llm_in_sample one-sided Holm p < 0.15 AND clean_holdout difference > 0 AND the 12-symbol out-of-symbol llm_in_sample difference > 0; contradicts iff llm_in_sample difference < 0 with one-sided p(< 0) < 0.15 and the holdout difference < 0; else inconclusive. Recorded per segment; out-of-symbol and DD in the metrics."
+    prior: 0.3
+    family: MODX-91
+    status: proposed
+  H-MODX-92:
+    title: "Spec A stops sized with ACFR V2_g2 sigma (matched width) raise the book Sharpe vs robust_bc on universe L (section 3a)"
+    statement: "On the 20-symbol universe L book, Sharpe(S3) - Sharpe(S0) > 0."
+    rationale: "As H-MODX-91; ACFR V2_g2 is regime-dependent and was the best 4h / 24h density in stage 3b."
+    test: "As H-MODX-91."
+    success: "As H-MODX-91."
+    prior: 0.3
+    family: MODX-92
+    status: proposed
+  H-MODX-93:
+    title: "Spec A with RVX M0 / ACFR sigma stops has a smaller max drawdown than with robust_bc (universe L)"
+    statement: "MaxDD(S0) - MaxDD(Sk) > 0 for k in {S2, S3}."
+    rationale: "Stage 3b showed 44 vs 52 R in-sample on the 8 majors."
+    test: "Paired bootstrap one-sided per source, Holm over 2."
+    success: "Section-3a tier: supports iff some source has llm_in_sample Holm p < 0.15 AND holdout difference > 0; contradicts iff both sources have a larger DD in llm_in_sample with p < 0.15; else inconclusive."
+    prior: 0.3
+    family: MODX-93
+    status: proposed
+  H-MODX-94:
+    title: "RVX M0 / ACFR k-sigma bands cover the next 4h move at nominal rate better than robust_bc (universe L, holdout)"
+    statement: "In clean_holdout, Sk's coverage error at 10 % and 1 % is smaller than S0's (k fitted on llm_in_sample)."
+    rationale: "The stop cap is a coverage prior; the decision value of a sigma source is partly its tail calibration."
+    test: "Kupiec per source; coverage_error_test Sk vs S0 (UTC-day bootstrap), 2 sources x 2 rates, Holm over 4."
+    success: "Supports iff >= 1 (source, rate) has Holm p < 0.15 favouring Sk with Sk's Kupiec p > 0.05; contradicts iff >= 1 favours S0 with Holm p < 0.15 and none favours Sk; else inconclusive (clean_holdout only)."
+    prior: 0.3
+    family: MODX-94
+    status: proposed
+#   If H-MODX-91 or H-MODX-92 supports, a forward shadow read is registered separately (before any forward bar) with
+#   an idempotent logger CLI (no persistent process).
