@@ -1,0 +1,109 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TCAL: option cost calibration from Tardis.dev FREE first-day-of-month Deribit samples, and re-tests with the
+  # calibrated cost model (written 2026-12-24 BEFORE any TCAL statistic; the downloads were running while this was written and
+  # only their byte / row counts were seen). User-approved via the desk. RESEARCH / PAPER ONLY; options are not authorised live.
+  # LICENCE (Tardis ToS 9.1-9.5): internal research use; no redistribution; derived data only in reports / >= 10-min aggregates;
+  # the repo is public, so all Tardis-derived files stay under data/ (git-ignored) and reports carry aggregate statistics only.
+  # DATA: quotes (top-of-book bid / ask / sizes, BTC + ETH options) for every first-of-month 2019-04-01 .. 2026-12-01 (93 days),
+  # aggregated per (hour, instrument) with the prevailing book at each hour start / end; options_chain (bid / ask / mark IV,
+  # underlying) for 2020-01-01, 2022-01-01, 2024-01-01 only (validation of our IV inversion). Underlying for quote-only IVs:
+  # the OPTX perp splice hourly open; forward F = S exp(b tau) with b = the day's SVI iv_basis_ann_30.
+  # PRIOR RESULTS SEEN (disclosed): VOLX half-spread model = exp(b0 + b1 |ln K/S| + b2 ln dte + b3 ln iv) x mid, fit on BTC print
+  # |print - mark| (R2 0.63); OPTX H-OPTX-1 always-on BTC weekly short straddle IS -0.025 %/wk (t -0.19); OPTW1 (af4a63d): B7
+  # headline IS +0.048 (p 0.21), B1 headline -0.173, B7 always-on maker (H-OPTW1-6) +0.104 (p 0.23), H-OPTW1-7 maker hedge
+  # supports; OPTW1-R (8d411d1): ETH SVI 7d ATM +1.19 vol pts rich vs prints, measured ETH print half-spread 1.05 % of mid vs
+  # 0.87 % modelled, nothing at 3a at ETH prints.
+  # Statistics: day-clustered (first-of-month days are ~1 month apart, treated as independent) means of per-day medians, t and
+  # two-sided p for descriptive gaps; weekly P&L books as block OPTW1 (NW lag 4, one-sided p, 3a rule: IS mean > 0 with p < 0.15
+  # AND HO mean > 0; contradicts: IS mean < 0 with p < 0.05 AND HO <= 0); monthly P&L for TCAL-5 (NW lag 2). Segments
+  # llm_in_sample < 2026-07-01 <= clean_holdout. DSR N = 443 + 12 (this block) = 455.
+  H-TCAL-1:
+    title: "Measured Deribit quoted half-spreads vs the VOLX half-spread model and the |print - mark| proxy"
+    statement: "For BTC and ETH options, the quoted half-spread (ask - bid) / 2 of the prevailing book at each hour start differs from (i) the VOLX half-spread model evaluated at the same strike / dte / IV and (ii) for BTC, the same instrument-hour's median |print - mark|, in buckets of tenor {<= 2 d, 3-10 d, 11-45 d, > 45 d} x |delta| {0.40-0.60, 0.25-0.40, 0.10-0.25, < 0.10} x IV regime {30d ATM IV below / above its trailing-365-day median}."
+    rationale: "Every OPTX / OPTW1 option cost rests on the VOLX model (BTC prints) or on the print proxy; quotes measure the spread a taker actually crosses."
+    test: "Per bucket: mean over days of the per-day median log(quoted / model) and log(quoted / proxy), day-clustered t; a calibrated model = OLS of log(quoted half / mid) on [1, |ln K/S|, ln dte, ln iv] per coin fit on IS days, floored at half a tick, inputs clamped to the fit domain, evaluated on HO days (R2, mean log error)."
+    success: "descriptive; 'the VOLX model understates (overstates) the quoted half-spread' in a bucket iff the day-clustered mean log ratio > +0.10 (< -0.10) with p < 0.05."
+    prior: 0.6
+    family: TCAL
+    status: proposed
+  H-TCAL-2:
+    title: "Maker fill rates for option legs at the touch (BTC; quotes + prints)"
+    statement: "A sell limit at the prevailing ask (buy limit at the bid) at an hour start is filled within the hour iff a non-block BTC print of that instrument in the hour traded at or through it (max print >= ask; min print <= bid); fill rates by the H-TCAL-1 buckets, plus the rate for a limit at mid."
+    rationale: "If option legs could be worked passively, short-vol books save most of the half-spread; the fill rate decides how much."
+    test: "Share of instrument-hours filled, per bucket and coin-wide, day-clustered SE."
+    success: "descriptive (no verdict)."
+    prior: 0.5
+    family: TCAL
+    status: proposed
+  H-TCAL-3:
+    title: "SVI ATM vs the real quoted mid IV (and bid IV) at 08:00, 7d and 30d, BTC and ETH"
+    statement: "On each first-of-month day, SVI iv_atm_7 / iv_atm_30 (08:00 fit) minus the ATM mid IV from the real book at 08:00 (strike nearest F, two listed expiries bracketing 7 / 30 days, total-variance interpolation) has a non-zero mean per coin; the same vs the bid IV."
+    rationale: "OPTX / OPTW1 price ETH and back-month legs at SVI; prints showed SVI rich (+1.5 BTC, +1.2 ETH vol pts)."
+    test: "Per coin and tenor: mean gap over days, day-clustered t, per year; inversion validated on the three options_chain days against Deribit's (bid_iv + ask_iv) / 2."
+    success: "descriptive; 'SVI is rich (cheap)' iff the mean gap vs mid > 0 (< 0) with two-sided p < 0.05."
+    prior: 0.6
+    family: TCAL
+    status: proposed
+  H-TCAL-4a:
+    title: "H-OPTX-1 replica (always-on BTC weekly short ATM straddle, D24 taker) re-priced with the calibrated quoted half-spread"
+    statement: "OPTW1 engine, BTC Friday-weekly ATM straddle at prints (mid = Deribit mark at the print), half-spread = the TCAL-1 calibrated BTC model instead of the print proxy, 2020-01-03 .. 2026-12-11, weekly net P&L > 0."
+    rationale: "The OPTX verdict rests on the proxy; the calibrated cost decides whether short vol is cost-dominated."
+    test: "Weekly net P&L, NW lag 4 one-sided; same trades at the proxy cost reported (paired)."
+    success: "3a / contradicts as in the block header."
+    prior: 0.2
+    family: TCAL
+    status: proposed
+  H-TCAL-4b:
+    title: "OPTW1 B7 headline (O1-gated BTC weekly straddle, M2, demeaned, c 0.25) with the calibrated half-spread"
+    statement: "As H-OPTW1-1 cell B7 with the calibrated BTC half-spread, weekly net P&L > 0."
+    rationale: "Re-test of the OPTW1 headline at calibrated cost."
+    test: "As H-OPTW1-1 (cell B7)."
+    success: "3a / contradicts as in the block header."
+    prior: 0.2
+    family: TCAL
+    status: proposed
+  H-TCAL-4c:
+    title: "OPTW1 B1 headline (O1-gated BTC next-day straddle) with the calibrated half-spread"
+    statement: "As H-OPTW1-1 cell B1 with the calibrated BTC half-spread, weekly net P&L > 0."
+    rationale: "1d legs have the largest proxy-vs-quote uncertainty."
+    test: "As H-OPTW1-1 (cell B1)."
+    success: "3a / contradicts as in the block header."
+    prior: 0.1
+    family: TCAL
+    status: proposed
+  H-TCAL-4d:
+    title: "OPTW1 always-on BTC weekly short with the D24 maker-chase perp hedge (H-OPTW1-6 B7) with the calibrated half-spread"
+    statement: "As H-OPTW1-6 cell B7 with the calibrated BTC half-spread, weekly net P&L > 0 (2021-01-08 .. 2026-12-11)."
+    rationale: "The best-placed always-on book after OPTW1 (maker hedge)."
+    test: "As H-OPTW1-6 (cell B7)."
+    success: "3a / contradicts as in the block header."
+    prior: 0.2
+    family: TCAL
+    status: proposed
+  H-TCAL-4e:
+    title: "ETH weekly cells (E7 headline, E7 always-on maker hedge) at SVI corrected for the measured bias, with the calibrated ETH half-spread (information)"
+    statement: "E7 legs priced at the SVI smile minus the TCAL-3 measured ETH 7d gap vs mid (the year's mean, from IS days for IS weeks and all IS days for HO weeks) with the calibrated ETH half-spread; the two books' weekly net P&L > 0."
+    rationale: "Extends the ETH evidence to 2021-2024, where OPTW1-R had no prints, at model-plus-calibration prices."
+    test: "As H-OPTW1-1 / H-OPTW1-6 (cell E7)."
+    success: "3a / contradicts as in the block header, recorded as MODEL-DEPENDENT (calibrated model prices, not quotes or prints)."
+    prior: 0.15
+    family: TCAL
+    status: proposed
+  H-TCAL-4f:
+    title: "Maker option entry (information): B7 always-on with the short legs sold at the touch when the H-TCAL-2 fill rule fills, else at the bid"
+    statement: "Same as H-TCAL-4d but each short leg is sold at the hour's prevailing ask when the TCAL-2 rule (a print at or above the ask in the 08:00 hour) fills on a day with quotes, else by the measured bucket fill rate: entry price = p_fill x ask + (1 - p_fill) x bid (expected-value fill, calibrated half-spread around the mark)."
+    rationale: "Upper bound on what passive option execution could add."
+    test: "As H-TCAL-4d; information only."
+    success: "information (no verdict)."
+    prior: 0.3
+    family: TCAL
+    status: proposed
+  H-TCAL-5:
+    title: "First-of-month monthly short straddle / 25-delta strangle at REAL Deribit quotes (low power)"
+    statement: "On each first-of-month day at 08:00 UTC, sell the ATM straddle (strike nearest F) and, separately, the 25-delta strangle (strikes nearest 25 delta at the mid IV) of the listed Friday expiry nearest 28 days, at the prevailing best bids (both legs two-sided, else skipped), q = floor(USD 250k / S) per leg (strangle vega-matched to the straddle), daily 08:00 taker perp hedge (Black-76 at the entry mid IV), held to expiry, perp-open settlement, fees and delivery fees; monthly net P&L > 0, per coin and structure (4 cells)."
+    rationale: "The only test in the programme entered at real quoted prices; about 85 trades per cell, so LOW POWER by construction."
+    test: "Monthly net P&L in % of USD 250k, NW lag 2 one-sided; the same trades at mid reported (realised spread cost); per year."
+    success: "3a / contradicts per cell as in the block header, labelled low-power (HO about 5 trades per cell)."
+    prior: 0.2
+    family: TCAL
+    status: proposed
