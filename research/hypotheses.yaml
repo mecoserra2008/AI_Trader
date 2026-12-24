@@ -21398,3 +21398,419 @@ hypotheses:
     prior: 0.2
     family: TCAL
     status: proposed
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block INTAKE1: public-strategy intake, batch 1 (written 2026-12-24 ~16:15 UTC BEFORE any INTAKE1 statistic: no trade,
+  # signal value, P&L, hit rate or Sharpe of any batch-1 rule has been computed on any instrument). User request
+  # (2026-12-24, translated): search other systematic traders' public strategies; most will have problems; find the small
+  # subset that works and is robust to overfitting. Program: research/programs/strategy_intake_2026-12-24.md (sourcing +
+  # triage rubric; 40+ candidates). Batch 1 = the user's X3 / X4 / X6 (research/programs/external_strategies.md) + five
+  # top-ranked web candidates testable with data we have. RESEARCH ONLY: no orders, no venue writes, no harness / config
+  # edits, never SPY / SPYUSDT (IVV / ES / SPX500 proxies), no IBKR / cTrader calls.
+  #
+  # DONE BEFORE THIS REGISTRATION (data and code only, disclosed): yfinance downloads to data/raw/ext/intake1 (QQQ IWM GLD
+  # USO DIA IVV 1h last 730 d and 5m last 60 d from 2026-10-01; daily max for those + ^IRX QQQE VIXY TLT IEF); public NDX
+  # membership change files (jmccarrell/n100tickers, MIT, 2003-2026) to data/raw/ext/ndx_membership; code in
+  # src/ai_trader/research/intake1/ (x4, x6, x3, others, common, ndx); tests/test_intake1.py on synthetic data. Coverage
+  # counts seen: X4 1m tiers N1 NAS100 601 RTH days 2023-04-19..2025-09-26, S1 SPX500 623 (2023-04-24..2025-10-27), G1
+  # XAUUSD 755 (2022-10-10..2025-11-04), O1 USOIL.F 720 (2023-08-16..2026-08-28, 42 HO days); ETF 5m 56 days (all HO),
+  # ETF 1h 718 days (120 HO); filter F1 keeps 48-69 % of days, F2 15-16 %. NDX PIT members mapped to scanner prices with
+  # >= 1 price at mid-year: 59/100 (2009), 63 (2012), 71 (2015), 84 (2018), 92 (2020), 95 (2022) - the missing names are
+  # delisted / acquired (scanner has no delisted names before 2024-11): survivorship, see X3.
+  #
+  # SOURCES AND CLAIMS AS SEEN (counted as seen):
+  #   X4 (CrackingMarkets / Podhajsky, pasted 2026-12-24): ATR(5), stops at open +/- 0.4 ATR, stop at the open, 1 long + 1
+  #     short / day, EOD exit; 2018+ backtest 9,023 trades, 27 %/yr, max DD -32 %, Sharpe 1.04; live model since 2023/24
+  #     Sharpe 1.58, PF 1.53, 874 trades, max DD -10.9 %; 'neighbouring parameters work similarly'; low-vol filter only
+  #     partly specified. Our prior XVB (1124aba): base X1 rule on NAS100 1m +0.064 R/day (t 1.06), random-entry null p 0.30,
+  #     crypto 00:00 UTC negative, crypto US open -0.053 R/day (t -3.4); 18/20 NAS100 grid cells positive, none t > 1.85.
+  #   X6 (CrackingMarkets research note): swings by ~1x daily ATR reversal + undisclosed filter (~1 swing/day or less), stop
+  #     entry at the swing, each swing once, vol-normalised, time exit 1h / 10h, 2-day control; GROSS 40 futures 2003/06+:
+  #     1h Sharpe 1.59, 10h 1.55, 2-day 0.21; long / short symmetric at 1h; gold strong; costs not yet published. Prior MODX
+  #     stage 4: crypto level-break follow trades gross +0.11 R, costs ~0.20 R (1 sigma15m stop).
+  #   X3 (CrackingMarkets): top 5 NDX by momentum monthly, inverse-vol size, no stop, cash in market downtrend; 2000-2026
+  #     Norgate survivorship-free: 11.49 %/yr vs 7.51 %, max DD -21.2 % vs -78.8 %, Sharpe 0.84 vs 0.42, 1,210 trades, 56.5 %
+  #     winners, exposure 41 %. Momentum definition, trend filter and rebalance day not given. Prior XSEQ: US 12-1 momentum
+  #     positive IS (t 2.1), crashed in the 2026 H2 holdout; Bybit stock-perp L/S lost net.
+  #   HOD (S8, Quantpedia 'Intraday seasonality in Bitcoin', Padysak & Vojtko SSRN 4081000): long BTC 22:00 -> 00:00 UTC;
+  #     2015-2021 33 %/yr, vol 20.9 %, Sharpe 1.58, max DD -34 %, costs not reported; related snippet 21:00 -> 23:00.
+  #   IM (S1 / P4 / P5 / P6): Gao-Han-Li-Zhou JFE 2018: r1 = prior close -> 10:00 ET predicts 15:30 -> 16:00 on SPY,
+  #     1993-2013, sign timing 6.67 %/yr gross, stronger on high-vol days, weak ex-2008; QuantConnect replication on
+  #     SPY/IWM/IYR 2015-2020 Sharpe -0.63. Baltussen-Da-Lammers-Martens JFE 2021: rest-of-day (prior close -> close - 30 min)
+  #     predicts the last 30 min in 60+ futures 1974-2020, asset-class Sharpe 0.87-1.73 gross. Shen-Urquhart-Wang 2022: BTC
+  #     first half-hour predicts last half-hour (numbers not read).
+  #   VIX2 (S13 / P7, Zarattini-Mele-Aziz SSRN 5316487; QuantConnect replication): eVRP = VIX - RV10(SPY); VIXY weight
+  #     -VIX/100 if eVRP > 0 & contango, -0.5 VIX/100 if eVRP < 0 & contango, +VIX/100 if eVRP < 0 & backwardation, cash
+  #     if conflicting; rest in SPY when short vol; 2 % band. Claims: paper 2008-2025 CAGR 16.3 %, Sharpe ~1 after costs;
+  #     replication 2016-2026 Sharpe 0.729 vs SPY 0.582, all 25 parameter combinations 0.713-0.773.
+  #   MEF (S30, EDHEC / SSRN 5122748 snippet only): pension / target-date rebalancing signals predict ~-16 bp equity and +4 bp
+  #     bond returns at month end; Harvey-Mazzoleni-Melone (P20, snippet / summary): when a 60/40 portfolio is
+  #     stock-overweight (calendar or +/-5 % threshold rule), equities return ~17 bp less over the next day; rules incomplete
+  #     in both - the desk declares the rule below.
+  #   FOMC (S10 / P11): Lucca-Moench JF 2015: +49 bp SPX in the 24 h before scheduled FOMC statements 1994-2011; Kurov-Wolfe-
+  #     Gilbert 2021: drift largely gone since 2016; Martello-Ribeiro: 109 bp when implied vol above its prior median vs 9.7 bp.
+  #
+  # SEGMENTS: llm_in_sample < 2026-07-01 <= clean_holdout (data to 2026-12-21 unless stated). Signals computed on full
+  # history, P&L split by date. All P&L net of the declared costs unless 'gross' is in the statement.
+  # VERDICT RULE (this block): IS 'supports' iff mean > 0 and one-sided NW p < 0.15 (protocol 3a tier); IS 'contradicts'
+  #   iff mean < 0 with one-sided p(negative) < 0.05; else inconclusive. HO 'supports' iff HO mean > 0 with one-sided
+  #   p < 0.05 (D7a); HO 'contradicts' iff HO mean < 0 with p(negative) < 0.05; else inconclusive. A '3a book candidate'
+  #   additionally needs IS supports AND HO mean > 0 (same sign) where HO exists. NW lags: daily 5 (trading-day streams) /
+  #   7 (calendar-day streams), monthly 2; event studies use the event-level t (events independent).
+  # NO MAGIC COMBINATION (required for any 'robust' label): a candidate is robust only if its declared parameter
+  #   neighbourhood passes: >= 75 % of the neighbourhood cells have a positive IS mean AND the cell-average daily stream has
+  #   IS one-sided p < 0.15.
+  # DSR: N = 1,119 prior trend / breakout / intraday-breakout trials (TRENDSR 424 incl. WS16 111 + TRX 78 + XTA 209; XVB
+  #   408 + 8; MODX stage 4 63; BOOKX 216) + N_INTAKE1 = 256 declared cells (X4 42, X6 56, X3 34, HOD 30, IM 50, VIX2 26,
+  #   MEF 10, FOMC 8) = 1,375, applied to every primary; the within-candidate DSR is also reported (information).
+  # MARGINAL CONTRIBUTION (H-IN1-30): each primary stream is scaled ex ante (trailing 120-day sd, lagged, >= 60 obs) to the
+  #   Book v1b 10 % target and added to Book v1b (data/research/bookv1/book_daily_v1b.parquet) at weight 1/sqrt(3) (one
+  #   equal-risk cluster); reported: correlations with the book and its CRYPTO / FUT / CARRY sleeves, Sharpe(B') - Sharpe(B)
+  #   with a paired stationary-bootstrap p (block 20 d, 2,000 reps), max DD, and a walk-forward-gated version (candidate on
+  #   only while its expanding past-data one-sided p < 0.15, checked monthly).
+  #
+  # ---- X4: intraday volatility breakout, full rules (engine = registered XVB engine; worst-case intrabar ordering) ----
+  # Rule: ATR(5) Wilder of the daily RTH bars (proxy daily series: ^NDX for NAS100, ^SPX for SPX500, GLD for XAUUSD, USO for
+  # USOIL.F, the ETF itself for ETF tiers; crypto = 24 h windows from the US open), as % of the prior close, applied to the
+  # session open (09:30 ET; crypto 09:30 ET = CUS). Buy-stop at open + 0.4 ATR, sell-stop at open - 0.4 ATR (gap through ->
+  # bar open), stop = the open for both sides, all day; one long and one short attempt per day; entries until 30 min before
+  # the close (1h/5m ETF tiers: until 15:30); exit at the session close. R = 0.4 ATR (stop distance). Costs as XVB: NAS100 ->
+  # MNQ (1 tick + USD 0.62 per side + 1 tick on stop fills), SPX500 -> MES, XAUUSD -> MGC (tick 0.10, x10, USD 0.62), USOIL.F
+  # -> MCL (tick 0.01, x100, USD 0.62); ETFs cash (USD 0.005/sh + 0.5 c half-spread + 1 bp stop slip); crypto Bybit taker
+  # 5.5 bp + half-spread 0.5 (BTC/ETH) / 1.5 bp + 2 bp stop slip. Books: equal-weight mean of available markets' daily R.
+  # Neighbourhood: ATR n in {3, 5, 7, 10} x k in {0.3, 0.4, 0.5}, stop at the open (s = k): 12 cells.
+  # Filters (pre-declared; the author's is unspecified): F1 (primary) 'skip low vol' = trade only if ATR5% (t-1) >= the 1/3
+  # quantile of its previous 252 values; F2 (alternative) compression = trade only if the prior day's range is the 7-day minimum
+  # (NR7). 1h ETF tiers cannot resolve a stop at the open (the first bar always contains it): descriptive only (worst case and
+  # OHLC-path), no verdict.
+  H-IN1-01:
+    title: "X4 exact rules, 1m CFD book (NAS100, SPX500, XAUUSD, USOIL.F) net > 0"
+    statement: "The equal-weight daily R of the X4 rule (n 5, k 0.4, stop at the open) across N1 / S1 / G1 / O1 at 1 minute, net of futures-equivalent costs, has mean > 0. HO = mean of the available HO markets per day: O1 1m (42 days) and the six ETF 5m tiers (QQQ IWM GLD USO DIA IVV, 2026-10-01..12-21)."
+    rationale: "The author's full rule on his markets (QQQ / GLD / USO / IVV-ES proxies) at the only resolution that resolves an open-stop; XVB's base rule was ~0 on NAS100."
+    test: "Daily R, NW lag 5, one-sided; per-year table; claim check vs the author's Sharpe 1.04 / 1.58 (descriptive)."
+    success: "block verdict rule; 3a book candidate as defined."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-02:
+    title: "X4 per market (3a cells): N1, S1, G1, O1 at 1m; QQQ IWM GLD USO DIA IVV at 5m (HO only)"
+    statement: "For each market, the X4 primary daily R has mean > 0 (one id; per-market rows in the metrics; parent trial count disclosed)."
+    rationale: "Protocol 3a per-asset reading (gold and oil are the author's 'trending' markets)."
+    test: "As H-IN1-01 per market; binomial count of IS 3a passes vs 15 % chance."
+    success: "supports iff the number of IS 3a passes among the 4 1m markets has binomial p < 0.15; per-market rows labelled 3a / not."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-03:
+    title: "X4 parameter neighbourhood (no magic combination), 1m CFD book"
+    statement: "Of the 12 cells (n in {3,5,7,10} x k in {0.3,0.4,0.5}, stop at the open), >= 75 % have IS mean > 0 and the cell-average stream has IS one-sided p < 0.15."
+    rationale: "The author claims neighbouring ATR lengths / multiples work similarly."
+    test: "Neighbourhood rule of the block header; HO of the cell-average stream reported."
+    success: "supports iff the neighbourhood passes; contradicts iff <= 50 % of cells are positive."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-04:
+    title: "X4 beats random entries with the same stop distance (1m CFD book)"
+    statement: "The 1m book's IS mean daily R exceeds that of random-entry books (same entries per day per market, random minute before the cut, random side, stop 0.4 ATR from the fill, EOD exit, same costs; 500 draws per market, averaged across markets by day)."
+    rationale: "XVB's base rule was no better than random entries (p 0.30): the breakout level must add information."
+    test: "p = share of null book means >= observed."
+    success: "supports iff p < 0.10; contradicts iff p > 0.50; else inconclusive."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-05:
+    title: "X4 low-vol filter selects better trades (F1 primary, F2 alternative), 1m CFD book"
+    statement: "Per trade (pooled 1m markets, IS), mean R of trades kept by F1 minus trades removed > 0 AND the F1-filtered book has IS mean > 0. Same test for F2 reported (2 trials)."
+    rationale: "The author's refinement; XVB-6 showed that comparing Sharpe of a negative book is misleading, so the test is kept-minus-removed plus a positive filtered book."
+    test: "Welch t on per-trade R (one-sided) + filtered daily book NW t."
+    success: "supports iff kept-minus-removed one-sided p < 0.15 AND filtered book IS 3a; contradicts iff kept-minus-removed < 0 with p(neg) < 0.05."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-06:
+    title: "X4 on BTC + ETH perps at the US-session open (09:30-16:00 ET) net > 0"
+    statement: "The equal-weight daily R of BTCUSDT and ETHUSDT (Binance 1m path, Bybit costs) under the X4 primary rule on US trading days has mean > 0; the 8-major pool (BTC ETH SOL XRP DOGE BNB ADA LINK) is reported as a secondary row; BTC / ETH random-entry nulls reported."
+    rationale: "The author trades MBT live; XVB found the X1 rule negative on crypto at both opens."
+    test: "As H-IN1-01; IS 2021-2026H1, HO 2026-07..12-19."
+    success: "block verdict rule."
+    prior: 0.1
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- X6: breakouts of significant swings (src/ai_trader/research/intake1/x6.py) ----
+  # Swing = ATR-reversal zigzag on 1m highs / lows with daily ATR(14) on UTC-day bars known at the prior day (k x ATR
+  # reversal confirms the extreme); only the latest confirmed swing high / low is active (replaced by a newer one), each
+  # traded once; stop entry at the swing level from the bar after confirmation (gap -> bar open); exit = close of the bar
+  # `hold` minutes after entry (next finite close if missing); R = log return / ATR%; daily stream = trade R summed on the
+  # exit UTC date, equal-weight mean across markets per day. Markets: crypto 8 majors (Binance 1m 2021-01..2026-12-19, Bybit
+  # costs as X4 crypto); CFDs 1m (BlackBull): NAS100, SPX500, XAUUSD, USOIL.F, UKBRENT.F (micro-future costs), EURUSD,
+  # USDJPY, EURJPY, AUDUSD (FX: 0.25 bp fee + 0.5 bp half-spread + 0.5 bp stop slip). Primary k = 1.0, hold 60 min.
+  # Neighbourhood: k in {0.75, 1.0, 1.25, 1.5} x hold in {30, 60, 120, 300, 600} min = 20 cells (1440 and 2880 also run).
+  H-IN1-07:
+    title: "X6 gross edge, crypto majors (k 1.0, 1h hold)"
+    statement: "GROSS daily R (no costs) of the X6 primary on the 8 crypto majors has mean > 0."
+    rationale: "The author's claim is gross; this checks whether the gross effect exists on crypto."
+    test: "Daily R, NW lag 7 (calendar days), one-sided."
+    success: "block verdict rule (gross)."
+    prior: 0.4
+    family: INTAKE1
+    status: proposed
+  H-IN1-08:
+    title: "X6 net of costs, crypto majors (k 1.0, 1h hold)"
+    statement: "NET daily R of the X6 primary on the 8 crypto majors has mean > 0."
+    rationale: "Tradability at Bybit taker costs (stop entries are taker fills)."
+    test: "As H-IN1-07, net."
+    success: "block verdict rule."
+    prior: 0.1
+    family: INTAKE1
+    status: proposed
+  H-IN1-09:
+    title: "X6 gross edge, CFD book (indices, gold, oil, FX; k 1.0, 1h hold)"
+    statement: "GROSS daily R of the X6 primary on the 9 CFD markets has mean > 0 (IS 2022-10..2026-06; HO from USOIL / UKBRENT to 2026-08 and EURUSD to 2026-11)."
+    rationale: "Closest to the author's futures universe; gold singled out."
+    test: "Daily R (trading days with any exit), NW lag 5, one-sided; per-market rows."
+    success: "block verdict rule (gross)."
+    prior: 0.4
+    family: INTAKE1
+    status: proposed
+  H-IN1-10:
+    title: "X6 net of costs, CFD book (k 1.0, 1h hold)"
+    statement: "NET daily R of the X6 primary on the 9 CFD markets has mean > 0."
+    rationale: "Tradability at micro-future / FX costs."
+    test: "As H-IN1-09, net."
+    success: "block verdict rule."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-11:
+    title: "X6 hold-time curve: 1h and 10h beat the 2-day control (gross Sharpe)"
+    statement: "For crypto and for CFDs separately, gross daily Sharpe(hold 60) - Sharpe(hold 2880) > 0 and Sharpe(hold 600) - Sharpe(hold 2880) > 0."
+    rationale: "The author's central claim (1.59 / 1.55 vs 0.21): the breakout information decays within hours."
+    test: "Paired stationary-bootstrap of the Sharpe differences (block 20, 2,000 reps), one-sided p."
+    success: "supports iff both differences have p < 0.15 in a group; contradicts iff both are negative with p(neg) < 0.05."
+    prior: 0.4
+    family: INTAKE1
+    status: proposed
+  H-IN1-12:
+    title: "X6 net neighbourhood (no magic combination), crypto and CFD"
+    statement: "Per group, of the 20 net cells (k x hold), >= 75 % have IS mean > 0 and the cell-average stream has IS one-sided p < 0.15."
+    rationale: "Robustness to the swing size and hold."
+    test: "Neighbourhood rule of the block header."
+    success: "supports iff the rule passes in a group; contradicts iff <= 50 % of cells are positive in both groups."
+    prior: 0.15
+    family: INTAKE1
+    status: proposed
+  H-IN1-13:
+    title: "X6 beats random entries (same day, same side, same hold), gross"
+    statement: "Mean gross R per trade of the X6 primary (hold 60 and 600) exceeds that of random-entry trades at a random finite minute of the same UTC day with the same side and hold (200 draws), per group."
+    rationale: "The swing level must add information beyond intraday drift and side."
+    test: "p = share of null means >= observed (pooled over markets, trade-weighted)."
+    success: "supports iff p < 0.10 for hold 60 in a group; contradicts iff p > 0.50 in both groups."
+    prior: 0.3
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- X3: NDX momentum (src/ai_trader/research/intake1/x3.py) ----
+  # Universe at each month-end close s: point-in-time NDX members (n100tickers) mapped to STOCK SCANNER security ids
+  # (read-only FUNDX extract; a small declared rename map FB->META, PCLN->BKNG, FISV->FI, KRFT->KHC, VIAB->PARA, DISCA->WBD,
+  # MYL->VTRS) with >= L+1 adjusted closes. Momentum = adj_close[s] / adj_close[s-L] - 1 (primary L 126, no skip); top N
+  # (primary 5); weights proportional to 1 / sd(63 d log returns); market filter ^NDX close > SMA_F (primary F 200) at s,
+  # else cash at the T-bill (^IRX). Execute at the close of s+1; buy-and-hold drift to the next execution; a name that stops
+  # trading earns 0 from its last close (cash). Costs 5 bp per side on traded weight. Daily excess returns over the T-bill,
+  # 2010-02 .. 2026-12-11. Controls: QQQ buy-and-hold; QQQ timing-only (same filter, same lag, 5 bp per switch); EW of all
+  # covered members with the same filter. Neighbourhood: L in {63, 126, 189, 252} x N in {3, 5, 7, 10} x F in {100, 200}.
+  # SURVIVORSHIP: members without scanner prices (delisted / acquired before 2024-11: 41 % of 2009 members, 8 % of 2020) are
+  # missing; the test is biased upward to an unknown degree. Gauges (H-IN1-17): coverage by year; EW covered PIT members vs
+  # QQQE (NDX equal-weight ETF, 2012+) monthly gap; today's-constituents universe vs PIT.
+  H-IN1-14:
+    title: "X3 primary (L126, top 5, inverse vol, NDX > SMA200) daily excess return > 0"
+    statement: "The X3 primary book's daily excess return over the T-bill has mean > 0, net of 5 bp per side."
+    rationale: "The author's claim (Sharpe 0.84, 2000-2026); momentum within mega-cap tech with a trend filter."
+    test: "Daily, NW lag 5, one-sided; HO 2026-07-01..12-11 (~5 months)."
+    success: "block verdict rule; survivorship flag attached to every verdict."
+    prior: 0.5
+    family: INTAKE1
+    status: proposed
+  H-IN1-15:
+    title: "X3 primary beats the QQQ timing-only control (stock selection adds value)"
+    statement: "The daily difference X3 primary minus QQQ-timing (same filter, same execution lag) has mean > 0."
+    rationale: "Most of the claimed drawdown reduction can come from the filter alone; selection must add on top."
+    test: "Daily difference, NW lag 5, one-sided; Sharpe difference (paired bootstrap) reported."
+    success: "block verdict rule on the difference; survivorship flag."
+    prior: 0.35
+    family: INTAKE1
+    status: proposed
+  H-IN1-16:
+    title: "X3 neighbourhood beats the timing control (no magic combination)"
+    statement: "Of the 32 cells (L x N x F), >= 75 % have IS mean daily (cell - QQQ timing with the same F) > 0, and the cell-average difference stream has IS one-sided p < 0.15."
+    rationale: "Robustness of the momentum definition the author did not specify."
+    test: "Neighbourhood rule on differences."
+    success: "supports iff passes; contradicts iff <= 50 % of cells beat the control."
+    prior: 0.3
+    family: INTAKE1
+    status: proposed
+  H-IN1-17:
+    title: "X3 survivorship gauges (descriptive)"
+    statement: "Report coverage by year, the EW-covered-PIT-members minus QQQE monthly return gap (2012+), and today's-constituents X3 minus PIT X3."
+    rationale: "Bound the bias the registration cannot remove."
+    test: "Monthly means and NW t of the gaps."
+    success: "descriptive (no verdict)."
+    prior: 0.5
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- HOD (S8): crypto hour-of-day seasonality ----
+  # Long at the open of hh:00 UTC, exit at the close of the last minute before the exit hour (windows end <= 00:00 so no
+  # Bybit funding settlement is crossed); taker 5.5 bp + half-spread per side; maker 2 bp per side as information. Primary
+  # BTCUSDT 22:00 -> 00:00. Neighbourhood (10 cells): (19,1h) (19,2h) (20,1h) (20,2h) (21,1h) (21,2h) (21,3h) (22,1h) (22,2h)
+  # (23,1h). The published window was picked from 24 hours on 2015-2021: our 2021-2026 IS overlaps the source only in 2021.
+  H-IN1-18:
+    title: "BTC long 22:00 -> 00:00 UTC net > 0"
+    statement: "Daily net log return of the BTC 22-24 UTC long has mean > 0 (calendar days, Binance 1m path, Bybit taker costs)."
+    rationale: "Quantpedia / Padysak-Vojtko seasonality claim (Sharpe 1.58 gross, 2015-2021): a clean post-publication test."
+    test: "NW lag 7, one-sided; gross and maker rows reported; ETH and the 8-major pool as rows."
+    success: "block verdict rule."
+    prior: 0.15
+    family: INTAKE1
+    status: proposed
+  H-IN1-19:
+    title: "HOD neighbourhood (no magic combination), BTC"
+    statement: "Of the 10 evening windows, >= 75 % have IS mean net > 0 and the cell-average stream has IS one-sided p < 0.15 (BTC; ETH and pool reported)."
+    rationale: "A data-mined hour should not survive in its neighbours if it is noise."
+    test: "Neighbourhood rule; gross version reported."
+    success: "supports iff passes; contradicts iff <= 50 % positive."
+    prior: 0.15
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- IM (S1 / P4 / P5 / P6): market intraday momentum ----
+  # Signal = log(price at the end of the signal window / own previous session close); trade = the last tw minutes of the
+  # session in the signal's sign (enter at the open of the first bar of the trade window, exit at the session close; two
+  # market fills, no stop). R = log return / ATR14%. Signal windows: first 15 / 30 / 60 min (f15 f30 f60; GHLZ = f30) and
+  # rest-of-day (rod = prior close -> close - tw; Baltussen); trade windows tw in {15, 30, 60}: 12 cells. Tiers: 1m CFD
+  # (N1 S1 G1 O1, sessions 09:30-16:00 ET), ETF 5m (HO), ETF 1h (only f60->t30 and rod->t30: first-hour and rest-of-day,
+  # last 30-min bar), crypto 8 majors CUS (09:30-16:00 ET) and BTC/ETH with the 00:00 UTC boundary (P6 alternative).
+  # Costs as X4 tiers without stop slippage.
+  H-IN1-20:
+    title: "IM GHLZ (first 30 min -> last 30 min), 1m CFD book net > 0"
+    statement: "The equal-weight daily R of f30 -> t30 across N1 / S1 / G1 / O1 (1m) has mean > 0; HO = O1 1m HO and the ETF 5m book."
+    rationale: "Gao-Han-Li-Zhou intraday momentum on the index / gold / oil markets we hold at 1m."
+    test: "Daily R, NW lag 5, one-sided; high-|r1| tercile (signal size known before entry) reported as information."
+    success: "block verdict rule."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-21:
+    title: "IM rest-of-day (Baltussen et al.) -> last 30 min, 1m CFD book net > 0"
+    statement: "As H-IN1-20 with rod -> t30."
+    rationale: "Baltussen-Da-Lammers-Martens: rest-of-day predicts the last 30 minutes in 60+ futures (hedging-demand channel)."
+    test: "As H-IN1-20."
+    success: "block verdict rule."
+    prior: 0.25
+    family: INTAKE1
+    status: proposed
+  H-IN1-22:
+    title: "IM on ETFs at 1h (first hour and rest-of-day -> last 30-min bar), 6-ETF book net > 0"
+    statement: "Equal-weight daily R across QQQ IWM GLD USO DIA IVV 1h tiers, for f60 -> t30 and for rod -> t30 (2 rows), has mean > 0 (IS 2024-01..2026-06, HO 120 days)."
+    rationale: "The only ETF intraday sample with a holdout of useful length."
+    test: "As H-IN1-20; the verdict is on rod -> t30 (Baltussen), f60 reported."
+    success: "block verdict rule."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  H-IN1-23:
+    title: "IM in crypto (US-session boundary; 00:00 UTC alternative), 8 majors net > 0"
+    statement: "Equal-weight daily R of f30 -> t30 on the 8 majors' US sessions (CUS) has mean > 0; rod -> t30 and the BTC/ETH 00:00 UTC-boundary rows reported."
+    rationale: "Shen-Urquhart-Wang BTC intraday momentum; the US close as the hedging-flow anchor."
+    test: "As H-IN1-20."
+    success: "block verdict rule."
+    prior: 0.15
+    family: INTAKE1
+    status: proposed
+  H-IN1-24:
+    title: "IM neighbourhood (no magic combination), 1m CFD book"
+    statement: "Of the 12 cells (4 signal windows x 3 trade windows), >= 75 % have IS mean > 0 and the cell-average has IS one-sided p < 0.15."
+    rationale: "Robustness to the window choices."
+    test: "Neighbourhood rule."
+    success: "supports iff passes; contradicts iff <= 50 % positive."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- VIX2 (S13 / P7): dual VIX signal ----
+  # Daily; eVRP = ^VIX close - RV (sd of IVV daily log returns over rvw days x sqrt(252) x 100); contango = VIX < VIX3M.
+  # Target VIXY weight = -s VIX/100 (eVRP > 0 & contango), -0.5 s VIX/100 (eVRP <= 0 & contango), +s VIX/100 (eVRP <= 0 &
+  # backwardation), 0 otherwise (cash); clipped to [-1, 1]; 2 % band (trade if the sign flips or |change| > 2 %); IVV weight =
+  # 1 - |w| only when short vol, else cash (T-bill). Primary: rvw 10, s 1.0, decided at close t-1 and held over day t (one-day
+  # lag, conservative vs the published 15:45 MOC; lag-0 reported as information). Costs: VIXY 5 bp per side, IVV 1 bp per
+  # side, 5 %/yr borrow on short VIXY. Neighbourhood: rvw in {5, 10, 15, 20, 30} x s in {0.5, 0.75, 1.0, 1.25, 1.5}.
+  # 2011-01 (VIXY start) .. 2026-12-21.
+  H-IN1-25:
+    title: "VIX2 primary daily excess return > 0"
+    statement: "The VIX2 primary book's daily excess return over the T-bill has mean > 0, net of costs and borrow."
+    rationale: "Short vol only when the expected VRP is positive and the term structure in contango; long vol in stress."
+    test: "Daily, NW lag 5, one-sided; Sharpe vs IVV buy-and-hold (paired bootstrap) and worst day / month reported."
+    success: "block verdict rule."
+    prior: 0.4
+    family: INTAKE1
+    status: proposed
+  H-IN1-26:
+    title: "VIX2 neighbourhood (no magic combination)"
+    statement: "Of the 25 cells, >= 75 % have IS mean excess > 0 and the cell-average has IS one-sided p < 0.15."
+    rationale: "The replication claims all 25 combinations work."
+    test: "Neighbourhood rule."
+    success: "supports iff passes; contradicts iff <= 50 % positive."
+    prior: 0.4
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- MEF (S30): month-end equity / bond rebalancing flows (desk-declared rule; source rules incomplete) ----
+  # At the close of trading day T-k (T = the month's last trading day), MTD = log(IVV_{T-k} / IVV_{prev month end}) -
+  # log(TLT_{T-k} / TLT_{prev month end}) (adjusted closes). If MTD > thr: short IVV / long TLT; if MTD < -thr: long IVV /
+  # short TLT; hold from the close of T-k to the close of T. Each leg sized to 10 %/yr by its trailing 60-day sd (lagged, cap
+  # 3x), fixed at entry. thr = 0 or 0.5 x sd of past MTD values (>= 24 months). Costs IVV 1 bp, TLT 2 bp per side. Primary k 5,
+  # thr 0. Neighbourhood: k in {3, 4, 5, 6, 7} x thr in {0, 0.5}. 2002-08 .. 2026-12-21.
+  H-IN1-27:
+    title: "MEF primary (fade MTD IVV-minus-TLT over the last 5 sessions) daily return > 0"
+    statement: "The MEF primary daily return stream has mean > 0, net."
+    rationale: "Pension / target-date funds rebalance to fixed weights at month end (EDHEC: -16 bp equity / +4 bp bond)."
+    test: "Daily (zeros outside episodes), NW lag 5, one-sided; per-episode t reported."
+    success: "block verdict rule."
+    prior: 0.3
+    family: INTAKE1
+    status: proposed
+  H-IN1-28:
+    title: "MEF neighbourhood (no magic combination)"
+    statement: "Of the 10 cells, >= 75 % have IS mean > 0 and the cell-average has IS one-sided p < 0.15."
+    rationale: "Robustness to the entry day and threshold."
+    test: "Neighbourhood rule."
+    success: "supports iff passes; contradicts iff <= 50 % positive."
+    prior: 0.3
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- FOMC (S10 / P11): pre-FOMC 24 h drift ----
+  # Scheduled FOMC statements 2017-02 .. 2026-12 (data/research/news/events/events.parquet, federalreserve.gov). Long from
+  # the last close at or before statement - 24 h to the last close at or before statement - 5 min: BTCUSDT / ETHUSDT (Binance
+  # 1m, Bybit taker), SPX500 / NAS100 (BlackBull 1m, 2023-04..2025-10, micro-future costs), IVV 1h (2024-01..2026-12, bar
+  # closes; cash costs). Gate: VIX close of the prior calendar day > median of its previous 252 closes. Event-level t.
+  H-IN1-29:
+    title: "Pre-FOMC 24 h drift (all events and high-VIX-gated) > 0"
+    statement: "Mean event return > 0 for (a) equity proxies pooled (SPX500, NAS100, IVV 1h; one row per event = their mean) and (b) BTC; each ungated and gated (4 trials; the gated equity row is primary)."
+    rationale: "Lucca-Moench drift, documented decay after 2015; the high-uncertainty gate is the surviving variant claimed."
+    test: "Event-level one-sided t; HO = events from 2026-07-01 (3-4 events)."
+    success: "block verdict rule with event-level t (IS needs >= 15 events)."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
+  #
+  # ---- Book-level judgement ----
+  H-IN1-30:
+    title: "Marginal contribution of each batch-1 primary to Book v1b"
+    statement: "For each primary stream (H-IN1-01, 06, 08, 10, 14, 18, 20, 21, 23, 25, 27, 29b), adding it to Book v1b as declared raises the book Sharpe over the candidate's dates: Sharpe gain > 0 with paired-bootstrap p(gain <= 0) < 0.15, and the walk-forward-gated gain > 0."
+    rationale: "Protocol 3a: candidates are judged by marginal contribution to the book, not alone."
+    test: "As in the block header (MARGINAL CONTRIBUTION)."
+    success: "per stream: 'earns a place' iff both conditions hold; the id 'supports' iff at least one stream that is also a 3a candidate earns a place."
+    prior: 0.2
+    family: INTAKE1
+    status: proposed
