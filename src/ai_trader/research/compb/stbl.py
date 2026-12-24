@@ -82,7 +82,7 @@ def run() -> dict:
         "contradicts" if (i["gain"] < 0 and (1 - i["p_gain_le0"]) < 0.05) else "inconclusive")
     v_ho = "supports" if (h.get("gain", -1) > 0 and h.get("p_gain_le0", 1) < 0.05) else (
         "contradicts" if (h.get("gain", 1) < 0 and (1 - h.get("p_gain_le0", 0)) < 0.05) else "inconclusive")
-    res["H-CB-ST1"] = {"verdict": [v_is, v_ho], "cell": cells["w30_0"], "tier3a": bool(v_is == "supports" and h.get("gain", -1) > 0)}
+    res["H-CB-ST1"] = {"verdict": C.guard([v_is, v_ho]), "cell": cells["w30_0"], "tier3a": bool(v_is == "supports" and h.get("gain", -1) > 0)}
     # neighbourhood
     pos = sum(1 for c in cells.values() if c["gain"]["IS"]["gain"] > 0)
     avg = pd.concat(diffs, axis=1).mean(axis=1)
@@ -132,8 +132,8 @@ def run() -> dict:
     df = pd.concat({"t": timed, "bh": r}, axis=1).dropna().loc["2018-01-01":]
     res["H-CB-ST4"] = {"paired": C.paired_gain(df["t"], df["bh"]), "on_share": float(pos_.loc["2018-01-01":].mean())}
     t4 = res["H-CB-ST4"]["paired"]
-    res["H-CB-ST4"]["verdict"] = ["supports" if (t4["IS"]["gain"] > 0 and t4["IS"]["p_gain_le0"] < 0.15) else "inconclusive",
-                                  "supports" if (t4["HO"].get("gain", -1) > 0 and t4["HO"].get("p_gain_le0", 1) < 0.05) else "inconclusive"]
+    res["H-CB-ST4"]["verdict"] = C.guard(["supports" if (t4["IS"]["gain"] > 0 and t4["IS"]["p_gain_le0"] < 0.15) else "inconclusive",
+                                  "supports" if (t4["HO"].get("gain", -1) > 0 and t4["HO"].get("p_gain_le0", 1) < 0.05) else "inconclusive"])
     # streams for the report
     out = pd.DataFrame({"book": base["book"], "book_stbl": bks["book_ov"], "book_pricegate": bkp["book_ov"], "gate": gs})
     C.OUT.mkdir(parents=True, exist_ok=True)

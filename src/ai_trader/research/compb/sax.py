@@ -339,9 +339,9 @@ def analyse() -> dict:
     pg3 = C.paired_gain(bk3["book"], base["book"])
     bk1 = book_with(df, gains=daily_diff(df, "e1_15"))
     bk2 = book_with(df, gains=daily_diff(df, "e2"))
-    res["H-CB-SX3"] = {"verdict": [("supports" if pg3["IS"]["gain"] > 0 and pg3["IS"]["p_gain_le0"] < 0.15 else
+    res["H-CB-SX3"] = {"verdict": C.guard([("supports" if pg3["IS"]["gain"] > 0 and pg3["IS"]["p_gain_le0"] < 0.15 else
                                     ("contradicts" if pg3["IS"]["gain"] < 0 and pg3["IS"]["p_gain_le0"] > 0.95 else "inconclusive")),
-                                   ("supports" if pg3["HO"].get("gain", -1) > 0 and pg3["HO"].get("p_gain_le0", 1) < 0.05 else "inconclusive")],
+                                   ("supports" if pg3["HO"].get("gain", -1) > 0 and pg3["HO"].get("p_gain_le0", 1) < 0.05 else "inconclusive")]),
                        "E3": pg3, "E1_only": C.paired_gain(bk1["book"], base["book"]), "E2_only": C.paired_gain(bk2["book"], base["book"]),
                        "e3_trade": {"IS": C.boot_p_one(df.loc[isn, "e3"], ts[isn]), "HO": C.boot_p_one(df.loc[~isn, "e3"], ts[~isn])}}
     if res["H-CB-SX3"]["E2_only"]["IS"].get("gain", 0) < 0.01:
@@ -360,8 +360,8 @@ def analyse() -> dict:
             drop |= fl if gf["IS"][g]["delta"] < 0 else ~fl
         bkg = book_with(df, drop_mask=drop)
         pgg = C.paired_gain(bkg["book"], base["book"])
-        res["H-CB-SX6"] = {"verdict": [("supports" if pgg["IS"]["gain"] > 0 and pgg["IS"]["p_gain_le0"] < 0.15 else "inconclusive"),
-                                       ("supports" if pgg["HO"].get("gain", -1) > 0 and pgg["HO"].get("p_gain_le0", 1) < 0.05 else "inconclusive")],
+        res["H-CB-SX6"] = {"verdict": C.guard([("supports" if pgg["IS"]["gain"] > 0 and pgg["IS"]["p_gain_le0"] < 0.15 else "inconclusive"),
+                                       ("supports" if pgg["HO"].get("gain", -1) > 0 and pgg["HO"].get("p_gain_le0", 1) < 0.05 else "inconclusive")]),
                            "gain": pgg, "dropped_share": float(drop.mean())}
     else:
         res["H-CB-SX6"] = {"verdict": ["inconclusive", "inconclusive"], "note": "no discovery"}

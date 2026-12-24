@@ -14,7 +14,8 @@ import pandas as pd
 
 from ai_trader.research.bookx.book import _sb_index, nw_t, p_one, sharpe
 from ai_trader.research.intake1.common import (CUT, by_seg, dsr, marginal, neighbourhood, seg_split, stats, tier3a,  # noqa: F401
-                                               to_calendar, verdict_3a)
+                                               to_calendar)
+from ai_trader.research.intake1.common import verdict_3a as _verdict_3a_raw
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "data" / "research" / "compb"
@@ -130,6 +131,20 @@ def boot_p_one(x: np.ndarray, ts: np.ndarray, reps: int = 2000, seed: int = 7) -
             "p_neg": float(st.norm.cdf(t)) if np.isfinite(t) else float("nan")}
 
 
+def guard(v) -> list[str]:
+    """Block rule (COMPB): a holdout 'supports' requires the in-sample test to pass ('supports'); otherwise the holdout
+    verdict is capped at 'inconclusive'. 'contradicts' is never capped. Added 2026-12-24 (integrity fix, see diary)."""
+    vi, vh = v[0], v[1]
+    if vh == "supports" and vi != "supports":
+        vh = "inconclusive"
+    return [vi, vh]
+
+
+def verdict_3a(s: dict, *, ho_min: int = 1) -> list[str]:
+    """intake1.common.verdict_3a with the COMPB holdout guard."""
+    return guard(_verdict_3a_raw(s, ho_min=ho_min))
+
+
 def verdict_trade(is_: dict, ho: dict, thr: float = 0.15) -> tuple[str, str]:
     """Block rule on trade-level / event-level stats dicts with mean, p_one, p_neg, n."""
     def cls(d, th, nmin):
@@ -140,7 +155,7 @@ def verdict_trade(is_: dict, ho: dict, thr: float = 0.15) -> tuple[str, str]:
         if d["mean"] < 0 and d["p_neg"] < 0.05:
             return "contradicts"
         return "inconclusive"
-    return cls(is_, thr, 20), cls(ho, 0.05, 1)
+    return tuple(guard((cls(is_, thr, 20), cls(ho, 0.05, 1))))
 
 
 def event_stats(ret: np.ndarray, ts: np.ndarray) -> dict:

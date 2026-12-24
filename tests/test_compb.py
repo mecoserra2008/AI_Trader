@@ -54,3 +54,17 @@ def test_listing_static_mtm_sums_to_episode():
     e = L.event_path(ts, op, cl, tv, np.zeros(0, np.int64), np.zeros(0), 0, 2, side=-1)
     assert abs(e["daily"].sum() - e["ret"]) < 1e-9
     assert e["gross"] > 0
+
+
+def test_holdout_guard_caps_supports_without_is_pass():
+    from ai_trader.research.compb import common as C
+
+    assert C.guard(["inconclusive", "supports"]) == ["inconclusive", "inconclusive"]
+    assert C.guard(["contradicts", "supports"]) == ["contradicts", "inconclusive"]
+    assert C.guard(["supports", "supports"]) == ["supports", "supports"]
+    assert C.guard(["inconclusive", "contradicts"]) == ["inconclusive", "contradicts"]
+    d_is = {"n": 100, "mean": 0.0, "t": 0.01, "p_one": 0.5, "p_neg": 0.5}
+    d_ho = {"n": 40, "mean": 0.01, "t": 3.0, "p_one": 0.001, "p_neg": 0.999}
+    assert C.verdict_trade(d_is, d_ho) == ("inconclusive", "inconclusive")
+    s = {"IS": {"n": 200, "mean": -1e-5, "nw_t": -0.1, "p_one": 0.54}, "HO": {"n": 100, "mean": 1e-3, "nw_t": 3.0, "p_one": 0.002}}
+    assert C.verdict_3a(s) == ["inconclusive", "inconclusive"]
