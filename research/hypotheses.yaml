@@ -21218,3 +21218,74 @@ hypotheses:
     prior: 0.5
     family: OPTW1-F
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTW1-R: ETH re-test of OPTW1 on real Deribit ETH prints (written 2026-12-24 after the user approved the free
+  # history.deribit.com ETH trade download, BEFORE any ETH print statistic was computed or looked at; the download was running
+  # while this was written; only its request / month counts were seen). RESEARCH / PAPER ONLY; options are not authorised live.
+  # DISCLOSURE: the model-priced OPTW1 results were seen (research/reports/optw1_2026-12-24.md, af4a63d): H-OPTW1-8 supported at
+  # the 3a tier (O2 walk-forward IS +0.208 %/wk p 0.025, HO +0.051) but post-hoc 94 % of its P&L was always-on ETH 2021-23 at
+  # SVI prices +1.7-2.5 vol pts rich vs BTC prints (with the BTC gap applied to ETH: IS +0.08, p 0.20); frozen HO pick
+  # O2_G_E7_BAND10_MSKIP IS +0.161 (p 0.033), HO 3 trades; E7 headline IS +0.109 (p 0.155), HO -0.098; E7 always-on with the
+  # maker hedge IS +0.160 (p 0.223). The existing OPTW1 rows stay as recorded; this block adds new ids and new rows.
+  # Data: data/research/options_eth/eth_YYYY-MM.parquet (options_download --currency ETH: every non-block ETH option print,
+  # aggregated per instrument-hour exactly like BTC: Deribit mark, IV, index, median |price - mark|).
+  # DATA LIMIT FOUND BEFORE ANY STATISTIC: history.deribit.com now serves currency-level trade history only for a rolling
+  # ~25-month window (empty pages before ~2024-11-21 for ETH AND BTC; our BTC history was fetched on 2026-11-14 when it was
+  # still served). ETH prints therefore exist only from ~2024-11-21. The PRINT WINDOW = Friday entries 2024-11-29 .. 2026-12-11
+  # (IS 2024-11-29 .. 2026-06-26, about 83 weeks; HO 2026-07-03 .. 2026-12-11, 24 weeks). The 2021-23 always-on ETH weeks that
+  # carried H-OPTW1-8 cannot be re-priced from this free source (a paid source would be needed: user decision).
+  # Re-pricing rule (the registered BTC print rule applied to ETH; nothing else changes): the E7 straddle = the strike nearest
+  # the index with both legs printed in the entry 08:00 hour (else 09:00), |ln K/S| <= 3 %, mid = Deribit mark at the hour's
+  # last print, half = max(median |print - mark|, half tick); E7s = the listed 25-delta strikes of the entry smile, at prints
+  # when both legs printed in the 08:00 / 09:00 hour; a leg without prints falls back to the SVI price (flagged, counted, never
+  # dropped). Signal IV for print-priced entries = the mean of the two entry-print IVs (the registered B7 rule); entries that
+  # fall back to SVI keep the previous-day-fit signal. Same forecasters, demeaning, thresholds, costs (fees, delivery,
+  # tick rounding against us, 7.5 bp taker / 2 bp maker perp hedge, funding), hedge / execution models, segments
+  # (llm_in_sample < 2026-07-01 <= clean_holdout), NW lag 4, walk-forward, PBO and 3a rule as block OPTW1. BTC cells are
+  # unchanged. DSR N = 349 + 94 (this block) = 443. Every test below is evaluated on the PRINT WINDOW only (weeks before it
+  # would be SVI-priced again); the same books SVI-priced on the same weeks are reported next to them (paired difference).
+  H-OPTW1-8R:
+    title: "O2 walk-forward over the 90 maker / hedge-frequency books with the ETH legs re-priced at real ETH prints"
+    statement: "The purged walk-forward stream of H-OPTW1-8, recomputed with E7 re-priced at prints where prints exist (SVI before the print window, for selection history only; B7 / B1 unchanged), earns weekly net P&L > 0 over the OOS weeks of the PRINT WINDOW."
+    rationale: "H-OPTW1-8's pass rested on SVI-priced ETH; prints remove the model-richness question."
+    test: "As H-OPTW1-8 (monthly expanding selection, >= 26 weeks history, 7-day purge, HO frozen at the last IS pick), scored on print-window weeks only; PBO on print-window IS weeks; DSR N 443."
+    success: "supports (3a tier) iff IS OOS mean > 0 with one-sided NW p < 0.15 AND HO mean > 0; contradicts iff IS mean < 0 with p < 0.05 AND HO <= 0; else inconclusive."
+    prior: 0.2
+    family: OPTW1-R
+    status: proposed
+  H-OPTW1-8Rp:
+    title: "The frozen H-OPTW1-8 holdout pick (O2_G_E7_BAND10_MSKIP) at real ETH prints"
+    statement: "O1-gated ETH weekly short ATM straddle (M2, demeaned, c 0.25) with the hourly BAND10 maker-skip hedge, re-priced at prints, earns weekly net P&L > 0."
+    rationale: "This is the book H-OPTW1-F8 would trade forward; if it fails at prints the forward read loses its basis."
+    test: "Weekly net P&L on the PRINT WINDOW (demeaning history seeded with the pre-window signal values, as the backtest), NW t lag 4 one-sided; 1.5x costs reported; the SVI-priced version on the same weeks reported. Information (not decisive): the same book with the forward logger's signal (Thursday 08:00 SVI fit at 8 days) instead of the entry-print IV."
+    success: "3a: IS mean > 0 with one-sided p < 0.15 AND HO mean > 0; contradicts iff IS mean < 0 with p < 0.05 AND HO <= 0; else inconclusive."
+    prior: 0.25
+    family: OPTW1-R
+    status: proposed
+  H-OPTW1-1R:
+    title: "O1 headline ETH cells (E7 straddle, E7s strangle) at real ETH prints"
+    statement: "The H-OPTW1-1 headline (M2, demeaned, c 0.25, short-only, D24 taker hedge) on E7 and on E7s, re-priced at prints, earns weekly net P&L > 0 per cell."
+    rationale: "Re-test of the model-priced ETH cells."
+    test: "As H-OPTW1-1 per cell on the PRINT WINDOW; Holm over the 2 cells reported; SVI-priced same weeks reported."
+    success: "3a per cell; contradicts per cell as block OPTW1."
+    prior: 0.2
+    family: OPTW1-R
+    status: proposed
+  H-OPTW1-6R:
+    title: "Always-on ETH weekly short straddle with the D24 maker-chase hedge at real ETH prints"
+    statement: "H-OPTW1-6's E7 book re-priced at prints earns weekly net P&L > 0."
+    rationale: "The always-on ETH short was the core of the H-OPTW1-8 P&L."
+    test: "As H-OPTW1-6 (E7 cell) on the PRINT WINDOW; SVI-priced same weeks reported."
+    success: "3a; contradicts as block OPTW1."
+    prior: 0.2
+    family: OPTW1-R
+    status: proposed
+  H-OPTW1-D1:
+    title: "Descriptive: ETH SVI 7d ATM vs the printed 7d ATM straddle IV"
+    statement: "On the print window, per year, the mean of (SVI iv_atm_7 at the Friday 08:00 fit - entry-print ATM IV) for ETH, and the gap in net P&L (% of capital per trade) between the SVI-priced and print-priced E7 short; compared with the BTC gap on the same weeks."
+    rationale: "Quantifies the model bias the OPTW1 report could only assume from BTC."
+    test: "Means, sd, per year; no verdict."
+    success: "descriptive (no verdict)."
+    prior: 0.5
+    family: OPTW1-R
+    status: proposed
