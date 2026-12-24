@@ -22108,3 +22108,354 @@ hypotheses:
     prior: 0.2
     family: INTAKE2
     status: proposed
+  #
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block COMPA: academic / institutional complements and enhancers to Book v1b (written 2026-12-24 ~21:00 UTC BEFORE any
+  # COMPA statistic: no return, signal value, P&L, correlation or Sharpe of any COMPA rule has been computed). Program:
+  # research/programs/complements_academic_2026-12-24.md (34 candidates, triage rubric, dedupe). Coordinator request
+  # 2026-12-24 (agent A lane: papers and institutional research). RESEARCH ONLY: no orders, no venue writes, no harness /
+  # config edits; never SPY / SPYUSDT; no IBKR / cTrader calls; .env not read.
+  # DONE BEFORE (data and code only): public downloads data/raw/ext/compa (manifest.json, 0.2 MB): OECD 3-month interbank
+  # rates (FRED IR3TIB01{US,AU,CA,GB,JP,CH,NZ,MX,EZ}M156N), ESTR and SONIA daily (FRED), US Treasury Note/Bond auction
+  # results 1979-10 .. 2026-10-22 (api.fiscaldata.treasury.gov; the public dataset ends 2026-10-22). Coverage counts only:
+  # OECD EUR and GBP series stop at 2026-01; JPY starts 2002-04, CHF 1999-07; TRENDSR futures panel (roll_frame 'cal')
+  # first / last dates per code (2000+, index proxies earlier; SR3, VX, EMD, CC, CT unavailable). FOMC scheduled decisions in
+  # data/research/news/events/events.parquet start 2017-02-01. Book file data/research/bookv1/book_daily_v1b.parquet
+  # (columns only). Code: src/ai_trader/research/compa/.
+  # SOURCES AND CLAIMS AS SEEN (counted as seen; full notes in the program):
+  #   FVAL (A03, Asness-Moskowitz-Pedersen JF 2013; Baltussen-Swinkels-van Vliet JFE 2021): value = log(avg price 4.5-5.5
+  #     years ago / current); value and momentum premia in 8 markets; value-momentum correlation negative within and across
+  #     classes; GFP: limited out-of-sample decay over 1800-2016.
+  #   FXC (A01 KMPV JFE 2018; A02 Lustig-Roussanov-Verdelhan JFE 2014): carry predicts returns in all classes; carry
+  #     downturns in recessions; dollar carry Sharpe > 0.5, uncorrelated with HML carry.
+  #   BABF (A16, Frazzini-Pedersen JFE 2014): BAB positive in each asset class (bonds, FX, commodities, equity indices);
+  #     Sharpe almost monotonically declining in beta. GFP reports weak BAB outside equities (contradictory, disclosed).
+  #   TAUC (A04, Lou-Yan-Zhang RFS 2013, read): Treasuries cheapen 5-10 days before coupon auctions, recover 5-10 days after;
+  #     5-day pre minus post: 2y 8.9 bp (t 2.9), 5y 22.5 bp (t 3.7), 10y 23.8 bp (t 1.8); sample ~1980-2008.
+  #   TME (A05, Hartley-Schwarz 2019, read): long Treasuries over the last few days of the month, Sharpe ~1; futures over the
+  #     last t days, % per month: t 3: ZF 0.12, ZN 0.17, ZB 0.27; t 5: 0.15 / 0.22 / 0.33 (1990-2018).
+  #   FOMCC (A06, Cieslak-Morse-Vissing-Jorgensen JF 2019): 1994-2016, the whole equity premium earned in even FOMC-cycle
+  #     weeks (0, 2, 4, 6; week 0 = days -1..+3); even-week strategy Sharpe 0.92, double buy-and-hold. Later decay reported
+  #     (snippet).
+  #   DYNT (A07, Goulding-Harvey-Mazzoleni JFE 2023 / FAJ 2023 'Breaking Bad Trends', read): 43 assets 1990-2022, dynamic
+  #     Sharpe 0.80 vs static 12m 0.64 (post-GFC 0.22 vs 0.06), worst DD -13.2 % vs -18.8 %, beats static below 29 bp cost.
+  # ---- SHARED SPECIFICATION ----
+  # PANEL: ai_trader.research.trendsr.data.roll_frame(code, 'cal'); daily simple returns r_cc (roll-cleaned close-to-close;
+  #   futures excess returns for tier F, price returns for the tier-S index proxies). Classes: FX = 6A 6B 6C 6E 6J 6M 6N 6S
+  #   (DX excluded: a basket); Bond = ZT ZF ZN ZB UB; Equity = ES NQ RTY NIY FESX9 FDAX9 LFT9 HSI YAP4 SXF; Commodity = CL
+  #   BRN RB HO NG GC SI HG PL PA ZC ZS ZL ZM ZW KC SB LE HE GF (pooled, as AMP). Crypto, STIR and Vol excluded. Grid = union
+  #   of instrument dates; a missing bar books 0 for that instrument (position carried).
+  # SIZING: sigma_i = EWMA std of r_cc (span 60, min 40 obs) at the decision close. Risk weight w_i = s_i * 0.01 / sigma_i
+  #   (s_i = the rule's signal weight). Decided at close t with data <= t, earns r_{t+1}. Monthly rules rebalance at the last
+  #   grid day of each month and hold notional weights fixed until the next rebalance.
+  # COSTS: per side, fraction of notional c_i = (tick_local * mult * FX + USD 2.50) / (raw close * mult * FX) (TRENDSR meta);
+  #   charged on |delta w| and 2 |w| on each tier-F rollcost day. Sensitivity x1.5 reported. Streams are daily net returns
+  #   on capital.
+  # SEGMENTS: IS = llm_in_sample < 2026-07-01 <= HO = clean_holdout (to 2026-12-22, TAUC to 2026-10-29). Signals are computed
+  #   on the full history and P&L split by segment.
+  # VERDICT RULE (as INTAKE1 5f87e7b, intake1.common.verdict_3a): IS supports iff mean > 0 and one-sided NW p < 0.15 (lag 5,
+  #   252/yr); contradicts iff mean < 0 with p(neg) < 0.05; HO supports iff the IS passed AND HO mean > 0 with one-sided p <
+  #   0.05; 3a candidate iff IS passes and the HO mean is > 0 (where a HO exists).
+  # NEIGHBOURHOOD RULE (intake1.common.neighbourhood): pass iff >= 75 % of declared cells have IS mean > 0 AND the cell-average
+  #   stream has IS one-sided p < 0.15.
+  # NULLS (lesson of H-IN1-13): cross-sectional rules permute the signal across instruments within class each rebalance
+  #   (side assignment independent of realised moves); directional time-series rules draw random signs per period
+  #   independently of returns; calendar rules shift event dates / windows in time. 1,000 draws (BABF 500), seed 20261224;
+  #   p = share of null IS Sharpe (or mean, as stated) >= observed.
+  # MARGINAL TEST (intake1.common.marginal): candidate scaled ex ante to 10 % by its trailing 120-day sd, added to Book v1b at
+  #   1/sqrt(3); paired stationary-bootstrap p of the Sharpe gain; walk-forward-gated version. DECLARED NOW (INTAKE lesson):
+  #   continuous streams (FVAL, FXC-XS, FXC-USD, BABF, DYNT) are judged on the REGISTERED scaling; intermittent streams
+  #   (TAUC, TME, FOMCC) on the FLOORED scaling (sd >= expanding median of past trailing sds), the other reported. 'Earns a
+  #   place' iff Sharpe gain > 0 with p(gain <= 0) < 0.15 AND the gated gain > 0. Also reported: correlation with the book in
+  #   the worst decile of book weeks (tail correlation), max DD and CVaR95 of B and B', and (information) the same test
+  #   over Book v1b + MEF (INTAKE1 MEF stream).
+  # DSR (intake1.common.dsr): N = 1,497 (INTAKE2) + 100 (COMPA declared upper bound: 8 primaries + 78 neighbourhood cells +
+  #   reserve) = 1,597; the all-registry row count at run time reported as a conservative alternative.
+  # ---- FVAL: futures value (A03) ----
+  # v_i,t = log(mean raw close over grid days in [t - 66 months, t - 54 months] / raw close_t), >= 75 % of the window
+  # present (raw = unadjusted front close: the price level, as AMP's spot level). Month-end: within each class with >= 3
+  # valid instruments, z = rank(v) - mean rank, scaled so sum |z| = 2 per class; s_i = z_i. Classes add (equal gross risk).
+  # Neighbourhood (12): centre {36, 48, 60} months (window +/- 6) x {rank weights, terciles (top / bottom third, equal
+  # weights)} x {class-neutral, pooled single cross-section}. Momentum comparator (H-COMPA-04): the same construction on the
+  # 12-1 month return (Panama-adjusted).
+  H-COMPA-01:
+    title: "FVAL: futures value (5-year reversal, class-neutral rank weights) earns a positive net return"
+    statement: "The FVAL primary daily net stream has IS mean > 0 with one-sided NW p < 0.15; HO per the block rule."
+    rationale: "Value premium across asset classes (AMP 2013), out-of-sample over two centuries (GFP 2021); value buys 5-year losers that trend is short, so it should earn when trends reverse."
+    test: "Block verdict rule on the daily stream."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.35
+    family: COMPA
+    status: proposed
+  H-COMPA-02:
+    title: "FVAL beats the within-class permutation null"
+    statement: "IS Sharpe of the FVAL primary exceeds the null distribution from permuting v within class each month (p < 0.15)."
+    rationale: "Separates the value ranking from the cross-sectional vol-scaled structure."
+    test: "1,000 permutations."
+    success: "p < 0.15 supports; p > 0.85 contradicts."
+    prior: 0.35
+    family: COMPA
+    status: proposed
+  H-COMPA-03:
+    title: "FVAL neighbourhood passes (no magic window)"
+    statement: "The 12 declared FVAL cells pass the block neighbourhood rule."
+    rationale: "AMP's 4.5-5.5 year window should not be special."
+    test: "intake1.common.neighbourhood."
+    success: "pass = supports; share positive < 50 % = contradicts."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  H-COMPA-04:
+    title: "FVAL is negatively correlated with momentum (XS 12-1 built identically) and with the V11 stream"
+    statement: "IS daily correlation of the FVAL primary with (a) the identically built 12-1 momentum stream and (b) BOOKX TRENDSR|FUT|V11_trendonly is < 0 (Fisher-z one-sided p < 0.05 on weekly sums)."
+    rationale: "AMP: value and momentum are negatively correlated within and across asset classes; the complement claim."
+    test: "Weekly sums, Pearson, Fisher z."
+    success: "both negative with p < 0.05 supports; both positive with p < 0.05 contradicts."
+    prior: 0.5
+    family: COMPA
+    status: proposed
+  # ---- FXC: FX carry (A01, A02) ----
+  # Rates: OECD 3-month rate of month m-2 decides month m (known by the end of m-1); for EUR and GBP months the OECD series
+  # lacks (2026-02+), the month m-1 average of ESTR / SONIA (disclosed proxy). x_c = i_c - i_USD. Rebalance at the last grid
+  # day of m-1. FXC-XS primary: currencies with a rate (>= 4), z = rank(x) - mean rank, sum |z| = 2, s_c = z_c. FXC-USD
+  # (dollar carry): s_c = sign(mean_c x_c) / n for every currency with a rate. Neighbourhood XS (12): {rank, top / bottom 2,
+  # top / bottom 3} x {monthly, weekly (Friday close, latest known rates)} x {rate lag 2, 3 months}. Nulls: XS = monthly
+  # permutation of x across currencies; USD = random monthly sign (p 0.5).
+  H-COMPA-05:
+    title: "FXC-XS: cross-sectional G10+MXN carry on CME FX futures earns a positive net return"
+    statement: "FXC-XS primary daily net stream: IS mean > 0 with one-sided p < 0.15; HO per the block rule."
+    rationale: "KMPV 2018 / currency carry literature; true short-rate differentials, unlike the failed TRENDSR roll-gap carry."
+    test: "Block verdict rule."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  H-COMPA-06:
+    title: "FXC-USD: dollar carry (long foreign currencies when their average rate exceeds the US rate) earns a positive net return"
+    statement: "FXC-USD daily net stream: IS mean > 0 with one-sided p < 0.15; HO per the block rule."
+    rationale: "Lustig-Roussanov-Verdelhan 2014."
+    test: "Block verdict rule."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.25
+    family: COMPA
+    status: proposed
+  H-COMPA-07:
+    title: "FXC beats its nulls (XS: rate permutation; USD: random monthly sign)"
+    statement: "Each FXC primary's IS Sharpe exceeds its null distribution at p < 0.15."
+    rationale: "Side assignment independent of realised moves."
+    test: "1,000 draws each."
+    success: "both p < 0.15 supports; reported per stream."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  H-COMPA-08:
+    title: "FXC-XS neighbourhood passes"
+    statement: "The 12 declared FXC-XS cells pass the block neighbourhood rule."
+    rationale: "No magic portfolio cut or rebalance day."
+    test: "intake1.common.neighbourhood."
+    success: "pass = supports; share positive < 50 % = contradicts."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  # ---- BABF: betting against beta in futures (A16) ----
+  # Class market = equal-weight mean of the class's daily r_cc. beta_TS = rho * sd_i / sd_m with rho from 3-day overlapping
+  # log returns over 5 years (min 750 days) and sd from 1 year of daily returns (min 120); beta = 0.6 beta_TS + 0.4. Month
+  # end, within class (>= 4 valid): z = rank(beta) - mean rank; low basket weights |z| / sum over z < 0, high basket over z >
+  # 0; class BAB = (low basket) / beta_L - (high basket) / beta_H (notional; beta_L, beta_H = weighted betas). Each class BAB
+  # is scaled by 0.01 / (its trailing 1-year daily sd, lagged) and classes add. Neighbourhood (8): shrink {0.6, 1.0 (none)}
+  # x correlation window {3, 5 years} x {rank, terciles}. Null: within-class permutation of beta each month (500 draws).
+  H-COMPA-09:
+    title: "BABF: betting against beta within futures classes earns a positive net return"
+    statement: "BABF primary daily net stream: IS mean > 0 with one-sided p < 0.15; HO per the block rule."
+    rationale: "Frazzini-Pedersen 2014: leverage constraints make low-beta assets earn more per unit of beta in every class."
+    test: "Block verdict rule."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.25
+    family: COMPA
+    status: proposed
+  H-COMPA-10:
+    title: "BABF beats the within-class beta permutation null"
+    statement: "IS Sharpe of BABF exceeds the permutation null at p < 0.15."
+    rationale: "Separates the beta ranking from the beta-neutral leverage structure."
+    test: "500 permutations."
+    success: "p < 0.15 supports; p > 0.85 contradicts."
+    prior: 0.25
+    family: COMPA
+    status: proposed
+  H-COMPA-11:
+    title: "BABF neighbourhood passes"
+    statement: "The 8 declared BABF cells pass the block neighbourhood rule."
+    rationale: "No magic estimation window or shrinkage."
+    test: "intake1.common.neighbourhood."
+    success: "pass = supports; share positive < 50 % = contradicts."
+    prior: 0.25
+    family: COMPA
+    status: proposed
+  # ---- TAUC: Treasury auction cycle (A04) ----
+  # Auctions: security_type Note or Bond, inflation_index_security 'No' (nominal coupons, reopenings included). Futures by the
+  # original maturity parsed from security_term: <= 3 years -> ZT; > 3 and <= 6 -> ZF; > 6 and <= 11 -> ZN; > 11 -> ZB.
+  # Day d = the auction date's grid day. Pre leg: -1 held from close d-6 to close d-1 (earns days d-5..d-1), only from the
+  # first close >= the announcement date (PIT gate); post leg: +1 from close d-1 to close d+4 (earns d..d+4). Per instrument,
+  # sum over its auctions, clipped to [-1, +1]; s_i = that signal; instruments add. Stream defined to 2026-10-29 (the public
+  # auction data end 2026-10-22). Neighbourhood (9): pre {3, 5, 7} x post {3, 5, 7}. Null: per-auction random shift of the
+  # auction and announcement dates by U{-40..-10, +10..+40} grid days (1,000 draws), p on the IS mean.
+  H-COMPA-12:
+    title: "TAUC: short Treasury futures before coupon auctions and long after earns a positive net return"
+    statement: "TAUC primary daily net stream: IS mean > 0 with one-sided p < 0.15; HO per the block rule (HO 2026-07-01 .. 10-29)."
+    rationale: "Lou-Yan-Zhang 2013: dealers' limited risk-bearing capacity; 15+ years of post-publication data in our sample."
+    test: "Block verdict rule."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  H-COMPA-13:
+    title: "TAUC beats the per-auction time-shift placebo"
+    statement: "The TAUC IS mean exceeds the placebo distribution at p < 0.15."
+    rationale: "Timing must matter, not the vol-scaled Treasury exposure."
+    test: "1,000 shifted calendars."
+    success: "p < 0.15 supports; p > 0.85 contradicts."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  H-COMPA-14:
+    title: "TAUC neighbourhood passes"
+    statement: "The 9 declared TAUC window cells pass the block neighbourhood rule."
+    rationale: "LYZ report 5-10 day windows; no magic window."
+    test: "intake1.common.neighbourhood."
+    success: "pass = supports; share positive < 50 % = contradicts."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  H-COMPA-15:
+    title: "TAUC survives without the month-end days (distinct from TME)"
+    statement: "The TAUC primary with every position in the last 5 grid days of each month set to 0 has IS mean > 0 with one-sided p < 0.15."
+    rationale: "2/5/7-year auctions fall in the last week of the month; the auction effect must not be the month-end effect."
+    test: "Block verdict rule (IS only)."
+    success: "IS supports = supports; mean < 0 with p(neg) < 0.05 = contradicts."
+    prior: 0.25
+    family: COMPA
+    status: proposed
+  # ---- TME: Treasury month-end (A05) ----
+  # Long an equal-risk basket of ZF, ZN, ZB over the last t grid days of each calendar month (position from the close of day
+  # L-t to the close of L, L = the month's last grid day). Primary t = 3. Neighbourhood (12): t {1..6} x {ZF+ZN+ZB, ZN only}.
+  # Null: each month the same-length window ending at a uniformly random grid day among L-15..L-5 (1,000 draws), p on the IS
+  # mean. Information: correlation with the INTAKE1 MEF stream.
+  H-COMPA-16:
+    title: "TME: long Treasury futures over the last 3 days of each month earns a positive net return"
+    statement: "TME primary daily net stream: IS mean > 0 with one-sided p < 0.15; HO per the block rule."
+    rationale: "Hartley-Schwarz 2019: index-extension and insurer rebalancing demand at month end; 8 post-publication years."
+    test: "Block verdict rule."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.35
+    family: COMPA
+    status: proposed
+  H-COMPA-17:
+    title: "TME beats the random-window placebo"
+    statement: "The TME IS mean exceeds the placebo distribution at p < 0.15."
+    rationale: "Month-end timing must matter, not the duration drift."
+    test: "1,000 placebo calendars."
+    success: "p < 0.15 supports; p > 0.85 contradicts."
+    prior: 0.35
+    family: COMPA
+    status: proposed
+  H-COMPA-18:
+    title: "TME neighbourhood passes"
+    statement: "The 12 declared TME cells pass the block neighbourhood rule."
+    rationale: "The paper shows t = 1..6 all positive."
+    test: "intake1.common.neighbourhood."
+    success: "pass = supports; share positive < 50 % = contradicts."
+    prior: 0.35
+    family: COMPA
+    status: proposed
+  # ---- FOMCC: FOMC cycle (A06) ----
+  # Scheduled decisions (events.parquet kind 'fomc', 2017-02-01 .. 2026-12-22; unscheduled excluded; dates known in advance,
+  # schedule_known_ts). Day 0 = the decision's grid day. For a grid day t: if t is the day before a decision, week 0; else
+  # k = grid days since the latest day 0 and week = floor((k + 1) / 5) (week 0 = days -1..+3, week 1 = +4..+8, ...). Even
+  # iff week is even. Stream: s = +1 on even-week days, -1 on odd-week days (decided at the prior close), ES, vol-scaled.
+  # Every observation is post-publication (CMVJ sample 1994-2016). Neighbourhood (9): week boundary shift {-1, 0, +1} x {ES,
+  # NQ, IVV (data/raw/ext/intake1)}. Null: per-meeting random shift U{-15..-3, +3..+15} grid days (1,000 draws), p on the IS
+  # mean. Information: even-only long Sharpe vs buy-and-hold ES.
+  H-COMPA-19:
+    title: "FOMCC: long ES in even FOMC-cycle weeks and short in odd weeks earns a positive net return (2017+)"
+    statement: "FOMCC primary daily net stream: IS (2017-02 .. 2026-06) mean > 0 with one-sided p < 0.15; HO per the block rule."
+    rationale: "CMVJ 2019; a post-publication test of whether the cycle survived."
+    test: "Block verdict rule."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.15
+    family: COMPA
+    status: proposed
+  H-COMPA-20:
+    title: "FOMCC beats the per-meeting time-shift placebo"
+    statement: "The FOMCC IS mean exceeds the placebo distribution at p < 0.15."
+    rationale: "The cycle must be anchored to the actual meetings."
+    test: "1,000 shifted calendars."
+    success: "p < 0.15 supports; p > 0.85 contradicts."
+    prior: 0.15
+    family: COMPA
+    status: proposed
+  H-COMPA-21:
+    title: "FOMCC neighbourhood passes"
+    statement: "The 9 declared FOMCC cells pass the block neighbourhood rule."
+    rationale: "No magic boundary or instrument."
+    test: "intake1.common.neighbourhood."
+    success: "pass = supports; share positive < 50 % = contradicts."
+    prior: 0.15
+    family: COMPA
+    status: proposed
+  # ---- DYNT: dynamic trend at turning points (A07, an ENHANCER of the trend sleeves) ----
+  # Monthly, the 44-instrument panel. r_m = compounded monthly r_cc. Slow = sign of the trailing 12-month return (months
+  # m-12..m-1), fast = sign of the trailing 2-month return (m-2..m-1); states Bull (slow >= 0, fast >= 0), Correction (slow
+  # >= 0, fast < 0), Bear (< 0, < 0), Rebound (slow < 0, fast >= 0). Static position = sign(slow). Dynamic (GHM eq. 7):
+  # Bull +1, Bear -1, Correction (1 - a_Co) * sign(slow) + a_Co * sign(fast), Rebound likewise with a_Re; a from GHM
+  # Appendix C eqs. (8)-(10) on the asset's own monthly returns in months < m - 1 (one-month embargo), re-estimated every 30
+  # months, clipped to [0, 1], >= 12 months in each of Co and Re required (else the asset is excluded that month), a = 0.5 if
+  # C <= 0. Positions s_i = (dynamic or static) / n_class / n_classes, vol-scaled at month end, daily marked. Static and
+  # dynamic use the same asset-months. Neighbourhood on the difference stream (12): fast {1, 2, 3} x slow {9, 12} x
+  # re-estimation {monthly, 30 months}. Null: a_Co, a_Re ~ U(0, 1) per asset per re-estimation (1,000 draws), p on the IS
+  # Sharpe difference.
+  H-COMPA-22:
+    title: "DYNT: the dynamic trend stream earns a positive net return"
+    statement: "DYNT dynamic daily net stream: IS mean > 0 with one-sided p < 0.15; HO per the block rule."
+    rationale: "GHM: trend plus state-dependent speed."
+    test: "Block verdict rule."
+    success: "IS supports (3a) and HO mean > 0."
+    prior: 0.5
+    family: COMPA
+    status: proposed
+  H-COMPA-23:
+    title: "DYNT beats static 12-month trend (the enhancer claim)"
+    statement: "The difference stream (dynamic - static, same scaling) has IS mean > 0 with one-sided p < 0.15, and the paired stationary-bootstrap Sharpe difference is > 0."
+    rationale: "GHM report 0.80 vs 0.64 (1990-2022) and 0.22 vs 0.06 post-GFC; the gain should come after turning points."
+    test: "Block verdict rule on the difference stream; bootstrap (block 20, 2,000 reps) for the Sharpe difference."
+    success: "IS supports and HO difference mean > 0."
+    prior: 0.3
+    family: COMPA
+    status: proposed
+  H-COMPA-24:
+    title: "DYNT's estimated mixing beats random mixing weights"
+    statement: "The IS Sharpe difference (dynamic - static) exceeds the null from a ~ U(0, 1) at p < 0.15."
+    rationale: "The estimated tilts must carry information beyond blending slow and fast at all."
+    test: "1,000 draws."
+    success: "p < 0.15 supports; p > 0.85 contradicts."
+    prior: 0.25
+    family: COMPA
+    status: proposed
+  H-COMPA-25:
+    title: "DYNT difference neighbourhood passes"
+    statement: "The 12 declared difference cells pass the block neighbourhood rule."
+    rationale: "GHM: the 1-month fast signal gives similar conclusions."
+    test: "intake1.common.neighbourhood."
+    success: "pass = supports; share positive < 50 % = contradicts."
+    prior: 0.25
+    family: COMPA
+    status: proposed
+  # ---- Book-level judgement ----
+  H-COMPA-26:
+    title: "Marginal contribution of each COMPA primary to Book v1b"
+    statement: "For FVAL, FXC-XS, FXC-USD, BABF, TAUC, TME, FOMCC and DYNT (dynamic), the block marginal test (scaling as declared per stream) gives Sharpe gain > 0 with p(gain <= 0) < 0.15 and a positive walk-forward-gated gain ('earns a place')."
+    rationale: "Section 3a judges candidates jointly at the book level; complements should cut the book's drawdown and tail correlation."
+    test: "intake1.common.marginal + tail correlation, max DD, CVaR95; information: over Book v1b + MEF; DYNT information: the static 12m and difference streams."
+    success: "'earns a place' per stream; the id supports iff a stream that is also a 3a candidate earns a place."
+    prior: 0.3
+    family: COMPA
+    status: proposed
