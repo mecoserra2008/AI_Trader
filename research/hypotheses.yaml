@@ -20901,3 +20901,60 @@ hypotheses:
     status: proposed
 #   If H-MODX-91 or H-MODX-92 supports, a forward shadow read is registered separately (before any forward bar) with
 #   an idempotent logger CLI (no persistent process).
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block BOOKV1: the paper strategy book v1 (written 2026-12-24 ~11:00 UTC, BEFORE any statistic of this book was
+  # computed and BEFORE any forward day of it exists; the first book day is 2026-12-24, a day no data of which existed
+  # at registration). Spec: docs/BOOK_V1.md; program: research/programs/2026-12-24_robust_book_and_options_plan.md
+  # sections 1-2. Research / paper only: no orders, no venue writes, no harness, risk-engine or config edits.
+  #
+  # DISCLOSURE (post-hoc selection): every component was chosen AFTER seeing the BOOKX (2026-12-22), TRENDSR
+  # (2026-12-22), WS16 / XTA (2026-11-27 / 12-21), TRB (12-20) and CARRY full-sample AND 2026-H2 holdout results; the
+  # coin list is the set of XTA-crypto per-coin streams that passed the 3a screen and kept their holdout sign. The
+  # backtest of this book is therefore IN-SAMPLE (selection with hindsight, holdout used in the selection); the honest
+  # walk-forward reference is BOOKX H-BOOKX-1b, Sharpe 0.40 (t 0.78). Only forward data can test it.
+  #
+  # BOOK (fixed weights; no parameter was searched; every choice below was made before looking at any book statistic):
+  #   Streams (BOOKX sids, data/research/bookx/streams.parquet, net of each producer's costs):
+  #     cluster CRYPTO (one bet): WS16|spec_a|{BTC,ETH,AVAX,SOL,ENA,SUI}USDT (spec A zoo_ew per coin, CMP re-walk,
+  #       net of costs AND funding) + TRB|hrp|4h; equal weight 1/7 per stream inside the cluster. The WS16
+  #       implementation (not XTA|C, which omits funding) was chosen because it is the stricter cost model; XTA|C is a
+  #       declared sensitivity only.
+  #     cluster FUT: TRENDSR|FUT|V11_trendonly (weight 1).
+  #     cluster CARRY: CARRY|grid1_P_HAR_zero (weight 1; the CARRY-F frozen cell).
+  #   Sizing: (1) every stream vol-scaled ex ante exactly as BOOKX (book.vol_scale: 10 % annual target, trailing 90 d
+  #     std lagged 1 d, floors 0.25 x expanding median and 0.5 x expanding std); missing = 0. (2) Cluster composite
+  #     c_k = sum_i w_ik v_i, normalised to 10 % ex-ante vol: L_k = min(4, TGT / sd_60(c_k) lagged 1 d), 0 if undefined
+  #     (min 20 obs). (3) Equal risk per cluster: book composite b = sum_k (1/3) L_k c_k; book multiplier
+  #     M = min(4, TGT / sd_60(b) lagged 1 d). (4) Crypto cap: the crypto cluster's exposure e_c = min(M / 3, 0.60), i.e.
+  #     its stand-alone ex-ante vol is at most 6 % of capital (60 % of the 10 % book target; the 7 crypto streams are
+  #     one bet, correlation 0.5-0.97, and without the cap the book vol target would lever that one bet to ~50 % of book
+  #     variance whenever the carry cell is flat). The unused budget stays in cash (not redistributed). FUT and CARRY:
+  #     e_k = M / 3. Daily book return r = sum_k e_k L_k c_k. All multipliers use data through the previous day.
+  #   Overlays (forward, information only, can only cut, crypto cluster only): from the latest
+  #     data/research/risk_shadow run with as_of < day 00:00 UTC and age <= 12 h: g_i = scale_mult(class of coin i:
+  #     T1 = BTC / ETH, T23 = others; median over that run's rows of the class, else the run's median, else 1) x
+  #     crowding_mult(LS_mkt) on LONG positions only (shadow_inputs.crowding_mult; side inferred as sign(v_i) x
+  #     sign(coin's daily close-to-close log return from the lake 4h bars); unknown side -> 1). TRB gets the scale
+  #     multiplier only. The overlaid book is logged next to the raw book; it is NOT the scored book.
+  #   Forward producer (src/ai_trader/research/bookv1/forward.py, idempotent `cycle`, `status`, no persistent process):
+  #     composes the book from the first-seen BOOKX forward marks (bookx.forward.pit_returns of marks.jsonl, producers
+  #     reconciled in producible.json); history before 2026-12-23 = the stored BOOKX streams. TRB|hrp|4h has NO forward
+  #     producer (producible.json: "no forward producer (adapter) in v1"); forward the crypto cluster is the 6 WS16 coins
+  #     at 1/6 each (the cluster normaliser makes this scale-free) and TRB is flagged every day. A book day is finalised
+  #     (written once, first seen) when every producible stream has a mark dated >= that day, or 3 days later with the
+  #     missing streams at 0 and flagged.
+  #   Backtest p95 drawdown (used below): the 95th percentile, over all rolling 182-day windows inside 2021-01-01 ..
+  #     2026-06-30, of the window's max drawdown of the vol-targeted book WITHOUT TRB (the forward-producible variant).
+  #   Kill rules (report only; no trading action exists): K1 a sleeve's mean over its first 100 forward trades < -0.3 R
+  #     (spec A coins pooled: WS16 exits dated >= 2026-12-24, R as logged; FUT and CARRY have no discrete trades: unit =
+  #     the vol-scaled daily return / TGT on active days); K2 book max drawdown since 2026-12-24 > 2 x backtest p95;
+  #     K3 a sleeve whose producer failed (or whose marks are stale) 3 days running is flagged.
+  H-BOOKV1-F:
+    title: "Forward read: the paper book v1 (crypto trend cluster capped + futures trend V11 + carry cell) earns net Sharpe > 0 over 26 weeks"
+    statement: "From 2026-12-24 to 2027-06-23 (182 days, 26 weeks), the v1 book (raw, without overlays) composed as above from point-in-time first-seen marks has annualised net Sharpe (daily calendar returns, sqrt 365) > 0 with Newey-West t (lag 10) >= 1.04 (one-sided p < 0.15, the section-3a level), and its max drawdown over the read is within 2x the backtest p95 drawdown."
+    rationale: "Program 2026-12-24 section 2: the families that held up across implementations (crypto trend, futures trend, carry) are two nearly independent clusters (cross-family correlation ~0.08) plus a carry cell that cut the BOOKX drawdown. Equal risk per cluster with a capped crypto cluster is the simplest recipe that treats the crypto streams as one bet. Selection with hindsight (disclosed above) means only forward data can decide."
+    test: "Single read after the 2027-06-23 book day: Sharpe, NW t (lag 10), CAGR, max DD, worst month, per-sleeve contributions, coverage (share of the book's risk budget whose streams have marks on >= 80 % of days), number of days finalised with a missing stream, kill-rule log. Information only: overlaid book vs raw (paired stationary bootstrap, block 5); the H-TRENDSR-F1 V11 marks as a cross-check of the FUT sleeve. Power note: over 182 days t >= 1.04 needs an annualised Sharpe of about 1.5."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.04 AND max DD magnitude <= 2 x backtest p95 AND streams holding >= 70 % of the forward risk budget have marks on >= 80 % of the days; contradicts iff (Sharpe < 0 AND t <= -1.04) OR (max DD magnitude > 2 x backtest p95 AND Sharpe < 0); else inconclusive. Read once; no interim verdicts. Components chosen after seeing BOOKX / TRENDSR / WS16 / XTA / TRB / CARRY results (disclosed)."
+    prior: 0.25
+    family: BOOKV1-F
+    status: proposed
