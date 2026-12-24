@@ -1,0 +1,36 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTW1-F: forward paper reads for the OPTW1 results that reached the section-3a tier (written 2026-12-24 with the
+  # OPTW1 results, research/reports/optw1_2026-12-24.md, BEFORE the logger's first forward day; the logger
+  # src/ai_trader/research/optw1/forward.py is built and NOT started - starting it is the user's / desk's decision).
+  # RESEARCH / PAPER ONLY: options are not authorised live; public market data only; no keys, no orders.
+  # Seen before writing (disclosed): H-OPTW1-7 supports (3a) - maker minus taker hedge +0.079 %/wk BTC (t 10.8), +0.044 ETH
+  # (t 1.8); H-OPTW1-8 supports (3a) - O2 walk-forward IS +0.208 %/wk (p 0.025), HO +0.051, frozen HO pick
+  # O2_G_E7_BAND10_MSKIP (IS +0.161, p 0.033; 3 HO trades); post-hoc it is fragile to the ETH SVI-vs-print bias (WF IS
+  # +0.08, p 0.20 with the BTC gap applied to ETH). The forward read uses live ETH bid / ask quotes, which is exactly what the
+  # backtest could not.
+  # Book (frozen): USD 250k; Friday 08:00 UTC signal s = ln(IV^2 x 7/365 / (7 x F24)), IV = ATM of Thursday's 08:00 SVI fit at
+  # 8 days (lake deribit_svi), F24 = frozen RVX-M2 24h ridge data/models/optw1/m2_24h.json (final refit, labels by
+  # 2026-12-18 21:00; reproduces the walk-forward m within 0.01 log on Dec-2026 origins) on 48 hourly Binance-1m RVs of
+  # ETHUSDT; s_dm = s - median(previous 52 s, seeded with the backtest's last 52); if s_dm > 0.25 paper-sell the next-Friday
+  # ETH ATM straddle (listed strike nearest the index) at the live best bids, q = floor(250k / index) ETH; hourly BAND10
+  # hedge on the Bybit ETHUSDT perp in two books on identical legs: MSKIP (post at the hour's first Bybit 1m open, filled iff
+  # that hour's Bybit 1m low / high trades through by >= 1 bp, maker 2 bp, unfilled orders dropped; unwind chased as taker)
+  # and TAKER (7.5 bp at the touch); Bybit funding; settlement at the Deribit delivery price with delivery fees.
+  H-OPTW1-F8:
+    title: "Forward paper read of the frozen O2 walk-forward pick: O1-gated ETH weekly short straddle with a BAND10 maker hedge, live quotes"
+    statement: "Over the first 26 Friday decisions after the logger starts (flat weeks = 0), the MSKIP book's weekly net P&L in % of USD 250k is > 0."
+    rationale: "The only OPTW1 strategy stream at the 3a tier; its backtest is ETH model-priced, so only live quotes can confirm it."
+    test: "python -m ai_trader.research.optw1.forward read: NW t (lag 4) on the 26 weekly values; realised entry cost (mark - bid + fee) vs the model cost (VOLX half-spread model + fee) summed over traded weeks. A 52-week read is recorded as information only. Missed Friday hours skip the week (logged, counted as flat); missed hours skip hedge checks."
+    success: "supports iff mean > 0 AND one-sided NW t >= 1.04 (p < 0.15) AND realised / model entry cost <= 1.5; contradicts iff mean < 0 AND t <= -1.04; else inconclusive. Power note: the gate is on ~25 % of weeks, ~6 trades in 26 weeks; an inconclusive read is the likely outcome without a large effect."
+    prior: 0.2
+    family: OPTW1-F
+    status: proposed
+  H-OPTW1-F7:
+    title: "Forward check of the maker-hedge saving on the live Bybit tape"
+    statement: "On the H-OPTW1-F8 traded weeks, MSKIP minus TAKER weekly net P&L (same legs, same BAND10 checks) is > 0."
+    rationale: "H-OPTW1-7 rests on a trade-through fill model (Binance 1m path) validated on seven weeks of Bybit L2; the forward book measures it on the live Bybit 1m tape."
+    test: "Paired weekly difference on traded weeks, NW t (lag 4); read with H-OPTW1-F8."
+    success: "supports iff the mean difference > 0 with t >= 1.04 over >= 5 traded weeks; contradicts iff < 0 with t <= -1.04; else inconclusive."
+    prior: 0.5
+    family: OPTW1-F
+    status: proposed
