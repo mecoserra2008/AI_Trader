@@ -32,6 +32,28 @@ def dates() -> list[str]:
     return sorted(p.name.split("=")[1] for p in LAKE.glob("date=*") if FIRST <= p.name.split("=")[1] <= LAST)
 
 
+def _read_syms(f: Path) -> pl.DataFrame | None:
+    """Row-group-wise read (pyarrow) of the 8 symbols, skipping row groups whose symbol min/max excludes them."""
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    pf = pq.ParquetFile(f)
+    md = pf.metadata
+    si = pf.schema_arrow.get_field_index("symbol")
+    lo_s, hi_s = min(SYMS), max(SYMS)
+    parts = []
+    for g in range(md.num_row_groups):
+        stt = md.row_group(g).column(si).statistics
+        if stt is not None and stt.has_min_max and (stt.max < lo_s or stt.min > hi_s):
+            continue
+        t = pf.read_row_group(g, columns=["symbol", "event_ts", "close", "buy_notional", "sell_notional"])
+        t = t.filter(pc.is_in(t["symbol"], value_set=__import__("pyarrow").array(SYMS)))
+        if t.num_rows:
+            parts.append(pl.from_arrow(t))
+        del t
+    return pl.concat(parts) if parts else None
+
+
 def build() -> None:
     ds = dates()
     t0 = int(pd.Timestamp(ds[0], tz="UTC").timestamp() * 1000)
@@ -43,10 +65,11 @@ def build() -> None:
         got = 0
         for f in files:
             try:
-                x = (pl.scan_parquet(f).filter(pl.col("symbol").is_in(SYMS))
-                     .select("symbol", "event_ts", "close", "buy_notional", "sell_notional").collect())
+                x = _read_syms(f)
             except Exception as e:                                                   # noqa: BLE001 - partial file
                 print("skip", f.name, repr(e)[:80], flush=True)
+                continue
+            if x is None:
                 continue
             x = x.unique(["symbol", "event_ts"], keep="first")
             for s in SYMS:
@@ -61,23 +84,37 @@ def build() -> None:
                 got += int(ok.sum())
             del x
             gc.collect()
+            try:
+                import pyarrow as pa
+                pa.default_memory_pool().release_unused()
+            except Exception:                                                        # noqa: BLE001
+                pass
         cov[d] = got
         print(d, got, flush=True)
+    gd = OUT / "qh_grid"
+    gd.mkdir(parents=True, exist_ok=True)
     for s in SYMS:
-        c = pd.Series(G[s]["close"]).ffill().to_numpy()
-        G[s]["close"] = c
-    OUT.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(OUT / "qh_grid.npz", t0=t0, n=n, **{f"{s}__{k}": v.astype(np.float32 if k != "close" else np.float64)
-                                                           for s in SYMS for k, v in G[s].items()})
+        c = G[s]["close"]
+        idx = np.where(np.isfinite(c), np.arange(n), 0)
+        np.maximum.accumulate(idx, out=idx)
+        c = c[idx]                                                   # forward fill without a pandas copy
+        np.save(gd / f"{s}__close.npy", c)
+        np.save(gd / f"{s}__buy.npy", G[s]["buy"])
+        np.save(gd / f"{s}__sell.npy", G[s]["sell"])
+        del G[s]
+        gc.collect()
+    np.save(gd / "meta.npy", np.array([t0, n], dtype=np.int64))
     pd.Series(cov).to_frame("rows").to_parquet(OUT / "qh_coverage.parquet")
 
 
 def events() -> None:
-    Z = np.load(OUT / "qh_grid.npz")
-    t0, n = int(Z["t0"]), int(Z["n"])
+    gd = OUT / "qh_grid"
+    t0, n = (int(v) for v in np.load(gd / "meta.npy"))
     rows = []
     for s in SYMS:
-        c, b, se = Z[f"{s}__close"], Z[f"{s}__buy"].astype(np.float64), Z[f"{s}__sell"].astype(np.float64)
+        c = np.load(gd / f"{s}__close.npy")
+        b = np.load(gd / f"{s}__buy.npy").astype(np.float64)
+        se = np.load(gd / f"{s}__sell.npy").astype(np.float64)
         cb, cs = np.r_[0, np.cumsum(b)], np.r_[0, np.cumsum(se)]
         # daily vol for pooling: sd of 5-min log returns over the previous 24 h (known at the mark)
         lc = np.log(c)

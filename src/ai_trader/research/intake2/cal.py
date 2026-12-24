@@ -101,7 +101,7 @@ def run() -> None:
     plc = {}
     for c in cells:
         occ = sum((W[k] for k in groups[c]), [])
-        plc[c] = (rng.integers(0, 1440, size=(DRAWS, len(occ))) * 60_000).astype(np.int64)
+        plc[c] = rng.integers(0, 1440, size=(DRAWS, len(occ))).astype(np.int16)        # minutes; x 60,000 at use
     obs_rows, null_rows, nb_rows = [], [], []
     for sym in SYMS:
         ms, A = X.binance_1m(sym)
@@ -120,7 +120,7 @@ def run() -> None:
             L = en - st
             P = np.empty((DRAWS, len(st)))
             for j in range(DRAWS):
-                s2 = dayst + plc[c][j]
+                s2 = dayst + plc[c][j].astype(np.int64) * 60_000
                 P[j] = window_returns(ms0, O, C, s2, s2 + L)
             null_rows.append(pd.DataFrame({"sym": sym, "cell": c, "draw": np.repeat(np.arange(DRAWS), 1),
                                            "mean": np.nanmean(P, axis=1)}))
@@ -129,8 +129,18 @@ def run() -> None:
                 s3 = st + sh * 60_000
                 e3 = s3 + (L * lf) // 100
                 r3 = window_returns(ms0, O, C, s3, e3)
-                nb_rows.append(pd.DataFrame({"sym": sym, "cell": c, "nb": nb, "date": dts, "r": r3}))
+                nb_rows.append(pl.DataFrame({"sym": [sym] * len(r3), "cell": [c] * len(r3), "nb": [nb] * len(r3),
+                                             "date": pd.to_datetime(dts), "r": r3}).with_columns(
+                    pl.col("sym").cast(pl.Categorical), pl.col("cell").cast(pl.Categorical), pl.col("nb").cast(pl.Categorical)))
         del ms, O, C
+        part = (pl.concat(nb_rows).with_columns(pl.col("r").fill_nan(None))
+                .group_by(["sym", "cell", "nb", "date"]).agg(pl.col("r").sum().alias("r"), pl.col("r").count().alias("k"))
+                .filter(pl.col("k") > 0).drop("k")
+                .with_columns(pl.col("sym").cast(pl.Utf8), pl.col("cell").cast(pl.Utf8), pl.col("nb").cast(pl.Utf8)))
+        (OUT / "cal_nb_parts").mkdir(parents=True, exist_ok=True)
+        part.write_parquet(OUT / "cal_nb_parts" / f"{sym}.parquet")
+        nb_rows = []
+        del part
         gc.collect()
         print(sym, "done", flush=True)
     obs = pd.concat(obs_rows, ignore_index=True)
@@ -138,8 +148,20 @@ def run() -> None:
     obs = obs.groupby(["sym", "cell", "date"], as_index=False)["r"].sum(min_count=1)
     obs.to_parquet(OUT / "cal_obs.parquet")
     pd.concat(null_rows, ignore_index=True).to_parquet(OUT / "cal_null.parquet")
-    nb = pd.concat(nb_rows, ignore_index=True).groupby(["sym", "cell", "nb", "date"], as_index=False)["r"].sum(min_count=1)
-    nb.to_parquet(OUT / "cal_nb.parquet")
+    del plc
+    gc.collect()
+    pl.scan_parquet(str(OUT / "cal_nb_parts" / "*.parquet")).collect().write_parquet(OUT / "cal_nb.parquet")
+    gc.collect()
+    run_bybit(W, cells, groups)
+    print("cal done", flush=True)
+
+
+def run_bybit(W=None, cells=None, groups=None) -> None:
+    if W is None:
+        us = X.us_trading_days()
+        W = cell_windows(pd.date_range("2021-01-02", LAST, freq="D"), us)
+        cells = cells_list(W)
+        groups = {c: [k for k in W if k == c or k.startswith(c + "_")] for c in cells}
     # second venue: Bybit 1h last-price bars, hour-aligned cells only
     b = (pl.scan_parquet(str(ROOT / "data" / "lake" / "bars" / "venue=bybit" / "price_type=last" / "freq=1h" / "**" / "*.parquet"),
                          hive_partitioning=True)
@@ -150,7 +172,7 @@ def run() -> None:
     aligned = [c for c in cells if c.startswith(("H", "D", "EXP", "TOM"))]
     for sym, g in b.groupby("symbol"):
         g = g.set_index("event_ts")
-        ms_h = (g.index.astype("int64") // 10**6).to_numpy()
+        ms_h = ((g.index - pd.Timestamp("1970-01-01")) // pd.Timedelta(milliseconds=1)).to_numpy().astype(np.int64)
         Oh, Ch = g["open"].to_numpy(float), g["close"].to_numpy(float)
         pos = {int(m): i for i, m in enumerate(ms_h)}
         for c in aligned:
@@ -160,8 +182,11 @@ def run() -> None:
                 if i0 is not None and i1 is not None and i1 >= i0:
                     rows.append((sym, c, d, float(np.log(Ch[i1] / Oh[i0]))))
     pd.DataFrame(rows, columns=["sym", "cell", "date", "r"]).to_parquet(OUT / "cal_bybit.parquet")
-    print("cal done", flush=True)
 
 
 if __name__ == "__main__":
-    run()
+    import sys
+    if sys.argv[1:] == ["bybit"]:
+        run_bybit()
+    else:
+        run()
