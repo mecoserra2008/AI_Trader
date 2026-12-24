@@ -22843,3 +22843,126 @@ hypotheses:
     prior: 0.25
     family: COMPB
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block GEOM: market geometry (written 2026-12-24 ~21:30 UTC, BEFORE any GEOM statistic). Program owner: agent GEOM.
+  # Inputs: research/programs/geometry_intake_2026-12-24.md (gap map, H-GEOM-1..7 proposals, run order; its draft
+  # hypotheses_pending/GEOM.yaml was written outside the repo and never existed here, so this block is new) and the user's
+  # spec research/programs/geometria_de_mercado_spec_2026-12-24.md ("Spec para o harness" sections 4-7). Verified gap map:
+  # research/programs/geometry_gapmap_verified_2026-12-24.md (rows marked answered are NOT re-run here).
+  # DISCLOSURE (what was seen before this block): the intake's and the reports' in-sample numbers (MODX stage 4 base rates by
+  # level type: leg origins +1.4 pp over the geometric null, n 5,007, IS only; SRZ "leg origin in zone" +0.6 pp IS; DCX
+  # overshoot law real - null +0.081 / +0.005; H-GT1..3 Sharpe / race results). No GEOM statistic, no structure / contraction
+  # count, no surrogate and no holdout leg-origin number has been computed. The MODX stage-4 holdout effects file holds a
+  # by-group holdout row that was computed on 2026-12-22 but never reported or read; H-GEOM-6 reads it once, after this block.
+  # SEGMENTS: llm_in_sample < 2026-07-01 <= clean_holdout (events by the timestamp at which they are known).
+  # DATA TIERS (adapted to our lake; the spec's Binance 5m universe is not used):
+  #   G-DC : the existing DC pivot stream of H-GT1..3 / pivot_geometry_2026-11-07: Bybit linear 4h bars, universe L (the 23
+  #          perps of ai_trader.research.geo_study.UNIVERSE), research.frame.market_frame(funding=False, oi=False), data cut
+  #          as_of 2026-12-24 00:00 UTC; pivots from ai_trader.features.dc_pivots.dc_engine (close-based directional change,
+  #          delta_t = K * sigma_{t-1}, sigma = EWMA std of 4h close changes, half-life 60 bars; a pivot is known at its
+  #          confirmation bar). Mapping to the spec's ATR units (declared a priori): for a Gaussian walk E[range] ~ 1.6 sigma,
+  #          so the spec's 2.0 ATR ~ K = 3 and its 1.0 ATR internal pivots ~ K = 1.5.
+  #   G-S4 : the stored MODX stage-4 zone events (data/research/modx/s4/cache/{is,ho}_zone.parquet; 8 lake majors; outcome
+  #          code_1.0_1.0 = HOLD 1 sigma_1 back outside the near edge before 1 sigma_1 beyond the far edge within 24 h; geometric
+  #          null p0 = (w + 1) / (w + 2), w = zone width in sigma_1) and their placebo vol-barrier events ({is,ho}_placebo).
+  #   G-SRZ: SRZ stage-A zone events for the 23 perps (data/research/srz/events_{is,ho}; p_null, code, groups).
+  #   G-FPT: FPT hourly label rows (data/research/fpt/cache/data_{is,ho}.npz: 30 touch targets k in {0.5,1,1.5,2,3} sigma_h
+  #          x up/down x 1/4/24 h) with the FROZEN bar-only GLM-L/1h (data/models/fpt/glm_l1h_v1.json, fit on llm_in_sample
+  #          only) as the offset.
+  #   G-VO : vecopen phase-3 treated first fills and matched placebo family 1 (vecopen/data/research only), usable ONLY after
+  #          vecopen gate G2 is recorded (vecopen SPEC section 8; the holdout vecopen/data/holdout is never read).
+  #   G-MP : the desk snapshot archive research/desk/<date>/<HHMM>/news.json (options block: per Deribit expiry max pain, top-3
+  #          call / put strikes by OI, underlying) and lake Bybit 1m bars; local files only, no venue call.
+  # NULLS (declared): N0 = analytic / exchangeable-leg nulls (alternating-permutation probabilities E_n / n! and their exact
+  #   conditional rates, obtained by running the identical event code on 10^6 i.i.d. uniform legs; 1/24 for a strictly
+  #   decreasing 4-leg window); N2a / N2b = the spec's sign-randomised reflection surrogates (section 5.3: each bar's OHLC log
+  #   deviations from the previous close kept or reflected with an i.i.d. +-1 sign per bar (N2a) or per UTC day (N2b); volume
+  #   unchanged; the whole pipeline - sigma, pivots, events - rerun on every surrogate), S = 200 per type, seeds
+  #   [20261224, symbol index, draw, type], empirical one-sided p = (1 + #(T_s >= T_obs)) / (1 + S) computed per segment;
+  #   P1 = price-shifted placebo level (same path, level displaced; for G-S4 / G-SRZ the stored +-0.5 / +-1 sigma_1 vol
+  #   barriers play this role; vecopen family 2 is P1 for G-VO); P2 = time-shifted placebo level (the same sigma-distance
+  #   from price at a matched other timestamp: same symbol, same sigma tercile, same hour bucket, > 5 days away, same segment;
+  #   for G-MP the same construction on non-expiry 24 h windows). No time-shifted level placebo existed in the registry
+  #   before this block (verified map, question 4).
+  # VERDICT RULES: relational ids use "rel" (block RELX-R2a): supports iff the claim holds with Holm p < 0.05 within the id's
+  #   cells IS AND the holdout passes a one-sided 5 % test in the same direction; contradicts iff the opposite holds with
+  #   p < 0.05 IS; else inconclusive; recorded per segment (IS row: Holm p < 0.05 -> supports, opposite p < 0.05 ->
+  #   contradicts; HO row: one-sided p < 0.05 in the claimed direction -> supports, opposite one-sided p < 0.05 ->
+  #   contradicts). No GEOM id is a strategy: none is judged on the 3a tier, and a supported relationship goes to the INTAKE /
+  #   strategy pipeline before any trading use. Trial count: 8 new ids (7 tested now or later + 1 forward).
+  # MEMORY: every heavy step runs under scripts/ops/governor.py (--mb 900, light slots, one process at a time) and starts only
+  #   with >= 2.0 GB free RAM; an out-of-memory abort is never recorded as a result. Outputs < 1 GB in data/research/geom.
+  # RESEARCH ONLY: no orders, no venue writes, no harness / config edits; never SPY / SPYUSDT.
+  H-GEOM-1:
+    title: "C1 structure persistence: an intact DC structure continues more often than its combinatorial null and the vol-clustering surrogate"
+    statement: "On G-DC pivots (K = 3), at every confirmed pivot where the structure is intact over n >= 3 legs (the last n - 1 adjacent-leg comparisons all consistent with one direction: HH / HL for up, LH / LL for down; n = 3 is exactly STRUCT = +-1), the next confirmed pivot continues the structure more often than the exchangeable-leg null implies: T = mean(y - p0(n)) > 0, where y = 1 if the next comparison is consistent and p0(n) is the exact N0 continuation rate for an intact run of exactly n legs (about P_{n+1} / P_n: 0.625 at n = 3, -> 2 / pi)."
+    rationale: "Spec pattern C1: higher highs and higher lows persist under a random walk with probability near 0.64, not 0.50, so structure is information only above that bar. H-GT1 / H-GT2 tested structure as a strategy (Sharpe), never as a statistic against this null."
+    test: "Pooled over the 23 symbols, events by confirmation bar. Primary: T against N2a (empirical one-sided p, S = 200, whole pipeline rerun per surrogate). Also reported: T against N0 (event-level z with SE clustered by UTC date of the event), T against N2b, the surrogate mean of T (how much vol clustering alone lifts persistence), rates by n (3, 4, 5+) and by direction. Variants (reported, not in the verdict): K = 4, K = 6; minimum legs 2 and 4."
+    success: "rel on the primary (one cell): IS supports iff T > 0 with N2a p < 0.05; IS contradicts iff T < 0 with lower-tail N2a p < 0.05; HO one-sided N2a p < 0.05 in the same direction for supports. MDE reported."
+    prior: 0.2
+    family: GEOM-C1
+    status: proposed
+  H-GEOM-2:
+    title: "D1 contraction frequency: strictly contracting 4-leg sequences of internal DC pivots occur more often than 1/24 and than the surrogate"
+    statement: "On G-DC internal pivots (K = 1.5), over every window of 4 consecutive legs (sliding by one leg, window known at the confirmation of its last pivot), the share f of windows with strictly decreasing absolute leg amplitude (log price) exceeds the N0 rate 1/24 and the N2a surrogate share: T = f - f_null > 0."
+    rationale: "Spec pattern D1: compression is meaningful only if contractions are over-represented relative to chance. H-VCL5 / H-VB3 / H-OPX1 / H-RELX-17 tested compression as a predictor of expansion, never its frequency against a combinatorial null."
+    test: "Primary: f against the N2a distribution of f (empirical one-sided p, S = 200; leg amplitudes in log price as in the spec). Also reported: f - 1/24 with a moving-block (50 windows) bootstrap SE per symbol pooled, N2b, and a delta-normalised variant (amplitude / delta at confirmation) against 1/24 and N2a. Variants (reported): K = 1.0, K = 2.0; n = 3 and 5 legs (nulls 1/6, 1/120)."
+    success: "rel on the primary (one cell): IS supports iff f > the N2a share with N2a p < 0.05; IS contradicts iff f < it with lower-tail N2a p < 0.05; HO one-sided N2a p < 0.05 in the same direction for supports."
+    prior: 0.2
+    family: GEOM-D1
+    status: proposed
+  H-GEOM-3:
+    title: "D3 asymmetric contractions break their way beyond the prior trend"
+    statement: "Among H-GEOM-2 contractions (K = 1.5, 4 legs) classified ascending (upper-envelope slope |b_U| < 0.1 and lower slope b_D > 0.1) or descending (b_U < -0.1 and |b_D| < 0.1), slopes in z units b = (ln P1 - ln P2) / (sigma_ln * sqrt(bars between)) through the last two highs / lows of the window, the first 4h close beyond an envelope line (line through the last two same-type pivots in (bar, ln price), extrapolated) within 30 bars after the window's confirmation goes up more often for ascending than for descending patterns, beyond the 60-day trend: beta_asym > 0 in logit P(up) = a + beta_asym * asym + beta_trend * sign(z60), asym = +1 ascending / -1 descending, z60 = ln(C_t / C_{t-360}) / (sigma_ln sqrt 360) at the confirmation bar."
+    rationale: "Spec pattern D3: contraction predicts magnitude, only envelope asymmetry can predict direction, and only the part not already carried by the trend counts. H-TF-2 / H-TF-3 tested the FLAG_BO book, not this statistic."
+    test: "Logit with SE clustered by UTC date of the confirmation; one-sided p(beta_asym > 0). Also reported: raw match rate vs 1/2 (binomial), match rate of the trend-only prediction, the N2a distribution of beta_asym (S = 200), counts of symmetric / wedge / censored (no break in 30 bars) patterns. Variants (reported): slope tolerance 0.05 / 0.2, break horizon 20 / 60 bars."
+    success: "rel on beta_asym (one cell): IS supports iff beta_asym > 0 with p < 0.05; IS contradicts iff beta_asym < 0 with p < 0.05; HO one-sided p < 0.05 in the same direction for supports."
+    prior: 0.15
+    family: GEOM-D3
+    status: proposed
+  H-GEOM-4:
+    title: "A4 dose-response: the leg-origin decision-point effect rises with the level's timeframe and with the leg speed at birth (after vecopen G2)"
+    statement: "On G-VO treated first fills minus their matched family-1 placebo, the H1 outcome (resolution within h, and mean absolute excursion in ATR) increases monotonically across timeframe rank (15m .. 1M) and across quintiles of leg size at confirmation (the spec's z_leg proxy known at birth)."
+    rationale: "Spec A4. Only meaningful once the base effect is read; it reuses vecopen's frozen events, so it must not touch any outcome before G2 is recorded."
+    test: "Jonckheere-Terpstra on the paired treated - placebo differences by timeframe rank and by leg-size quintile; day / week cluster bootstrap (10,000) as in vecopen section 3; Holm over the 2 dimensions x 2 outcomes. Runs only after the G2 registry line and the H-VO1 / H-VO2 records exist; llm_in_sample = vecopen's research sample (all pre-cutoff); clean_holdout only through vecopen phase 9 or a later forward build (never vecopen/data/holdout before its phase 9)."
+    success: "rel: IS supports iff some dimension x outcome has a positive trend with Holm p < 0.05; contradicts iff some has a negative trend with Holm p < 0.05 and none positive; HO recorded only when a post-cutoff sample exists under vecopen's protocol, else 'inconclusive' with the reason."
+    prior: 0.15
+    family: GEOM-A4
+    status: proposed
+  H-GEOM-5:
+    title: "A5 trend away lowers the touch probability beyond the frozen GLM-L/1h"
+    statement: "On G-FPT rows at origins with UTC hour in {0, 6, 12, 18}, for the 8 targets at h = 24 and k in {1, 1.5, 2, 3} up and down, the logit of the touch indicator with offset logit(p_GLM-L/1h) and target fixed effects has beta_away < 0, where away = -side * z60 (side +1 for the up barrier), z60 = ln(C_{t-1} / C_{t-1-1440}) / (sd of the 1440 trailing 1h log returns * sqrt 1440), clipped to [-4, 4], from lake Bybit 1h closes known at the origin."
+    rationale: "Spec A5 (trend away from a level lowers its fill hazard). GLM-L already carries returns up to 168 h; the 60-day trend is not among its inputs, and H-FPT-22 found funding / OI / basis unnecessary. This is the generic-barrier form of A5 (the levels are k-sigma barriers); the level-specific form (interaction with untouched leg origins) is part of H-GEOM-4's queue after G2."
+    test: "Stacked rows (origin x target), Newton logit with offset and 8 target intercepts, CR1 sandwich clustered by UTC day of the origin; one-sided p(beta_away < 0). Also reported: per-horizon-free check at h = 4 (k in {1, 2}), per-k coefficients, the TLS change, and the coefficient with ret168_z interacted out."
+    success: "rel (one cell): IS supports iff beta_away < 0 with p < 0.05; IS contradicts iff beta_away > 0 with p < 0.05; HO one-sided p < 0.05 in the same direction for supports."
+    prior: 0.25
+    family: GEOM-A5
+    status: proposed
+  H-GEOM-6:
+    title: "A2 (post-hoc, holdout read once): zones containing an untouched leg origin hold more than the geometric null"
+    statement: "On G-S4 zone events with g_leg = 1 (k = m = 1), the mean excess hold e = HOLD - p0 is > 0."
+    rationale: "The intake's lead: leg origins were the only level type above the geometric null in MODX stage 4 (+1.4 pp IS, n 5,007) and in SRZ (+0.6 pp IS). The type was selected after seeing 6 IS base rates, so the IS segment is NOT evidence; the stored but never-read holdout is the test."
+    test: "Day-clustered mean of e on g_leg = 1 events; one-sided p(e > 0) in the holdout. Also reported: leg - non-leg excess difference and leg - placebo-barrier excess difference (day-clustered), the 3 x 3 k / m grid, by side, the G-SRZ secondary (23 perps, leg group in zone, holdout, same statistic with p_null), and the minimum detectable effect."
+    success: "IS row recorded 'inconclusive' whatever its value (post-hoc selection; the number is reported). HO row: supports iff mean e > 0 with one-sided p < 0.05; contradicts iff mean e < 0 with one-sided p(e < 0) < 0.05; else inconclusive. A HO 'supports' is a lead for H-GEOM-6F and vecopen G2, not a finding."
+    prior: 0.15
+    family: GEOM-A2
+    status: proposed
+  H-GEOM-6F:
+    title: "FORWARD: zones containing an untouched leg origin hold more than the geometric null (SRZ forward rows)"
+    statement: "On SRZ forward zone events (src/ai_trader/research/srz forward rows, rank 0 per side, near edge touched within the origin's first hour, outcome and p0 exactly as H-MODX-58) whose zone groups include 'leg', the mean excess hold HOLD - p0 is > 0."
+    rationale: "Fresh data arbitrate the post-hoc H-GEOM-6 lead, with the machinery already collecting H-MODX-58's events."
+    test: "Day-clustered mean, one-sided p(> 0); events with origin >= 2026-12-25 00:00 UTC; read once on the H-MODX-58 read date (2027-05-29, or its fallback rule), all 8 MODX symbols; also the 23-perp version if the forward rows cover them."
+    success: "Supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0 with one-sided p(< 0) < 0.05; else inconclusive. Recorded once, segment clean_holdout."
+    prior: 0.15
+    family: GEOM-A2F
+    status: proposed
+  H-GEOM-7:
+    title: "FORWARD ONLY: Deribit expiries pin the underlying toward max pain more than placebo levels and placebo windows"
+    statement: "For BTC Deribit expiries (08:00 UTC), with max pain MP measured from the last archived desk snapshot in [E - 25 h, E - 23 h] and S_m its underlying, and S_E = the TWAP of Bybit BTCUSDT 1m closes over [E - 30 min, E) (the delivery-price proxy), the normalised change in distance d = (|ln(S_E / MP)| - |ln(S_m / MP)|) / sigma_24h is lower than for (P1) the strikes two listed strikes above and below MP and (P2) the same signed sigma-distance level at a time-shifted window [E - 36 h, E - 12 h) that ends 12 h away from any 08:00 settlement (level = Bybit 1m close at E - 36 h x exp(the signed sigma-distance of MP at measurement); S_end = the TWAP over the window's last 30 min): D = mean(d_MP - d_placebo) < 0."
+    rationale: "Spec CE7 / ME6 (pinning). H-NS2 refuted the vol side; the price side needs OI by strike, which has no history in the lake. The desk archive has stored max pain and top strikes every 30 minutes since 2026-12-06 (with gaps); full OI by strike is not archived."
+    test: "Per-expiry paired differences, Newey-West lag 1; P1 and P2 each a cell, Holm over 2. Primary sample: every BTC expiry from 2026-12-25 on with a valid snapshot (daily, weekly, monthly, quarterly); secondary: Friday expiries only, ETH, and the fraction of expiries ending closer to MP than at measurement. sigma_24h = sd of the trailing 30 days of 1h log returns x sqrt 24. Logged idempotently by python -m ai_trader.research.geom.maxpain_log (local archive + lake only). Expiries before 2026-12-25 are logged as pre-registration rows, never counted."
+    success: "Read once at 26 weeks (2027-06-24) if >= 60 BTC expiries are valid, else at the first date that count is reached (latest 2027-12-31, then read and report the shortfall). Supports iff some cell has D < 0 with Holm p < 0.05; contradicts iff both cells have D > 0 and one has one-sided p(D > 0) < 0.05; else inconclusive. Segment clean_holdout."
+    prior: 0.1
+    family: GEOM-CE7
+    status: proposed
