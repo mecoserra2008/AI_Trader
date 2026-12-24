@@ -20958,3 +20958,227 @@ hypotheses:
     prior: 0.25
     family: BOOKV1-F
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTW1: crypto options wave 1 (program research/programs/2026-12-24_robust_book_and_options_plan.md section 3,
+  # items O1 VRP timing, O2 maker-hedge short vol, O3 term structure, O5 cross-asset vol). Written 2026-12-24 BEFORE any
+  # OPTW1 statistic; only coverage counts (research/programs/options_data_audit_2026-12-24.md) were looked at.
+  # RESEARCH / PAPER ONLY: options are not authorised live; no orders, no venue writes; live limits are unchanged and never
+  # a research filter (capital-agnostic notional, memory edge-first-capital-agnostic). Never SPY / SPYUSDT.
+  # Priors / disclosure (all seen before this block):
+  #  - OPTX (2026-12-21): always-on weekly short ATM straddle, 2020-2026, USD 250k: BTC IS -0.025 %/wk (t -0.19), ETH
+  #    +0.048 (t 0.25); the GROSS premium edge exists but the daily TAKER hedge (0.16 %/wk) + funding (0.07) + half-spread
+  #    (0.10) + fees (0.06) eat it; with a 2 bp maker hedge BTC +0.09 / ETH +0.17 %/wk IS (information, not a verdict).
+  #    Short vol lost 2020-23 and earned 2024-26. Regime gate (v0 R7/R8 + RV p80) made it worse (contradicts IS).
+  #    25-delta strangle worse than straddle. Tail: worst week -13 % (BTC) / -26 % (ETH) of capital at 1x notional.
+  #  - VOLX (2026-12-20): forecast-driven two-sided straddles lost in all 18 variants (contradicts / contradicts); the
+  #    VOLTF log-HAR forecast sat 6-9 vol pts above traded IV, so the rule was long vol 76-90 % of the time; slope of the
+  #    realised VRP on (IV - RV_hat) +0.14 (t 3.5) BTC 1d IS, +0.16 (t 2.3) HO, but OOS R2 gain only +0.4 %.
+  #  - ACFR-12 (2026-12-22): VRP timing of the OPTX weekly straddle with 168h forecasts inconclusive (V2 rule IS Sharpe
+  #    0.31 vs always-on 0.09, p 0.32; vs HAR -0.30); the 168h kernel forecast was weak; Bybit realised variance > implied
+  #    on average, so "implied > forecast" fired in only 13 % of weeks.
+  #  - XBWB: Deribit per-leg fee + far-OTM spreads took the whole gross edge of a 4-leg structure.
+  #  - RVX M2 (Binance-1m ridge) and ACFR V2_g2 beat the per-asset log-HAR out of sample for 4h / 24h vol (RVX HO, ACFR
+  #    24h HO -10 % QLIKE); for BTC / ETH the per-asset HAR was hard to beat at 4h. No decision test has passed yet.
+  # Common design (all hypotheses):
+  #  - Capital: USD 250,000 notional book per coin (OPTX convention); straddle quantity floor(250k / S0) per leg at the
+  #    Deribit minimum (0.1 BTC, 1 ETH); strangles vega-matched to the straddle; P&L in % of capital per week.
+  #  - Prices: BTC real Deribit prints (hourly per-instrument aggregates, mid = Deribit mark at the hour's last print,
+  #    half = max(median |print - mark|, half tick)); ETH and any BTC leg without prints: the daily 08:00 SVI smile
+  #    (optx_core.smile_iv) with the VOLX half-spread model (fit IS only). Tick rounding against us. DVOL is never a price.
+  #  - Fit-noise rule: when a leg is priced from the SVI fit, the SIGNAL never uses that same fit. Signals use the
+  #    previous day's 08:00 fit (or DVOL / prints) and execution uses the entry day's fit, so independent fit noise
+  #    cannot create mean-reversion profit by construction.
+  #  - Costs (base): option fee min(0.03 % x S, 12.5 % x price) per leg per side; delivery fee min(0.015 % x S_T,
+  #    12.5 % x value) on ITM legs at expiry; hedge on the perp (OPTX splice: Deribit perp before the first Bybit 1h bar,
+  #    Bybit after) at taker 5.5 bp + 2 bp per unit traded (7.5 bp) unless O2 says otherwise; funding paid / received.
+  #    Sensitivity 1.5x (half-spreads, fees, delivery, hedge). Settlement = perp open at the 08:00 expiry.
+  #  - Weekly P&L: a trade's net P&L is booked in the Friday-08:00-to-Friday week of its entry (1d trades are summed
+  #    within the week; 7d trades are entered on Fridays and settle the next Friday, so weeks do not overlap).
+  #  - Segments by entry date: llm_in_sample < 2026-07-01 <= clean_holdout.
+  #  - Statistics: NW HAC t (lag 4) on weekly net P&L, one-sided p. Holm within each hypothesis (reported). DSR with
+  #    N = every OPTW1 variant (310) + 39 prior options trials (OPTX 14, VOLX 18, ACFR-12 7) = 349, SR variance from the
+  #    cross-section of OPTW1 IS Sharpes. CPCV PBO per family (CSCV, 10 blocks of IS weeks). Purged walk-forward per
+  #    family: expanding, monthly refits, pick the variant with the highest trailing IS Sharpe among variants with >= 26
+  #    traded-or-flat weeks of history, training weeks end >= 7 days before the refit (purge = 1 trade length); the
+  #    holdout uses the selection frozen at the last IS refit (clean_holdout read once). Benjamini-Hochberg q per family.
+  #  - Tails (information, never a filter): CVaR95 / CVaR99 weekly, worst week, max drawdown, -30 % / +30 % gap at
+  #    entry with IV x 1.0 / 1.5 (both coins gap together in O5), Deribit standard IM at entry (no straddle offset).
+  #  - Every model states its assumptions in the report, and a failure is explained before rejection.
+  # Success tiers:
+  #  - "3a" (book-candidate tier, docs/RESEARCH_PROTOCOL.md section 3a): the hypothesis's pre-specified HEADLINE
+  #    variant has IS net mean > 0 with one-sided NW p < 0.15 at base costs on its cell (one coin / one structure is an
+  #    allowed cell, rationale: the VRP and term-structure premia are per-underlying), AND the HO net mean > 0.
+  #    -> verdict "supports" at the 3a tier, recorded as such.
+  #  - A NON-headline grid variant becomes a book candidate only if IS p < 0.15 AND HO mean > 0 AND it survives BH
+  #    q < 0.10 within its family (or is the walk-forward stream, judged on its own OOS p < 0.15 and HO > 0).
+  #  - "std" (reported): Holm p < 0.05 IS AND HO same sign with t >= 1 AND DSR >= 0.95 AND PBO < 0.5 AND also at 1.5x.
+  #  - contradicts: headline IS net mean < 0 with one-sided p(mean < 0) < 0.05 AND HO mean <= 0. Else inconclusive.
+  #  - Anything that reaches the 3a tier gets a 26-week forward paper read (registered with the results, before its
+  #    first forward day) and an idempotent forward logger CLI; nothing is started by the agent.
+  H-OPTW1-1:
+    title: "O1 VRP timing: short 1d / 7d straddles and strangles only when implied variance is rich vs a validated forecast"
+    statement: "Cells B1 (BTC next-day ATM straddle, daily 08:00 entry, prints), B7 (BTC Friday-weekly ATM straddle), B7s (BTC 25-delta strangle, vega-matched), E7 (ETH weekly ATM straddle, SVI), E7s (ETH 25-delta strangle). Signal s = ln(IV^2 tau / F_tau): IV = the cell's ATM straddle IV (B1 / B7: the entry prints; SVI-priced cells: the previous day's 08:00 fit at the same expiry), F_tau = forecast of summed Bybit 5m realised variance to expiry made at the 08:00 origin (1d: the 24h forecast; 7d: 7 x the 24h forecast). HEADLINE per cell: forecaster RVX M2 (pooled Binance-1m ridge, stored walk-forward pred_24), demeaned signal (s minus the median of s over the prior 52 weekly / 182 daily entries, >= 26 / 91 required), threshold c = 0.25, short-only (short the structure when s_dm > c, else flat), daily 08:00 taker perp hedge, held to expiry. Weekly net P&L > 0."
+    rationale: "This is the use the RVX / ACFR forecasters were built for: the VRP should be largest when implied variance is high relative to what realised variance is expected to be. Demeaning removes the level bias between 5m perp RV and option-implied variance seen in VOLX / ACFR-12 (which made the raw rule rarely or always fire)."
+    test: "Weekly net P&L per cell, NW t (lag 4) one-sided, Holm over the 5 cells (reported); full grid 5 cells x 3 forecasters {M2, ACFR V2_g2 24h, HAR = RVX M0 per-asset log-HAR} x 2 signals {raw, demeaned} x 3 thresholds c {0, 0.25, 0.5} x 2 sides {short-only, two-sided (also long when s < -c)} = 180 variants with DSR, BH q, CPCV PBO; 1.5x costs; tails."
+    success: "3a per cell as in the block header (headline IS p < 0.15 and HO mean > 0); std reported; contradicts as in the header."
+    prior: 0.25
+    family: OPTW1-O1
+    status: proposed
+  H-OPTW1-2:
+    title: "O1 timing information is real: the gate beats always-on and a random gate at matched exposure"
+    statement: "For each O1 cell the headline gated book has a higher weekly Sharpe than (a) the always-on short of the same structure and (b) random gates that are on in the same share of weeks (placebo)."
+    rationale: "A gated book can look better only because it is smaller or flat in bad years; the placebo isolates timing skill from exposure."
+    test: "(a) paired stationary block bootstrap (mean block 4 weeks, 2,000 reps) of the IS Sharpe difference; (b) 2,000 random gates with the headline's IS on-share drawn on the cell's IS weeks; p = share of placebo Sharpes >= the headline's."
+    success: "supports (3a tier) iff (a) bootstrap p(diff <= 0) < 0.15 AND (b) placebo p < 0.15 IS, and HO difference vs always-on > 0; contradicts iff (b) placebo p > 0.85 AND (a) p(diff <= 0) > 0.95; else inconclusive."
+    prior: 0.25
+    family: OPTW1-O1
+    status: proposed
+  H-OPTW1-3:
+    title: "O1 forecaster comparison: does a better vol forecast give a better VRP timing signal?"
+    statement: "(i) Information: the realised VRP (ln IV^2 tau - ln RV_realised to expiry) regressed on the signal s has a positive slope for each forecaster, and M2 / V2 give a larger OOS R2 gain over an IV-only model than HAR. (ii) Trading: at headline parameters, the M2- and V2-gated books beat the HAR-gated book (paired weekly difference)."
+    rationale: "RVX / ACFR beat HAR on QLIKE; the question is whether the gain survives into a decision. For BTC / ETH at 4h, HAR was hard to beat, so the prior is low."
+    test: "(i) NW (lag 5 obs) slope t per cell x forecaster; expanding monthly OOS R2 of [1, s] vs [1, ln IV^2 tau], DM t. (ii) paired weekly differences M2 - HAR and V2 - HAR at headline parameters, NW t one-sided, on common weeks (V2 starts 2023-02)."
+    success: "(ii) decides: supports (3a tier) iff the paired difference is > 0 with one-sided p < 0.15 IS in >= 3 of 5 cells for that forecaster AND the pooled-cell HO difference > 0; contradicts iff < 0 with p < 0.05 in >= 3 cells; else inconclusive. (i) reported."
+    prior: 0.2
+    family: OPTW1-O1
+    status: proposed
+  H-OPTW1-4:
+    title: "O1 long branch: buying straddles when implied is cheap vs forecast pays"
+    statement: "The long-only branch of the two-sided rule (long the structure when s_dm < -0.25, M2, demeaned) has weekly net P&L > 0 per cell."
+    rationale: "Brief asks for the optional long side. Prior from VOLX: long branches lost 7,230 IS trades at -0.41 % each."
+    test: "As H-OPTW1-1 on the long-only stream; the long side pays the ask, fees and the hedge."
+    success: "3a / contradicts as in the block header on the long-only headline."
+    prior: 0.1
+    family: OPTW1-O1
+    status: proposed
+  H-OPTW1-5:
+    title: "O1 walk-forward selection over the 180-variant grid"
+    statement: "The purged walk-forward stream that picks, each month, the O1 variant with the best trailing IS Sharpe (across all cells) earns weekly net P&L > 0 out of sample."
+    rationale: "The selection procedure itself is the honest test of a grid (section 3a: candidates picked on past data only)."
+    test: "Walk-forward as in the block header; OOS weeks start when >= 26 weeks of history exist for the first variants; HO uses the frozen last IS pick."
+    success: "supports (3a tier) iff the IS OOS stream mean > 0 with one-sided NW p < 0.15 AND HO mean > 0; contradicts iff IS OOS mean < 0 with p < 0.05 AND HO <= 0; else inconclusive. PBO reported."
+    prior: 0.2
+    family: OPTW1-O1
+    status: proposed
+  H-OPTW1-6:
+    title: "O2 short vol with a MAKER perp hedge under an explicit trade-through fill model"
+    statement: "Always-on short ATM straddles (B7, E7, B1) with the daily 08:00 hedge executed as a post-only limit at the touch (the hourly perp open), filled only if the price trades THROUGH the limit by >= 1 bp within the next 60 minutes (Binance USD-M 1m low / high relative to its own price at the decision minute as the intrabar path), maker fee 2 bp; if unfilled after 60 min the residual is crossed as taker (7.5 bp) at the next hourly open (MAKER-CHASE, headline). Weekly net P&L > 0 per book."
+    rationale: "OPTX found the gross edge but lost it to the taker hedge; a 2 bp hedge flipped both coins positive in an untested sensitivity. Fills only on trade-through charge the adverse selection (fills happen when the price moves against the resting order)."
+    test: "Weekly net P&L, NW t one-sided per book; sample 2021-01+ (Binance 1m start). Fill-model validation (descriptive): on the overlap with Bybit flow_3s (2026-11-07+) the 60-min trade-through fill indicator computed from Bybit 3 s lows / highs vs from Binance 1m, agreement rate and fill rates reported."
+    success: "3a per book (headline = MAKER-CHASE, daily hedge, always-on); std reported; contradicts as in the header."
+    prior: 0.3
+    family: OPTW1-O2
+    status: proposed
+  H-OPTW1-7:
+    title: "O2 the maker saving survives adverse selection"
+    statement: "Per book, MAKER-CHASE minus TAKER (same daily hedge, same trades) weekly P&L difference > 0."
+    rationale: "Isolates the hedge-execution effect; adverse selection could eat the fee saving."
+    test: "Paired weekly difference, NW t one-sided, IS and HO; per book."
+    success: "supports (3a tier) iff the IS difference > 0 with one-sided p < 0.15 in >= 2 of 3 books AND HO difference > 0 pooled; contradicts iff < 0 with p < 0.05 in >= 2 books; else inconclusive."
+    prior: 0.45
+    family: OPTW1-O2
+    status: proposed
+  H-OPTW1-8:
+    title: "O2 hedge-frequency grid and walk-forward selection"
+    statement: "Grid: 6 books {always-on, O1-headline-gated} x {B7, E7, B1} x 5 hedge schemes {D24 daily 08:00; BAND10 / BAND25: hourly check, re-hedge to zero when |net delta| > 0.10 / 0.25 x q; GAM2 / GAM4: hourly check, band = 2 / 4 x |Gamma| x S x IV x sqrt(1 h / 1 yr) (the delta drift of a 2 / 4 one-hour-sigma move)} x 3 executions {TAKER, MAKER-CHASE, MAKER-SKIP (unfilled residual waits for the next check)} = 90 variants. The walk-forward stream over the 90 earns weekly net P&L > 0."
+    rationale: "Hedge frequency trades cost against variance; the optimum depends on cost and gamma (Whalley-Wilmott style bands)."
+    test: "As H-OPTW1-5 within O2; per-variant table with DSR, BH q, PBO."
+    success: "As H-OPTW1-5 (WF stream 3a); grid variants as book candidates only under the non-headline rule of the block header."
+    prior: 0.25
+    family: OPTW1-O2
+    status: proposed
+  H-OPTW1-9:
+    title: "O3a front-vs-back IV calendar keyed on the z-score of ln(IV_7d / IV_30d) (SVI)"
+    statement: "Signal x = ln(atm_7 / atm_30) of the Thursday 08:00 SVI fit; z = (x - mean) / sd over the prior 90 daily fits (>= 60). Friday 08:00 entry at the Friday fit: MEAN REVERSION (headline) when z > z0 sell the 7d (Friday-weekly) ATM straddle and buy the ATM straddle of the Friday expiry nearest 30 days, vega-neutral (q_back = q_front x vega_front / vega_back), the reverse when z < -z0; MOMENTUM = opposite signs. Daily 08:00 taker hedge of the combined delta; exit next Friday 08:00 (front settles, back sold / bought at the exit-day fit +- half-spread). HEADLINE: mean reversion, z0 = 1.0, per coin. Weekly net P&L > 0."
+    rationale: "Front-month IV overshoots in stress and undershoots in calm relative to the back month; mean reversion of the slope is the classic calendar trade. Momentum is the declared alternative."
+    test: "Grid 2 coins x {MR, MOM} x z0 {1.0, 1.5} = 8. BTC print robustness (front leg at prints, back leg at the Deribit mark where printed) reported."
+    success: "3a per coin on the headline as in the block header."
+    prior: 0.2
+    family: OPTW1-O3
+    status: proposed
+  H-OPTW1-10:
+    title: "O3b calendar keyed on ln(IV_7d SVI / DVOL)"
+    statement: "As H-OPTW1-9 but x = ln(atm_7 of the Thursday fit / DVOL close of the Thursday 08:00 hour) (DVOL = Deribit's model-free 30d index, less exposed to SVI back-month fit noise). HEADLINE MR z0 = 1.0 per coin."
+    rationale: "Same economics with a back-month anchor that does not share the SVI fit."
+    test: "Grid 2 coins x {MR, MOM} x z0 {1.0, 1.5} = 8 (DVOL from 2021-03-24)."
+    success: "3a per coin on the headline."
+    prior: 0.2
+    family: OPTW1-O3
+    status: proposed
+  H-OPTW1-11:
+    title: "O3c DVOL level mean reversion traded with 30d straddles"
+    statement: "z of ln DVOL (Thursday 08:00 close vs the prior 90 daily 08:00 closes). MR (headline): z > z0 -> short the ~30d ATM straddle, z < -z0 -> long; MOM opposite. Friday entry at the fit, held 7 days, exit at the exit-day fit; daily taker hedge. HEADLINE MR z0 = 1.0 per coin."
+    rationale: "Implied vol is mean reverting; the program names DVOL mean reversion explicitly. Vega P&L after one week, not gamma to expiry."
+    test: "Grid 2 coins x {MR, MOM} x z0 {1.0, 1.5} = 8."
+    success: "3a per coin on the headline."
+    prior: 0.2
+    family: OPTW1-O3
+    status: proposed
+  H-OPTW1-12:
+    title: "O5 cross-asset vol: ln(IV_ETH / IV_BTC) relative value, vega-neutral, delta-hedged"
+    statement: "Signal x = ln(IV_ETH / IV_BTC) at Thursday 08:00 with IV = SVI 30d ATM (headline) or DVOL; z over the prior 90 days (>= 60). MR (headline): z > z0 -> short ETH ATM straddle / long BTC ATM straddle with USD vega matched at entry (q_BTC = q_ETH x vega_ETH / vega_BTC), z < -z0 reverse; MOM opposite. Structures: S30 (headline) ~30d straddles held 7 days and exited at the exit-day fit; S7 Friday-weekly straddles held to expiry. Both legs SVI-priced (symmetric model bias; BTC-prints robustness reported), each leg delta-hedged daily with its perp (taker). HEADLINE: SVI, S30, MR, z0 = 1.0. Weekly net P&L > 0."
+    rationale: "Dispersion-lite: ETH vol trades at a varying premium to BTC vol; extremes of the log ratio should mean revert. Vega-neutral removes most of the common vol factor."
+    test: "Grid {SVI, DVOL} x {S30, S7} x {MR, MOM} x z0 {1.0, 1.5} = 16; WF over the 16; tails with both coins gapping -30 % / +30 % together."
+    success: "3a on the headline as in the block header; WF stream as H-OPTW1-5."
+    prior: 0.2
+    family: OPTW1-O5
+    status: proposed
+  H-OPTW1-13:
+    title: "O3 / O5 walk-forward selection"
+    statement: "The purged walk-forward stream over the 24 O3 variants, and separately over the 16 O5 variants, earns weekly net P&L > 0 out of sample."
+    rationale: "Honest grid test (section 3a)."
+    test: "As H-OPTW1-5 within each family."
+    success: "As H-OPTW1-5, per family."
+    prior: 0.15
+    family: OPTW1-O3
+    status: proposed
+  # OPTW1 operational clarifications (2026-12-24, at registration, BEFORE any OPTW1 statistic; coverage counts only):
+  #  - Forecast inputs: RVX pred_24.parquet (M0 = HAR, M2 = ridge; origins 2022-04-01 .. 2026-12-18; F = exp(m + s2/2));
+  #    ACFR p3/{BTC,ETH}USDT.npz h24_V2_g2 (log level forecast of the summed hourly Bybit RV; origins 2023-02-01 ..
+  #    2026-12-18). Target / realised: summed Bybit hourly RV of the RELX-R2b panel over the trade's life. O1 cells
+  #    therefore start 2022-04 (M2 / HAR) and 2023-02 (V2); forecaster comparisons use common weeks.
+  #  - ETH 1d is not available (no ETH prints, no 1d SVI point) and is not a cell; this is not counted as a failure.
+  #  - BTC prints: hourly files 2020-01 .. 2026-11-14 plus the OPX every-print files 2026-09-25 .. 2026-12-04 (the
+  #    vols_study fallback), so BTC print cells end with entries on 2026-12-03 (1d) / 2026-11-27 (7d); later weeks fall
+  #    back to SVI pricing for BTC (flagged src = svi), never dropped silently.
+  #  - Hedge maker model: Binance USD-M 1m klines (data/research/relx/binance_klines_1m, 2021-01 ..) give the intrabar
+  #    path; Bybit 5m covers BTC only to 2026-09 and has no ETH, so it is not used. O2 starts 2021-01-08.
+  #  - Expiry nearest 30 days: the Friday in [entry + 23, entry + 37] closest to entry + 30 (ties later); its IV from the
+  #    smile at its exact tenor (total-variance interpolation between the 7 / 30 / 90 d points).
+  #  - Strangle strikes: 25-delta call / put on the entry smile, listed-strike rounded (optx_build.strangle_entry); BTC
+  #    legs at prints when both printed in the 08:00 / 09:00 hour, else SVI.
+  #  - Gap stress and IM are computed on the headline books only (information).
+  #  - Holdout end: the last entry whose expiry and forecast both exist (forecast edge 2026-12-18 18:00 for 24h targets).
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block BOOKV1 addendum b (POST-HOC, written 2026-12-24 ~11:10 UTC after the first backtest run of the registered v1
+  # and BEFORE any statistic of the corrected book below was computed; disclosed). Diary 2026-12-24 11:04 UTC [mistake].
+  # What was seen: v1 IS (2021-01..2026-06) Sharpe 0.71, HO 1.43, max DD -55 %, p95 182-day window DD 0.54 (v1P 0.56);
+  #   the drawdown is one carry day (2025-03-02, raw -1.38 % on capital -> -51 % of the book). Cause: the sparse,
+  #   negatively skewed CARRY cell was vol-scaled on its trailing 90-day std (lev ~17x in calm spells) and then
+  #   re-normalised by the cluster multiplier (cap 4): effective leverage ~37x. Also seen while diagnosing: the v1
+  #   variants' IS / HO Sharpes (v1_xta 0.72 / 1.41, v1_nocap 0.72 / 1.54, v1_wfgate 0.41 / 1.34) and v1_nocarry
+  #   1.40 / 1.43 with p95 DD 0.069. So this correction is chosen with knowledge of those numbers.
+  # H-BOOKV1-F is NOT changed and will be read as registered; note that its 2 x p95 drawdown condition (111 %) is vacuous.
+  #
+  # CORRECTED BOOK v1b (operative paper book of docs/BOOK_V1.md): identical to v1 (streams, BOOKX stream vol scaling,
+  #   cluster normalisers L_k, 60-day windows, caps 4, crypto cap 0.60, overlays, kill rules K1 / K3, producer and
+  #   finalisation rules, forward window) EXCEPT the carry cell is sized by NOTIONAL, not by volatility:
+  #     contrib_CARRY = (1/3) x the CARRY cell's native daily net return on capital (the CARRY-F frozen configuration's
+  #       own capital convention, data/models/carry/carry_f_v1.json: 8 slots, leverage 2, spot-hedged); it is not
+  #       vol-scaled and not multiplied by L or M.
+  #     b' = (1/3) L_CRYPTO c_CRYPTO + (1/3) L_FUT c_FUT; M = min(4, 0.10/sqrt(365) / sd_60(b') lagged 1 day);
+  #     e_CRYPTO = min(M / 3, 0.60); e_FUT = M / 3; book = e_CRYPTO L_CRYPTO c_CRYPTO + e_FUT L_FUT c_FUT + contrib_CARRY.
+  #   Rationale (the only reason for the change): a trailing-std vol target is not a risk measure for a stream whose risk
+  #   is a rare jump; notional sizing uses the cell's own frozen capital convention, so no new parameter is introduced.
+  #   K2 / success threshold: p95 of the 182-day window max DD of v1bP (no TRB, the forward-producible variant) over
+  #   2021-01-01 .. 2026-06-30, frozen in data/research/bookv1/frozen_spec.json before the first forward book day.
+  #   The forward marker logs v1 (registered) and v1b side by side, raw and overlaid.
+  H-BOOKV1-Fb:
+    title: "POST-HOC forward read: book v1b (v1 with the carry cell sized by notional) earns net Sharpe > 0 over 26 weeks"
+    statement: "From 2026-12-24 to 2027-06-23 (182 days), the v1b book (raw, without overlays) composed from point-in-time first-seen marks (forward: crypto cluster = the 6 WS16 coins, TRB has no producer) has annualised net Sharpe (daily calendar returns, sqrt 365) > 0 with Newey-West t (lag 10) >= 1.04, and its max drawdown over the read is within 2x the v1bP backtest p95 drawdown."
+    rationale: "Corrects a sizing flaw of the registered v1 (sparse jump-risk carry cell levered ~37x by trailing-std vol targeting). Chosen after seeing the v1 backtest and its variants (disclosed above), so only forward data can test it."
+    test: "As H-BOOKV1-F: single read after the 2027-06-23 book day; Sharpe, NW t (lag 10), CAGR, max DD, worst month, per-sleeve contributions, coverage, missing-stream days, kill-rule log; information: overlaid vs raw, v1b vs v1 (paired stationary bootstrap, block 5)."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.04 AND max DD magnitude <= 2 x the v1bP backtest p95 AND streams holding >= 70 % of the forward risk budget have marks on >= 80 % of the days; contradicts iff (Sharpe < 0 AND t <= -1.04) OR (max DD magnitude > 2 x p95 AND Sharpe < 0); else inconclusive. Read once; no interim verdicts. Post hoc (disclosed); counts as one extra trial next to H-BOOKV1-F."
+    prior: 0.25
+    family: BOOKV1-Fb
+    status: proposed

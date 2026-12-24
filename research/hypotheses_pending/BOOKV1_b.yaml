@@ -1,0 +1,33 @@
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block BOOKV1 addendum b (POST-HOC, written 2026-12-24 ~11:10 UTC after the first backtest run of the registered v1
+  # and BEFORE any statistic of the corrected book below was computed; disclosed). Diary 2026-12-24 11:04 UTC [mistake].
+  # What was seen: v1 IS (2021-01..2026-06) Sharpe 0.71, HO 1.43, max DD -55 %, p95 182-day window DD 0.54 (v1P 0.56);
+  #   the drawdown is one carry day (2025-03-02, raw -1.38 % on capital -> -51 % of the book). Cause: the sparse,
+  #   negatively skewed CARRY cell was vol-scaled on its trailing 90-day std (lev ~17x in calm spells) and then
+  #   re-normalised by the cluster multiplier (cap 4): effective leverage ~37x. Also seen while diagnosing: the v1
+  #   variants' IS / HO Sharpes (v1_xta 0.72 / 1.41, v1_nocap 0.72 / 1.54, v1_wfgate 0.41 / 1.34) and v1_nocarry
+  #   1.40 / 1.43 with p95 DD 0.069. So this correction is chosen with knowledge of those numbers.
+  # H-BOOKV1-F is NOT changed and will be read as registered; note that its 2 x p95 drawdown condition (111 %) is vacuous.
+  #
+  # CORRECTED BOOK v1b (operative paper book of docs/BOOK_V1.md): identical to v1 (streams, BOOKX stream vol scaling,
+  #   cluster normalisers L_k, 60-day windows, caps 4, crypto cap 0.60, overlays, kill rules K1 / K3, producer and
+  #   finalisation rules, forward window) EXCEPT the carry cell is sized by NOTIONAL, not by volatility:
+  #     contrib_CARRY = (1/3) x the CARRY cell's native daily net return on capital (the CARRY-F frozen configuration's
+  #       own capital convention, data/models/carry/carry_f_v1.json: 8 slots, leverage 2, spot-hedged); it is not
+  #       vol-scaled and not multiplied by L or M.
+  #     b' = (1/3) L_CRYPTO c_CRYPTO + (1/3) L_FUT c_FUT; M = min(4, 0.10/sqrt(365) / sd_60(b') lagged 1 day);
+  #     e_CRYPTO = min(M / 3, 0.60); e_FUT = M / 3; book = e_CRYPTO L_CRYPTO c_CRYPTO + e_FUT L_FUT c_FUT + contrib_CARRY.
+  #   Rationale (the only reason for the change): a trailing-std vol target is not a risk measure for a stream whose risk
+  #   is a rare jump; notional sizing uses the cell's own frozen capital convention, so no new parameter is introduced.
+  #   K2 / success threshold: p95 of the 182-day window max DD of v1bP (no TRB, the forward-producible variant) over
+  #   2021-01-01 .. 2026-06-30, frozen in data/research/bookv1/frozen_spec.json before the first forward book day.
+  #   The forward marker logs v1 (registered) and v1b side by side, raw and overlaid.
+  H-BOOKV1-Fb:
+    title: "POST-HOC forward read: book v1b (v1 with the carry cell sized by notional) earns net Sharpe > 0 over 26 weeks"
+    statement: "From 2026-12-24 to 2027-06-23 (182 days), the v1b book (raw, without overlays) composed from point-in-time first-seen marks (forward: crypto cluster = the 6 WS16 coins, TRB has no producer) has annualised net Sharpe (daily calendar returns, sqrt 365) > 0 with Newey-West t (lag 10) >= 1.04, and its max drawdown over the read is within 2x the v1bP backtest p95 drawdown."
+    rationale: "Corrects a sizing flaw of the registered v1 (sparse jump-risk carry cell levered ~37x by trailing-std vol targeting). Chosen after seeing the v1 backtest and its variants (disclosed above), so only forward data can test it."
+    test: "As H-BOOKV1-F: single read after the 2027-06-23 book day; Sharpe, NW t (lag 10), CAGR, max DD, worst month, per-sleeve contributions, coverage, missing-stream days, kill-rule log; information: overlaid vs raw, v1b vs v1 (paired stationary bootstrap, block 5)."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.04 AND max DD magnitude <= 2 x the v1bP backtest p95 AND streams holding >= 70 % of the forward risk budget have marks on >= 80 % of the days; contradicts iff (Sharpe < 0 AND t <= -1.04) OR (max DD magnitude > 2 x p95 AND Sharpe < 0); else inconclusive. Read once; no interim verdicts. Post hoc (disclosed); counts as one extra trial next to H-BOOKV1-F."
+    prior: 0.25
+    family: BOOKV1-Fb
+    status: proposed
