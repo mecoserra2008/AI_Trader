@@ -1,0 +1,294 @@
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block INTAKE1F: forward paper reads of the INTAKE1 leads (written 2026-12-24 ~18:30 UTC, coordinator request, AFTER the
+  # INTAKE1 results b473ea2 were seen and BEFORE any forward day exists: the first markable day is 2026-12-25). POST-HOC
+  # SELECTION, DISCLOSED: all three were chosen because of INTAKE1 results. MEF-F and VIX2-F reuse the INTAKE1 registered
+  # primaries unchanged (selection post hoc, specification ex ante); X6F's specification (k 1.0, mean of the 300- and
+  # 600-minute holds) was chosen after seeing the INTAKE1 CFD hold curve (5h / 10h net Sharpe 1.30 / 1.21) and the post-hoc
+  # 10h book lead (+0.39, p 0.065): fully post hoc. PAPER ONLY: no orders, no venue writes, no persistent process started here.
+  # MARKER: src/ai_trader/research/intake1/forward.py (idempotent, first-seen ledger data/research/intake1/forward/marks.jsonl;
+  # recorded rows are never rewritten, later data revisions ignored). Frozen spec + code sha256: data/research/intake1/
+  # forward/frozen_spec.json (copied to research/reports/intake2_2026-12-24/intake1f_frozen_spec.json); a cycle reports
+  # code drift if any hashed file changes. Public data only (yfinance), no keys.
+  # DATA FOR X6F: the BlackBull 1m cache X6 was found on is filled by the user's cTrader processes, which this study may not
+  # call, and it is not updated forward by anything we run. X6F therefore uses public yfinance 1m PROXIES of the same 9
+  # markets (NQ=F, ES=F, GC=F, CL=F, BZ=F futures; EURUSD=X, JPY=X, EURJPY=X, AUDUSD=X spot FX), same cost models (micro
+  # futures; FX 0.25 bp fee + 0.5 bp half-spread + 0.5 bp stop slip), daily ATR from the same first-seen 1m cache. yfinance
+  # keeps ~30 days of 1m data, so the marker must run at least every ~25 days; gaps are disclosed at the read. Proxy
+  # fidelity is not verified (no overlap with the cache): a read failure may be a proxy failure.
+  # FORWARD WINDOW: 2026-12-25 .. 2027-06-24 (26 weeks), read once on or after 2027-06-24 (`forward read`).
+  # READ RULES (section 3a, forward = clean holdout): per stream, 'supports' iff mean > 0 with one-sided NW p < 0.05;
+  # '3a book candidate (forward)' iff mean > 0 with one-sided p < 0.15; 'contradicts' iff mean < 0 with p(neg) < 0.05; else
+  # inconclusive. Marginal contribution: the stream scaled by its frozen ex-ante factor (10 % / its INTAKE1 IS annual vol)
+  # and added at 1/sqrt(3) to the forward Book v1b raw daily marks (data/research/bookv1/forward/book_marks.jsonl, H-BOOKV1-Fb);
+  # 'earns a place' iff Sharpe(B') - Sharpe(B) > 0 with paired stationary-bootstrap p(gain <= 0) < 0.15 over >= 60 common days.
+  H-IN1F-01:
+    title: "MEF-F forward: INTAKE1 MEF primary (k 5, thr 0) daily net return > 0, 2026-12-25 .. 2027-06-24"
+    statement: "The first-seen forward MEF-F daily stream (yfinance IVV / TLT adjusted closes) has mean > 0; marginal contribution to forward Book v1b reported."
+    rationale: "The only INTAKE1 3a candidate that raised the Book v1b Sharpe (+0.13, p 0.127) with a 10/10 neighbourhood; ~6 episodes in 26 weeks, so power is low by design."
+    test: "Block INTAKE1F read rules (NW lag 5, 252 days/yr)."
+    success: "As the read rules."
+    prior: 0.3
+    family: INTAKE1F
+    status: proposed
+  H-IN1F-02:
+    title: "VIX2-F forward: INTAKE1 VIX2 primary (rv 10, s 1.0, lag 1) daily excess return > 0"
+    statement: "The first-seen forward VIX2-F daily excess stream has mean > 0; marginal contribution to forward Book v1b reported."
+    rationale: "IS Sharpe 0.81 with 25/25 cells, HO 2026 H2 negative (Sharpe -0.77): forward decides."
+    test: "Block INTAKE1F read rules."
+    success: "As the read rules."
+    prior: 0.35
+    family: INTAKE1F
+    status: proposed
+  H-IN1F-03:
+    title: "X6F forward (POST-HOC spec): X6 swing breakout k 1.0, mean of 300 / 600-minute holds, net, 9 yfinance proxies > 0"
+    statement: "The first-seen forward X6F daily stream (equal-weight mean over 9 proxy markets of exit-day net R sums; trades with entry >= 2026-12-25) has mean > 0; marginal contribution to forward Book v1b reported."
+    rationale: "INTAKE1 CFD gross reproduces the author (1h Sharpe 1.87 vs 1.59), the hold curve decays within a session, net 5-10h cells Sharpe 1.2-1.3 IS; a fully post-hoc pick, so only the forward read counts."
+    test: "Block INTAKE1F read rules (calendar days, NW lag 5)."
+    success: "As the read rules; a failure is also read as possibly a proxy failure (disclosed)."
+    prior: 0.2
+    family: INTAKE1F
+    status: proposed
+  #
+  # -------------------------------------------------------------------------------------------------------------------
+  # Block INTAKE2: public-strategy intake, batch 2 (written 2026-12-24 ~18:30 UTC BEFORE any INTAKE2 statistic: no return,
+  # signal value, slope, P&L or Sharpe of any batch-2 rule has been computed). Program: research/programs/
+  # strategy_intake_2026-12-24.md (deferred list); coordinator request 2026-12-24. RESEARCH ONLY; never SPY / SPYUSDT.
+  # DONE BEFORE (data and code only): yfinance daily EFA EEM AGG LQD SHY ^GSPC (data/raw/ext/intake1); code in
+  # src/ai_trader/research/intake2/ (alloc, qh, cal); flow_3s schema / coverage counts (47 date folders 2026-11-07 ..
+  # 2026-12-24, ~680 MB per day; `.parquet.tmp` siblings excluded); Bybit 1h bars coverage (2020-2021 starts per coin).
+  # FRED-MD vintage files (INDPRO / real retail sales) could not be downloaded from this machine (stlouisfed.org read
+  # timeouts; not bypassed) and the ALFRED API key is not used by this study (.env is never read), so GTT uses the ALFRED
+  # vintages already in the lake: UNRATE (802 vintages) and PAYEMS (861) - the unemployment-trend version is the
+  # Philosophical Economics ORIGINAL; PAYEMS YoY replaces INDPRO / RRSFS (deviation, disclosed).
+  # SOURCES AND CLAIMS AS SEEN (counted as seen):
+  #   PH (S17, Quantpedia 'pre-holiday effect', Hansen-Lunde SSRN 388601): long the index the day before US holidays;
+  #     1896-2002 ~0.24 %/event (6.39 %/yr incl. cash), max DD -13.6 %; effect diminished in large caps after the 1980s.
+  #   VAA (S11, Keller-Keuning; Allocate Smartly): 13612W momentum, offensive SPY EFA EEM AGG, defensive LQD IEF SHY,
+  #     breadth 1 -> defensive; 1971+ (simulated pre-ETF) Sharpe ~1.10, max DD -16.1 % (dropping AGG 0.83 / -25.2 %).
+  #   CT (S28, Carver qoppac 2019/03): US equities vs bonds, 75:25 strategic risk weights, vol from 12 monthly returns,
+  #     relative 12m risk-adjusted momentum tilts within 60 %-148 % of strategic; 1954-2016 SR 1.03 fixed -> 1.07 tilt.
+  #   QH (P28, Kim-Hansen arXiv 2607.09426, post-cutoff): bursts at quarter-hour marks in 6 Binance perps; opening order
+  #     imbalance predicts returns over the next 4-12 hours out of sample (magnitude not read).
+  #   GTT (S12, Philosophical Economics / Allocate Smartly): cash only when the macro trend is down AND SPX < 10m SMA;
+  #     snippets: CAGR 10.8 % 1930-2015, 12.45 % 2016-2025 (unverified); Allocate Smartly charts only.
+  #   CAL (plan 2026-12-24 section 4; S8 BTC 22-24 UTC failed in INTAKE1 net; P17 BTC Monday effect; S25 CME expiry;
+  #     P25 same-time-of-day continuation): no single claim; a pre-declared family with FDR control.
+  # SEGMENTS / VERDICT RULE / NEIGHBOURHOOD RULE / MARGINAL TEST: as block INTAKE1 (5f87e7b) unless stated. DSR N = 1,375 +
+  #   INTAKE1F 3 + INTAKE2 119 (PH 16, VAA 12, CT 12, GTT 13, QH 24, CAL 42) = 1,497.
+  # NULLS (lesson of H-IN1-13, whose null kept the realised breakout side): every directional null randomises the SIDE
+  #   independently of the realised move, or shifts the signal in time; calendar / long-only nulls draw placebo dates or
+  #   windows with the side fixed ex ante (the rule's own side is declared, not chosen from the data).
+  #
+  # ---- PH: pre-holiday (src/ai_trader/research/intake2/alloc.py run_ph) ----
+  # Pre-holiday day t = a ^GSPC trading day (1970+) whose next weekday is a non-trading day that is not an unscheduled
+  # closure (declared list: 1972-12-28, 1973-01-25, 1977-07-14, 1985-09-27, 1994-04-27, 2001-09-11..14, 2004-06-11,
+  # 2007-01-02, 2012-10-29/30, 2018-12-05, 2025-01-09). Window W1 = close(t-1) -> close(t); W2 = close(t-2) -> close(t);
+  # W3 = close(t-3) -> close(t); booked on t; 2 bp round trip. Instruments: IVV, QQQ, IWM, DIA (adjusted closes, 2000+),
+  # ^GSPC (price, 1970+). Daily streams = episode return on t, 0 otherwise. Primary IVV W1. Data to 2026-12-23.
+  H-IN2-01:
+    title: "PH primary: IVV long on the pre-holiday day (W1), net > 0"
+    statement: "Mean IVV W1 episode return (net 2 bp) > 0, one-sided event-level t; ^GSPC W1 1970-2002 (source overlap) and 2003-2026H1 (post-publication) reported."
+    rationale: "Hansen-Lunde pre-holiday effect; 23 post-publication years on our data."
+    test: "Event-level t (events independent); daily stream NW for the book."
+    success: "block verdict rule on event-level statistics (IS needs >= 30 events)."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  H-IN2-02:
+    title: "PH beats random non-holiday days (excess over drift)"
+    statement: "IVV W1 mean episode return exceeds the mean of random non-pre-holiday trading days drawn with the same count per year (2,000 draws), IS."
+    rationale: "Separates a calendar effect from the equity drift; the long side is fixed ex ante, so a long placebo is the correct null."
+    test: "p = share of null means >= observed."
+    success: "supports iff p < 0.10; contradicts iff p > 0.50."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  H-IN2-03:
+    title: "PH neighbourhood (no magic combination)"
+    statement: "Of 15 cells (W1 W2 W3 x IVV QQQ IWM DIA ^GSPC-2000+), >= 75 % have IS mean > 0 and the cell-average daily stream has IS one-sided p < 0.15; BTC on US pre-holiday UTC days reported (H-IN2-03 metrics)."
+    rationale: "Robustness to window and index."
+    test: "Neighbourhood rule."
+    success: "supports iff passes; contradicts iff <= 50 % positive."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  #
+  # ---- VAA (alloc.py run_vaa) ----
+  # Month-end signal on adjusted closes (IVV for SPY, EFA, EEM, AGG; defensive LQD, IEF, SHY); momentum W = 12 r1 + 4 r3 +
+  # 2 r6 + r12 (monthly), E = mean(r1, r3, r6, r12), M12 = r12; if #offensive with score <= 0 >= B: 100 % the best
+  # defensive; else equal weight in the top T offensive. Execute at the close of the next session; drift; 5 bp per side.
+  # From the first month-end with 12 months of all 7 (2004-09). Benchmark 60/40 IVV / IEF monthly. Cells: mom {W, E, M12}
+  # x B {1, 2} x T {1, 2}; primary (W, 1, 1).
+  H-IN2-04:
+    title: "VAA primary Sharpe > 60/40 IVV/IEF"
+    statement: "Daily Sharpe of VAA primary minus that of the 60/40 benchmark > 0 (paired stationary bootstrap, block 20, 2,000 reps); VAA excess over T-bill reported for the 3a tier."
+    rationale: "The claimed value is crash protection / higher Sharpe."
+    test: "Bootstrap p(diff <= 0)."
+    success: "IS supports iff diff > 0 with p < 0.15; contradicts iff diff < 0 with p(diff >= 0) < 0.05; HO sign reported."
+    prior: 0.35
+    family: INTAKE2
+    status: proposed
+  H-IN2-05:
+    title: "VAA momentum selection beats random selection inside the same canary regime"
+    statement: "VAA primary Sharpe exceeds 300 books that keep the breadth switch but pick a random offensive (or defensive) asset, and 300 books that pick a random asset of the 7 each month."
+    rationale: "Separates the momentum ranking from the canary and from the asset menu."
+    test: "p = share of null Sharpes >= observed, per null."
+    success: "supports iff p < 0.10 vs the regime-keeping null; contradicts iff p > 0.50."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  H-IN2-06:
+    title: "VAA neighbourhood vs 60/40"
+    statement: "Of 12 cells, >= 75 % have IS Sharpe > the 60/40 Sharpe and the cell-average daily stream's Sharpe difference has bootstrap p < 0.15."
+    rationale: "Allocate Smartly flags fragility (dropping AGG)."
+    test: "Neighbourhood rule on Sharpe differences."
+    success: "supports iff passes; contradicts iff <= 50 % of cells beat 60/40."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  #
+  # ---- CT: Carver stock / bond tilt (alloc.py run_ct) ----
+  # Month-end: sigma_i = sd of the last 12 monthly returns x sqrt(12); d = R_L(IVV)/sigma(IVV) - R_L(bond)/sigma(bond);
+  # f = clip(10 d / sd(past d, >= 24 months), -20, 20); m = 1.04 + 0.44 f / 20 (in [0.60, 1.48]); equity risk weight
+  # rw_e' = clip(rw m, 0.05, 0.95), bond 1 - rw_e'; capital weights proportional to risk weight / sigma, summing to 1;
+  # fixed version m = 1; execute next close; 2 bp per side. Cells: L {6, 9, 12} x rw {0.75, 0.5} x bond {IEF, TLT}; primary
+  # (12, 0.75, IEF). The candidate stream is the overlay tilt - fixed.
+  H-IN2-07:
+    title: "CT primary: tilted minus fixed 75:25 IVV/IEF daily return > 0"
+    statement: "Mean daily (tilt - fixed) > 0, one-sided NW."
+    rationale: "Carver: relative momentum tilt adds SR +0.04 over 62 years; an overlay must earn its turnover."
+    test: "NW lag 5; Sharpe of tilt vs fixed reported."
+    success: "block verdict rule."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  H-IN2-08:
+    title: "CT beats a side-randomised tilt"
+    statement: "Mean (tilt - fixed) exceeds 300 overlays whose tilt magnitude |f| is kept but whose sign is random each month (independent of the realised move)."
+    rationale: "The H-IN1-13 lesson: the null randomises the side."
+    test: "p = share of null means >= observed."
+    success: "supports iff p < 0.10; contradicts iff p > 0.50."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  H-IN2-09:
+    title: "CT neighbourhood"
+    statement: "Of 12 cells, >= 75 % have IS mean (tilt - fixed) > 0 and the cell-average has IS one-sided p < 0.15."
+    rationale: "Robustness to lookback, strategic mix and bond."
+    test: "Neighbourhood rule."
+    success: "supports iff passes; contradicts iff <= 50 % positive."
+    prior: 0.3
+    family: INTAKE2
+    status: proposed
+  #
+  # ---- QH: quarter-hour order imbalance (qh.py; every observation is clean holdout) ----
+  # 8 majors on Bybit flow_3s 2026-11-07 .. 2026-12-23. Marks q = :00 :15 :30 :45 UTC; placebo q + 7.5 min. OI_w = (taker
+  # buy - sell notional) / total over [q, q+w); entry at the close of the last 3 s candle of the window; forward log return
+  # to entry + h, divided by the symbol's trailing-24h sd of 5-min returns (vol units). Statistic: per day, the pooled OLS
+  # slope of vol-scaled forward return on OI across all marks and symbols of that day; t over days (day-clustered,
+  # Fama-MacBeth). Cells w {30, 60, 120} s x h {1, 4, 8, 12} h; primary (60 s, 4 h). Strategy: position sign(OI) at each
+  # mark for h, equal-weight, net 2 x (5.5 + half) bp (0.5 BTC/ETH, 1.5 others), daily P&L by entry day. Segment:
+  # clean_holdout only (no IS exists); the IS rows are recorded 'inconclusive (no data)'.
+  H-IN2-10:
+    title: "QH primary: quarter-hour opening imbalance predicts the next 4 h (slope > 0)"
+    statement: "Mean daily Fama-MacBeth slope at the marks (w 60 s, h 4 h) > 0, one-sided over days."
+    rationale: "Kim-Hansen: algo clock slices reveal parent orders; a post-cutoff paper, so this is a clean test."
+    test: "t over ~47 days."
+    success: "HO supports iff p < 0.05; 3a iff p < 0.15; contradicts iff slope < 0 with p(neg) < 0.05."
+    prior: 0.25
+    family: INTAKE2
+    status: proposed
+  H-IN2-11:
+    title: "QH specificity: slope at quarter-hour marks > slope at the placebo marks (+7.5 min)"
+    statement: "Mean daily (slope_mark - slope_placebo) > 0 for the primary cell."
+    rationale: "If ordinary flow persistence explains the slope, the placebo slope is equal."
+    test: "Paired t over days."
+    success: "as H-IN2-10."
+    prior: 0.2
+    family: INTAKE2
+    status: proposed
+  H-IN2-12:
+    title: "QH neighbourhood and the side-randomised strategy null"
+    statement: "(a) >= 75 % of the 12 cells have mean slope > 0 and the cell-average daily slope has one-sided p < 0.15; (b) the sign(OI) strategy's mean net P&L exceeds 1,000 books with random signs drawn independently of OI and of the move (same marks, same holds)."
+    rationale: "Robustness plus a correctly built strategy null."
+    test: "Neighbourhood rule; p = share of null means >= observed."
+    success: "supports iff (a) passes and (b) p < 0.10; contradicts iff <= 50 % positive cells."
+    prior: 0.2
+    family: INTAKE2
+    status: proposed
+  #
+  # ---- GTT: growth-trend timing with vintages (alloc.py run_gtt) ----
+  # Month-end s (^GSPC trading days, 1960-06+): as-of macro from lake ALFRED revision rows with known_ts <= s 23:59;
+  # U-bad = latest UNRATE > mean of its last 12 observations; P-bad = latest PAYEMS / PAYEMS 12 observations earlier - 1 < 0;
+  # indicators U, P, OR, AND. Price down = ^GSPC month-end close < mean of the last n month-end closes. GTT: cash (T-bill)
+  # iff macro bad AND price down, else long ^GSPC; SMA-only control: cash iff price down. Execute next close, 5 bp per
+  # switch. ^GSPC is a PRICE index (no dividends: biased toward cash; total-return robustness on IVV 2000+). Cells: indicator
+  # {U, P, OR, AND} x n {8, 10, 12}; primary (U, 10).
+  H-IN2-13:
+    title: "GTT primary beats SMA-only timing (the macro gate adds value)"
+    statement: "Mean daily (GTT - SMA10 timing) > 0, one-sided NW, ^GSPC 1961-2026H1; IVV total-return 2000+ reported."
+    rationale: "Trend timing whipsaws in expansions; the macro gate should remove false exits."
+    test: "NW lag 5."
+    success: "block verdict rule."
+    prior: 0.4
+    family: INTAKE2
+    status: proposed
+  H-IN2-14:
+    title: "GTT beats a time-shifted macro placebo"
+    statement: "Mean (GTT - SMA10) exceeds 300 versions whose U-bad series is circularly shifted by >= 24 months (keeps its persistence, breaks its timing)."
+    rationale: "Tests the timing information of the vintage macro series."
+    test: "p = share of null means >= observed."
+    success: "supports iff p < 0.10; contradicts iff p > 0.50."
+    prior: 0.35
+    family: INTAKE2
+    status: proposed
+  H-IN2-15:
+    title: "GTT neighbourhood and 3a stream"
+    statement: "(a) Of 12 cells, >= 75 % have IS mean (cell - SMA_n timing with the same n) > 0 and the cell-average difference has IS one-sided p < 0.15; (b) the primary GTT excess return over the T-bill is reported for the 3a tier and the marginal test."
+    rationale: "Robustness to indicator and SMA length."
+    test: "Neighbourhood rule."
+    success: "supports iff (a) passes; contradicts iff <= 50 % positive."
+    prior: 0.35
+    family: INTAKE2
+    status: proposed
+  #
+  # ---- CAL: calendar / clock family 1 in crypto perps (cal.py) ----
+  # 8 majors (Binance 1m path 2021-01-02 .. 2026-12-19); 42 cells, window log return long (gross): H00..H23 (UTC hours);
+  # D0..D6 (UTC weekday days); FUND_pre5 / FUND_post5 (5 min before / after each 00 / 08 / 16 UTC settlement, summed per
+  # day); US_first1h (09:30-10:30 ET), US_last1h (15:00-16:00 ET), US_overnight (16:00 ET -> next US open) on US trading
+  # days; CME_weekend (Fri 16:00 CT -> Sun 17:00 CT), CME_sunopen1h; EXP_pre4 / EXP_post4 (Fri 04-08 / 08-12 UTC); TOM_last /
+  # TOM_first (UTC day). Pooled = equal-weight mean across coins per occurrence date. Tests (IS): NW two-sided t of the
+  # pooled gross mean (lag 5); Benjamini-Hochberg q 0.10 across the 42; Romano-Wolf step-down (stationary bootstrap of the
+  # occurrence-date-aligned daily matrix, block 10, 1,000 reps); placebo = same-length windows at uniformly random start
+  # minutes within each occurrence's UTC day (300 draws, shared across coins), two-sided placebo p.
+  # DISCOVERY iff BH q <= 0.10 AND placebo p < 0.05 AND >= 5 of 8 coins share the sign AND (hour-aligned cells) the Bybit
+  # 1h pooled mean shares the sign AND |gross mean| > the pooled round-trip taker cost (13.5 bp) AND >= 3 of the 4 declared
+  # neighbour windows share the sign (H cells: hour -1, hour +1, the two 2-hour windows containing it; others: start -30 /
+  # +30 min, length x0.5 / x1.5). The side of a discovery is the sign of its IS mean (fixed before the HO is read).
+  H-IN2-16:
+    title: "CAL: at least one calendar / clock cell is a tradeable discovery"
+    statement: "At least one of the 42 cells meets every DISCOVERY condition in-sample."
+    rationale: "Strange-rule mining with guardrails; most effects in this family should be noise or below costs."
+    test: "As the block text."
+    success: "IS supports iff >= 1 discovery; contradicts iff no cell passes BH at q 0.10."
+    prior: 0.15
+    family: INTAKE2
+    status: proposed
+  H-IN2-17:
+    title: "CAL discoveries keep their sign in the holdout (net, side fixed)"
+    statement: "For each discovery, the HO net return of trading its fixed IS side has mean > 0 (one-sided p < 0.05 = supports; > 0 = 3a); the equal-weight discovery book is the CAL stream for the marginal test."
+    rationale: "Out-of-sample check of mined rules."
+    test: "NW over HO occurrence dates."
+    success: "HO verdict per the block rule; 'inconclusive' if there is no discovery."
+    prior: 0.1
+    family: INTAKE2
+    status: proposed
+  H-IN2-18:
+    title: "Marginal contribution of each INTAKE2 primary to Book v1b"
+    statement: "For each primary stream (PH IVV W1, VAA excess, CT overlay, GTT excess, CAL discovery book if any; QH information only, ~47 days), the block-INTAKE1 marginal test (registered and floored scaling both reported) gives Sharpe gain > 0 with p(gain <= 0) < 0.15 and a positive walk-forward-gated gain."
+    rationale: "Section 3a judges candidates at the book level."
+    test: "common.marginal (INTAKE1)."
+    success: "'earns a place' per stream as stated; the id supports iff a stream that is also a 3a candidate earns a place."
+    prior: 0.2
+    family: INTAKE2
+    status: proposed

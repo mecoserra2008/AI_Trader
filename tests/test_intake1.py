@@ -68,3 +68,32 @@ def test_ndx_membership_known_changes():
     assert "TSLA" in ndx.members(date(2020, 9, 1))
     assert "WMT" in ndx.members(date(2026, 1, 21)) and "AZN" not in ndx.members(date(2026, 1, 21))
     assert 95 <= len(ndx.members(date(2015, 6, 30))) <= 110
+
+
+def test_forward_marker_idempotent_first_seen(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    import pandas as pd
+
+    from ai_trader.research.intake1 import forward as F
+
+    for k, v in {"FWD": tmp_path, "BARS": tmp_path / "bars", "MARKS": tmp_path / "m.jsonl", "TRADES": tmp_path / "t.jsonl",
+                 "CYCLES": tmp_path / "c.jsonl", "FROZEN": tmp_path / "f.json", "PROXIES": {}}.items():
+        monkeypatch.setattr(F, k, v)
+    idx = pd.bdate_range("2026-12-20", "2027-01-08")
+    s1 = pd.Series(0.01, index=idx)
+    monkeypatch.setattr(F, "stream_mef", lambda: s1)
+    monkeypatch.setattr(F, "stream_vix2", lambda: s1 * 2)
+    now = datetime(2027, 1, 6, 23, 50, tzinfo=UTC)
+    F.cycle(now)
+    rows = F._jsonl(F.MARKS)
+    mef = sorted(r["date"] for r in rows if r["stream"] == "MEF-F")
+    assert mef[0] >= "2026-12-25" and mef[-1] == "2027-01-05"      # only START <= d < today
+    # a revised series must not rewrite recorded days; a re-run adds nothing
+    monkeypatch.setattr(F, "stream_mef", lambda: s1 * 100)
+    F.cycle(now)
+    rows2 = F._jsonl(F.MARKS)
+    assert len(rows2) == len(rows)
+    assert all(r["value"] == 0.01 for r in rows2 if r["stream"] == "MEF-F")
+    x6 = [r for r in rows2 if r["stream"] == "X6F"]
+    assert x6 and len({r["date"] for r in x6}) == len(x6)          # one X6F row per day, never duplicated

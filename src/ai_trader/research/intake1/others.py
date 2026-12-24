@@ -218,9 +218,8 @@ MEF_THR = (0.0, 0.5)
 MEF_PRIMARY = (5, 0.0)
 
 
-def run_mef() -> None:
-    ivv = yf_series(EXT / "IVV_1d.parquet")
-    tlt = yf_series(EXT1 / "TLT_1d.parquet")
+def mef_cell(ivv: pd.Series, tlt: pd.Series, k: int, thr: float) -> pd.Series:
+    """MEF daily return stream for one cell (adjusted closes in, daily net returns out; see the block INTAKE1 rule)."""
     idx = ivv.index.intersection(tlt.index)
     ivv, tlt = ivv.reindex(idx), tlt.reindex(idx)
     ri, rb = ivv.pct_change(), tlt.pct_change()
@@ -232,40 +231,42 @@ def run_mef() -> None:
     ym = pd.Series(idx.year * 100 + idx.month, index=idx)
     month_last = ym.groupby(ym).apply(lambda s: s.index[-1])
     pos_of = {d: i for i, d in enumerate(idx)}
-    cols = {}
-    for k in MEF_K:
-        for thr in MEF_THR:
-            dirn = pd.Series(0.0, index=idx)
-            past_mtd = []
-            months = list(month_last.index)
-            for j in range(1, len(months)):
-                T = month_last[months[j]]
-                prevT = month_last[months[j - 1]]
-                iT = pos_of[T]
-                iD = iT - k
-                if iD <= pos_of[prevT]:
-                    continue
-                D = idx[iD]
-                mtd = math.log(ivv[D] / ivv[prevT]) - math.log(tlt[D] / tlt[prevT])
-                sd = np.std(past_mtd) if len(past_mtd) >= 24 else np.nan
-                past_mtd.append(mtd)
-                if thr > 0 and not np.isfinite(sd):
-                    continue
-                if mtd > thr * (sd if thr > 0 else 0):
-                    d = -1.0                                # equities ran ahead: short equity / long bond
-                elif mtd < -thr * (sd if thr > 0 else 0):
-                    d = 1.0
-                else:
-                    continue
-                dirn.iloc[iD + 1: iT + 1] = d              # held from close D to close T
-            wi = dirn * wi_base.ffill()
-            wb = -dirn * wb_base.ffill()
-            # weights fixed at entry within each episode: use the entry-day weights
-            ent = (dirn != dirn.shift(1)) & (dirn != 0)
-            wi_e = wi.where(ent).ffill().where(dirn != 0, 0.0)
-            wb_e = wb.where(ent).ffill().where(dirn != 0, 0.0)
-            tc = (wi_e.diff().abs().fillna(0) * 1e-4 + wb_e.diff().abs().fillna(0) * 2e-4)
-            cols[f"k{k}_thr{thr}"] = wi_e * ri + wb_e * rb - tc
+    dirn = pd.Series(0.0, index=idx)
+    past_mtd = []
+    months = list(month_last.index)
+    for j in range(1, len(months)):
+        T = month_last[months[j]]
+        prevT = month_last[months[j - 1]]
+        iT = pos_of[T]
+        iD = iT - k
+        if iD <= pos_of[prevT]:
+            continue
+        D = idx[iD]
+        mtd = math.log(ivv[D] / ivv[prevT]) - math.log(tlt[D] / tlt[prevT])
+        sd = np.std(past_mtd) if len(past_mtd) >= 24 else np.nan
+        past_mtd.append(mtd)
+        if thr > 0 and not np.isfinite(sd):
+            continue
+        if mtd > thr * (sd if thr > 0 else 0):
+            d = -1.0                                # equities ran ahead: short equity / long bond
+        elif mtd < -thr * (sd if thr > 0 else 0):
+            d = 1.0
+        else:
+            continue
+        dirn.iloc[iD + 1: iT + 1] = d              # held from close D to close T
+    wi = dirn * wi_base.ffill()
+    wb = -dirn * wb_base.ffill()
+    ent = (dirn != dirn.shift(1)) & (dirn != 0)     # weights fixed at entry within each episode
+    wi_e = wi.where(ent).ffill().where(dirn != 0, 0.0)
+    wb_e = wb.where(ent).ffill().where(dirn != 0, 0.0)
+    tc = (wi_e.diff().abs().fillna(0) * 1e-4 + wb_e.diff().abs().fillna(0) * 2e-4)
+    return wi_e * ri + wb_e * rb - tc
+
+
+def run_mef() -> None:
+    ivv = yf_series(EXT / "IVV_1d.parquet")
+    tlt = yf_series(EXT1 / "TLT_1d.parquet")
+    cols = {f"k{k}_thr{thr}": mef_cell(ivv, tlt, k, thr) for k in MEF_K for thr in MEF_THR}
     _save("mef", pd.DataFrame(cols))
 
 

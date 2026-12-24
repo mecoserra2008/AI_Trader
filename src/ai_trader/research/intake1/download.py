@@ -50,7 +50,7 @@ def main() -> None:
         for s in ETF:
             _save(yf.download(s, period=period, interval=iv, auto_adjust=False, prepost=False, progress=False, threads=False), s, iv, man)
             time.sleep(1.0)
-    for s in ETF + ["^IRX", "QQQE", "VIXY", "TLT", "IEF"]:
+    for s in ETF + ["^IRX", "QQQE", "VIXY", "TLT", "IEF", "EFA", "EEM", "AGG", "LQD", "SHY", "^GSPC"]:
         _save(yf.download(s, period="max", interval="1d", auto_adjust=False, progress=False, threads=False), s, "1d", man)
         time.sleep(1.0)
     mf.write_text(json.dumps(man, indent=1))
