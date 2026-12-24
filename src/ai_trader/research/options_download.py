@@ -11,6 +11,15 @@ Aggregate per (instrument, hour), block trades excluded (they are negotiated off
   last_ts (ms), mad_mark (median |price - mark_price|, BTC; the half-spread proxy of options_study), n_block.
 
 Pacing: >= MIN_INTERVAL s between requests (<= ~4 req/s), exponential backoff on 429 / 5xx / network errors.
+
+Currencies (generalised 2026-12-24 for the OPTW1 ETH re-test; BTC behaviour, paths and manifest are unchanged):
+  BTC (default): data/research/options/btc_<YYYY-MM>.parquet + manifest.json; budgets: dataset 3.0 GB, repo data/ + dataset
+                 <= 30 GB, free disk >= 5 GB (as before).
+  ETH:           data/research/options_eth/eth_<YYYY-MM>.parquet + its OWN manifest.json (the manifest keys by month, so a
+                 shared one would silently skip ETH months); budgets checked before every month: dataset <= 1.0 GB, free
+                 disk >= 20 GB, data/lake <= config storage.budget_gb (nothing is written to the lake).
+    python -m ai_trader.research.options_download [START [END]]            (BTC, as before)
+    python -m ai_trader.research.options_download --currency ETH [START [END]]
 """
 
 from __future__ import annotations
@@ -36,6 +45,30 @@ BUDGET_LAKE_GB = 30.0
 MONTHS = {m: i + 1 for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"))}
 
 _last_req = [0.0]
+N_REQ = [0]
+CURRENCIES = ("BTC", "ETH")
+
+
+def out_dir(currency: str = "BTC") -> Path:
+    """BTC -> data/research/options (unchanged); ETH -> data/research/options_eth (own manifest)."""
+    if currency not in CURRENCIES:
+        raise ValueError(f"unsupported currency {currency}")
+    return OUT if currency == "BTC" else ROOT / "data" / "research" / "options_eth"
+
+
+def budgets(currency: str = "BTC") -> dict:
+    if currency == "BTC":
+        return {"dataset_gb": BUDGET_DATASET_GB, "repo_data_gb": BUDGET_LAKE_GB, "free_gb": 5.0, "lake_gb": None}
+    return {"dataset_gb": 1.0, "repo_data_gb": None, "free_gb": 20.0, "lake_gb": _lake_budget_gb()}
+
+
+def _lake_budget_gb() -> float:
+    try:
+        import yaml
+
+        return float(yaml.safe_load((ROOT / "config" / "settings.yaml").read_text(encoding="utf-8"))["storage"]["budget_gb"])
+    except Exception:  # noqa: BLE001
+        return 50.0
 
 
 def _get(params: dict, tries: int = 8) -> dict:
@@ -46,6 +79,7 @@ def _get(params: dict, tries: int = 8) -> dict:
         if dt < MIN_INTERVAL:
             time.sleep(MIN_INTERVAL - dt)
         _last_req[0] = time.time()
+        N_REQ[0] += 1
         try:
             with urllib.request.urlopen(urllib.request.Request(q, headers={"User-Agent": "ai-trader-research"}), timeout=40) as r:
                 return json.loads(r.read())["result"]
@@ -60,10 +94,11 @@ def _get(params: dict, tries: int = 8) -> dict:
     raise RuntimeError("unreachable")
 
 
-def parse_instrument(name: str) -> tuple[date, float, str] | None:
-    """'BTC-29MAR24-15000-P' -> (date(2024,3,29), 15000.0, 'P'); None for anything else."""
+def parse_instrument(name: str, currency: str = "BTC") -> tuple[date, float, str] | None:
+    """'BTC-29MAR24-15000-P' -> (date(2024,3,29), 15000.0, 'P'); 'ETH-29MAR24-3500-C' with currency='ETH'; None for anything
+    else (other prefixes, USDC-settled names)."""
     p = name.split("-")
-    if len(p) != 4 or p[0] != "BTC" or p[3] not in ("C", "P"):
+    if len(p) != 4 or p[0] != currency or p[3] not in ("C", "P"):
         return None
     e = p[1]
     try:
@@ -73,13 +108,13 @@ def parse_instrument(name: str) -> tuple[date, float, str] | None:
         return None
 
 
-def fetch_day(d: date) -> list[dict]:
-    """All BTC option trades with timestamp in [d 00:00, d+1 00:00) UTC, deduplicated by trade_id."""
+def fetch_day(d: date, currency: str = "BTC") -> list[dict]:
+    """All option trades of `currency` with timestamp in [d 00:00, d+1 00:00) UTC, deduplicated by trade_id."""
     s = int(datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp() * 1000)
     e = s + 86_400_000 - 1
     seen, out, cur = set(), [], s
     while cur <= e:
-        r = _get({"currency": "BTC", "kind": "option", "start_timestamp": cur, "end_timestamp": e,
+        r = _get({"currency": currency, "kind": "option", "start_timestamp": cur, "end_timestamp": e,
                   "count": 1000, "sorting": "asc"})
         tr = r.get("trades", [])
         new = [t for t in tr if t["trade_id"] not in seen]
@@ -94,10 +129,10 @@ def fetch_day(d: date) -> list[dict]:
     return out
 
 
-def aggregate(trades: list[dict]) -> pl.DataFrame:
+def aggregate(trades: list[dict], currency: str = "BTC") -> pl.DataFrame:
     rows = []
     for t in trades:
-        pi = parse_instrument(t["instrument_name"])
+        pi = parse_instrument(t["instrument_name"], currency)
         if pi is None:
             continue
         rows.append((t["timestamp"], t["instrument_name"], pi[0], pi[1], pi[2], float(t["price"]),
@@ -122,8 +157,8 @@ def aggregate(trades: list[dict]) -> pl.DataFrame:
     return g.with_columns((pl.col("h") * 3_600_000).cast(pl.Datetime("ms")).dt.replace_time_zone("UTC").alias("hour")).drop("h")
 
 
-def _manifest() -> dict:
-    f = OUT / "manifest.json"
+def _manifest(currency: str = "BTC") -> dict:
+    f = out_dir(currency) / "manifest.json"
     return json.loads(f.read_text()) if f.is_file() else {"months": {}}
 
 
@@ -138,29 +173,43 @@ def _dir_gb(p: Path) -> float:
     return tot / 1e9
 
 
-def download_month(y: int, m: int, log=print, lake_gb: float | None = None) -> dict | None:
+def check_budget(currency: str, out: Path, lake_gb: float | None) -> float:
+    """Raise before a month if a storage budget is exceeded; returns the dataset size (GB)."""
+    b = budgets(currency)
+    ds_gb = _dir_gb(out)
+    free_gb = shutil.disk_usage(out).free / 1e9
+    bad = ds_gb > b["dataset_gb"] or free_gb < b["free_gb"]
+    if b["repo_data_gb"] is not None and lake_gb is not None:
+        bad |= lake_gb + ds_gb > b["repo_data_gb"]
+    if b["lake_gb"] is not None:
+        bad |= _dir_gb(ROOT / "data" / "lake") > b["lake_gb"]
+    if bad:
+        raise RuntimeError(f"storage budget ({currency}): dataset {ds_gb:.2f} GB, lake {lake_gb} GB, free {free_gb:.1f} GB, limits {b}")
+    return ds_gb
+
+
+def download_month(y: int, m: int, log=print, lake_gb: float | None = None, currency: str = "BTC") -> dict | None:
     key = f"{y:04d}-{m:02d}"
-    man = _manifest()
+    out = out_dir(currency)
+    man = _manifest(currency)
     if key in man["months"]:
         return None
-    OUT.mkdir(parents=True, exist_ok=True)
-    ds_gb = _dir_gb(OUT)
-    free_gb = shutil.disk_usage(OUT).free / 1e9
-    if ds_gb > BUDGET_DATASET_GB or (lake_gb is not None and lake_gb + ds_gb > BUDGET_LAKE_GB) or free_gb < 5:
-        raise RuntimeError(f"storage budget: dataset {ds_gb:.2f} GB, lake {lake_gb} GB, free {free_gb:.1f} GB")
+    out.mkdir(parents=True, exist_ok=True)
+    ds_gb = check_budget(currency, out, lake_gb)
+    n_req0 = N_REQ[0]
     d = date(y, m, 1)
     end = date(y + (m == 12), m % 12 + 1, 1)
     today = datetime.now(UTC).date()
     parts, n_tr, t0 = [], 0, time.time()
     while d < end and d < today:
-        tr = fetch_day(d)
+        tr = fetch_day(d, currency)
         n_tr += len(tr)
-        a = aggregate(tr)
+        a = aggregate(tr, currency)
         if a.height:
             parts.append(a)
         d += timedelta(days=1)
     df = pl.concat(parts, how="vertical_relaxed") if parts else pl.DataFrame()
-    f = OUT / f"btc_{key}.parquet"
+    f = out / f"{currency.lower()}_{key}.parquet"
     tmp = f.with_suffix(".tmp")
     if df.height:
         df.sort("hour", "instrument").write_parquet(tmp, compression="zstd")
@@ -169,15 +218,21 @@ def download_month(y: int, m: int, log=print, lake_gb: float | None = None) -> d
     rec = {"trades": n_tr, "rows": df.height, "bytes": f.stat().st_size if f.is_file() else 0,
            "complete": complete, "last_day": (min(end, today) - timedelta(days=1)).isoformat(),
            "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"), "seconds": round(time.time() - t0)}
+    if currency != "BTC":
+        rec["requests"] = N_REQ[0] - n_req0
+    if currency != "BTC" and n_tr == 0:
+        # history.deribit.com serves only a rolling ~25-month window (found 2026-12-24: currency-level history before
+        # ~2024-11-21 returns empty pages for BTC and ETH alike); an empty month is never marked done.
+        complete = False
     if complete:  # an incomplete (current) month is written but not marked done, so it is re-fetched next time
-        man = _manifest()
+        man = _manifest(currency)
         man["months"][key] = rec
-        (OUT / "manifest.json").write_text(json.dumps(man, indent=1))
+        (out / "manifest.json").write_text(json.dumps(man, indent=1))
     log(f"{key}: {n_tr} trades, {df.height} rows, {rec['bytes'] / 1e6:.1f} MB, {rec['seconds']} s, dataset {ds_gb:.2f} GB")
     return rec
 
 
-def download(start: str = "2020-01", end: str | None = None, order: list[str] | None = None, log=print) -> None:
+def download(start: str = "2020-01", end: str | None = None, order: list[str] | None = None, log=print, currency: str = "BTC") -> None:
     lake_gb = _dir_gb(ROOT / "data")
     log(f"repo data/ = {lake_gb:.2f} GB")
     if order is None:
@@ -191,11 +246,12 @@ def download(start: str = "2020-01", end: str | None = None, order: list[str] | 
         if i and i % 6 == 0:
             lake_gb = _dir_gb(ROOT / "data")
         y, m = map(int, k.split("-"))
-        download_month(y, m, log=log, lake_gb=lake_gb)
+        download_month(y, m, log=log, lake_gb=lake_gb, currency=currency)
+    log(f"done: {N_REQ[0]} requests this run")
 
 
-def load(start: datetime | None = None, end: datetime | None = None) -> pl.DataFrame:
-    fs = sorted(OUT.glob("btc_*.parquet"))
+def load(start: datetime | None = None, end: datetime | None = None, currency: str = "BTC") -> pl.DataFrame:
+    fs = sorted(out_dir(currency).glob(f"{currency.lower()}_*.parquet"))
     if not fs:
         return pl.DataFrame()
     lf = pl.scan_parquet([str(f) for f in fs])
@@ -210,4 +266,7 @@ if __name__ == "__main__":
     import sys
 
     a = sys.argv[1:]
-    download(*(a[:2] if a else []), log=lambda s: print(s, flush=True))
+    cur = "BTC"
+    if a and a[0] == "--currency":
+        cur, a = a[1].upper(), a[2:]
+    download(*(a[:2] if a else []), log=lambda s: print(s, flush=True), currency=cur)
