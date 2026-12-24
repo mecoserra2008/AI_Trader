@@ -47,11 +47,30 @@ _Catalogue (machine-readable): [config/datasources.yaml](../config/datasources.y
 
 | Source | What | Why wait |
 |---|---|---|
-| Tardis.dev | tick + L2 history, all venues | needed only for order-book tools (OFI history) |
+| Tardis.dev | tick + L2 history, all venues | needed only for order-book tools (OFI history); the free first-of-month samples are in use (see "Tardis.dev free samples" below) |
 | Coinglass | aggregated OI / liquidations / funding | free single-venue data first |
 | Glassnode | on-chain, **with PIT variants** | the only on-chain vendor with explicit PIT |
 | Santiment / LunarCrush | social volume, dev activity | revisable; validate a free proxy first |
 | Kaiko / Amberdata | institutional market data | redundant at our frequency |
+
+## Tardis.dev free samples (first day of each month)
+
+**What we use.** Deribit option `quotes` (top-of-book bid / ask / sizes) for every first-of-month from 2019-04-01, and `options_chain` (bid / ask / mark IV, underlying) for 2020-01-01, 2022-01-01 and 2024-01-01. Downloaded without an API key from `https://datasets.tardis.dev/v1/deribit/{quotes,options_chain}/YYYY/MM/01/OPTIONS.csv.gz` (added 2026-12-24, block TCAL).
+
+**Licence summary** (Tardis.dev Terms of Service, docs.tardis.dev/legal/terms-of-service, read 2026-12-24):
+
+- **9.1** internal research and personal use, including trading analysis, is allowed;
+- **9.2** no redistribution of the Data;
+- **9.3** derived data may be shared only in research / reports or as aggregates of ≥ 10-minute candles;
+- **9.4** the licence for sample data is perpetual;
+- **9.5** no training of foundation models.
+
+**Rules in this repo (it is public).**
+
+- Tardis files and anything row-level derived from them stay under `data/` (git-ignored): `data/research/tardis_deribit/` (hourly aggregates and manifest) and `data/research/tcal/`. They are **never committed**.
+- Reports carry aggregate statistics only.
+- The raw `.csv.gz` is streamed from `data/raw/tardis_tmp/` and deleted after each day (`ai_trader.research.tcal.download`).
+- **Scope.** First-of-month days only, so this is about 93 days of quotes. Full history needs a paid plan.
 
 ## IBKR historical data (TWS API, read-only)
 
