@@ -63,6 +63,8 @@ def ev_verdict(i: dict, h: dict, min_is: int = 30) -> tuple[str, str]:
     vh = "inconclusive"
     if h.get("n", 0) >= 2 and "t" in h:
         vh = "supports" if h["mean"] > 0 and h["p_one"] < 0.05 else "contradicts" if h["mean"] < 0 and 1 - h["p_one"] < 0.05 else "inconclusive"
+    if vh == "supports" and vi != "supports":      # guard: HO 'supports' requires the IS to pass
+        vh = "inconclusive"
     return vi, vh
 
 
@@ -133,7 +135,10 @@ def analyse_vaa() -> dict:
     bh = boot_sharpe_diff(K.seg_split(ex)[1], K.seg_split(b - rf)[1], 252) if (ex.index >= CUT).sum() > 30 else {}
     eq = (1 + p).cumprod()
     eqb = (1 + b).cumprod()
-    out["H-IN2-04"] = {"sharpe_diff_IS": bi, "sharpe_diff_HO": bh, "verdict": (sharpe_verdict(bi), "inconclusive" if not bh else ("supports" if bh["diff"] > 0 and bh["p_le0"] < 0.05 else "contradicts" if bh["diff"] < 0 and bh["p_ge0"] < 0.05 else "inconclusive")),
+    vho = "inconclusive" if not bh else ("supports" if bh["diff"] > 0 and bh["p_le0"] < 0.05 else "contradicts" if bh["diff"] < 0 and bh["p_ge0"] < 0.05 else "inconclusive")
+    if vho == "supports" and sharpe_verdict(bi) != "supports":     # guard: HO 'supports' requires the IS to pass
+        vho = "inconclusive"
+    out["H-IN2-04"] = {"sharpe_diff_IS": bi, "sharpe_diff_HO": bh, "verdict": (sharpe_verdict(bi), vho),
                        "excess": K.by_seg(ex, 252), "b6040_excess": K.by_seg(b - rf, 252), "ivv_excess": K.by_seg(df["ivv"] - rf, 252),
                        "max_dd": float((eq / eq.cummax() - 1).min()), "max_dd_6040": float((eqb / eqb.cummax() - 1).min()),
                        "cagr": float(eq.iloc[-1] ** (252 / len(p)) - 1), "per_year": per_year(ex, 252), "dsr": K.dsr(K.seg_split(ex)[0], N_TOTAL, 252)}

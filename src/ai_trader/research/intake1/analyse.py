@@ -454,6 +454,8 @@ def analyse_others() -> dict:
         vh = "inconclusive"
         if h_.get("n", 0) >= 2 and "t" in h_:
             vh = "supports" if (h_["mean"] > 0 and h_["p_one"] < 0.05) else "contradicts" if (h_["mean"] < 0 and 1 - h_["p_one"] < 0.05) else "inconclusive"
+        if vh == "supports" and vi != "supports":  # guard: HO 'supports' requires the IS to pass
+            vh = "inconclusive"
         return vi, vh
     out["H-IN1-29"] = {"rows": rows, "verdict": vrd(rows["equity_gated"]), "verdicts_all_rows": {k: vrd(r) for k, r in rows.items()},
                        "ho_sign_equity_gated": rows["equity_gated"]["HO"].get("mean")}

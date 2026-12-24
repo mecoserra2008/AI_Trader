@@ -97,3 +97,17 @@ def test_forward_marker_idempotent_first_seen(tmp_path, monkeypatch):
     assert all(r["value"] == 0.01 for r in rows2 if r["stream"] == "MEF-F")
     x6 = [r for r in rows2 if r["stream"] == "X6F"]
     assert x6 and len({r["date"] for r in x6}) == len(x6)          # one X6F row per day, never duplicated
+
+
+def test_verdict_3a_ho_supports_requires_is_pass():
+    from ai_trader.research.intake1.common import verdict_3a
+
+    ho_strong = {"n": 100, "mean": 0.01, "nw_t": 3.0, "p_one": 0.001}
+    is_weak = {"n": 500, "mean": 0.001, "nw_t": 0.5, "p_one": 0.31}
+    is_pass = {"n": 500, "mean": 0.01, "nw_t": 2.0, "p_one": 0.02}
+    is_neg = {"n": 500, "mean": -0.01, "nw_t": -3.0, "p_one": 0.999}
+    ho_neg = {"n": 100, "mean": -0.01, "nw_t": -3.0, "p_one": 0.999}
+    assert verdict_3a({"IS": is_weak, "HO": ho_strong}) == ("inconclusive", "inconclusive")
+    assert verdict_3a({"IS": is_neg, "HO": ho_strong}) == ("contradicts", "inconclusive")
+    assert verdict_3a({"IS": is_pass, "HO": ho_strong}) == ("supports", "supports")
+    assert verdict_3a({"IS": is_weak, "HO": ho_neg}) == ("inconclusive", "contradicts")      # contradicts stays independent

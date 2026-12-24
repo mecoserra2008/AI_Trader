@@ -56,6 +56,8 @@ def verdict_3a(s: dict, *, ho_min: int = 1) -> tuple[str, str]:
     if h.get("n", 0) < ho_min or "mean" not in h:
         return vi, "inconclusive"
     vh = cls(h, 0.05)
+    if vh == "supports" and vi != "supports":      # guard (fixed 2026-12-24): HO 'supports' requires the IS to pass
+        vh = "inconclusive"
     return vi, vh
 
 
