@@ -32,7 +32,7 @@ _Catalogue (machine-readable): [config/datasources.yaml](../config/datasources.y
 
 | Source | What | PIT | Note |
 |---|---|---|---|
-| Deribit options book | skew, put/call OI, quotes, trades | native | ✅ self-archived from 2026-12-25 (see "Deribit options recorder" below) |
+| Deribit options book | skew, put/call OI | native | no free history, so start self-archiving early |
 | DefiLlama TVL / fees | chain & protocol fundamentals | revisable | self-archive |
 | Coin Metrics community | active addresses, tx counts, MVRV | revisable | free, partial coverage |
 | Token unlocks (Tokenomist / DefiLlama emissions) | supply events | revisable | `known_ts` = first seen; schedules change |
@@ -52,42 +52,6 @@ _Catalogue (machine-readable): [config/datasources.yaml](../config/datasources.y
 | Glassnode | on-chain, **with PIT variants** | the only on-chain vendor with explicit PIT |
 | Santiment / LunarCrush | social volume, dev activity | revisable; validate a free proxy first |
 | Kaiko / Amberdata | institutional market data | redundant at our frequency |
-
-## Deribit options recorder (own forward archive)
-
-_Added 2026-12-25. Code: `crates/at-deribit` (`atx deribit-rec`); reader: `src/ai_trader/research/deribit_rec.py`; tests: `cargo test -p at-deribit`, `tests/test_deribit_rec.py`._
-
-**Why.** Deribit keeps no free quote history and the Tardis free quota is used up, so we record our own. It feeds the markout / passive-execution work (OPTW2) and any later options study that needs real bid / ask.
-
-**What is recorded** (BTC and ETH options, public data, no keys):
-
-| Dataset | Source | Row |
-|---|---|---|
-| `trades` | websocket `trades.option.{CUR}.100ms` (the `raw` channel needs auth; `100ms` batches messages but drops no prints) | every print: `event_ts` (exchange), `recv_ts` (local), `trade_id`, `trade_seq`, `direction` (taker side), `price` (coin), `amount`, `contracts`, `iv` (%), `mark_price`, `index_price`, `tick_direction`, `liquidation`, `block_trade_id`, `block_trade_leg_count`, `block_rfq_id`, `combo_id`, `combo_trade_id`, `source` (`ws` or `rest`) |
-| `tob` | websocket `quote.{instrument}` (bid / ask price and size), `markprice.options.{cur}_usd` (mark, mark IV), `deribit_price_index.{cur}_usd`; REST `public/get_book_summary_by_currency` at hh:mm:50 (OI, 24 h volume, underlying price and index) | one row per live instrument per minute (`snap_ts`), with each component's exchange and local receive time, and `quote_updates` (quote messages since the previous snapshot) |
-| `fwd` | from the same state | one row per expiry per minute: `underlying_index` (the future, or `SYN.<expiry>`), median `underlying_price` (the forward), `estimated_delivery_price`, index, OI, instrument and two-sided counts, `clock_offset_ms` |
-
-`ticker.{instrument}.agg2` would add bid / ask IV and greeks, but it costs about 450 KB/s for the BTC options alone (measured), so it is not used. Recompute bid / ask IV from the prices and the per-expiry forward if you need them.
-
-**Layout and lifecycle.** `data/research/deribit_rec/{trades,tob,fwd}/YYYY-MM-DD/<CUR>_<HH>.parquet` (zstd, UTC hours; git-ignored; **not** the lake and not `config/schema.yaml`).
-
-- Each flush (every minute, and just after each hour) rewrites the hour file from memory via temp file + rename.
-- A restart inside an hour reads the file back first. If the schema changed, the old file is kept as `<CUR>_<HH>.pre<ms>.parquet`.
-- `gaps.jsonl` logs start / down / up (with gap length) / trade backfill / instrument rollover / disk guard / prune / stop.
-- `status.json` holds counters, MB by day and the MB/day estimate.
-- Retention: date directories older than 60 days are pruned. Only `.parquet` / `.tmp` files under this root are ever deleted.
-- Writing stops while the disk has less than 20 GB free.
-
-**Robustness.**
-
-- Instruments are refreshed every 10 min: new listings are subscribed, expired ones unsubscribed.
-- Heartbeat: `public/set_heartbeat` every 30 s, answered with `public/test`. A connection silent for 90 s is reconnected, with backoff from 1 s up to 60 s.
-- After any reconnect, and at start-up from the last trade on disk, missed trades are backfilled from `public/get_last_trades_by_currency_and_time`, deduplicated by `trade_id`, with `source = rest`.
-- Quote state is cleared on disconnect. No snapshot is written while a currency is down: missed minutes are skipped, never filled in.
-
-**Point in time.** Every component of a `tob` / `fwd` row was received (local clock) at or before `snap_ts`. A trade is known at `max(event_ts, recv_ts)`: the local clock was measured about 1 s **behind** Deribit on 2026-12-25 (see `fwd.clock_offset_ms`, estimated from `usOut` and biased low by the one-way latency). Backfilled trades are known only at their fetch time. `read_trades` / `read_tob` / `read_fwd` / `gaps` all take `as_of`.
-
-**Operations.** `bash scripts/ops/desk_start.sh deribit_rec` runs `bin/atx-deribit-rec.exe deribit-rec` in a restart loop, logging to `logs/deribit_rec_YYYYMMDD.log`. The binary is a copy, so builds never lock it; refresh the copy after changing `crates/at-deribit`. There is no OS auto-start.
 
 ## Tardis.dev free samples (first day of each month)
 

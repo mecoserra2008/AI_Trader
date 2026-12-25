@@ -24,7 +24,6 @@
 //!   atx live status|tiers|propose|approve|submit|reconcile|kill|flatten-bot   small LIVE desk (config/risk.yaml live_small)
 //!   atx ctrader check|symbols|ticks|trendbars|stream|ping   read-only cTrader Open API (BlackBull): cross-venue study, vecopen trend bars
 //!   atx tape --symbols A,B [--window-s 60]      read-only participant labeller on public data (config/tape.yaml; descriptive, untested)
-//!   atx deribit-rec [--minutes N]               Deribit BTC/ETH options trades + 1-min top of book -> data/research/deribit_rec (public, no keys)
 
 mod cmd;
 mod ctrader;
@@ -245,28 +244,6 @@ enum Command {
     /// Read-only participant labeller (HFT flicker, spoofs, algos, icebergs, sweeps, liquidations, size buckets, push summary) on
     /// Bybit public data (config/tape.yaml). Descriptive labels, not tested signals. No keys, no orders.
     Tape(tape::TapeArgs),
-    /// Forward recorder of Deribit BTC/ETH options: every trade + 1-minute top-of-book / forward snapshots -> hourly zstd Parquet
-    /// under data/research/deribit_rec (not the lake). Public websocket + REST only, no keys, no orders.
-    DeribitRec(DeribitRecArgs),
-}
-
-#[derive(clap::Args)]
-struct DeribitRecArgs {
-    /// Stop after N minutes (default: run until Ctrl-C).
-    #[arg(long)]
-    minutes: Option<u64>,
-    /// Comma-separated currencies.
-    #[arg(long, default_value = "BTC,ETH")]
-    currencies: String,
-    /// Output root (relative to the repo).
-    #[arg(long, default_value = "data/research/deribit_rec")]
-    out: std::path::PathBuf,
-    /// Delete date directories older than this many days (only under --out).
-    #[arg(long, default_value_t = 60)]
-    retention_days: i64,
-    /// Stop writing while the volume has less free space than this (GB).
-    #[arg(long, default_value_t = 20.0)]
-    min_free_gb: f64,
 }
 
 #[derive(clap::Args)]
@@ -338,22 +315,8 @@ enum AltCmd {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).with_target(false).init();
     let cli = Cli::parse();
-    // The Deribit recorder needs no lake / config: start it before Ctx::load so it never depends on config/schema.yaml.
-    let command = match cli.command {
-        Command::DeribitRec(a) => {
-            return at_deribit::run(at_deribit::RecCfg {
-                root: a.out,
-                currencies: a.currencies.split(',').map(|c| c.trim().to_ascii_uppercase()).filter(|c| !c.is_empty()).collect(),
-                retention_days: a.retention_days,
-                min_free_gb: a.min_free_gb,
-                run_for: a.minutes.map(|m| std::time::Duration::from_secs(m * 60)),
-            })
-            .await;
-        }
-        other => other,
-    };
     let ctx = cmd::Ctx::load()?;
-    match command {
+    match cli.command {
         Command::Check => cmd::check(&ctx).await,
         Command::Universe => cmd::universe(&ctx).await.map(|u| {
             println!("{} symbols: {}", u.len(), u.join(","));
@@ -404,6 +367,5 @@ async fn main() -> anyhow::Result<()> {
         Command::Live(c) => live::run(&ctx, c).await,
         Command::Scalp(a) => scalp::run(&ctx, a).await,
         Command::Tape(a) => tape::run(&ctx, a).await,
-        Command::DeribitRec(_) => unreachable!("handled before Ctx::load"),
     }
 }
