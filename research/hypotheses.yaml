@@ -23021,3 +23021,396 @@ hypotheses:
     prior: 0.35
     family: COMPA_F
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTW2: greek-isolated, delta-hedged crypto options with model-based fair value, judged by the marginal contribution
+  # to Book v1b (written 2026-12-25 BEFORE any OPTW2 statistic; includes the user's review amendment items 1-11 relayed by the
+  # coordinator before registration). RESEARCH / PAPER ONLY; options are not authorised live; no orders anywhere.
+  # PRIOR RESULTS SEEN (disclosed): OPTX / OPTW1 (af4a63d) / OPTW1-R / TCAL (048d031) as in their reports: short vol at taker
+  # option cost does not survive (TCAL-4: H-OPTX-1 replica IS -0.19 %/wk; OPTW1 B1 contradicts); maker perp hedge saves ~0.08
+  # %/wk BTC (H-OPTW1-7, t 10.8); TCAL calibrated quoted half-spread BTC beta (-1.71, +4.28, -0.60, +0.50), ETH (-1.97, +4.12,
+  # -0.54, +0.53), quotes rise with IV, HO day 1.4x wider than the IS model; TCAL-2 fill rates (ATM 3-10d sell-at-ask 24 %,
+  # buy-at-bid 28 %); lake SVI rich vs mid (BTC +0.45 / +0.72 vol pts at 7 / 30d; medians ~+0.4 both coins); O3 calendars and
+  # O5 RV lose on cost (4 legs, weekly exit); O1 timing information real at 1d (OOS R2 +6 %), weak at 7d. Book v1b spec
+  # docs/BOOK_V1.md (H-BOOKV1-Fb, 421053d). The dry-run tick-size probes of section D (10 public GETs, sizes only) were made
+  # before this block was written; they carry no OPTW2 statistic.
+  #
+  # DATA. BTC hourly per-instrument aggregates data/research/options (2020-01-01 .. 2026-11-13) + the same aggregation of
+  # data/research/opx/raw/opt (2026-11-14 .. 2026-12-04); ETH data/research/options_eth (2024-11-21 .. 2026-12-23). Read-only
+  # (irreplaceable). Perp: OPTX splice hourly opens (lake, read_asof), funding as OPTW1; 1m Binance USD-M klines
+  # (data/research/relx/binance_klines_1m) for maker fill flags (OPTW1 rule) and high-frequency realised variance (HF RV = sum
+  # of squared 1m log returns). Forecasts: RVX pred_24 M2 / M0 (HAR) at the 08:00 origin (OPTW1 loader), 2022-04 onwards.
+  # Book v1b daily: data/research/bookv1/book_daily_v1b.parquet ('book'). TCAL quote panel data/research/tcal/panel.parquet
+  # (internal-use Tardis; only coefficients and aggregate statistics leave data/).
+  #
+  # COMMON DEFINITIONS.
+  # Snapshot S(D, H) = the rows with hour == H on day D (trades in [H:00, H+1:00)); each row: K, cp, expiry (08:00 UTC),
+  #   tau = (expiry - last_ts) / 365 d, last_mark, last_price, last_iv, last_index, vwap, n. A surface used AT time D H:00 is fit
+  #   on S(D, H-1) (point in time; e.g. the 08:00 surface uses trades 07:00-07:59).
+  # Forward (amendment 6): per (expiry, snapshot), put-call parity on Deribit inverse marks, F_K = K / (1 - (c_mark - p_mark))
+  #   for every strike with both a call and a put row, basis b = median over |ln K / S| <= 0.10 of ln(F_K / S_pair) (S_pair =
+  #   mean last_index of the two rows); expiries without a pair: b interpolated linearly in tau from the snapshot's other
+  #   expiries' b / tau, else 0. Row forward F = last_index x exp(b). Validated (H-OPTW2-B7) against (i) the trade-IV-implied
+  #   forward (opx_surface.forward_from_inverse_trade on last_price / last_iv) and (ii) perp x exp(SVI 30d basis x tau).
+  # Mark IV: sigma with B76(F, K, tau, sigma) / F = last_mark (Deribit inverse convention); vwap IV likewise.
+  # Usable rows: OTM by F, 1 <= tau_days <= 180, OTM |delta| >= 0.03, mark IV in [0.05, 5].
+  # Cost model (block K, amendment 7): ln(quoted half / mid) = beta' [1, min(|ln K/F|, 0.5), ln clip(dte, 0.25, 120),
+  #   ln clip(iv, 0.1, 3), hour dummies for the 6 panel hours (base 08)] fit by MEDIAN (quantile 0.5) regression on the TCAL panel
+  #   per coin after the QUOTE FILTER (bid > 0, ask > bid, both sizes > 0, (ask - bid) / mid <= 1.0, mid IV in [0.10, 3.0], dte >=
+  #   0.25), re-estimated ROLLING: a trade in month m uses the fit on panel days < the 1st of m (expanding; months before the 12th
+  #   panel day use the fit on the first 12 days - a disclosed look-ahead in a cost parameter). Half-spread floored at half a tick.
+  #   Sensitivity: x1.4 (the HO-day gap). Option fee min(0.03 % S, 12.5 % price) per leg per side; delivery fee min(0.015 % S_T,
+  #   12.5 % value) for ITM legs (VOLX / OPTX); current Deribit schedule to be verified and noted in the report.
+  # Option-entry variants: TAKER (mid +/- half, tick-rounded against us, entry and any exit); MAKER-EV (model-dependent: entry
+  #   cost (1 - 2p) x half with p = TCAL-2 BTC fill rate of the leg's tenor x |delta| bucket and side (sell f_ask / buy f_bid),
+  #   exits taker; no adverse selection; BTC rates used for ETH).
+  # Marks: daily at 08:00 from the 08:00 per-expiry SVI surface (svi_v2 folder rules, opx_surface.fit_smile, weights log1p(n));
+  #   expiry not fit -> the instrument's own last row in S(D, 07) mark; else previous IV (sticky strike). Expiry: intrinsic vs the
+  #   perp open at 08:00 (OPTW1 convention).
+  # Hedge: perp, hourly opens; deltas Black-76 at each leg's ENTRY IV (hedge-at-implied), S = perp open. Headline BAND10-MCHASE
+  #   (hourly check, re-hedge when |net delta| > 0.10 x q_ref; post-only at the hourly open, filled iff the Binance 1m price trades
+  #   1 bp through within the hour, else chased taker next hour; maker 2 bp, taker 7.5 bp), ~40 rebalances / week (amendment 3; the
+  #   realised count and the hedge noise vs the formula are reported). Neighbourhood {D24, BAND10, BAND25, GAM2} x {TAKER, MCHASE}.
+  #   Funding on the hedge. Each tranche hedged separately (conservative).
+  # Sizing (amendment 8): every tranche is scaled so its worst instantaneous loss over 12 stress scenarios at entry (spot gap
+  #   {-30, -15, +15, +30} % x IV multiplier {0.7, 1.0, 1.5}, with the entry hedge) = 2 % of CAP (USD 250k); quantities floored to
+  #   Deribit minimum sizes. Max DD reported at this sizing.
+  # DECOMPOSITION (amendment 2). Per tranche and hour k: gamma-weighted VRP (short sign) GV_k = sum_legs -q_j x 1/2 Gamma_j(S_k,
+  #   sigma_j0) S_k^2 (sigma_j0^2 dt - RV1m_k) (dt = 1 h / 1 yr, RV1m_k = HF RV of hour k); for legs closed before expiry the
+  #   vega P&L VG = sum q_j Vega_j (IV_exit - sigma_j0) is a second known component. Hedge error eps = gross P&L (before costs) -
+  #   sum GV - VG. Primary estimator = mean(GV + VG - costs) (control variate eps with beta = 1) PROVIDED the registered test of
+  #   E[eps] = 0 (two-sided NW, IS) does not reject at 5 %; if it rejects, the primary estimator is the raw net P&L. Both t are
+  #   reported with the SE reduction.
+  # STATISTICS. Weekly P&L (Friday H:00 -> Friday H:00) per coin in % of CAP; POOLED = mean over the coins with data that week
+  #   (amendment 1: pool BTC and ETH by week, cluster by week); NW lag 4 (lag 6 for ladders with ~5 overlapping tranches); one-sided
+  #   p for the registered direction. Segments by week start: llm_in_sample < 2026-07-01 <= clean_holdout. Verdicts: 'supports' iff
+  #   IS mean > 0 with p < 0.05 AND HO mean > 0 with one-sided p < 0.05; '3a book candidate' (metric flag, verdict inconclusive
+  #   unless 'supports') iff IS p < 0.15 AND HO mean > 0 (pooled, or per coin with rationale); 'contradicts' iff IS mean < 0 with
+  #   p(neg) < 0.05 AND HO mean <= 0; else inconclusive. Conditioned versions additionally need, for supports / 3a, the sign-
+  #   randomised null (signs i.i.d. +/-1 on active weeks, independent of the realised move, gross P&L sign-flipped, costs kept;
+  #   2,000 draws) p < 0.15 AND the time-shift placebo (signal circularly shifted by a random 8 .. N-8 weeks, 2,000 draws) p < 0.15,
+  #   both IS. DSR with N = 455 (prior options trials) + every OPTW2 variant (count stated in the report). BH within each family on
+  #   IS p over all its variants; a NON-headline variant is a 3a candidate only with BH q < 0.10.
+  # POWER (amendment 1). Discrete-hedge noise sd ~ sqrt(pi / 4) x Vega x sigma / sqrt(N_rebal). Weekly 7d ATM straddle at sigma
+  #   0.5: Vega 0.1105 S, sd 1.85 % of notional at N = 7, 0.77 % at N = 40; 1 vol pt = 0.11 % of notional. Over 338 weeks the
+  #   hedge-noise-only MDE (t = 2) is 1.83 vol pts at N = 7 and 0.76 at N = 40; a 0.2 %/wk edge needs annual Sharpe > 0.8 for t =
+  #   2, and the DSR bar at N ~ 1,300 trials is near t = 3. Block-level primaries, MDEs and expected t are declared per block below
+  #   (assumptions labelled; realised-variance dispersion is NOT removed by the control variate because it is the edge itself).
+  #
+  # ===== B. Fair value (family OPTW2-FV). PRIMARY H-OPTW2-B1. Power: paired daily RMSE differences, assumed sd 0.8 vol pts,
+  # BTC 2,530 + ETH 760 days, NW inflation 3 -> n_eff ~ 1,100; MDE 0.05 vol pts; expected t at a 0.10 vol pt gap 4.1.
+  # Models per coin-day, all fit on S(D, 07) usable rows: SVI = per-expiry svi_v2 (>= 6 strikes; quad 4-5; none < 4); HESTON (v0,
+  # kappa, theta, xi, rho; bounds v0, theta in [0.0025, 9], kappa [0.05, 50], xi [0.05, 15], rho [-0.99, 0.99]) one set per day
+  # across expiries 1-180 d; BATES = Heston + Merton jumps (lambda [0, 20] / yr, muJ [-0.5, 0.5], deltaJ [0.01, 0.5]). Pricing by
+  # the Lewis (2001) integral (Gauss-Legendre); objective = sum log1p(n) x ((P_model - P_mark) / Vega_mark)^2; least_squares trf,
+  # warm start from the previous day + 2 fixed starts on day 1 / after a failure. FAILURE = optimiser error, non-finite, or IS
+  # IV RMSE > 5 vol pts. Out-of-sample targets: NEXT-HOUR = S(D, 08) usable rows priced with D's 07 fits at each row's own F and
+  # tau (SVI: sigma(k = ln K/F) of the expiry's smile); NEXT-DAY = S(D+1, 07) rows with D's parameters (SVI sticky-moneyness
+  # sigma(k); Heston / Bates re-priced at the shorter tau). Targets: mark IV (primary), vwap IV (secondary). Baseline: the same
+  # instrument's own previous mark IV (persistence). Daily metric: IV RMSE (vol pts) on the COMMON set (rows priced by all three
+  # models); also the share of rows with |P_model - P_mark| <= the rolling cost-model half-spread; coverage per model.
+  # Verdict rule for B1-B3: 'X beats Y' supports iff the mean daily RMSE difference (X - Y) < 0 with one-sided p < 0.05 IS AND HO
+  # (pooled BTC+ETH by day, NW lag 5); contradicts iff > 0 with p < 0.05 IS and HO >= 0; else inconclusive.
+  H-OPTW2-B1:
+    title: "PRIMARY FV: Bates beats per-expiry SVI on next-day out-of-sample mark-IV RMSE (common set, pooled BTC + ETH)"
+    statement: "Mean over days of RMSE_Bates - RMSE_SVI (next-day S(D+1, 07) mark IV, D's parameters) < 0."
+    rationale: "Per-expiry SVI fits better in sample, but a dynamic model with jumps (crypto short-tenor skew) may extrapolate the surface one day ahead better; that is what a quoting model needs."
+    test: "Block B verdict rule; per coin reported; next-hour and vwap targets reported as information."
+    success: "As the block B rule."
+    prior: 0.3
+    family: OPTW2-FV
+    status: proposed
+  H-OPTW2-B2:
+    title: "Heston beats SVI (next-hour and next-day mark-IV RMSE)"
+    statement: "Mean daily RMSE_Heston - RMSE_SVI < 0, separately next-hour and next-day."
+    rationale: "Baseline dynamic model without jumps."
+    test: "Block B verdict rule, one verdict per horizon."
+    success: "As the block B rule."
+    prior: 0.2
+    family: OPTW2-FV
+    status: proposed
+  H-OPTW2-B3:
+    title: "Bates beats Heston (next-hour and next-day mark-IV RMSE); Bates vs SVI next-hour"
+    statement: "Mean daily RMSE_Bates - RMSE_Heston < 0 per horizon; and RMSE_Bates - RMSE_SVI next-hour < 0."
+    rationale: "Jumps are needed for 1-14 d crypto smiles."
+    test: "Block B verdict rule per comparison."
+    success: "As the block B rule."
+    prior: 0.6
+    family: OPTW2-FV
+    status: proposed
+  H-OPTW2-B4:
+    title: "Calibration stability and fitness for quoting (descriptive)"
+    statement: "Per model: failure rate, share of days at a bound, median daily |delta log parameter|, IS RMSE; 'fit for quoting' iff failure rate <= 5 % AND next-hour mark RMSE <= SVI's + 0.25 vol pts, IS and HO."
+    rationale: "A quoting model must calibrate every day and not jump."
+    test: "Descriptive tables and parameter time series."
+    success: "descriptive (no verdict beyond the fit-for-quoting label)."
+    prior: 0.5
+    family: OPTW2-FV
+    status: proposed
+  H-OPTW2-B5:
+    title: "Model rich / cheap residuals mean-revert (statistical), per model"
+    statement: "r = mark IV - model IV at D 07 (D's fit), dr = r(D+1, D+1's fit) - r(D) for the same instrument; slope b in dr = a + b r < 0."
+    rationale: "If marks over / undershoot a smooth surface, residuals should revert."
+    test: "Fama-MacBeth daily slopes, NW lag 5 on the daily slope series, pooled coins by day; one-sided p for b < 0."
+    success: "supports iff b < 0 with p < 0.05 IS and HO; contradicts iff b > 0 with p < 0.05 IS; else inconclusive."
+    prior: 0.7
+    family: OPTW2-FV
+    status: proposed
+  H-OPTW2-B6:
+    title: "Residual reversion pays net of the rolling median cost model (taker; maker-EV model-dependent), per model"
+    statement: "Per instrument-day with |r| >= (half_D + half_D+1) / Vega (round-trip cost in vol): net = -sign(r) x (r(D+1) - r(D)) x Vega - half_D - half_D+1 (taker) or - (1 - 2p) half_D - half_D+1 (maker-EV); daily mean in bp of underlying > 0."
+    rationale: "Statistical reversion is not money unless it beats the spread. Optimistic: the surface move is assumed hedged at no cost."
+    test: "Daily mean over qualifying rows, NW lag 5, pooled by day; block 3a rule on daily data."
+    success: "Block statistics rule (daily series)."
+    prior: 0.15
+    family: OPTW2-FV
+    status: proposed
+  H-OPTW2-B7:
+    title: "Put-call-parity forward validation and IV re-derivation (descriptive)"
+    statement: "Per (expiry, snapshot): ln(F_parity / F_tradeIV) and ln(F_parity / F_perp-basis) distributions by tenor; mark-IV difference (parity F vs perp-basis F) at the ATM 7d / 30d."
+    rationale: "Amendment 6: validate the forward without options_chain."
+    test: "Medians, IQR, share within 5 bp, by tenor bucket and year."
+    success: "descriptive."
+    prior: 0.5
+    family: OPTW2-FV
+    status: proposed
+  #
+  # ===== K. Cost model (family OPTW2-K). PRIMARY H-OPTW2-K1 (descriptive; no MDE).
+  H-OPTW2-K1:
+    title: "Rolling median-regression quoted half-spread model with quote filter and hour effects"
+    statement: "Per coin, the block cost model; per month the rolling fit's out-of-sample median log error on later panel days, hour coefficients, cost in vol pts h / Vega by tenor x delta x hour."
+    rationale: "Amendment 7: robust to stale quotes, allowed to drift; hour effects let entry hours differ in cost."
+    test: "Rolling OOS median log error and its trend; HO-day error."
+    success: "descriptive."
+    prior: 0.5
+    family: OPTW2-K
+    status: proposed
+  #
+  # ===== C1. Gamma / theta (family OPTW2-G). For a delta-hedged option gamma and theta are one trade: P&L ~ sum 1/2 Gamma S^2
+  # (sigma_real^2 - sigma_impl^2) dt. PRIMARY H-OPTW2-G1. Power: S35 25-delta strangle, tau 35 d, sigma 0.5: Vega 0.197 S per
+  # 1.00 vol (1 vol pt = 0.197 % of notional); hedge noise per tranche (N ~ 200) 0.62 % = 3.1 vol pts; assumed dispersion of
+  # (sigma_impl - sigma_real) over 35 d 12 vol pts; n_eff ~ 68 independent tranches (BTC 2021-26 / 5 overlap + ETH). MDE (t = 2)
+  # 0.75 vol pts hedge-noise-only, 3.0 vol pts with dispersion; expected t at a 2.0 vol pt net edge 1.3 (raw), 1.4 (control
+  # variate). G2 (7d front): weekly dispersion ~15 vol pts, hedge 7 vol pts at N = 40, 338 weeks: MDE 1.8 vol pts, t at 2 vol pts
+  # 2.2.
+  # S35 cell (amendment 4, 8): each Friday at entry hour H (headline 08; variants 00, 04, 12, 16, 20 = the TCAL panel hours, using
+  # the H:00 surface fit on S(D, H-1)), SELL the listed expiry with tau nearest 35 d within [28, 49] d (skip if none): headline
+  # 25-delta strangle (forward delta at the leg's SVI IV, nearest listed strike); structure neighbourhood ATM straddle, 10-delta
+  # strangle, 10-25 delta ladder (10 / 15 / 20 / 25 delta calls and puts, equal vega). Held to expiry, stress sized, BAND10-MCHASE.
+  # Ladder of weekly tranches; daily book stream = sum of tranche marks.
+  # GATE in vol points (amendment 5), per tranche: enter iff forecast VRP = sigma_impl,v - sigma_hat > c_v + bias + m, where
+  # sigma_impl,v = vega-weighted SVI IV of the legs, sigma_hat = sqrt(1/2 x 365 x F24_M2 + 1/2 x RV30) (RV30 = annualised trailing
+  # 30-day HF RV), c_v = vega-weighted half-spread in vol pts (rolling cost model at the entry hour, so cost ~ sigma^1.5), bias =
+  # 0.4 vol pts (TCAL-3 median SVI - mid), m = 0.5 vol pts (neighbourhood m in {0, 1.0}). Gated versions from 2022-04 (forecasts).
+  H-OPTW2-G1:
+    title: "PRIMARY: gated S35 short 25-delta strangle ladder (30-45 d, held to expiry, maker band hedge, stress-sized) earns net > 0, pooled BTC + ETH by week"
+    statement: "Weekly pooled net P&L of the gated S35 headline (entry 08:00, TAKER option entry, BAND10-MCHASE) > 0; primary estimator per the DECOMPOSITION rule."
+    rationale: "Amendment 4: 30-45 d costs ~0.9 vol pts vs 1.6 at 3-10 d; holding to expiry pays the spread once; the gate only sells when the forecast VRP clears cost + bias + margin."
+    test: "Block statistics; E[eps] = 0 test first; raw and control-variate t; per coin; per year; worst week, CVaR, max DD at stress sizing; tails reported."
+    success: "Block verdict rule (supports / 3a / contradicts / inconclusive); the placebos of conditioned versions apply."
+    prior: 0.2
+    family: OPTW2-G
+    status: proposed
+  H-OPTW2-G1a:
+    title: "Always-on S35 short strangle ladder (no gate)"
+    statement: "As G1 without the gate, 2021-01 onwards (BTC) / 2024-11 (ETH); weekly pooled net > 0."
+    rationale: "The unconditional 30-45 d VRP at calibrated cost."
+    test: "Block statistics."
+    success: "Block verdict rule."
+    prior: 0.2
+    family: OPTW2-G
+    status: proposed
+  H-OPTW2-G1h:
+    title: "S35 entry hour: other panel hours vs 08:00 (gated headline structure)"
+    statement: "For H in {00, 04, 12, 16, 20}: weekly pooled net(H) - net(08) > 0 (paired)."
+    rationale: "Amendment 5: 08:00 quotes are ~10 % wider than the panel mean."
+    test: "Paired weekly differences, NW lag 6, one-sided; each H also run through the block rule on its own."
+    success: "Block verdict rule on the paired difference per hour; BH over the 5."
+    prior: 0.35
+    family: OPTW2-G
+    status: proposed
+  H-OPTW2-G2:
+    title: "Front 7d ATM gamma, vega-neutralised with the ~30d ATM straddle: always-on short (G2S), always-on long (G2L), vol-point-gated (G2C)"
+    statement: "Friday 08:00: front = ATM straddle of the 7d weekly (q_f = +/-, stress sized), back = ATM straddle of the listed expiry nearest 30 d (>= 21 d) with q_b = -q_f Vega_f / Vega_b; front settles, back closed at the next Friday 08:00 mark +/- half. G2C: short gamma iff sigma_ATM7 - sqrt(365 F24_M2) > c_v + bias + m, long gamma iff it is < -(c_v + m), flat otherwise. Weekly pooled net > 0 in the declared direction."
+    rationale: "Isolates gamma / theta from vega; the conditioned version trades the sign of the forecast VRP."
+    test: "Block statistics per version; decomposition with the VG term for the back leg; neighbourhood back 60 d, hedge grid, option-entry variants."
+    success: "Block verdict rule per version."
+    prior: 0.15
+    family: OPTW2-G
+    status: proposed
+  H-OPTW2-G3:
+    title: "Hedge-error mean is zero (explicit test, amendment 2)"
+    statement: "For every G / R / W headline book, the weekly pooled mean of eps = gross P&L - GV - VG differs from 0."
+    rationale: "Smile dynamics or delta misspecification (hedging at entry IV) can bias the hedge error; the control variate is valid only if E[eps] = 0."
+    test: "Two-sided NW t per book, IS and HO; the realised hedge noise sd vs the formula sqrt(pi/4) Vega sigma / sqrt(N)."
+    success: "'mean non-zero' iff two-sided p < 0.05 IS (then the raw estimator is primary for that book); descriptive otherwise."
+    prior: 0.4
+    family: OPTW2-G
+    status: proposed
+  #
+  # ===== C2. Vega (family OPTW2-V). PRIMARY H-OPTW2-V2. Power: net vega ~0.77 x Vega_30 straddle; assumed weekly change of the
+  # 30d ATM IV sd 6 vol pts; 220 gated weeks: MDE 0.81 vol pts of weekly IV change; expected t at 0.5 vol pts 1.24.
+  # Book: gamma-neutral calendar, Friday 08:00: back = ATM straddle nearest 30 d (>= 21 d), front = 7d ATM straddle with q_f = -q_b
+  # Gamma_b / Gamma_f; one week (front settles, back closed at mark +/- half). LONG vega = long back. Stress sized.
+  H-OPTW2-V1:
+    title: "Always-on gamma-neutral calendar: long vega (V1L) and short vega (V1S)"
+    statement: "Weekly pooled net > 0 per direction."
+    rationale: "Unconditional IV-change exposure; expected ~zero minus costs."
+    test: "Block statistics; neighbourhood back 60 d, hedge grid, option-entry variants."
+    success: "Block verdict rule per direction."
+    prior: 0.1
+    family: OPTW2-V
+    status: proposed
+  H-OPTW2-V2:
+    title: "PRIMARY V: forecaster-gated vega (30d IV vs forecast RV, in vol points)"
+    statement: "Short vega iff sigma_ATM30 - sigma_hat30 > c_v + bias + m, long vega iff < -(c_v + m), flat otherwise (sigma_hat30 = sqrt(1/2 x 365 F24_M2 + 1/2 RV30)); weekly pooled net > 0."
+    rationale: "Validated forecasters (RVX / HAR) say where IV should go; the gamma-neutral calendar isolates the IV move."
+    test: "Block statistics with the conditioned-version placebos; HAR (M0) instead of M2 as a variant."
+    success: "Block verdict rule."
+    prior: 0.2
+    family: OPTW2-V
+    status: proposed
+  H-OPTW2-V3:
+    title: "Term-structure-gated vega (variant)"
+    statement: "z = z-score of ln(sigma_ATM7 / sigma_ATM30) vs its previous 52 weekly values; short vega iff z > +1, long vega iff z < -1; weekly pooled net > 0."
+    rationale: "Inverted term structures mark stress peaks after which IV levels fall."
+    test: "Block statistics with placebos; z 1.5 neighbourhood."
+    success: "Block verdict rule."
+    prior: 0.15
+    family: OPTW2-V
+    status: proposed
+  #
+  # ===== C3. Vanna / skew (family OPTW2-R). PRIMARY H-OPTW2-R2. Power: assumed per-tranche sd 3 vol pts of (implied - realised)
+  # skew, n_eff ~ 68: MDE 0.73 vol pts; expected t at 0.5 vol pts 1.37.
+  # Book: Friday 08:00, expiry nearest 35 d in [28, 49]: LONG RR = long 25-delta call, short 25-delta put with q_p = -q_c Vega_c /
+  # Vega_p (vega-neutral), delta-hedged at entry IV, held to expiry (realised vs implied skew; vanna carry), stress sized, ladder.
+  # Neighbourhood: weekly exit at mark +/- half (IV-change version), the 7d weekly expiry, hedge grid, option-entry variants.
+  H-OPTW2-R1:
+    title: "Always-on 25-delta risk reversal, vega-neutral, delta-hedged: long (R1L) and short (R1S)"
+    statement: "Weekly pooled net > 0 per direction."
+    rationale: "Unconditional skew premium."
+    test: "Block statistics."
+    success: "Block verdict rule per direction."
+    prior: 0.15
+    family: OPTW2-R
+    status: proposed
+  H-OPTW2-R2:
+    title: "PRIMARY R: skew-z-conditioned risk reversal"
+    statement: "z of RR25 (SVI sigma_c25 - sigma_p25 at the trade expiry's tenor, interpolated to 35 d) vs its previous 52 weekly values: long RR iff z < -1, short RR iff z > +1; weekly pooled net > 0."
+    rationale: "Extreme skew vs its own history mean-reverts (crash / squeeze premia overshoot)."
+    test: "Block statistics with placebos; z 1.5."
+    success: "Block verdict rule."
+    prior: 0.2
+    family: OPTW2-R
+    status: proposed
+  #
+  # ===== C4. Volga / smile (family OPTW2-W). PRIMARY H-OPTW2-W2. Power: assumed per-tranche sd 2 vol pts, n_eff ~ 68: MDE 0.49
+  # vol pts; expected t at 0.5 vol pts 2.06.
+  # Book: as R, LONG BF = long 25-delta call + long 25-delta put (q each), short ATM straddle with q_atm = -q (Vega_c25 + Vega_p25)
+  # / (Vega_cATM + Vega_pATM) (vega-neutral), held to expiry, ladder; same neighbourhood.
+  H-OPTW2-W1:
+    title: "Always-on 25-delta butterfly, vega-neutral, delta-hedged: long wings (W1L) and short wings (W1S)"
+    statement: "Weekly pooled net > 0 per direction."
+    rationale: "Unconditional wing (vol-of-vol) premium."
+    test: "Block statistics."
+    success: "Block verdict rule per direction."
+    prior: 0.15
+    family: OPTW2-W
+    status: proposed
+  H-OPTW2-W2:
+    title: "PRIMARY W: butterfly-z-conditioned"
+    statement: "z of BF25 ((sigma_c25 + sigma_p25) / 2 - sigma_ATM at 35 d) vs its previous 52 weekly values: short wings iff z > +1, long wings iff z < -1; weekly pooled net > 0."
+    rationale: "Wing richness mean-reverts."
+    test: "Block statistics with placebos; z 1.5."
+    success: "Block verdict rule."
+    prior: 0.2
+    family: OPTW2-W
+    status: proposed
+  #
+  # ===== P. Zero-option-cost branch (amendment 9; family OPTW2-P). PRIMARY H-OPTW2-P1. Power: no vol-pt MDE (perp return);
+  # 2022-04 .. 2026-11 (4.6 yr) daily: MDE annual Sharpe 0.93; expected t at Sharpe 0.5 1.07.
+  # Daily at 08:00: VRP1 = sigma_ATM(1 d) - sqrt(365 F24_M2) (vol pts; sigma_ATM(1 d) from the 08:00 surface, total-variance
+  # interpolation at k = 0); z vs the previous 182 daily values. Perp position +1 iff z > +0.5, -1 iff z < -0.5 (high VRP ->
+  # long: the VRP-return relation), else flat; size 1 / sigma_hat24 (10 % annual target per day), entered and exited at the 08:00
+  # hourly open with MCHASE maker execution, held 24 h, funding. Daily returns; weekly sums for the t (NW lag 4), pooled by week.
+  H-OPTW2-P1:
+    title: "PRIMARY P: 1-day VRP forecast -> perp direction, maker execution only"
+    statement: "Weekly pooled net return of the P1 rule > 0."
+    rationale: "Option-derived information without option costs; the maker perp saving is proven."
+    test: "Block statistics with the sign-randomised and time-shift placebos."
+    success: "Block verdict rule."
+    prior: 0.15
+    family: OPTW2-P
+    status: proposed
+  H-OPTW2-P2:
+    title: "7-day VRP and skew variants of P1"
+    statement: "(a) VRP7 = sigma_ATM7 - sqrt(365 F24_M2); (b) RR25 at 7 d, long iff z < -0.5 (put-rich), short iff z > +0.5; same execution; weekly pooled net > 0."
+    rationale: "Neighbourhood of P1."
+    test: "Block statistics with placebos."
+    success: "Block verdict rule per variant."
+    prior: 0.1
+    family: OPTW2-P
+    status: proposed
+  #
+  # ===== M. Markout pilot (amendment 10; family OPTW2-M; descriptive; no MDE). Data: the 71 days of BTC every-print files with
+  # aggressor side already on disk (data/research/opx/raw/opt, 2026-09-25 .. 2026-12-04, ALL clean_holdout). For each non-block,
+  # non-combo print the passive side's effective half-spread es = side_taker x (price - mark) x index (USD per coin) and the
+  # delta-hedged mid move at h in {1 m, 10 m, 1 h, 1 d}: m_h = side_taker x ((mark_t+h - mark_t) x index - Delta x (index_t+h -
+  # index_t)), mark_t+h = the instrument's first print at or after t + h (within h / 2 + 5 min, else missing), Delta Black-76 at the
+  # print IV; maker markout = es - m_h - fee (0.03 % of S capped at 12.5 % of price). UPPER BOUND: no queue position; our fills
+  # would be adversely selected.
+  H-OPTW2-M1:
+    title: "Passive-side markouts of BTC option prints (pilot, 71 HO days, upper bound)"
+    statement: "Mean maker markout by horizon x tenor x |delta| bucket, day-clustered."
+    rationale: "Adverse selection decides whether option market making pays; this is the pilot until the tick download is approved."
+    test: "Day-clustered means and t."
+    success: "descriptive."
+    prior: 0.5
+    family: OPTW2-M
+    status: proposed
+  #
+  # ===== D. Tick-download dry run (descriptive; sent to the coordinator 2026-12-25): no hypothesis.
+  # ===== E. Complex payoffs (family OPTW2-E). Run ONLY for C books whose headline is a 3a candidate or supports. Then: G short ->
+  # S35 iron condor (short 25-delta strangle + long 10-delta wings, same expiry); G long -> 7d long strangle financed by 10-delta
+  # wings vs 30d; R -> 25 / 10-delta call spread vs put spread (ratio 1:1, vega-neutral); W -> broken-wing 10 / 25 / ATM fly; V ->
+  # 25-delta double calendar. Same engine, block verdict rule; if none qualifies, E is not run (reported, no row).
+  H-OPTW2-E1:
+    title: "Complex payoffs built from qualifying greek legs (conditional)"
+    statement: "For each qualifying book, its declared complex equivalent has weekly pooled net > 0."
+    rationale: "Defined-risk / cheaper structures for any greek that shows something."
+    test: "Block statistics."
+    success: "Block verdict rule."
+    prior: 0.2
+    family: OPTW2-E
+    status: proposed
+  #
+  # ===== F. Book test, the deciding criterion (family OPTW2-BK). PRIMARY H-OPTW2-BK1. Power: adding a 10 %-vol stream at w = 1/3
+  # to v1b (IS Sharpe 1.47) raises the Sharpe only if the stream's own Sharpe > ~0.24 at zero correlation (> ~0.07 against the
+  # honest walk-forward 0.40).
+  # Every headline stream (G1, G1a, G2S/L/C, V1L/S, V2, V3, R1L/S, R2, W1L/S, W2, P1, P2a/b, B6 taker per model) and every 3a non-
+  # headline: daily P&L (window D 08:00 -> D+1 08:00 assigned to date D; pooled coins = mean) standardised z_t = r_t x (0.10 /
+  # sqrt(365)) / sigma_hat_t (trailing 90-day sd lagged 1 day, >= 30 obs, else expanding >= 20; floor 0.5 x expanding median of
+  # sigma_hat; 0 before warm-up). B' = v1b + (1/3) z (a fourth equal-risk cluster outside v1b's targets). WALK-FORWARD: z enters for
+  # the half-year starting each Jan 1 / Jul 1 only if its weekly P&L before that date passes the 3a test (mean > 0, one-sided NW
+  # p < 0.15, >= 26 weeks); the 2026-07-01 gate is decided on IS data only. Reported: daily Pearson / Spearman correlation with v1b
+  # (full, IS, HO), on v1b drawdown days (v1b equity > 2 % below its running peak), lower-tail correlation (v1b bottom-decile days)
+  # and co-exceedance P(z bottom decile | v1b bottom decile); static and walk-forward Delta Sharpe = Sharpe(B') - Sharpe(v1b), IS
+  # and HO, with a paired stationary bootstrap (block 10 days, 2,000 draws) p(Delta <= 0); max DD of B'. Streams are RANKED by
+  # walk-forward Delta Sharpe, not by stand-alone Sharpe.
+  H-OPTW2-BK1:
+    title: "PRIMARY BK: the G1 stream earns a place in Book v1b (walk-forward)"
+    statement: "Walk-forward Delta Sharpe of B' = v1b + (1/3) z_G1 > 0 IS with bootstrap p < 0.15 AND > 0 in HO, with G1 itself a 3a candidate."
+    rationale: "The user's goal: an uncorrelated return stream relative to the book that passed the walls."
+    test: "Block F procedure."
+    success: "'earns a place' (supports) iff all conditions; contradicts iff IS Delta < 0 with p(Delta >= 0) < 0.05; else inconclusive."
+    prior: 0.12
+    family: OPTW2-BK
+    status: proposed
+  H-OPTW2-BK2:
+    title: "Every other OPTW2 stream: correlation with Book v1b and walk-forward marginal contribution (ranked)"
+    statement: "Per stream, as BK1."
+    rationale: "Rank by marginal book contribution; record each."
+    test: "Block F procedure; BH over the streams on the IS bootstrap p."
+    success: "Per stream as BK1."
+    prior: 0.1
+    family: OPTW2-BK
+    status: proposed
