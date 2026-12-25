@@ -120,4 +120,7 @@ def test_hypothesis_registry_parses_and_is_complete():
     for hid, h in reg.items():
         missing = {"title", "statement", "test", "success", "prior", "status"} - set(h)
         assert not missing, f"{hid} missing {missing}"
+        if h["prior"] is None:  # descriptive entries (not a discovery test, not counted in any family) carry no prior
+            assert str(h["success"]).lower().startswith("reported only"), f"{hid} has no prior but is not descriptive"
+            continue
         assert 0 < h["prior"] < 1
