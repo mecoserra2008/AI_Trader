@@ -238,3 +238,52 @@ def rows3(seg: str) -> list[tuple]:
                                           "info_v1c_tbill_third_vs_v1c": cf.get("v1c_plus_tbill_vs_v1c", {}).get(S)}))
     out.append(("D-CARRYX-2", sname, "inconclusive", {"descriptive": True, **b["describe"][S]}))
     return out
+
+
+def rows4(seg: str) -> list[tuple]:
+    """Round 3b (CARRYX_r3b.yaml): H-CARRYX-17 (net > 0 joint), -18 (excess over T-bill), -19 (breadth), -20 (book), D-CARRYX-3."""
+    S = "IS" if seg == "is" else "HO"
+    sname = "llm_in_sample" if seg == "is" else "clean_holdout"
+    a, bk = _j("altwide_results", seg), _j("book4_results", seg)
+    cf = json.loads((XOUT / f"book4_cashfair_{seg}.json").read_text()) if (XOUT / f"book4_cashfair_{seg}.json").exists() else {}
+    prev = {} if seg == "is" else {r[0]: r[2] for r in json.loads((XOUT / "verdicts4_is.json").read_text())}
+    c = a["cells"]["H30"][S]
+    st = c["net"]
+    sens = {k: {"ann_ret": v[S]["net"].get("ann_ret"), "sharpe": v[S]["net"].get("sharpe"), "worst_day": v[S]["net"].get("worst_day"),
+                "liquidations": v[S].get("liquidations")} for k, v in a["sens"].items()}
+    common = {"universe_registered": a["universe_registered"], "universe_ever_eligible": a["universe_ever_eligible"], "decomp": c["decomp"],
+              "entries": c["entries"], "liquidations": c["liquidations"], "median_hold_days": c["median_hold_days"], "mean_names": c["mean_names"],
+              "deployed_spot_notional_mean": c["deployed_spot_notional_mean"], "sens": sens, "n_trials": 74}
+    if seg == "is":
+        common["dsr"] = a["dsr_IS"]["dsr"]
+        ok = st["worst_day"] >= -0.01 and st["ann_ret"] > a["sens"]["placebo_stale30"]["IS"]["net"]["ann_ret"]
+        v = _is(st["ann_ret"] > 0, st["p_one"])
+        v = "inconclusive" if (v == "supports" and not ok) else v
+    else:
+        v = _ho(prev.get("H-CARRYX-17"), st["ann_ret"] > 0, st["p_one"])
+    out = [("H-CARRYX-17", sname, v, {"cell": "H30", **_pick(st), **common})]
+    ex = c["excess_over_tbill"]
+    v = _is(ex["ann_ret"] > 0, ex["p_one"]) if seg == "is" else _ho(prev.get("H-CARRYX-18"), ex["ann_ret"] > 0, ex["p_one"])
+    out.append(("H-CARRYX-18", sname, v, {"cell": "H30", **_pick(ex), "net": _pick(st)}))
+    exs = {k: a["cells"][k][S]["excess_over_tbill"]["ann_ret"] for k in a["cells"]}
+    pn = c.get("per_name", {})
+    both = all(x > 0 for x in exs.values())
+    breadth = pn.get("names", 0) > 0 and pn["positive"] / pn["names"] > 0.5 and (pn.get("binom_p_one") or 1) < 0.05
+    if both and breadth:
+        v = "supports" if seg == "is" or prev.get("H-CARRYX-19") == "supports" else "inconclusive"
+    elif all(x <= 0 for x in exs.values()):
+        v = "contradicts"
+    else:
+        v = "inconclusive"
+    out.append(("H-CARRYX-19", sname, v, {"excess_ann_by_cell": exs, "per_name": {k: pn.get(k) for k in ("names", "positive", "binom_p_one")}}))
+    pg = bk["20_altwide_v1c"]["paired_gain"][S]
+    if seg == "is":
+        v = "supports" if (pg["gain"] > 0 and pg["p_gain_le0"] < 0.15) else ("contradicts" if (pg["gain"] < 0 and pg["p_gain_le0"] > 0.95) else "inconclusive")
+    else:
+        v = "contradicts" if pg.get("gain", 0) <= 0 else ("supports" if prev.get("H-CARRYX-20") == "supports" and pg["p_gain_le0"] < 0.05 else "inconclusive")
+    out.append(("H-CARRYX-20", sname, v, {"paired_gain": pg, "wf_paired_gain": bk["20_altwide_v1c"]["wf_paired_gain"][S], "window_from": "2025-01-01",
+                                          "info_vs_v1c_with_tbill_third": cf.get("basis_vs_v1c_plus_tbill_third", {}).get(S),
+                                          "info_v1c_tbill_third_vs_v1c": cf.get("v1c_plus_tbill_vs_v1c", {}).get(S)}))
+    out.append(("D-CARRYX-3", sname, "inconclusive", {"descriptive": True, "capacity": c.get("capacity"), "squeeze": c.get("squeeze"),
+                                                      "liquidations_L1": c["liquidations"], "liquidations_L0.5": a["sens"]["lev_half"][S].get("liquidations")}))
+    return out

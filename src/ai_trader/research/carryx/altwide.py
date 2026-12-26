@@ -60,15 +60,88 @@ def _hourly(p) -> pl.DataFrame:
 
 
 def panel() -> D.Panel:
-    syms = universe()
+    """Same result as carry.data.assemble, built name by name into preallocated arrays (276 names x ~18k hours fit in the
+    governor budget; holding every frame first does not)."""
     end_ms = int(END.timestamp() * 1000)
-    perp, spot, fund = {}, {}, {}
-    for s in syms:
-        perp[s] = _hourly(ALTWK / "k15" / f"{s}.parquet").filter(pl.col("ts") + D.H_MS <= end_ms)
-        spot[s] = pl.read_parquet(SPOT / f"{s}.parquet", columns=["ts", "high", "close", "turnover"]).filter(pl.col("ts") + D.H_MS <= end_ms).sort("ts")
-        fund[s] = pl.read_parquet(ALTWK / "funding" / f"{s}.parquet").unique("ts").sort("ts").filter(pl.col("ts") <= end_ms)
     t0 = int(datetime(2024, 12, 1, tzinfo=UTC).timestamp() * 1000)
-    return D.assemble(perp, spot, fund, None, end_ms, t0=t0)
+    syms = [s for s in universe() if _ever_eligible(s, end_ms)]   # names never passing the simulator's turnover floors never trade
+    T, K = int((end_ms - t0) // D.H_MS), len(syms)
+    A = {k: np.full((T, K), np.nan) for k in ("perp_c", "perp_h", "perp_turn", "spot_c", "spot_turn")}
+    fund, spot_first, perp_first = {}, {}, {}
+    for j, s in enumerate(syms):
+        for kind, d in (("perp", _hourly(ALTWK / "k15" / f"{s}.parquet")),
+                        ("spot", pl.read_parquet(SPOT / f"{s}.parquet", columns=["ts", "high", "close", "turnover"]).sort("ts"))):
+            d = d.filter(pl.col("ts") + D.H_MS <= end_ms)
+            if not d.height:
+                continue
+            (perp_first if kind == "perp" else spot_first)[s] = int(d["ts"].min())
+            r = ((d["ts"].to_numpy() - t0) // D.H_MS).astype(np.int64)
+            ok = (r >= 0) & (r < T)
+            A[f"{kind}_c"][r[ok], j] = d["close"].to_numpy()[ok]
+            A[f"{kind}_turn"][r[ok], j] = d["turnover"].to_numpy()[ok]
+            if kind == "perp":
+                A["perp_h"][r[ok], j] = d["high"].to_numpy()[ok]
+        f = pl.read_parquet(ALTWK / "funding" / f"{s}.parquet").unique("ts").sort("ts").filter(pl.col("ts") <= end_ms)
+        fund[s] = (f["ts"].to_numpy().astype(np.int64), f["rate"].to_numpy().astype(float))
+    P = D.Panel(syms=syms, t0=t0, perp_c=A["perp_c"], perp_h=A["perp_h"], perp_turn=A["perp_turn"], spot_c=A["spot_c"],
+                spot_turn=A["spot_turn"], fund=fund, oi={}, spot_first=spot_first, perp_first=perp_first)
+    P.perp_c, P.perp_age = D.ffill_age(P.perp_c)
+    P.spot_c, P.spot_age = D.ffill_age(P.spot_c)
+    P.perp_h = np.where(np.isfinite(P.perp_h), P.perp_h, P.perp_c)
+    P.perp_turn = np.nan_to_num(P.perp_turn, copy=False).astype(np.float32)
+    P.spot_turn = np.nan_to_num(P.spot_turn, copy=False).astype(np.float32)
+    P.perp_age = P.perp_age.astype(np.int32)
+    P.spot_age = P.spot_age.astype(np.int32)
+    import gc
+
+    gc.collect()
+    return P
+
+
+class _NoFunding(list):
+    """Event trace without the (numerous) funding events: per-name funding comes from the episodes instead."""
+
+    def append(self, e):  # noqa: D401
+        if e["ev"] != "funding":
+            super().append(e)
+
+
+def _ever_eligible(s: str, end_ms: int) -> bool:
+    """True iff the trailing 30-day median daily turnover ever reaches the simulator's floors on both legs (spot >= 1 M,
+    perp >= 5 M USD). Dropping the others cannot change any result: eligible() would never admit them."""
+    def med_max(d: pl.DataFrame) -> float:
+        g = d.filter(pl.col("ts") + D.H_MS <= end_ms).group_by(pl.col("ts") // D.DAY_MS).agg(pl.col("turnover").sum()).sort("ts")
+        x = g["turnover"].to_numpy()
+        return float(max((np.median(x[i - 30:i]) for i in range(30, len(x))), default=0.0))
+    sp = pl.read_parquet(SPOT / f"{s}.parquet", columns=["ts", "turnover"])
+    if med_max(sp) < SIM.MIN_SPOT_TURN:
+        return False
+    pp = pl.read_parquet(ALTWK / "k15" / f"{s}.parquet", columns=["ts", "turnover"])
+    return med_max(pp) >= SIM.MIN_PERP_TURN
+
+
+PANEL_NPZ = X.XOUT / "altwide_panel.npz"
+
+
+def build_cache() -> None:
+    """Build the panel once (polars reads) and store it, so the simulation process does not carry polars' memory arenas."""
+    P = panel()
+    np.savez(PANEL_NPZ, syms=np.array(P.syms), t0=np.array([P.t0]), perp_c=P.perp_c, perp_h=P.perp_h, perp_turn=P.perp_turn,
+             spot_c=P.spot_c, spot_turn=P.spot_turn, perp_age=P.perp_age, spot_age=P.spot_age)
+    meta = {"fund": {s: [v[0].tolist(), v[1].tolist()] for s, v in P.fund.items()}, "spot_first": P.spot_first, "perp_first": P.perp_first}
+    (X.XOUT / "altwide_panel_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    print("cached", len(P.syms), P.perp_c.shape, flush=True)
+
+
+def load_cache() -> D.Panel:
+    z = np.load(PANEL_NPZ)
+    meta = json.loads((X.XOUT / "altwide_panel_meta.json").read_text(encoding="utf-8"))
+    fund = {s: (np.array(v[0], dtype=np.int64), np.array(v[1], dtype=float)) for s, v in meta["fund"].items()}
+    P = D.Panel(syms=[str(x) for x in z["syms"]], t0=int(z["t0"][0]), perp_c=z["perp_c"], perp_h=z["perp_h"], perp_turn=z["perp_turn"],
+                spot_c=z["spot_c"], spot_turn=z["spot_turn"], fund=fund, oi={}, spot_first={k: int(v) for k, v in meta["spot_first"].items()},
+                perp_first={k: int(v) for k, v in meta["perp_first"].items()})
+    P.perp_age, P.spot_age = z["perp_age"], z["spot_age"]
+    return P
 
 
 def masks(r: SIM.Result, seg: str) -> np.ndarray:
@@ -100,15 +173,14 @@ def squeeze_stress(P: D.Panel, r: SIM.Result, seg: str) -> dict:
     m = masks(r, seg)
     days = set(int(d) for d in r.days[m])
     held_days = {int(d): np.nonzero(r.W[k] > 0)[0] for k, d in enumerate(r.days) if int(d) in days}
-    prev = np.vstack([P.perp_c[:1], P.perp_c[:-1]])
-    jump = P.perp_h / prev - 1
-    n50 = n90 = mx = 0
-    for h in range(P.T):
+    n50 = n90 = 0
+    mx = 0.0
+    for h in range(1, P.T):                 # row by row: no full-size temporaries
         d = (P.t0 + h * D.H_MS) // D.DAY_MS
         js = held_days.get(int(d))
         if js is None or not len(js):
             continue
-        x = jump[h, js]
+        x = P.perp_h[h, js] / P.perp_c[h - 1, js] - 1
         x = x[np.isfinite(x)]
         n50 += int((x > 0.5).sum())
         n90 += int((x > 0.9).sum())
@@ -118,15 +190,15 @@ def squeeze_stress(P: D.Panel, r: SIM.Result, seg: str) -> dict:
 
 def run(seg: str) -> dict:
     segs = ("IS",) if seg == "is" else ("IS", "HO")
-    P = panel()
+    P = load_cache() if PANEL_NPZ.exists() else panel()
     ser = M.series(P)
     L = SIM.liquidity(P)
-    res = {"universe": len(P.syms), "cells": {}, "sens": {}}
+    res = {"universe_registered": len(universe()), "universe_ever_eligible": len(P.syms), "cells": {}, "sens": {}}
     runs = {}
     for k, H in CELLS.items():
         cfg = SIM.Config(slots=SLOTS, lev=1.0, ref_capital=REF_CAPITAL)
         crt = SIM.round_trip(P, L, ser, cfg)
-        tr: list = []
+        tr = _NoFunding()
         r = SIM.simulate(P, ser, HG.gate_persistent(ser, crt, H), cfg, L, trace=tr if k == PRIMARY else None)
         runs[k] = r
         summ = {}
@@ -142,16 +214,21 @@ def run(seg: str) -> dict:
                 summ[sg]["capacity"] = capacity(P, L, r, sg)
                 summ[sg]["squeeze"] = squeeze_stress(P, r, sg)
         if k == PRIMARY:
-            Q = AU.holdings(P, tr)
-            pn = AU.per_name(P, tr, Q)
+            pn = per_name_light(P, tr)               # funding added from the episodes below
+            fund_eps: dict = {}
+            for e in r.info["episodes"]:
+                sgk = "llm_in_sample" if e["t_in"] // 86_400_000 < CUT_D else "clean_holdout"
+                fund_eps[(e["sym"], sgk)] = fund_eps.get((e["sym"], sgk), 0.0) + e["funding"]
             from scipy.stats import binomtest
 
             for sg, key in (("IS", "llm_in_sample"), ("HO", "clean_holdout")):
                 if sg in segs:
-                    nets = {s: v[key]["net"] for s, v in pn.items() if v[key]["entries"] > 0}
+                    nets = {s: v[key]["net"] + fund_eps.get((s, key), 0.0) for s, v in pn.items() if v[key]["entries"] > 0}
                     kpos = sum(1 for v in nets.values() if v > 0)
                     summ[sg]["per_name"] = {"names": len(nets), "positive": kpos, "binom_p_one": float(binomtest(kpos, len(nets), 0.5, alternative="greater").pvalue) if nets else None,
-                                            "worst5": sorted(nets.items(), key=lambda kv: kv[1])[:5], "best5": sorted(nets.items(), key=lambda kv: kv[1])[-5:]}
+                                            "worst5": sorted(nets.items(), key=lambda kv: kv[1])[:5], "best5": sorted(nets.items(), key=lambda kv: kv[1])[-5:],
+                                            "note": "per-name funding from episodes (by entry segment); price and costs by day"}
+            del tr
         res["cells"][k] = summ
         print(k, {sg: (round(summ[sg]["net"]["ann_ret"], 4), round(summ[sg]["net"].get("sharpe") or 0, 2), summ[sg]["entries"]) for sg in segs}, flush=True)
     H = CELLS[PRIMARY]
@@ -183,6 +260,37 @@ def run(seg: str) -> dict:
     return res
 
 
+def per_name_light(P: D.Panel, trace: list[dict]) -> dict:
+    """Per name and segment: entries, price (basis) P&L and costs, column by column (no T x K temporaries). Funding is not
+    traced here (see _NoFunding)."""
+    cut_ms = CUT_D * D.DAY_MS
+    by: dict[str, list] = {}
+    for e in trace:
+        by.setdefault(e["sym"], []).append(e)
+    close_ms = P.t0 + (np.arange(P.T) + 1) * D.H_MS
+    is_row = close_ms < cut_ms
+    out = {}
+    for s, ev in by.items():
+        j = P.syms.index(s)
+        q = np.full(P.T, np.nan)
+        q[0] = 0.0
+        for e in ev:
+            h = P.row_of(e["ms"]) - 1
+            q[h] = e["q"] if e["ev"] in ("enter", "rebalance") else 0.0
+        idx = np.where(np.isfinite(q), np.arange(P.T), 0)
+        np.maximum.accumulate(idx, out=idx)
+        q = np.nan_to_num(q[idx])
+        qprev = np.r_[0.0, q[:-1]]
+        pr = np.nan_to_num(qprev * (np.r_[0.0, np.diff(P.spot_c[:, j])] - np.r_[0.0, np.diff(P.perp_c[:, j])]))
+        row = {}
+        for seg, sel, rows in (("llm_in_sample", lambda ms: ms < cut_ms, is_row), ("clean_holdout", lambda ms: ms >= cut_ms, ~is_row)):
+            c = sum(e.get("cost", 0.0) for e in ev if sel(e["ms"]))
+            lq = sum(e.get("lost", 0.0) for e in ev if e["ev"] == "liquidation" and sel(e["ms"]))
+            row[seg] = {"entries": sum(1 for e in ev if e["ev"] == "enter" and sel(e["ms"])), "net": float(pr[rows].sum()) - c - lq}
+        out[s] = row
+    return out
+
+
 def _decomp(r: SIM.Result, m: np.ndarray) -> dict:
     f = 365.0 / max(int(m.sum()), 1)
     return {"funding": r.funding[m].sum() * f, "basis_price": r.price[m].sum() * f, "costs": -r.costs[m].sum() * f, "rebal": -r.rebal[m].sum() * f,
@@ -197,5 +305,6 @@ def _rf() -> dict[int, float]:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(prog="carryx.altwide")
-    ap.add_argument("--seg", default="is", choices=["is", "ho"])
-    run(ap.parse_args().seg)
+    ap.add_argument("--seg", default="is", choices=["is", "ho", "build"])
+    a = ap.parse_args()
+    build_cache() if a.seg == "build" else run(a.seg)
