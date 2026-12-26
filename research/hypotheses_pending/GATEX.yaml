@@ -1,0 +1,131 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block GATEX (registered 2026-12-26 before any GATEX statistic; user-approved question 2026-12-26): do the decision-session
+  # gates help? A gate here is any reason agent.decision.prepare writes into a candidate's `blocked` field. Disclosure: the
+  # desk scorecard read of 2026-12-26 (research/diary/2026-12-26.md) already SAW aggregate forward numbers: before 2026-12-11
+  # gate-blocked short episodes +39.7 R over 30 (mean +1.32, 21/30 wins) vs non-blocked skipped shorts +5.3 R; since
+  # 2026-12-11 blocked -9.6 R vs non-blocked -10.9 R. So the forward tests H-GATEX-1..6 are confirmatory on SEEN aggregate
+  # data (the per-gate split and the time-controlled contrast have not been computed); the unseen evidence is the historical
+  # replay (H-GATEX-7/8) and the forward continuation H-GATEX-9. Trial count: 9 ids; BH within the family.
+  #
+  # Splits: llm_in_sample < 2026-07-01 <= clean_holdout. Decision sessions (data/sessions, 2026-11-07 .. 2026-12-26) are all
+  # clean_holdout. The historical replay covers both segments.
+  #
+  # Forward data and episode definition (H-GATEX-1..6, 9): every candidate in data/sessions/S*/candidates.json except
+  # pipeline_test sessions and submitted.json `tests`, resolved exactly as ai_trader.agent.scorecard.run (1h bars closing
+  # after the session time, from the decision price; stop first; own-exit sleeves at the first 4h close with s x side <= 0;
+  # trend_4h / bracket candidates at stop or target; round-trip costs in R by entry type); open episodes are marked to market
+  # at the run time (the scorecard's book rule; primary), resolved-only is a robustness row. Gate labels are parsed from the
+  # `blocked` string: PX9 = 'TradFi weekend' (agent.session S4) or 'R-PX-9' (bias gate); PX2 = 'R-PX-2'; FAM = 'engine cap'
+  # (risk.yaml max_positions_per_cluster = 1 trend position, the R-PD-1/R-PD-2 one-trend-bet constraint); NER = 'net E[R]'
+  # (paper EV gate); HELD = 'already in the paper book' (one position per symbol); BLOCKED = any non-empty `blocked`;
+  # CLEAN = empty `blocked`. Arms are deduplicated SEPARATELY: within an arm, per symbol + side (across sleeves), candidates
+  # in session order (zoo before tsm before others at the same session), a candidate starts a new episode only if no earlier
+  # episode of that arm, symbol and side is still open at its session time (closed timestamp > t0, or open). The episode
+  # takes the R of its first candidate.
+  #
+  # Estimator (all GATEX ids): effect = mean R(gated arm) - mean R(CLEAN arm), time-controlled by fixed effects: strata =
+  # ISO week (UTC) of the episode start; effect = sum_w h_w (mean_gated,w - mean_clean,w) / sum_w h_w with h_w =
+  # n_g n_c / (n_g + n_c) over weeks holding both arms (= OLS with week dummies). The raw (no-FE) difference is reported.
+  # Robustness: session fixed effects (sessions holding both arms) where any exist. Inference: day-clustered bootstrap
+  # (resample UTC start days with replacement, 2,000 draws, seed 20261226), p_one = share of draws with effect >= 0
+  # (registered direction effect < 0: gates remove losers); p_opp = share <= 0. Placebo: within each week, randomly permute
+  # the arm labels among that week's episodes (1,000 draws); p_placebo = share of placebo effects <= the observed effect.
+  # BH (q = 0.05) over the family's primary p_one values; the 3a tier (p < 0.15) is reported. Minimum: 10 gated and 10 clean
+  # episodes in weeks holding both arms, else 'insufficient data' (verdict inconclusive). Descriptive splits (no verdict):
+  # pre / post 2026-12-11, v0 regime cell of the candidate (from its rationale; trend_4h rows without a cell -> 'n/a'), side.
+  # Secondary for PX9 (descriptive): deferral pairs - each PX9 episode vs the first CLEAN candidate of the same symbol and
+  # side after the weekend (the trade the gate defers to), mean paired difference.
+  #
+  # Historical replay (H-GATEX-7/8): the deterministic generator CAN be replayed from the lake: agent.trend_sleeves.walk (the
+  # WS16 trade layer: entry when flat, armed and |s| >= 0.30 at a 4h close, stop 4.0 x sigma_risk_next 4h, exit at the first
+  # 4h close with s x side <= 0, re-arm after a stop, gap-aware stop fills, net R by trend_sleeves.net_r with pegged-entry
+  # costs) for spec A (zoo_ew) and spec B (tsmom_30d) on the decision-session universe (agent.session.DEFAULT, 8 perps),
+  # signals point in time on the full 4h history (computed once, then split), entries 2022-01-01 .. run time, the walk
+  # started flat at 2021-12-01. Each walk trade is an episode, deduplicated per arm and symbol + side across the two sleeves
+  # as above. Gate labels at the entry 4h close T: PX9 = research.calendar tradfi_weekend at T (the bias gate's
+  # next_bar_tradfi_weekend); PX2 = |dev_1h| >= 2 against the side, dev_1h = ln(c / EMA48(c)) / rolling std(240, min 120)
+  # of that deviation on 1h closes, at the 1h bar closing at T (execution.gate R-PX-2). FAM / NER / HELD are not replayed:
+  # they depend on the paper book's path (which positions Claude held) and on the forward edge posterior. Segment split by
+  # entry time. The walk is the unconstrained stream (it does not stay flat when a gate fires); the estimand is the mean R of
+  # the entries a gate would block vs the entries it lets through, which is what the forward test measures.
+  H-GATEX-1:
+    title: "Pooled forward: gate-blocked candidate episodes do worse than non-blocked ones (gates remove losers)"
+    statement: "In the decision sessions, week-FE mean R of BLOCKED episodes minus CLEAN episodes < 0."
+    rationale: "The gates were adopted to remove losing entries; the 2026-12-26 desk read suggests the opposite before 2026-12-11, post hoc and not time-controlled."
+    test: "Block GATEX estimator on BLOCKED vs CLEAN (clean_holdout only), bootstrap p_one, placebo, BH within family."
+    success: "supports iff effect < 0 with BH-adjusted p_one < 0.05; contradicts iff effect > 0 with BH-adjusted p_opp < 0.05; else inconclusive."
+    prior: 0.2
+    family: GATEX
+    status: proposed
+  H-GATEX-2:
+    title: "R-PX-9 / S4 TradFi-weekend block (forward): blocked weekend episodes do worse than non-blocked ones"
+    statement: "Week-FE mean R of PX9 episodes minus CLEAN episodes < 0."
+    rationale: "R-PX-9: weekend moves carry no information; stress slices had 1h trend weekend entries losing, but for the 4h zoo_ew H-WS16-9 found the block changes nothing (+0.012 R)."
+    test: "Block GATEX estimator; deferral pairs as a descriptive secondary."
+    success: "As H-GATEX-1."
+    prior: 0.25
+    family: GATEX
+    status: proposed
+  H-GATEX-3:
+    title: "Family cap (one trend position, R-PD-1/R-PD-2 via max_positions_per_cluster) (forward): capped episodes do worse than non-blocked ones"
+    statement: "Week-FE mean R of FAM episodes minus CLEAN episodes < 0."
+    rationale: "One crypto TSMOM bet: extra trend positions add correlated risk, not edge; the cap should not systematically remove better trades."
+    test: "Block GATEX estimator."
+    success: "As H-GATEX-1."
+    prior: 0.3
+    family: GATEX
+    status: proposed
+  H-GATEX-4:
+    title: "Paper net E[R] gate (forward): EV-gated episodes do worse than non-blocked ones"
+    statement: "Week-FE mean R of NER episodes minus CLEAN episodes < 0."
+    rationale: "Candidates with net E[R] below the paper gate carry no validated edge (R-MAP-1, R-PX-3)."
+    test: "Block GATEX estimator."
+    success: "As H-GATEX-1."
+    prior: 0.3
+    family: GATEX
+    status: proposed
+  H-GATEX-5:
+    title: "Symbol-already-held block (forward): those episodes do worse than non-blocked ones"
+    statement: "Week-FE mean R of HELD episodes minus CLEAN episodes < 0."
+    rationale: "One position per symbol (book mechanics); included for completeness, not a bias rule."
+    test: "Block GATEX estimator."
+    success: "As H-GATEX-1."
+    prior: 0.3
+    family: GATEX
+    status: proposed
+  H-GATEX-6:
+    title: "R-PX-2 no-fade block (forward): blocked fade episodes do worse than non-blocked ones"
+    statement: "Week-FE mean R of PX2 episodes minus CLEAN episodes < 0."
+    rationale: "R-PX-2: never fade a >= 2 sigma hourly deviation (H-T1); for a 4h trend entry the 'fade' is an entry against a 1h spike."
+    test: "Block GATEX estimator."
+    success: "As H-GATEX-1."
+    prior: 0.35
+    family: GATEX
+    status: proposed
+  H-GATEX-7:
+    title: "R-PX-9 historical replay: trend-sleeve entries at a TradFi-weekend close do worse than weekday entries"
+    statement: "On the replayed spec A + spec B streams (8 perps), week-FE mean net R of PX9 entries minus non-PX9 entries < 0, in llm_in_sample and clean_holdout."
+    rationale: "The forward sample is ~7 weeks; the gate is deterministic, so its value can be measured on 2022-2026. Prior evidence mixed (STRESS slice -0.09 vs +0.49 R; H-WS16-9 block effect +0.012 R)."
+    test: "Block GATEX estimator per segment (non-PX9 entries as the clean arm), day-clustered bootstrap, placebo; BH within family on the IS p_one."
+    success: "supports iff IS effect < 0 with BH-adjusted p_one < 0.05 AND HO effect < 0 with p_one < 0.05; contradicts iff IS effect > 0 with BH-adjusted p_opp < 0.05; else inconclusive (3a tier p < 0.15 reported)."
+    prior: 0.3
+    family: GATEX
+    status: proposed
+  H-GATEX-8:
+    title: "R-PX-2 historical replay: trend-sleeve entries that fade a >= 2 sigma 1h deviation do worse than other entries"
+    statement: "On the replayed streams, week-FE mean net R of PX2 entries minus non-PX2 entries < 0, in llm_in_sample and clean_holdout."
+    rationale: "R-PX-2 was tested on 1h fades (zscore_reversion); on 4h trend entries a counter-spike entry may instead be a better price."
+    test: "As H-GATEX-7."
+    success: "As H-GATEX-7."
+    prior: 0.35
+    family: GATEX
+    status: proposed
+  H-GATEX-9:
+    title: "Forward continuation (unseen): pooled BLOCKED minus CLEAN episode R < 0 in decision sessions after 2026-12-26 12:00 UTC"
+    statement: "As H-GATEX-1, restricted to sessions with as_of >= 2026-12-26 12:00 UTC."
+    rationale: "Everything up to 2026-12-26 was seen in aggregate; only later sessions are clean evidence for the gates as a whole."
+    test: "Block GATEX estimator; read at >= 30 episodes in each arm or at the 2027-03-31 review, whichever is first; interim looks descriptive only."
+    success: "supports iff effect < 0 with p_one < 0.05; contradicts iff effect > 0 with p_opp < 0.05; else inconclusive."
+    prior: 0.25
+    family: GATEX
+    status: proposed
