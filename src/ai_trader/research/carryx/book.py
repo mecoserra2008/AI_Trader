@@ -60,12 +60,13 @@ def run(seg: str, rnd: int = 1) -> dict:
         W2[SID] = s
         V2 = BB.vol_scale(W2, BB.kind_of(meta.loc[W2.columns]))
         bk = SP.compose(V2, cl, crypto_cap=SP.CRYPTO_CAP, notional=notional, raw=W2).loc[C.IS0:C.END]
-        pg = C.paired_gain(bk["book"], base["book"])
+        t0 = pd.Timestamp("2025-01-01") if rnd == 4 else C.IS0        # round 4: only the days where the wide sleeve exists
+        pg = C.paired_gain(bk["book"].loc[t0:], base["book"].loc[t0:])
         act2, sel2 = BT.wf_active(W2, meta, cl)
         act0, _ = BT.wf_active(W if rnd < 3 else W0, meta, cl)
         bkw = SP.compose(V2, cl, crypto_cap=SP.CRYPTO_CAP, active=act2, notional=notional, raw=W2).loc[C.IS0:C.END]
         b0w = SP.compose(bi["V"], cl, crypto_cap=SP.CRYPTO_CAP, active=act0, notional=SP.notional_of("v1b"), raw=W if rnd < 3 else W0).loc[C.IS0:C.END]
-        pgw = C.paired_gain(bkw["book"], b0w["book"])
+        pgw = C.paired_gain(bkw["book"].loc[t0:], b0w["book"].loc[t0:])
         keep = ("IS",) if seg == "is" else ("IS", "HO")
         cb = bk["contrib_CARRY"]
         cov = float(np.cov(cb.loc[:C.CUT - pd.Timedelta(days=1)], bk["book"].loc[:C.CUT - pd.Timedelta(days=1)])[0, 1])
