@@ -1,0 +1,146 @@
+"""CARRYX verdicts from data/research/carryx/*_results_<seg>.json, applying the registered rules (CARRYX_r1.yaml) literally.
+
+    python -m ai_trader.research.carryx.verdicts --seg is [--record]     # IS rows (before any holdout read)
+    python -m ai_trader.research.carryx.verdicts --seg ho [--record]     # HO rows (after the IS rows are recorded)
+
+Returns a list of (id, segment, verdict, metrics) rows; --record appends them through research.hypotheses.record.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+
+from ai_trader.research.carryx.xs import XOUT
+
+DATA = ("src/ai_trader/research/carryx (xs.py, hedge.py, book.py); data/research/carryx/*_results_{seg}.json; lake as_of 2026-12-25 (L), "
+        "ALTWK raw (W), CARRY-F panel as_of 2026-12-08 (hedge); BOOKX streams (book)")
+
+
+def _j(name: str, seg: str) -> dict:
+    return json.loads((XOUT / f"{name}_{seg}.json").read_text(encoding="utf-8"))
+
+
+def _pick(s: dict, keys=("ann_ret", "ann_vol", "sharpe", "nw_t", "p_one", "max_dd", "worst_day", "cvar_1pct", "cvar_5pct", "longest_underwater_days", "days")) -> dict:
+    return {k: s.get(k) for k in keys}
+
+
+def _is(mean_pos: bool, p: float, level: float = 0.05) -> str:
+    if mean_pos and p is not None and p < level:
+        return "supports"
+    return "inconclusive" if mean_pos else "contradicts"
+
+
+def _ho(is_v: str, mean_pos: bool | None, p: float | None) -> str:
+    if mean_pos is None:
+        return "inconclusive"
+    if not mean_pos:
+        return "contradicts"
+    return "supports" if (is_v == "supports" and p is not None and p < 0.05) else "inconclusive"
+
+
+def rows(seg: str) -> list[tuple]:
+    xs, hg, bk = _j("xs_results", seg), _j("hedge_results", seg), _j("book_results", seg)
+    out = []
+    S = "IS" if seg == "is" else "HO"
+    sname = "llm_in_sample" if seg == "is" else "clean_holdout"
+    prev = {} if seg == "is" else {k: v for k, v in rows_is_cache().items()}
+
+    def verdict(hid, mean, p, is_level=0.05, extra_ok=True, contra=None):
+        if seg == "is":
+            v = _is(mean > 0, p, is_level) if contra is None else contra
+            if v == "supports" and not extra_ok:
+                v = "inconclusive"
+            return v
+        return _ho(prev.get(hid), mean > 0 if mean is not None else None, p)
+
+    for hid, u, comp in (("H-CARRYX-1", "W", "funding_minus_cost"), ("H-CARRYX-2", "L", "funding_minus_cost"),
+                         ("H-CARRYX-3", "W", "net"), ("H-CARRYX-4", "L", "net"), ("H-CARRYX-5", "W", "price")):
+        r = xs[u]
+        c = r["cells"][r["primary"]][S]
+        st = c[comp]
+        extra = True
+        if comp == "net":
+            extra = c["net"]["ann_ret"] > r["placebo"]["stale_30d"][S]["net"]["ann_ret"]
+        v = verdict(hid, st["ann_ret"], st["p_one"], extra_ok=extra)
+        m = {"universe": u, "cell": r["primary"], "component": comp, **_pick(st), "decomp_ann": c["decomp_ann"], "turnover_ann": c["turnover_ann"],
+             "cost_bp_per_unit_traded": c["mean_cost_per_unit_traded_bp"], "names_long": c["mean_names_long"], "names_short": c["mean_names_short"],
+             "legs_ann": c["legs_ann"], "net": _pick(c["net"]), "placebo_stale30_net_ann": r["placebo"]["stale_30d"][S]["net"]["ann_ret"],
+             "placebo_stale90_net_ann": r["placebo"]["stale_90d"][S]["net"]["ann_ret"],
+             "maker_net": _pick(r["sens"]["maker"][S]["net"], ("ann_ret", "sharpe", "p_one")),
+             "no_beta_neutral_net": _pick(r["sens"]["no_beta_neutral"][S]["net"], ("ann_ret", "sharpe", "p_one")),
+             "per_name": {k: r["per_name"][S][k] for k in ("names", "positive", "binom_p_one")}, "n_trials": 60}
+        if seg == "is":
+            m["dsr"] = r["dsr_IS"]["dsr"]
+        m["tier3a"] = bool(st["ann_ret"] > 0 and st["p_one"] < 0.15) if seg == "is" else None
+        out.append((hid, sname, v, m))
+    # H-CARRYX-6
+    r = xs["L"]
+    nb, wf = r["neighbourhood"][S], r["wf_select"][S]
+    if seg == "is":
+        v = "supports" if (nb["positive_cells"] >= 6 and wf["ann_ret"] > 0 and wf["p_one"] < 0.15) else ("contradicts" if nb["positive_cells"] <= 3 else "inconclusive")
+    else:
+        v = _ho(prev.get("H-CARRYX-6"), wf["ann_ret"] > 0, wf["p_one"])
+    out.append(("H-CARRYX-6", sname, v, {"universe": "L", "positive_cells": nb["positive_cells"], "cells": nb["cells"], "cell_average": _pick(nb["cell_average"]),
+                                         "wf_select": _pick(wf), "wf_picks": r["wf_picks"], "W_positive_cells": xs["W"]["neighbourhood"][S]["positive_cells"],
+                                         "W_wf_select": _pick(xs["W"]["wf_select"][S])}))
+    # H-CARRYX-7
+    c = hg["cells"]["H30_zero"][S]
+    st = c["net"]
+    ok = st["worst_day"] >= -0.005 and c["entries"] >= 222 and st["ann_ret"] > hg["sens"]["placebo_stale30"][S]["net"]["ann_ret"] if seg == "is" else True
+    v = verdict("H-CARRYX-7", st["ann_ret"], st["p_one"], extra_ok=ok)
+    m = {"cell": "H30_zero", **_pick(st), "decomp": c["decomp"], "entries": c["entries"], "liquidations": c["liquidations"], "median_hold_days": c["median_hold_days"],
+         "time_in_market": c["time_in_market"], "mean_names": c["mean_names"], "deployed_capital_mean": c["deployed_capital_mean"],
+         "per_name": {k: c.get("per_name", {}).get(k) for k in ("names", "positive", "binom_p_one")},
+         "sens": {k: {"ann_ret": vv[S]["net"]["ann_ret"], "sharpe": vv[S]["net"].get("sharpe"), "entries": vv[S]["entries"]} for k, vv in hg["sens"].items()}}
+    if seg == "is":
+        m["dsr"] = hg["dsr_IS"]["dsr"]
+    out.append(("H-CARRYX-7", sname, v, m))
+    # H-CARRYX-8
+    nb = hg["neighbourhood"][S]
+    if seg == "is":
+        v = "supports" if (nb["positive_cells"] >= 3 and nb["cell_average"]["p_one"] < 0.15) else ("contradicts" if nb["positive_cells"] <= 1 else "inconclusive")
+    else:
+        v = _ho(prev.get("H-CARRYX-8"), nb["cell_average"]["ann_ret"] > 0, nb["cell_average"]["p_one"])
+    out.append(("H-CARRYX-8", sname, v, {"positive_cells": nb["positive_cells"], "cells": nb["cells"], "cell_average": _pick(nb["cell_average"]),
+                                         "cells_net": {k: {"ann_ret": vv[S]["net"]["ann_ret"], "sharpe": vv[S]["net"].get("sharpe"), "entries": vv[S]["entries"]} for k, vv in hg["cells"].items()}}))
+    # H-CARRYX-9a / 9b
+    for hid, key in (("H-CARRYX-9a", "8a_hedge_v1b"), ("H-CARRYX-9b", "8b_xsL_v1")):
+        pg = bk[key]["paired_gain"][S]
+        if seg == "is":
+            v = "supports" if (pg["gain"] > 0 and pg["p_gain_le0"] < 0.15) else ("contradicts" if (pg["gain"] < 0 and pg["p_gain_le0"] > 0.95) else "inconclusive")
+        else:
+            v = "contradicts" if pg.get("gain", 0) <= 0 else ("supports" if prev.get(hid) == "supports" and pg["p_gain_le0"] < 0.05 else "inconclusive")
+        out.append((hid, sname, v, {"paired_gain": pg, "wf_paired_gain": bk[key]["wf_paired_gain"][S], "carry_var_share_IS": bk[key]["carry_var_share_IS"],
+                                    "carry_contrib_ann_IS": bk[key]["carry_contrib_ann_IS"],
+                                    "tier3a": bool(pg["gain"] > 0 and pg["p_gain_le0"] < 0.15) if seg == "is" else None}))
+    return out
+
+
+def rows_is_cache() -> dict:
+    p = XOUT / "verdicts_is.json"
+    return {r[0]: r[2] for r in json.loads(p.read_text())} if p.exists() else {}
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="carryx.verdicts")
+    ap.add_argument("--seg", default="is", choices=["is", "ho"])
+    ap.add_argument("--record", action="store_true")
+    a = ap.parse_args(argv)
+    rs = rows(a.seg)
+    (XOUT / f"verdicts_{a.seg}.json").write_text(json.dumps(rs, indent=1, default=str), encoding="utf-8")
+    for r in rs:
+        print(r[0], r[1], r[2])
+    if a.record:
+        import sys
+
+        sys.path.insert(0, str(XOUT))
+        from ai_trader.research.hypotheses import record
+
+        for hid, sg, v, m in rs:
+            record(hid, sg, v, m, note="CARRYX round 1 (research/hypotheses_pending/CARRYX_r1.yaml); IS recorded before the holdout was read" if sg == "llm_in_sample"
+                   else "CARRYX round 1; clean_holdout read once after the IS rows", data=DATA.format(seg=a.seg))
+
+
+if __name__ == "__main__":
+    main()
