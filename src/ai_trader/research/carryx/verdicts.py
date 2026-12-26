@@ -144,3 +144,54 @@ def main(argv=None) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def rows2(seg: str) -> list[tuple]:
+    """Round 2 (CARRYX_r2.yaml): H-CARRYX-10 / 10L judged on the clean holdout alone (their IS selected them), H-CARRYX-11
+    on the common rule, H-CARRYX-12 as H-CARRYX-9a."""
+    S = "IS" if seg == "is" else "HO"
+    sname = "llm_in_sample" if seg == "is" else "clean_holdout"
+    sh, h2, b2 = _j("xs_short_results", seg), _j("hedge2_results", seg), _j("book2_results", seg)
+    prev = {} if seg == "is" else {r[0]: r[2] for r in json.loads((XOUT / "verdicts2_is.json").read_text())}
+    out = []
+    for hid, u in (("H-CARRYX-10", "W"), ("H-CARRYX-10L", "L")):
+        r = sh[u]
+        c = r["summary"][S]
+        st = c["net"]
+        pl30 = r["placebo"]["stale_30d"][S]["net"]["ann_ret"]
+        if seg == "is":
+            v = "inconclusive"   # the IS selected the design (registration): reported, not evidence
+        else:
+            v = "contradicts" if st["ann_ret"] <= 0 else ("supports" if (st["p_one"] < 0.05 and st["ann_ret"] > pl30) else "inconclusive")
+        out.append((hid, sname, v, {"universe": u, **_pick(st), "decomp_ann": c["decomp_ann"], "legs_ann": c["legs_ann"], "turnover_ann": c["turnover_ann"],
+                                    "names_short": c["mean_names_short"], "placebo_stale30_net_ann": pl30,
+                                    "placebo_stale90_net_ann": r["placebo"]["stale_90d"][S]["net"]["ann_ret"],
+                                    "maker_net": _pick(r["sens"]["maker"][S]["net"], ("ann_ret", "sharpe", "p_one")),
+                                    "per_name": {k: r["per_name"][S][k] for k in ("names", "positive", "binom_p_one")},
+                                    "tier3a": bool(st["ann_ret"] > 0 and st["p_one"] < 0.15) if seg == "ho" else None,
+                                    "is_used_for_selection": seg == "is"}))
+    c = h2["main"][S]
+    st = c["net"]
+    if seg == "is":
+        ok = st["worst_day"] >= -0.005 and st["ann_ret"] > h2["sens"]["placebo_stale30"][S]["net"]["ann_ret"]
+        v = _is(st["ann_ret"] > 0, st["p_one"])
+        v = "inconclusive" if (v == "supports" and not ok) else v
+    else:
+        v = _ho(prev.get("H-CARRYX-11"), st["ann_ret"] > 0 if st.get("days", 0) > 1 else None, st.get("p_one"))
+    m = {"cell": "P30_band", **_pick(st), "decomp": c["decomp"], "entries": c["entries"], "liquidations": c["liquidations"], "median_hold_days": c["median_hold_days"],
+         "time_in_market": c["time_in_market"], "mean_names": c["mean_names"], "deployed_capital_mean": c["deployed_capital_mean"],
+         "per_name": {k: c.get("per_name", {}).get(k) for k in ("names", "positive", "binom_p_one")},
+         "sens": {k: {"ann_ret": vv[S]["net"].get("ann_ret"), "sharpe": vv[S]["net"].get("sharpe"), "entries": vv[S]["entries"], "worst_day": vv[S]["net"].get("worst_day")}
+                  for k, vv in h2["sens"].items()}, "n_trials": 64}
+    if seg == "is":
+        m["dsr"] = h2["dsr_IS"]["dsr"]
+    out.append(("H-CARRYX-11", sname, v, m))
+    pg = b2["12_hedge_p30_v1b"]["paired_gain"][S]
+    if seg == "is":
+        v = "supports" if (pg["gain"] > 0 and pg["p_gain_le0"] < 0.15) else ("contradicts" if (pg["gain"] < 0 and pg["p_gain_le0"] > 0.95) else "inconclusive")
+    else:
+        v = "contradicts" if pg.get("gain", 0) <= 0 else ("supports" if prev.get("H-CARRYX-12") == "supports" and pg["p_gain_le0"] < 0.05 else "inconclusive")
+    out.append(("H-CARRYX-12", sname, v, {"paired_gain": pg, "wf_paired_gain": b2["12_hedge_p30_v1b"]["wf_paired_gain"][S],
+                                          "carry_var_share_IS": b2["12_hedge_p30_v1b"]["carry_var_share_IS"],
+                                          "carry_contrib_ann_IS": b2["12_hedge_p30_v1b"]["carry_contrib_ann_IS"]}))
+    return out
