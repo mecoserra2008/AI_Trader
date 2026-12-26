@@ -1,0 +1,87 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CARRYX round 3 (agent CARRYX, registered 2026-12-26 ~20 UTC BEFORE any round-3 statistic). User decisions
+  # 2026-12-26 (via the coordinator): remove carry from the book (H-BOOKV1-Fc), approve the futures and wide-spot downloads,
+  # test the basis carry and the hedged alt-spot carry now. RESEARCH / PAPER ONLY. Post hoc relative to rounds 1-2 (whose IS
+  # and HO results are recorded; the round-2 H-CARRYX-11 holdout was +0.10 %/yr, inconclusive). Round 3b (hedged alt spot on
+  # the wide universe) is registered in its own block when the spot download is complete, before any of its statistics.
+  #
+  # DATA (inspected for coverage only): Bybit inverse quarterly futures BTCUSD / ETHUSD {H, M, U, Z} 2021-2027, 1h, each from
+  # 200 days before expiry to expiry (50 contracts; data/research/carryx/futures_1h, scripts/carryx_download.py); Bybit spot
+  # BTCUSDT / ETHUSDT 1h from 2021-07-05 (data/research/carry/raw/spot_1h, extended by the CARRY-F forward cache). No
+  # basis, return or P&L has been computed. USDT is taken as USD (unhedged de-peg risk, disclosed). The futures' volume
+  # column (USD contracts) is used as USD turnover for the cost tier.
+  #
+  # FORWARD READ of the round-2 sleeve (H-CARRYX-11F): src/ai_trader/research/carryx/forward.py, paper only, from 2026-12-27,
+  #   daily step (desk_start.sh carryx_fwd), reads the CARRY-F public-data cache, no orders.
+  #
+  # ROUND 3a DESIGN (src/ai_trader/research/carryx/basis.py docstring is the exact spec): per coin (half the sleeve each),
+  #   buy q = N / F0 coins spot and short N USD of the inverse quarterly future; the coins are the future's collateral, so
+  #   there is no liquidation path and no other capital; value N S_t / F_t, i.e. the return to expiry is F0 / S0 - 1 at
+  #   convergence. Daily decision at 00:00 UTC closes, fill at the 01:00 closes; the contract with 14 <= tau <= 200 days and
+  #   the highest net annualised basis nb = (ln(F / S) - c_rt) x 365 / tau; enter iff nb > h; hold to expiry (spot sold at
+  #   the 08:00 close, the future at its delivery price). Grid h in {0, 5 %, 10 %}, PRIMARY h = 0. Placebos: decision on the
+  #   basis 30 days earlier; always-on. Excess over cash = daily return - TB3MS (previous month) / 365.
+  #   THE PAYER, measured directly (D-CARRYX-2): the annualised basis of the ~90-day contract, by coin and year, against the
+  #   realised perp funding over the same horizon.
+  #   COST BREAK-EVEN: c_rt = 2 x (10 bp + 1 bp) spot + 5.5 bp + 2-16 bp future + 5 bp delivery = ~35-50 bp per round trip,
+  #   i.e. an annualised basis of ~1.4-2.0 %/yr at tau = 90 days to beat zero and ~5.5-6 %/yr to beat a ~4 % T-bill.
+  #   Trials: DSR N = 70 (CARRY / CARRYX family: 64 + this round's cells and placebos). Holdout: P&L days 2026-07-01 ..
+  #   2026-12-25 (~178 days); at 5 % one-sided a pass needs an annual Sharpe of ~2.4 (the convergence trade is low-vol, so
+  #   this is reachable if the effect is real).
+  #   Verdict rule: as the round-1 block (IS criterion; HO same sign with one-sided p < 0.05 to support; contradicts iff the
+  #   IS sign is wrong).
+  #
+  H-CARRYX-11F:
+    title: "Forward paper read: the H-CARRYX-11 sleeve earns a positive net return on capital over 180 forward days"
+    statement: "From 2026-12-27, the daily net return on capital of the H-CARRYX-11 sleeve (carryx.forward, frozen code) has mean > 0 with one-sided NW (lag 5) p < 0.05 after 180 forward days, AND its worst day >= -0.5 % of capital."
+    rationale: "Round 2: IS +2.3 %/yr, vol 0.37 %, no liquidation; HO +0.1 %/yr (inconclusive). Only forward data can tell whether it pays in a non-mania regime; excess over T-bills is reported alongside."
+    test: "Single read at 180 forward days: mean, NW t, Sharpe, max DD, worst day, entries, funding / costs / basis decomposition, excess over TB3MS."
+    success: "clean_holdout supports iff both conditions hold; contradicts iff mean < 0 with one-sided p(mean < 0) < 0.05 or worst day < -1 %; else inconclusive. Read once."
+    prior: 0.25
+    family: CARRYX
+    status: proposed
+  D-CARRYX-2:
+    title: "Descriptive: the futures term premium (annualised basis of the ~90-day contract) vs realised perp funding, BTC / ETH"
+    statement: "Daily at 01:00: ln(F / S) x 365 / tau of the contract nearest 90 days; mean / median by coin, year and segment; share > 5 %/yr and < 0; realised mean annualised perp funding over the contract's remaining life; basis minus funding."
+    rationale: "Charter 2: name and measure the payer before the rule."
+    test: "basis.describe; IS and HO."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: CARRYX
+    status: proposed
+  H-CARRYX-13:
+    title: "Inverse-futures cash-and-carry (BTC + ETH, h = 0, hold to expiry): net return on capital > 0"
+    statement: "Primary basis sleeve: IS daily mean net return on capital > 0 with one-sided NW (lag 7) p < 0.05."
+    rationale: "The term premium is paid by leveraged dated-futures buyers; held to expiry with the coins as collateral, the convergence is mechanical and the position cannot be liquidated, so the risk is the MTM path, the USDT basis and the venue."
+    test: "NW lag 7; DSR N 70; per-coin results; episodes (count, share positive, binomial); entries per year; time in market; max DD, CVaR, time under water; stale and always-on placebos reported."
+    success: "Round-1 common verdict rule."
+    prior: 0.45
+    family: CARRYX
+    status: proposed
+  H-CARRYX-14:
+    title: "The basis sleeve beats cash: return on capital minus the 3-month T-bill > 0"
+    statement: "Primary basis sleeve: IS daily mean of (net return - TB3MS / 365) > 0 with one-sided NW (lag 7) p < 0.05."
+    rationale: "Charter: a premium that only matches cash is not an edge; CARRYX rounds 1-2 failed on exactly this."
+    test: "As H-CARRYX-13 on the excess series."
+    success: "Round-1 common verdict rule."
+    prior: 0.15
+    family: CARRYX
+    status: proposed
+  H-CARRYX-15:
+    title: "Basis neighbourhood: excess over cash is positive for most entry hurdles"
+    statement: ">= 2 of the 3 cells (h in {0, 5, 10 %}) have IS mean excess over the T-bill > 0."
+    rationale: "No magic hurdle."
+    test: "As stated; HO cells reported."
+    success: "supports iff >= 2 of 3 IS and >= 2 of 3 HO; contradicts iff 0 of 3 IS; else inconclusive."
+    prior: 0.15
+    family: CARRYX
+    status: proposed
+  H-CARRYX-16:
+    title: "Book: v1c plus the basis sleeve at notional (1/3 of capital, as v1b sized carry) beats v1c"
+    statement: "Sharpe(v1c + basis sleeve) - Sharpe(v1c) on 2021-01-01 .. 2026-06-30 common days: gain > 0 with stationary-bootstrap p(gain <= 0) < 0.15; walk-forward-gated versions reported."
+    rationale: "Monetisation as its own hypothesis (charter 4); marginal contribution to the operative-to-be book."
+    test: "carryx.book --round 3 (compb.common.paired_gain, block 20, 2000 reps)."
+    success: "As H-CARRYX-9a, with v1c as the base."
+    prior: 0.10
+    family: CARRYX
+    status: proposed
