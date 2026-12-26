@@ -195,3 +195,46 @@ def rows2(seg: str) -> list[tuple]:
                                           "carry_var_share_IS": b2["12_hedge_p30_v1b"]["carry_var_share_IS"],
                                           "carry_contrib_ann_IS": b2["12_hedge_p30_v1b"]["carry_contrib_ann_IS"]}))
     return out
+
+
+def rows3(seg: str) -> list[tuple]:
+    """Round 3a (CARRYX_r3.yaml): H-CARRYX-13 (net > 0), -14 (excess over T-bill > 0), -15 (hurdle neighbourhood), -16 (book
+    v1c + basis), D-CARRYX-2 (descriptive)."""
+    S = "IS" if seg == "is" else "HO"
+    sname = "llm_in_sample" if seg == "is" else "clean_holdout"
+    b, bk = _j("basis_results", seg), _j("book3_results", seg)
+    cf = json.loads((XOUT / f"book3_cashfair_{seg}.json").read_text()) if (XOUT / f"book3_cashfair_{seg}.json").exists() else {}
+    prev = {} if seg == "is" else {r[0]: r[2] for r in json.loads((XOUT / "verdicts3_is.json").read_text())}
+    c = b["cells"]["h0"][S]
+    common = {"time_in_market": c["time_in_market"], "episodes_closed": c["episodes_closed"], "episodes_positive": c["episodes_positive"],
+              "episode_ret_mean": c["episode_ret_mean"], "episode_ann_mean": c["episode_ann_mean"], "nb_entry_mean": c["nb_entry_mean"],
+              "entries_per_year": c["entries_per_year"], "tbill_mean": c["tbill_mean"], "per_coin": {k: _pick(v[S]) for k, v in b["per_coin"].items()},
+              "placebo": {k: _pick(v[S], ("ann_ret", "sharpe", "p_one")) for k, v in b["placebo"].items()}, "n_trials": 70}
+    if seg == "is":
+        common["dsr"] = b["dsr_IS"]["dsr"]
+    out = []
+    for hid, key in (("H-CARRYX-13", "net"), ("H-CARRYX-14", "excess_over_tbill")):
+        st = c[key]
+        v = _is(st["ann_ret"] > 0, st["p_one"]) if seg == "is" else _ho(prev.get(hid), st["ann_ret"] > 0, st["p_one"])
+        out.append((hid, sname, v, {"cell": "h0", "series": key, **_pick(st), "net": _pick(c["net"]), **common}))
+    nb = b["neighbourhood"][S]
+    if seg == "is":
+        v = "contradicts" if nb["cells_excess_pos"] == 0 else ("inconclusive" if nb["cells_excess_pos"] < 2 else "supports_is_pending_ho")
+        v = "inconclusive" if v == "supports_is_pending_ho" else v     # needs >= 2 of 3 in BOTH segments (registered rule)
+    else:
+        is_cells = next(r[3]["cells_excess_pos"] for r in json.loads((XOUT / "verdicts3_is.json").read_text()) if r[0] == "H-CARRYX-15")
+        v = "supports" if (nb["cells_excess_pos"] >= 2 and is_cells >= 2) else ("contradicts" if nb["cells_excess_pos"] == 0 else "inconclusive")
+    out.append(("H-CARRYX-15", sname, v, {"cells_excess_pos": nb["cells_excess_pos"], "cells": nb["cells"], "note": "joint rule: >= 2 of 3 in IS AND HO; the IS row cannot support alone",
+                                          "cells_detail": {k: {"net_ann": x[S]["net"]["ann_ret"], "excess_ann": x[S]["excess_over_tbill"]["ann_ret"],
+                                                               "excess_p": x[S]["excess_over_tbill"]["p_one"], "entries": x[S]["episodes_closed"]} for k, x in b["cells"].items()}}))
+    pg = bk["16_basis_v1c"]["paired_gain"][S]
+    if seg == "is":
+        v = "supports" if (pg["gain"] > 0 and pg["p_gain_le0"] < 0.15) else ("contradicts" if (pg["gain"] < 0 and pg["p_gain_le0"] > 0.95) else "inconclusive")
+    else:
+        v = "contradicts" if pg.get("gain", 0) <= 0 else ("supports" if prev.get("H-CARRYX-16") == "supports" and pg["p_gain_le0"] < 0.05 else "inconclusive")
+    out.append(("H-CARRYX-16", sname, v, {"paired_gain": pg, "wf_paired_gain": bk["16_basis_v1c"]["wf_paired_gain"][S],
+                                          "carry_var_share_IS": bk["16_basis_v1c"]["carry_var_share_IS"], "carry_contrib_ann_IS": bk["16_basis_v1c"]["carry_contrib_ann_IS"],
+                                          "info_vs_v1c_with_tbill_third": cf.get("basis_vs_v1c_plus_tbill_third", {}).get(S),
+                                          "info_v1c_tbill_third_vs_v1c": cf.get("v1c_plus_tbill_vs_v1c", {}).get(S)}))
+    out.append(("D-CARRYX-2", sname, "inconclusive", {"descriptive": True, **b["describe"][S]}))
+    return out
