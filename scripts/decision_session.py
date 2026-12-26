@@ -4,7 +4,7 @@
     PYTHONIOENCODING=utf-8 uv run python scripts/decision_session.py prepare --dry-run --out SCRATCH_DIR
     PYTHONIOENCODING=utf-8 uv run python scripts/decision_session.py decide --session S20261114-1200 --file decisions.json
     PYTHONIOENCODING=utf-8 uv run python scripts/decision_session.py decide --session S... --take shk-SOLU="reason" --skip trd-BTCU="reason" [--close ID="reason"]
-    PYTHONIOENCODING=utf-8 uv run python scripts/decision_session.py status [--record]
+    PYTHONIOENCODING=utf-8 uv run python scripts/decision_session.py status [--record] [--no-dedup]
 
 Sessions run at 00/04/08/12/16/20 UTC (the main session schedules them; nothing here loops). Decisions are refused after
 as_of + 30 min. `--pipeline-test` (prepare) marks a replay session that uses the separate `pipeline_test` paper book and is
@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--simulate-at", default=None, help="pipeline_test sessions only: the simulated decision time")
     s = sub.add_parser("status", help="book, scorecard, H-AI1/H-AI2 running stats, stop posterior")
     s.add_argument("--record", action="store_true", help="record verdicts once the registered minimum samples are reached")
+    s.add_argument("--no-dedup", action="store_true", help="scorecard ALL / RULE per candidate (the pre-2026-12-26 numbers)")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "prepare":
@@ -105,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             r = decide(a.session, doc, simulate_at=utc(a.simulate_at) if a.simulate_at else None, raw=raw)
             print(json.dumps(r, indent=1))
         else:
-            print(status(record=a.record))
+            print(status(record=a.record, dedup=not a.no_dedup))
     except RefusedError as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2

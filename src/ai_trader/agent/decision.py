@@ -1008,7 +1008,7 @@ def decide(session_id: str, doc: dict, *, paths: Paths | None = None, wall: date
 
 # ====================================================================== status
 
-def status(paths: Paths | None = None, record: bool = False, t: datetime | None = None) -> str:
+def status(paths: Paths | None = None, record: bool = False, t: datetime | None = None, dedup: bool = True) -> str:
     from ai_trader.agent.scorecard import ai_stats, run, summary
     from ai_trader.research.hypotheses import record as rec
     from ai_trader.research.hypotheses import results
@@ -1025,8 +1025,9 @@ def status(paths: Paths | None = None, record: bool = False, t: datetime | None 
     for x in tr[-10:]:
         L.append(f"  closed {x['symbol']} {str(x['side']).lower()} {x['exit_reason']} {x['r_multiple']:+.2f}R")
     df = run(paths.sessions, t)
-    L.append("\n# Scorecard (shadow R on the same candidates; pipeline_test excluded)")
-    for r in summary(df):
+    L.append("\n# Scorecard (shadow R on the same candidates; pipeline_test excluded; "
+             + ("ALL / RULE: one bet per symbol, side and signal family)" if dedup else "per candidate, no dedupe)"))
+    for r in summary(df, dedup=dedup):
         L.append("  " + ", ".join(f"{k} {round(v, 3) if isinstance(v, float) else v}" for k, v in r.items()))
     st = ai_stats(df)
     L.append(f"  H-AI1: {json.dumps(st['H-AI1'], default=float)}")

@@ -261,3 +261,37 @@ def test_dry_run_writes_nothing_outside_its_paths_and_sends_no_exit(env, tmp_pat
     assert not (p.book / "intents" / f"{out2.name}-rule-exits.jsonl").exists(), "no rule exit was sent"
     with pytest.raises(dm.RefusedError, match="dry run"):
         dm.prepare(T + timedelta(hours=8), dry_run=True, wall=T + timedelta(hours=8, minutes=1))
+
+
+# ---------------------------------------------------------------- scorecard: one bet per (session, symbol, side, signal family)
+
+def test_scorecard_counts_one_bet_per_symbol_side_and_signal_family():
+    from ai_trader.agent.scorecard import dedupe, signal_family, summary
+
+    def row(session, cid, sym, sleeve, side, R, blocked=False, ai=False):
+        return {"session": session, "day": "2026-12-28", "id": cid, "symbol": sym, "sleeve": sleeve, "side": side, "rr": None, "blocked": blocked, "ai": ai,
+                "test": False, "phase4": True, "decided": True, "p_quant": None, "p_final": None, "R": R, "status": "stop", "closed": None}
+
+    df = pl.DataFrame([
+        row("S1", "zoo-BTCU", "BTCUSDT", "trend_zoo_ew", "short", -1.0),
+        row("S1", "bv1-BTCU", "BTCUSDT", "bookv1_specA", "short", -1.0),        # same spec A bet: dropped
+        row("S1", "tsm-BTCU", "BTCUSDT", "trend_tsmom30", "short", -1.0),       # spec B: its own family, kept
+        row("S1", "bv1-ENAU", "ENAUSDT", "bookv1_specA", "long", 2.0),          # no duplicate: kept
+        row("S1", "zoo-ETHU", "ETHUSDT", "trend_zoo_ew", "short", 0.5, blocked=True),
+        row("S1", "bv1-ETHU", "ETHUSDT", "bookv1_specA", "short", 0.5),         # RULE keeps it (zoo blocked); ALL keeps zoo
+        row("S2", "bv1-BTCU", "BTCUSDT", "bookv1_specA", "short", -1.0),        # another session: its own bet
+        row("S2", "zoo-BTCU", "BTCUSDT", "trend_zoo_ew", "short", -1.0),
+    ])
+    assert signal_family("bookv1_specA") == signal_family("trend_zoo_ew") == "spec_a" and signal_family("trend_tsmom30") == "trend_tsmom30"
+    d = dedupe(df)
+    assert d["id"].to_list() == ["zoo-BTCU", "tsm-BTCU", "bv1-ENAU", "zoo-ETHU", "zoo-BTCU"], "trend_zoo_ew kept, order kept"
+    assert d["session"].to_list()[-1] == "S2" and d.columns == df.columns
+    assert dedupe(df.filter(~pl.col("blocked")))["id"].to_list() == ["zoo-BTCU", "tsm-BTCU", "bv1-ENAU", "bv1-ETHU", "zoo-BTCU"]
+    on = {r["book"]: r for r in summary(df)}
+    off = {r["book"]: r for r in summary(df, dedup=False)}
+    assert (on["ALL (incl. blocked)"]["n"], on["RULE (sleeves, no Claude)"]["n"]) == (5, 5)
+    assert on["ALL (incl. blocked)"]["total_R"] == pytest.approx(-1 - 1 + 2 + 0.5 - 1)
+    assert on["RULE (sleeves, no Claude)"]["total_R"] == pytest.approx(-1 - 1 + 2 + 0.5 - 1)
+    assert (off["ALL (incl. blocked)"]["n"], off["RULE (sleeves, no Claude)"]["n"]) == (8, 7), "--no-dedup: the per-candidate numbers"
+    assert off["ALL (incl. blocked)"]["total_R"] == pytest.approx(-5 + 2 + 1.0)
+    assert dedupe(df.head(0)).height == 0

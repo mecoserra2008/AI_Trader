@@ -11,6 +11,10 @@ signal recomputed point in time (agent.trend_sleeves.symbol_signals as of the sc
   ALL     every candidate, including gate-blocked ones (did the gates help?)
   RULE    every non-blocked candidate (the deterministic sleeves without Claude)
   RANDOM  random picks from RULE of the same size as AI each session (seeded; averaged over 200 draws)
+ALL and RULE (and so RANDOM) count ONE bet per (session, symbol, side, signal family) since 2026-12-26 (desk call):
+bookv1_specA and trend_zoo_ew are the same spec A bet on a shared coin, so the second candidate is dropped (trend_zoo_ew
+kept; `dedupe`). summary(..., dedup=False) / `--no-dedup` reproduces the earlier per-candidate numbers. AI and the H-AI1 /
+H-AI2 statistics (ai_stats) are unchanged.
   AI      what Claude actually took (submitted.json `ids`; the risk engine's accept / reject is in `accepted`)
 Sessions marked `pipeline_test` (submitted.json or session.json) and candidates listed in submitted.json `tests` are
 excluded from every book.
@@ -52,6 +56,25 @@ def cost_bps(entry_type: str | None) -> float:
         return COST_BPS
     k = load().risk["costs"]
     return entry_cost_bps(entry_type) + k["taker_bps"] + k["slippage_bps"]
+SIGNAL_FAMILY = {"trend_zoo_ew": "spec_a", "bookv1_specA": "spec_a"}   # sleeves that trade the same signal and placement
+DEDUP_KEEP = ("trend_zoo_ew",)                                          # kept first within a duplicate group
+
+
+def signal_family(sleeve: str | None) -> str | None:
+    return SIGNAL_FAMILY.get(sleeve, sleeve)
+
+
+def dedupe(x: pl.DataFrame) -> pl.DataFrame:
+    """One row per (session, symbol, side, signal family): the DEDUP_KEEP sleeve first, else the first row in candidate
+    order. Row order is kept."""
+    if x.height == 0:
+        return x
+    fam = pl.col("sleeve").replace_strict(SIGNAL_FAMILY, default=pl.col("sleeve"), return_dtype=pl.String)
+    return (x.with_row_index("_i").with_columns(fam.alias("_fam"), (~pl.col("sleeve").is_in(list(DEDUP_KEEP))).cast(pl.Int8).alias("_rk"))
+            .sort(["_rk", "_i"]).unique(["session", "symbol", "side", "_fam"], keep="first", maintain_order=True)
+            .sort("_i").drop("_i", "_fam", "_rk"))
+
+
 H_AI1_MIN_CLOSED = 60
 H_AI2_MIN_RESOLVED = 100
 
@@ -163,10 +186,13 @@ def run(root: Path | None = None, t: datetime | None = None, lake: Lake | None =
     return pl.DataFrame(rows) if rows else pl.DataFrame()
 
 
-def summary(df: pl.DataFrame, draws: int = 200, seed: int = 0) -> list[dict]:
+def summary(df: pl.DataFrame, draws: int = 200, seed: int = 0, dedup: bool = True) -> list[dict]:
+    """Book table. `dedup` (default): ALL and RULE count one bet per (session, symbol, side, signal family); False gives
+    the per-candidate numbers from before 2026-12-26."""
     if df.height == 0:
         return []
     d = df.filter(~pl.col("test"))
+    dd = dedupe if dedup else (lambda x: x)
     out = []
 
     def book(name: str, x: pl.DataFrame) -> None:
@@ -175,8 +201,8 @@ def summary(df: pl.DataFrame, draws: int = 200, seed: int = 0) -> list[dict]:
                     "mean_R": float(r.mean()) if len(r) else float("nan"), "total_R": float(r.sum()) if len(r) else 0.0,
                     "win_rate": float((r > 0).mean()) if len(r) else float("nan")})
 
-    book("ALL (incl. blocked)", d)
-    rule = d.filter(~pl.col("blocked"))
+    book("ALL (incl. blocked)", dd(d))
+    rule = dd(d.filter(~pl.col("blocked")))
     book("RULE (sleeves, no Claude)", rule)
     ai = d.filter(pl.col("ai"))
     book("AI (submitted)", ai)
@@ -185,7 +211,7 @@ def summary(df: pl.DataFrame, draws: int = 200, seed: int = 0) -> list[dict]:
     tot = []
     for _ in range(draws):
         picks = []
-        for s, g in rule.group_by("session"):
+        for s, g in rule.group_by("session", maintain_order=True):   # deterministic draw order (seeded RNG)
             k = int(ai.filter(pl.col("session") == s[0]).height)
             if k and g.height:
                 picks += list(rng.choice(g["R"].to_numpy(), size=min(k, g.height), replace=False))
@@ -269,11 +295,14 @@ def ai_stats(df: pl.DataFrame, draws: int = 200, n_boot: int = 2000, seed: int =
 
 
 if __name__ == "__main__":
+    import sys
+
+    dedup = "--no-dedup" not in sys.argv[1:]
     df = run()
     if df.height == 0:
         print("no sessions yet")
     else:
         print(df.select("session", "id", "sleeve", "side", "blocked", "ai", "test", "status", pl.col("R").round(2)).tail(30))
-        for r in summary(df):
+        for r in summary(df, dedup=dedup):
             print({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()})
         print(ai_stats(df))
