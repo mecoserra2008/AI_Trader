@@ -205,7 +205,7 @@ def test_long_entry_accepted_by_the_engine_and_rule_exit_end_to_end(env):
     rows = json.loads((out / "candidates.json").read_text(encoding="utf-8"))
     assert [(r["id"], r["sleeve"], r["side"], r["blocked"]) for r in rows] == [("bv1-ETHU", "bookv1_specA", "long", None)]
     meta = json.loads((out / "session.json").read_text(encoding="utf-8"))
-    assert meta["tool_versions"]["bookv1_sleeve"] == bv1.VERSION and meta["harness"] == "decision_session.v3" and meta["dry_run"] is False
+    assert meta["tool_versions"]["bookv1_sleeve"] == bv1.VERSION and meta["harness"] == dm.HARNESS and meta["dry_run"] is False
     assert "bookv1_specA" in (out / "PACKET.md").read_text(encoding="utf-8")
     sub = dm.decide(out.name, take_all(out.name, ["bv1-ETHU"]), paths=p, wall=T + timedelta(minutes=10), book=book)
     assert sub["accepted"] == ["bv1-ETHU"], sub["rejected"]

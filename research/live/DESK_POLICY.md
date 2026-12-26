@@ -34,4 +34,10 @@ Anything else is a take. The decision file also records Claude's probability tha
   - keep `max_positions_per_cluster: 1`;
   - the scorecard counts one bet per symbol, side and signal family;
   - the H-WS16-15 spec A kill latch also applies to this sleeve.
-- **Gates:** re-test the gate rules that blocked winning shorts before 2026-12-11 (GATEX, registered before any statistic). In progress.
+- **Gates (GATEX, 3554ae4):** the "gates blocked winners" read does not survive a within-week control: +0.68 R falls to +0.11 R, placebo p 0.59. Nothing is supported or contradicted.
+  - The family cap, net E[R], symbol-held and R-PX-2 gates are kept.
+- **Weekend exemption (user-approved 2026-12-26; harness decision_session.v4):** R-PX-9 part (a) no longer blocks `trend_tsmom30` entries inside the TradFi weekend window.
+  - zoo_ew and bookv1 stay blocked, and part (b) is unchanged.
+  - Scored forward by H-GATEX-10 and H-GATEX-11 (d795f5c).
+  - Desk stop rule: revert if the first 10 resolved tsmom_30d weekend episodes average below -0.5 R.
+  - The funding guard (section 1) still applies to these entries.

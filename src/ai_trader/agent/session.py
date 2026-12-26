@@ -190,6 +190,9 @@ def liq_context(sym: str, t) -> tuple[str, dict]:
 
 
 TICK_MARGIN = 0.01   # keep stops 1% inside the sigma bounds (the engine rounds the stop away from entry to the tick)
+# Sleeves allowed to enter inside the TradFi weekend window (R-PX-9 part (a) / S4 exempt). User-approved 2026-12-26 after
+# GATEX (3554ae4); scored forward by H-GATEX-10 (d795f5c). zoo_ew / bookv1 stay blocked (H-GATEX-11).
+WEEKEND_ENTRY_OK = ("trend_tsmom30",)
 
 
 def p_with_edge(p_null: float, edge: float) -> float:
@@ -239,7 +242,7 @@ def trend_candidates(sym: str, px: float, sg, *, weekend: bool, cap: float, min_
             continue
         d = 1 if s > 0 else -1
         stop = px * math.exp(-d * k * sig4)
-        blocked = "TradFi weekend: no new directional entries (S4)" if weekend else None
+        blocked = "TradFi weekend: no new directional entries (S4)" if weekend and name not in WEEKEND_ENTRY_OK else None
         if k < min_sig * (1 + TICK_MARGIN):
             blocked = blocked or f"stop {k:.2f} sigma inside min_stop_distance_sigma {min_sig}"
         flags = [f"stop_capped {ts.STOP_K:.2f}->{k:.2f} sigma (cap {cap:.2f})"] if k < ts.STOP_K * (1 - TICK_MARGIN) - 1e-9 else []

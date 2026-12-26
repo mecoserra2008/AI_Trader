@@ -55,7 +55,7 @@ from ai_trader.core.config import load
 from ai_trader.core.time import LookAheadError, now, utc
 from ai_trader.journal import Journal
 
-HARNESS = "decision_session.v3"       # v3 (2026-12-26): + the Book v1b sleeve bookv1_specA as a candidate source
+HARNESS = "decision_session.v4"       # v4 (2026-12-26): R-PX-9(a) weekend exemption for trend_tsmom30 (H-GATEX-10); v3: + bookv1_specA
 # v2 (2026-11-27, D4 / D5): trend-sleeve rule exits sent by prepare
 PACKET_VERSION = "compact-3"          # H-IC4 compact arm; changing the packet layout starts a new track record
 # compact-1 -> compact-2 (2026-11-15): header shows the entry mode; entries pegged to the touch (exec pegged-limit-v1)
@@ -73,6 +73,22 @@ NS = uuid.UUID("2f0c1d7e-9a4b-4b8e-8d0e-6c3a5e7f9b11")
 SLEEVE_FAMILY = {"trend_zoo_ew": "trend", "trend_tsmom30": "trend", "trend_4h": "trend", "bookv1_specA": "trend"}
 GATE_STRATEGY = {"trend_zoo_ew": "zoo_ensemble", "trend_tsmom30": "zoo_ensemble", "trend_4h": "zoo_ensemble",
                  "bookv1_specA": "zoo_ensemble"}   # the 4h trend sleeves in the gate's rules
+R_PX9_A = "next bar is inside the TradFi weekend window"
+
+
+def weekend_exempt(sleeve: str, g):
+    """R-PX-9 part (a) exemption for the sleeves in agent.session.WEEKEND_ENTRY_OK (user-approved 2026-12-26, H-GATEX-10):
+    a block whose only cause is the next-bar TradFi-weekend window becomes a pass with the exemption recorded. Part (b)
+    (weekend-move strategies) and every other blocker are untouched."""
+    from ai_trader.agent.session import WEEKEND_ENTRY_OK
+    from ai_trader.execution.gate import GateResult
+
+    if sleeve not in WEEKEND_ENTRY_OK or g.decision != "block" or g.blocked_by != ["R-PX-9"]:
+        return g
+    if not any(R_PX9_A in r for r in g.reasons) or any("takes its direction from the weekend move" in r for r in g.reasons):
+        return g
+    reasons = [r for r in g.reasons if R_PX9_A not in r] + [f"R-PX-9(a) weekend entry exempt for {sleeve} (user 2026-12-26; H-GATEX-10)"]
+    return GateResult("pass", list(g.rules_applied), reasons, [], list(g.warnings))
 TOP_KEYS = {"session_id", "model_id", "prompt_version", "decisions", "close", "market_view", "notes"}
 DECISION_KEYS = {"candidate_id", "action", "reason", "tilt"}
 TILT_KEYS = {"view_logodds", "confidence", "reason_codes", "evidence"}
@@ -321,6 +337,8 @@ def gate_candidates(cands: list, states: dict[str, dict], as_of: datetime) -> tu
                              bar_close - timedelta(hours=1), bar_close, as_of, c.entry, i)
             ctx = gate.context(ev, st)
             g = gate.check(ev, ctx, st) if ctx["i"] >= 0 else None
+            if g is not None:
+                g = weekend_exempt(c.sleeve, g)
             ctxs[sym] = ctx
             out[c.id] = ({"decision": g.decision, "rules_applied": g.rules_applied, "reasons": g.reasons, "blocked_by": g.blocked_by, "warnings": g.warnings,
                           "asset_class": sf.asset_class, "signal": sig, "gate_strategy": strat, "rules_hash": gate.book.hash}
