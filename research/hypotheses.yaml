@@ -24069,3 +24069,71 @@ hypotheses:
     prior: 0.10
     family: CARRYX
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CARRYX round 3b (agent CARRYX, registered 2026-12-26 BEFORE any round-3b statistic): the H-CARRYX-11 spot-hedged
+  # sleeve on the wide alt universe. User decision 2026-12-26 (download approved, test now). Post hoc relative to rounds 1-3a
+  # (all recorded). D-CARRYX-1 (round 1) measured the payer here: in universe W 18-22 % of eligible name-days had 7-day funding
+  # above the hedged 30-day hurdle (mean 19-22 %/yr) in both segments; that is why this test exists. RESEARCH ONLY.
+  #
+  # DATA (coverage inspected only): ALTWK perps (15m klines -> 1h bars with 4 of 4 quarters, Bybit funding) 2024-12-01 ..
+  # 2026-12-18, that list on Bybit spot today, minus the 23 CARRY-F names: 276 names (of 778 ALTWK perps, 299 list on Bybit spot today; 479 have no spot pair now, delisted ones included); Bybit spot 1h from 2024-12-01
+  # (data/research/carryx/spot_1h, scripts/carryx_download.py). SURVIVORSHIP: spot listings are current only, so perps whose
+  # spot pair was delisted are absent (no spot-delisting blow-ups in the sample: biased upwards, disclosed).
+  # DESIGN (src/ai_trader/research/carryx/altwide.py docstring is the exact spec): CARRY-F simulator and cost tiers; leverage 1
+  # (perp margin = notional; liquidation needs a ~+98 % move inside one hourly high); 30 slots ranked by m30; gate
+  # hedge.gate_persistent (enter m30 x H / 365 > c_rt and m7 > 0; exit m30 < 0 or m7 x H / 365 < -c_rt); cells H in {30, 60},
+  # PRIMARY H 30 (round-1 per-print hurdle variants are NOT re-run: they churned, diary 2026-12-26 'mistake'); impact at a
+  # 100 k USD reference book. Sensitivities: maker perp leg, leverage 0.5, impact at 1 M USD, stale gate 30 / 90 days.
+  # Capacity (D-CARRYX-3): book capital at which a held slot's spot notional = 1 % of the name's 30-day median spot turnover;
+  # squeeze stress: held name-hours with a 1h perp high > +50 % / > +90 % over the previous close.
+  # COST BREAK-EVEN: alt round trip ~ 2 x (10 bp + 3-8 bp spot tier + 5.5 bp + 6-16 bp perp tier) = ~50-80 bp of notional;
+  # the H 30 entry hurdle is ~6-10 %/yr of funding; at L 1 the capital return is ~0.5 x (funding - costs) per unit notional
+  # held, so beating a ~4 % T-bill on deployed capital needs ~8 %/yr of net funding on notional.
+  # Segments: llm_in_sample 2025-01-01 .. 2026-06-30 (18 months), clean_holdout 2026-07-01 .. 2026-12-17 (~170 days).
+  # DSR N = 74. Verdict rule: as the round-1 block, per segment (a segment row contradicts iff its own sign is wrong).
+  #
+  D-CARRYX-3:
+    title: "Descriptive: capacity and squeeze stress of the wide hedged alt sleeve"
+    statement: "Primary cell: p01 / p10 / median book capital at which a held slot reaches 1 % of its name's median daily spot turnover; held name-hours with a 1h perp high > +50 % and > +90 %; the largest held 1h jump; liquidations at L 1 and L 0.5."
+    rationale: "Bybit alt spot is thin (CARRY-F: USD 3-12 k at 1 % of daily turnover on mid alts); a premium that cannot be sized is not tradable."
+    test: "altwide.capacity / squeeze_stress."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: CARRYX
+    status: proposed
+  H-CARRYX-17:
+    title: "Wide hedged alt carry (H-CARRYX-11 design, 30 slots, L 1): net return on capital > 0"
+    statement: "Primary cell (H 30): IS daily mean net return on capital > 0 with one-sided NW (lag 7) p < 0.05, AND IS worst day >= -1 % of capital, AND IS mean > the stale-30d placebo's IS mean."
+    rationale: "Where the measured payer is large (alt longs paying 19-22 %/yr on a fifth of name-days), the persistent banded gate should collect it with low turnover."
+    test: "NW lag 7; DSR N 74; decomposition; entries, holds, time in market; per-name binomial; sensitivities as listed."
+    success: "Round-1 common verdict rule on the joint IS criterion."
+    prior: 0.15
+    family: CARRYX
+    status: proposed
+  H-CARRYX-18:
+    title: "Wide hedged alt carry beats cash: return on capital minus the T-bill > 0"
+    statement: "Primary cell: IS daily mean of (net return - TB3MS / 365) > 0 with one-sided NW (lag 7) p < 0.05."
+    rationale: "The bar every earlier carry design failed (round 2: the majors' sleeve earned about cash)."
+    test: "As H-CARRYX-17 on the excess series."
+    success: "Round-1 common verdict rule."
+    prior: 0.10
+    family: CARRYX
+    status: proposed
+  H-CARRYX-19:
+    title: "Wide hedged alt carry is broad: both hurdle cells beat cash and most traded names are positive"
+    statement: "IS: both cells (H 30, H 60) have mean excess over the T-bill > 0, AND in the primary cell the share of traded names with positive net is > 0.5 with one-sided binomial p < 0.05."
+    rationale: "No magic hurdle; not a handful of names (charter 6: per-class breadth)."
+    test: "As stated; HO reported."
+    success: "Round-1 common verdict rule (per segment)."
+    prior: 0.10
+    family: CARRYX
+    status: proposed
+  H-CARRYX-20:
+    title: "Book: v1c plus the wide hedged alt sleeve at notional (1/3 of capital) beats v1c"
+    statement: "As H-CARRYX-16 with the H-CARRYX-17 primary stream (common days 2025-01-01 .. 2026-06-30 where the sleeve exists; zero before); the comparison with v1c holding T-bills on the same third is reported."
+    rationale: "Monetisation as its own hypothesis (charter 4)."
+    test: "carryx.book --round 4; scratch bookcash-style T-bill comparison."
+    success: "As H-CARRYX-9a, with v1c as the base."
+    prior: 0.08
+    family: CARRYX
+    status: proposed
