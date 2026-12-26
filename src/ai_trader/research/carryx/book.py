@@ -48,6 +48,11 @@ def run(seg: str, rnd: int = 1) -> dict:
     cases = [("8a_hedge_v1b", hed, SP.notional_of("v1b")), ("8b_xsL_v1", xsl, ())]
     if rnd == 2:
         cases = [("12_hedge_p30_v1b", _series(X.XOUT / f"hedge_p30_{seg}.parquet"), SP.notional_of("v1b"))]
+    if rnd in (3, 4):     # round 3: vs Book v1c (= v1b with the carry cell at zero); 3 = basis sleeve, 4 = wide hedged alt sleeve
+        W0 = W.copy()
+        W0[SID] = 0.0
+        base = C.compose_v1b(W=W0)
+        cases = [("16_basis_v1c", _series(X.XOUT / f"basis_primary_{seg}.parquet"), SP.notional_of("v1b"))] if rnd == 3 else                 [("20_altwide_v1c", _series(X.XOUT / f"altwide_primary_{seg}.parquet"), SP.notional_of("v1b"))]
     for nm, s, notional in cases:
         W2 = W.copy()
         s = s.reindex(W2.index)
@@ -57,9 +62,9 @@ def run(seg: str, rnd: int = 1) -> dict:
         bk = SP.compose(V2, cl, crypto_cap=SP.CRYPTO_CAP, notional=notional, raw=W2).loc[C.IS0:C.END]
         pg = C.paired_gain(bk["book"], base["book"])
         act2, sel2 = BT.wf_active(W2, meta, cl)
-        act0, _ = BT.wf_active(W, meta, cl)
+        act0, _ = BT.wf_active(W if rnd < 3 else W0, meta, cl)
         bkw = SP.compose(V2, cl, crypto_cap=SP.CRYPTO_CAP, active=act2, notional=notional, raw=W2).loc[C.IS0:C.END]
-        b0w = SP.compose(bi["V"], cl, crypto_cap=SP.CRYPTO_CAP, active=act0, notional=SP.notional_of("v1b"), raw=W).loc[C.IS0:C.END]
+        b0w = SP.compose(bi["V"], cl, crypto_cap=SP.CRYPTO_CAP, active=act0, notional=SP.notional_of("v1b"), raw=W if rnd < 3 else W0).loc[C.IS0:C.END]
         pgw = C.paired_gain(bkw["book"], b0w["book"])
         keep = ("IS",) if seg == "is" else ("IS", "HO")
         cb = bk["contrib_CARRY"]
@@ -69,7 +74,7 @@ def run(seg: str, rnd: int = 1) -> dict:
                    "carry_contrib_ann_IS": float(cb.loc[:C.CUT - pd.Timedelta(days=1)].mean() * 365),
                    "wf_carry_live_years": [y for y, v in sel2.items() if SID in v]}
         print(nm, json.dumps({k: {kk: out[nm]["paired_gain"][k].get(kk) for kk in ("sharpe_a", "sharpe_b", "gain", "p_gain_le0")} for k in keep}, default=float), flush=True)
-    (X.XOUT / f"book{'' if rnd == 1 else '2'}_results_{seg}.json").write_text(json.dumps(out, indent=1, default=X._js), encoding="utf-8")
+    (X.XOUT / f"book{'' if rnd == 1 else rnd}_results_{seg}.json").write_text(json.dumps(out, indent=1, default=X._js), encoding="utf-8")
     return out
 
 

@@ -122,3 +122,25 @@ def test_gate_persistent_band():
     k = 125                                               # a few negative prints: m30 still > 0, m7 > -hurdle -> no exit
     assert not ex[k]
     assert ex[-1]                                         # after 30 negative days m30 < 0 (m7 x 30/365 = -0.004 > -0.006)
+
+
+def test_basis_cash_and_carry_converges():
+    from ai_trader.research.carryx import basis as BS
+
+    d0 = (BS.FIRST_DAY - BS.EPOCH).days - 40
+    ts = (np.arange(d0 * 24, (d0 + 200) * 24) * H).astype(np.int64)
+    S = 100.0 + 10 * np.sin(np.arange(len(ts)) / 50.0)            # spot wanders
+    exp = int((d0 + 150) * DAY + 8 * H)
+    tau = (exp - ts) / DAY
+    F = S * np.exp(0.10 * np.clip(tau, 0, None) / 365)            # 10 %/yr basis converging to spot at expiry
+    live = ts + H <= exp
+    sp = {"ts": ts, "close": S, "turn": np.full(len(ts), 1e8)}
+    fut = [{"sym": "BTCUSDZ99", "exp": exp, "ts": ts[live], "close": F[live], "vol": np.full(live.sum(), 1e7), "settle": float(S[ts == exp - H][0])}]
+    out = BS.simulate_coin("BTC", 0.0, 0, sp, fut)
+    assert len(out["episodes"]) == 1
+    e = out["episodes"][0]
+    # locked return ~ F0/S0 - 1 at entry minus costs (2 x 11 bp spot + 5.5 + 2 bp future + 5 bp delivery = 34.5 bp)
+    i0 = np.searchsorted(ts, e["t_in"] * DAY)
+    locked = F[i0] / S[i0] - 1
+    assert abs(e["ret"] - (locked - 0.00345)) < 5e-4
+    assert np.isclose(np.prod(1 + out["r"]) - 1, e["ret"], atol=1e-9)
