@@ -245,8 +245,11 @@ class Book:
 
 
 def run_book(dl: Daily, S: np.ndarray, E: np.ndarray, Bt: np.ndarray, M30: np.ndarray, q: float, maker: bool = False,
-             beta_neutral: bool = True, d_from: date | None = None, d_to: date | None = None) -> Book:
+             beta_neutral: bool = True, d_from: date | None = None, d_to: date | None = None, hedge_btc: bool = False) -> Book:
+    """hedge_btc (round 2, H-CARRYX-10): only the short leg is ranked (BTC excluded from it); the long leg is the BTC perp,
+    sized so the book is beta-neutral (short total 1 / (1 + beta_S), BTC beta_S / (1 + beta_S))."""
     D, K = dl.C.shape
+    jb = dl.syms.index("BTCUSDT")
     with np.errstate(invalid="ignore", divide="ignore"):
         nxt = np.vstack([dl.C[1:], np.full((1, K), np.nan)])
         R = nxt / dl.C - 1
@@ -267,18 +270,26 @@ def run_book(dl: Daily, S: np.ndarray, E: np.ndarray, Bt: np.ndarray, M30: np.nd
         n = int(e.sum())
         w = np.zeros(K)
         if n >= MIN_NAMES:
-            s = S[d]
+            s = S[d].copy()
+            if hedge_btc:
+                e = e.copy()
+                e[jb] = False
+                n = int(e.sum())
+                eb = bool(E[d, jb])
             idx = np.where(e)[0]
             order = np.argsort(np.argsort(s[idx], kind="stable"), kind="stable")
             p = np.full(K, np.nan)
             p[idx] = (order + 1) / n
             new = np.zeros(K, dtype=np.int8)
-            stay_l = (side == 1) & e & (p <= band)
+            stay_l = (side == 1) & e & (p <= band) if not hedge_btc else np.zeros(K, bool)
             stay_s = (side == -1) & e & (p >= 1 - band)
             new[stay_l] = 1
             new[stay_s] = -1
             new[e & (p <= q)] = 1
             new[e & (p >= 1 - q)] = -1
+            if hedge_btc:
+                new[new == 1] = 0
+                new[jb] = 1 if ((new == -1).any() and eb) else 0
             entries += int(((new != 0) & (new != side)).sum())
             side = new
             lo, sh = side == 1, side == -1
@@ -543,6 +554,33 @@ def describe(u: str, seg: str) -> dict:
     return out
 
 
+def study_short(u: str, seg: str) -> dict:
+    """Round 2 (H-CARRYX-10 / 10L): the primary cell's short leg (top q 0.20 by 7-day funding, bands as round 1) hedged
+    beta-neutrally with a long BTC perp; maker sensitivity and stale-signal placebos; IS (seen in the round-1 leg
+    decomposition, so in-sample for the selection) and HO (the verdict)."""
+    dl = panel(u)
+    M30 = med30(dl.turn)
+    Bt = betas(dl)
+    S = signal(dl, PRIMARY[1])
+    E = eligibility(dl, S, u, M30)
+    segs = ("IS",) if seg == "is" else ("IS", "HO")
+    b = run_book(dl, S, E, Bt, M30, PRIMARY[0], hedge_btc=True)
+    res = {"universe": u, "cell": "short_top_q0.20_w7_btc_hedge", "summary": summarize(b, u, segs), "per_name": {sg: per_name(b, sg) for sg in segs}}
+    res["sens"] = {"maker": summarize(run_book(dl, S, E, Bt, M30, PRIMARY[0], maker=True, hedge_btc=True), u, segs)}
+    res["placebo"] = {}
+    for lag in (30, 90):
+        Sst = np.vstack([np.full((lag, len(dl.syms)), np.nan), S[:-lag]])
+        res["placebo"][f"stale_{lag}d"] = summarize(run_book(dl, Sst, E & np.isfinite(Sst), Bt, M30, PRIMARY[0], hedge_btc=True), u, segs)
+    from scipy.stats import kurtosis, skew
+
+    m = seg_masks(b.days, u)
+    x = b.net[m["IS"]]
+    res["dsr_IS"] = {"n_trials": 64, "dsr": dsr(x.mean() / x.std(ddof=1), len(x), 64, 0.00014 if u == "L" else 0.00144, float(skew(x)), float(kurtosis(x, fisher=False))),
+                     "note": "var_sr from the round-1 cells of the same universe"}
+    pl.DataFrame({"day": b.days, "net": b.net, "price": b.price, "funding": b.funding, "cost": b.cost, "n_short": b.n_short}).write_parquet(XOUT / f"xs_short_{u}_{seg}.parquet")
+    return res
+
+
 N_TRIALS = 60   # carry family: CARRY-F 8 + 3, H-C1 2, H-WS08-17 1, XVF 24, CARRYX r1 cells 22 (registration)
 
 
@@ -558,7 +596,7 @@ def _js(o):  # noqa: ANN001
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="carryx.xs")
-    ap.add_argument("cmd", choices=["build", "run", "describe"])
+    ap.add_argument("cmd", choices=["build", "run", "describe", "short"])
     ap.add_argument("--u", default="LW")
     ap.add_argument("--seg", default="is", choices=["is", "ho"])
     a = ap.parse_args(argv)
@@ -572,6 +610,11 @@ def main(argv=None) -> None:
         XOUT.mkdir(parents=True, exist_ok=True)
         (XOUT / f"xs_describe_{a.seg}.json").write_text(json.dumps(out, indent=1, default=_js), encoding="utf-8")
         print(json.dumps(out, indent=1, default=_js))
+        return
+    if a.cmd == "short":
+        out = {u: study_short(u, a.seg) for u in a.u}
+        XOUT.mkdir(parents=True, exist_ok=True)
+        (XOUT / f"xs_short_results_{a.seg}.json").write_text(json.dumps(out, indent=1, default=_js), encoding="utf-8")
         return
     out = {}
     for u in a.u:

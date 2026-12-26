@@ -124,7 +124,61 @@ def run(seg: str) -> dict:
     return res
 
 
+def gate_persistent(ser: dict, crt: dict, H: float = 30.0) -> M.Gate:
+    """Round 2 (H-CARRYX-11): entry and exit on persistent quantities with a band between them. m30 / m7 = mean annualised
+    rate over the settlements in the trailing 30 / 7 days (known at t). Enter iff m30 x H / 365 > c_rt AND m7 > 0; exit iff
+    m30 < 0 OR m7 x H / 365 < -c_rt (a sharp negative week). Score m30."""
+    en, ex, sc = {}, {}, {}
+    for s, S in ser.items():
+        m30, m7, c = M.trailing_mean(S, 30 * 24), M.trailing_mean(S, 7 * 24), crt[s]
+        warm = S.ts >= S.ts[0] + 30 * 86_400_000
+        en[s] = warm & np.isfinite(c) & (m30 * H / 365.0 > c) & (m7 > 0)
+        ex[s] = (~warm) | (m30 < 0) | (m7 * H / 365.0 < -np.nan_to_num(c, nan=0.0))
+        sc[s] = m30
+    return M.Gate(en, ex, sc, forecast={s: M.trailing_mean(S, 30 * 24) for s, S in ser.items()})
+
+
+def run2(seg: str) -> dict:
+    segs = ("IS",) if seg == "is" else ("IS", "HO")
+    B = ST.build()
+    P, ser, L = B["P"], B["ser"], B["L"]
+    cfg = SIM.Config(slots=23, lev=1.0)
+    crt = SIM.round_trip(P, L, ser, cfg)
+    tr: list = []
+    r = SIM.simulate(P, ser, gate_persistent(ser, crt), cfg, L, trace=tr)
+    res = {"cell": "P30_band", "main": summary(r, segs, tr, P)}
+    g = gate_persistent(ser, crt)
+    sens = {}
+    cfg_m = SIM.Config(slots=23, lev=1.0, perp_maker=True)
+    sens["maker_perp"] = summary(SIM.simulate(P, ser, gate_persistent(ser, SIM.round_trip(P, L, ser, cfg_m)), cfg_m, L), segs)
+    cfg2 = SIM.Config(slots=23, lev=2.0)
+    sens["lev2"] = summary(SIM.simulate(P, ser, gate_persistent(ser, SIM.round_trip(P, L, ser, cfg2)), cfg2, L), segs)
+    for lag in (30, 90):
+        gs = M.Gate({s: _shift(S, g.entry[s], lag) for s, S in ser.items()},
+                    {s: _shift(S, g.exit[s], lag, fill=True) for s, S in ser.items()}, g.score)
+        sens[f"placebo_stale{lag}"] = summary(SIM.simulate(P, ser, gs, cfg, L), segs)
+    res["sens"] = sens
+    from scipy.stats import kurtosis, skew
+
+    m = masks(r, "IS")
+    x = r.net[m]
+    res["dsr_IS"] = {"n_trials": 64, "dsr": X.dsr(x.mean() / x.std(ddof=1), len(x), 64, 1.2e-3, float(skew(x)), float(kurtosis(x, fisher=False))),
+                     "note": "var_sr from the round-1 hedge cells"}
+    pl.DataFrame({"day": r.days, "net": r.net, "funding": r.funding, "price": r.price, "costs": r.costs, "rebal": r.rebal, "liq": r.liq,
+                  "n_held": r.n_held}).write_parquet(X.XOUT / f"hedge_p30_{seg}.parquet")
+    (X.XOUT / f"hedge2_results_{seg}.json").write_text(json.dumps(res, indent=1, default=X._js), encoding="utf-8")
+    return res
+
+
+def _shift(S, flag: np.ndarray, lag_days: int, fill: bool = False) -> np.ndarray:
+    """Placebo: the gate flag known lag_days earlier (stale entry / exit decisions)."""
+    i = np.searchsorted(S.ts, S.ts - lag_days * 86_400_000, side="right") - 1
+    return np.where(i >= 0, flag[np.clip(i, 0, None)], fill)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(prog="carryx.hedge")
     ap.add_argument("--seg", default="is", choices=["is", "ho"])
-    run(ap.parse_args().seg)
+    ap.add_argument("--round", type=int, default=1)
+    a = ap.parse_args()
+    run(a.seg) if a.round == 1 else run2(a.seg)

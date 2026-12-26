@@ -95,3 +95,30 @@ def test_hedge_gate_thresholds_and_stale():
     assert not gn.exit["AUSDT"][3] and gn.exit["AUSDT"][4]          # -0.5 x 30/365 = -0.041 < -0.01
     st = HG.stale({"AUSDT": S}, {"AUSDT": f}, 1)                    # 1 day = 3 settlements back
     assert np.isnan(st["AUSDT"][0]) and np.isnan(st["AUSDT"][2]) and st["AUSDT"][3] == f[0] and st["AUSDT"][5] == f[2]
+
+
+def test_xs_short_btc_hedge_mode():
+    n = 12
+    rates = [1e-4 + 1e-5 * k for k in range(n)]
+    rates[0] = 5e-4                                       # BTC has the highest funding but must not be shorted
+    dl = _daily(n_names=n, days=120, rates=rates)
+    M30, Bt, S = X.med30(dl.turn), X.betas(dl), X.signal(dl, 7)
+    E = X.eligibility(dl, S, "L", M30)
+    b = X.run_book(dl, S, E, Bt, M30, q=0.2, hedge_btc=True)
+    act = b.n_short > 0
+    assert act.any() and (b.n_long[act] == 1).all()       # the only long is BTC
+    # BTC long pays its (highest) funding, shorts receive less in total than BTC pays -> funding < 0 here
+    assert (b.funding[act] < 0).all()
+
+
+def test_gate_persistent_band():
+    ts = (100 * DAY + np.arange(0, 70 * 3) * 8 * H).astype(np.int64)
+    a = np.r_[np.full(120, 0.30), np.full(90, -0.05)]   # annualised; 40 days high then 30 days slightly negative
+    S = M.Series("AUSDT", ts, a * 8 / 8760, np.full(len(ts), 8.0), a)
+    c = np.full(len(ts), 0.006)
+    g = HG.gate_persistent({"AUSDT": S}, {"AUSDT": c})
+    en, ex = g.entry["AUSDT"], g.exit["AUSDT"]
+    assert not en[:89].any() and en[95]                   # needs 30 days of history, then m30 0.30 x 30/365 > 0.006
+    k = 125                                               # a few negative prints: m30 still > 0, m7 > -hurdle -> no exit
+    assert not ex[k]
+    assert ex[-1]                                         # after 30 negative days m30 < 0 (m7 x 30/365 = -0.004 > -0.006)

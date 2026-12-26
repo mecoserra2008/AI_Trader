@@ -33,7 +33,7 @@ def _series(path, col: str = "net") -> pd.Series:
     return pd.Series(d[col].to_numpy(), index=idx)
 
 
-def run(seg: str) -> dict:
+def run(seg: str, rnd: int = 1) -> dict:
     from ai_trader.research.bookv1 import backtest as BT
     from ai_trader.research.bookv1 import spec as SP
     from ai_trader.research.bookx import book as BB
@@ -43,9 +43,12 @@ def run(seg: str) -> dict:
     W, meta, cl = bi["W"], bi["meta"], bi["cl"]
     base = C.compose_v1b()
     out = {}
-    hed = _series(X.XOUT / f"hedge_primary_{seg}.parquet")
-    xsl = _series(X.XOUT / f"xs_L_primary_{seg}.parquet")
-    for nm, s, notional in (("8a_hedge_v1b", hed, SP.notional_of("v1b")), ("8b_xsL_v1", xsl, ())):
+    hed = _series(X.XOUT / f"hedge_primary_{seg}.parquet") if rnd == 1 else None
+    xsl = _series(X.XOUT / f"xs_L_primary_{seg}.parquet") if rnd == 1 else None
+    cases = [("8a_hedge_v1b", hed, SP.notional_of("v1b")), ("8b_xsL_v1", xsl, ())]
+    if rnd == 2:
+        cases = [("12_hedge_p30_v1b", _series(X.XOUT / f"hedge_p30_{seg}.parquet"), SP.notional_of("v1b"))]
+    for nm, s, notional in cases:
         W2 = W.copy()
         s = s.reindex(W2.index)
         s = s.where(W2.index >= s.first_valid_index(), np.nan) if s.first_valid_index() is not None else s
@@ -66,11 +69,13 @@ def run(seg: str) -> dict:
                    "carry_contrib_ann_IS": float(cb.loc[:C.CUT - pd.Timedelta(days=1)].mean() * 365),
                    "wf_carry_live_years": [y for y, v in sel2.items() if SID in v]}
         print(nm, json.dumps({k: {kk: out[nm]["paired_gain"][k].get(kk) for kk in ("sharpe_a", "sharpe_b", "gain", "p_gain_le0")} for k in keep}, default=float), flush=True)
-    (X.XOUT / f"book_results_{seg}.json").write_text(json.dumps(out, indent=1, default=X._js), encoding="utf-8")
+    (X.XOUT / f"book{'' if rnd == 1 else '2'}_results_{seg}.json").write_text(json.dumps(out, indent=1, default=X._js), encoding="utf-8")
     return out
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(prog="carryx.book")
     ap.add_argument("--seg", default="is", choices=["is", "ho"])
-    run(ap.parse_args().seg)
+    ap.add_argument("--round", type=int, default=1)
+    a = ap.parse_args()
+    run(a.seg, a.round)
