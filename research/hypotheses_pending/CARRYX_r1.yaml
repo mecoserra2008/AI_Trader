@@ -1,0 +1,166 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CARRYX round 1 (agent CARRYX, registered 2026-12-26 BEFORE any round-1 statistic). User concern 2026-12-26: "the
+  # carry strategy feels very volatile, has periods of large drawdown and few trades; review it, its assumptions, the assets
+  # it was tested on, and how to improve it; test with rigor; iterate." RESEARCH ONLY: no orders, no change to Book v1b,
+  # the CARRY-F forward runner or any live / paper config. Code src/ai_trader/research/carryx/ (xs.py, hedge.py, book.py),
+  # tests tests/test_carryx.py; report research/reports/carryx_2026-12-26.md.
+  #
+  # POST HOC / DISCLOSURE. Everything here is post hoc relative to CARRY-F (H-CARRY-1..3), H-C1, H-WS08-17, XVF (H-CB-XV1..4)
+  # and SAX (H-CB-SX4 gate G06 crowded funding), whose IS and HO results the agent has read: the frozen P_HAR_zero cell
+  # (IS +2.5 %/yr on capital, Sharpe 3.0, DSR 0.0002, never ON in the holdout; one squeeze 2025-03-02 = -1.38 % of capital);
+  # H-C1 (unhedged-cost book, IS net Sharpe 2.8, HO +1.2 %/yr; always-on context better than the 7d-sign filter);
+  # H-WS08-17 (lake universe, weekly terciles, unhedged long-low / short-high total return: IS net 0.44 %/wk, t 1.48, HO
+  # -0.15 %/wk); XVF cross-venue funding (U1 IS t 0.50, U2 strongly negative on costs); G06 (spec A entries paying above-
+  # baseline funding: IS delta -0.70 R, t -1.55, HO 1 trade). Round 0 (the audit, reproduced the frozen stream exactly)
+  # was read before writing this block (commit d6d6339): 74 entries in 4.9 years; the 7-day-amortised hurdle is 19-48 %/yr
+  # while the HAR forecast sits near Bybit's baseline 0.01 %/8h = 10.95 %/yr (holdout maxima 9-12 %/yr), so the gate opens only
+  # in manias; the 2025-03-02 loss was an L 2 perp leg liquidated at the spike while spot was sold at the hour's close. The agent inspected the ALTWK raw file list (778 Bybit USDT perps, 265 delisted
+  # before 2026-12-01, 15m klines + funding 2024-12-01 .. 2026-12-18) and the lake coverage, but computed no funding
+  # level, spread, return or P&L of any design below.
+  #
+  # The charter (research/reports/meta_2026-12-26.md) is applied: the payer is named and measured first (leveraged longs
+  # pay the funding print; D1 and H-CARRYX-1/2 measure the print net of costs before any rule built on it is judged); cost
+  # break-evens are stated; per-universe validation; monetisation in the book is its own hypothesis (H-CARRYX-9a/9b);
+  # priors are divided by ~3. Candidate (e), "skip trend entries paying extreme funding", is NOT registered: it is SAX gate
+  # G06 already tested (H-CB-SX4), and a re-thresholded copy would be the variant treadmill (charter 9). Candidate (b),
+  # dated futures / basis term carry, is NOT tested: the lake has no dated-futures history (the Deribit option files carry
+  # the index, not the futures price); a download would need the user's approval (estimate in the report).
+  #
+  # COMMON DEFINITIONS
+  #   Segments: llm_in_sample = P&L days before 2026-07-01; clean_holdout = from 2026-07-01, read ONCE per hypothesis, only
+  #     after the in-sample rows are recorded. Universe L (the 23 CARRY majors, lake 1h perp bars + Bybit funding, lake
+  #     as_of 2026-12-25): IS 2021-01-01 .. 2026-06-30, HO .. 2026-12-23. Universe W (ALTWK raw, incl. delisted perps):
+  #     IS 2025-01-01 .. 2026-06-30 (18 months; a 30-day listing / turnover warm-up from 2024-12-01), HO .. 2026-12-17.
+  #     Hedge sleeve: the CARRY-F panel (lake as_of 2026-12-08 + cached public spot), IS 2021-08-12 .. 2026-06-30, HO
+  #     2026-07-01 .. 2026-12-07.
+  #   POWER: the holdouts are ~160-170 days; a one-sided 5 % test needs an annualised Sharpe of about 2.4 there, so HO
+  #     verdicts will be inconclusive for any realistic carry Sharpe; the 3a flag (IS p < 0.15 and HO same sign) and the
+  #     book-level reads carry the decision (charter 8). Verdicts are judged as the protocol says: supports iff the IS
+  #     criterion holds AND the HO keeps the sign with one-sided p < 0.05; contradicts iff the IS sign is wrong; else
+  #     inconclusive. A 'tier3a' flag (IS one-sided p < 0.15, HO same sign) is recorded in the metrics.
+  #   Inference: daily calendar returns, Newey-West t lag 7, one-sided in the registered direction. DSR (Bailey-Lopez de
+  #     Prado) with N = 60 carry-family trials (CARRY-F grid 8 + forecast grid 3, H-C1 2, H-WS08-17 1, XVF 24, CARRYX round 1
+  #     cells 22), variance of SR across this round's cells; reported, not a gate. Drawdowns on the uncompounded cumulative
+  #     sum; CVaR 1 % / 5 % of daily returns; longest time under water (days).
+  #
+  # XS design (perp only, no spot leg; xs.py docstring is the exact spec): daily decision at the 00:00 UTC settlement,
+  #   filled at the 01:00 close, held to the next 01:00 close. Signal s = mean annualised funding (rate x 8760 / interval)
+  #   over settlements in (00:00 d - W, 00:00 d], >= 3 prints. Eligible: listed >= 30 days, fresh 01:00 bar, trailing
+  #   30-day median daily perp turnover >= 5 M USD, >= 10 eligible names. Long the bottom q by s (enter p <= q, stay while
+  #   p <= min(2q, 0.5)), short the top q (symmetric bands). Equal weight within a leg, leg totals beta-neutral to BTC
+  #   (beta = 0.5 x 60-day OLS beta + 0.5, clipped [0.2, 3]), gross 1. P&L per unit gross: price (simple returns, dollar
+  #   P&L), funding received (- w x rates settled in the holding window), costs |dw| x (taker 5.5 bp + tier half-spread /
+  #   slip 2 / 6 / 16 bp by turnover >= 100 M / 20 M / else); maker sensitivity 3.3 bp flat. Delisted names exit at their
+  #   last traded close. Grid: q in {0.10, 0.20, 0.33} x W in {3, 7, 21} days = 9 cells per universe; PRIMARY q 0.20, W 7.
+  #   COST BREAK-EVEN: net > 0 needs gross (funding + price) per unit gross > A x c, A = one-way turnover per year, c =
+  #   cost per unit traded. Expected before the test: A ~ 15-40, c ~ 8-12 bp (L) and 12-22 bp (W): break-even about
+  #   2.5 %/yr (L) and 5 %/yr (W) of gross. Both are reported as realised.
+  #   Placebo: the same book on the signal lagged 30 and 90 days (stale funding).
+  #
+  # HEDGE design (hedge.py docstring is the exact spec): the CARRY-F simulator, data, costs and HAR forecast (expanding
+  #   monthly refit), with leverage 1 (perp margin = notional), 23 slots (one per name) and the entry hurdle amortised over
+  #   H days: enter iff f x H / 365 > c_rt; exit iff f <= 0 ('zero') or f x H / 365 < -c_rt ('neg'). Cells H in {30, 90} x
+  #   exit in {zero, neg}; PRIMARY H 30, zero. Sensitivities: maker perp leg, leverage 2, stale forecast 30 / 90 days.
+  #   COST BREAK-EVEN: c_rt (spot 10 bp + spot tier + perp 5.5 bp + perp tier, both ways) is about 37 bp of notional on
+  #   BTC / ETH and 55-80 bp on mid alts, so the H 30 entry hurdle is about 4.5 %/yr (BTC / ETH) to 10 %/yr annualised
+  #   forecast funding; at L 1 the return on capital is ~ 0.5 x (funding - costs) per unit notional held.
+  #
+  D-CARRYX-1:
+    title: "Descriptive: the funding print available to a carry holder, universes L and W"
+    statement: "Per eligible name-day: share with 7-day mean annualised funding above the spot-hedged 30-day hurdle (perp tier as the spot-tier proxy), mean funding when above, cross-sectional top-minus-bottom quintile spread of the 7-day mean, and its weekly rank persistence over the next 7 days."
+    rationale: "Charter 2: measure the payment before judging a rule; decides whether a spot-data download for a wide hedged universe could pay."
+    test: "xs.describe; IS and HO reported."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: CARRYX
+    status: proposed
+  H-CARRYX-1:
+    title: "XS payer, universe W: the funding collected by the primary basket exceeds its trading costs"
+    statement: "Universe W primary (q 0.20, W 7): daily mean of (funding received - costs) > 0, one-sided NW p < 0.05 IS."
+    rationale: "Funding is persistent (the print is mechanically the TWAP of the premium); crowded longs on high-funding perps pay shorts, and low/negative-funding perps pay longs. This isolates the payment from the price leg."
+    test: "NW lag 7 on the daily (funding - cost) stream; HO per the common rule."
+    success: "Common verdict rule; break-even as stated in the block."
+    prior: 0.30
+    family: CARRYX
+    status: proposed
+  H-CARRYX-2:
+    title: "XS payer, universe L: the funding collected by the primary basket exceeds its trading costs"
+    statement: "As H-CARRYX-1 on universe L (23 majors, 2021-2026)."
+    rationale: "Same payer on the liquid majors, longer history, narrower funding dispersion."
+    test: "As H-CARRYX-1."
+    success: "Common verdict rule."
+    prior: 0.25
+    family: CARRYX
+    status: proposed
+  H-CARRYX-3:
+    title: "XS funding carry, universe W: total net (funding + price - costs) > 0"
+    statement: "Universe W primary: daily mean net > 0, one-sided NW p < 0.05 IS (tier3a flag at p < 0.15); requires the IS mean to exceed the stale-30d placebo's IS mean, else capped at inconclusive."
+    rationale: "Breadth: hundreds of perps, no spot leg, daily trades; whether the price leg (crowding unwinds vs carry crashes / squeezes on the short leg) eats the payment."
+    test: "NW lag 7; DSR N 60; per-year, per-leg and per-name (binomial) results; maker and no-beta-neutral sensitivities."
+    success: "Common verdict rule."
+    prior: 0.07
+    family: CARRYX
+    status: proposed
+  H-CARRYX-4:
+    title: "XS funding carry, universe L: total net (funding + price - costs) > 0"
+    statement: "As H-CARRYX-3 on universe L."
+    rationale: "H-WS08-17 (weekly terciles, no bands, no beta neutrality) was IS t 1.48 and HO negative; this daily banded beta-neutral version is a new design, not a re-read, but it shares the parent's data (disclosed)."
+    test: "As H-CARRYX-3."
+    success: "Common verdict rule."
+    prior: 0.06
+    family: CARRYX
+    status: proposed
+  H-CARRYX-5:
+    title: "XS price leg, universe W: high-funding perps underperform low-funding perps in price (beta-neutral)"
+    statement: "The price component of the universe W primary basket has daily mean > 0, one-sided NW p < 0.05 IS."
+    rationale: "Crowded longs (high funding) unwind; shorts crowded into negative funding get squeezed. The opposite (carry crash) would make the payer a premium for crash risk."
+    test: "NW lag 7 on the price component."
+    success: "Common verdict rule."
+    prior: 0.06
+    family: CARRYX
+    status: proposed
+  H-CARRYX-6:
+    title: "XS neighbourhood and walk-forward selection, universe L"
+    statement: ">= 6 of the 9 universe-L cells have IS net mean > 0 AND the quarterly walk-forward-selected stream (best expanding-window Sharpe cell, >= 180 days of history) has IS net mean > 0 with one-sided NW p < 0.15. Universe W reported."
+    rationale: "No magic cell; the selection procedure itself tested out of sample (protocol 3a)."
+    test: "As stated."
+    success: "supports iff both hold IS and the HO walk-forward stream keeps the sign with p < 0.05; contradicts iff <= 3 of 9 cells are positive IS; else inconclusive (tier3a flag as common)."
+    prior: 0.06
+    family: CARRYX
+    status: proposed
+  H-CARRYX-7:
+    title: "Hedge sleeve, unlevered, broad, longer-amortised (H 30, L 1, 23 slots): net return on capital > 0, with a smaller tail and more trades"
+    statement: "Primary hedge cell: IS daily net mean > 0 with one-sided NW p < 0.05, AND IS worst day >= -0.5 % of capital, AND IS entries >= 222 (3x the frozen cell's 74), AND IS mean > the stale-30d placebo's IS mean."
+    rationale: "Round 0: the frozen cell's loss was one leveraged perp leg in a squeeze (L 2 isolated margin) and its few trades come from a 7-day amortisation of a 37-80 bp round trip; L 1 removes the liquidation, a 30-day amortisation lets the gate act on the persistent funding level."
+    test: "NW lag 7; DSR N 60; decomposition; per-name binomial; maker, L 2 and stale-forecast sensitivities; T-bill context."
+    success: "Common verdict rule on the joint IS criterion."
+    prior: 0.10
+    family: CARRYX
+    status: proposed
+  H-CARRYX-8:
+    title: "Hedge neighbourhood (H in {30, 90} x exit in {zero, neg}, L 1)"
+    statement: ">= 3 of the 4 cells have IS net mean > 0 AND the cell-average stream has IS one-sided NW p < 0.15."
+    rationale: "No magic hurdle."
+    test: "As stated."
+    success: "supports iff both hold IS and the HO cell-average keeps the sign with p < 0.05; contradicts iff <= 1 cell positive IS; else inconclusive."
+    prior: 0.10
+    family: CARRYX
+    status: proposed
+  H-CARRYX-9a:
+    title: "Book: v1b with the carry sleeve = the H-CARRYX-7 primary (notional-sized as v1b) beats v1b"
+    statement: "Sharpe(v1b with hedge primary) - Sharpe(v1b), common days 2021-01-01 .. 2026-06-30: gain > 0 with stationary-bootstrap p(gain <= 0) < 0.15; walk-forward-gated versions reported."
+    rationale: "Monetisation is its own hypothesis (charter 4); the sleeve earns its place only if the book improves."
+    test: "carryx.book (compb.common.paired_gain, block 20, 2000 reps)."
+    success: "supports iff the IS criterion holds and the HO gain > 0 with p(gain <= 0) < 0.05; contradicts iff IS gain < 0 with p(gain <= 0) > 0.95; else inconclusive (tier3a flag: IS p < 0.15 and HO gain > 0)."
+    prior: 0.08
+    family: CARRYX
+    status: proposed
+  H-CARRYX-9b:
+    title: "Book: the v1 construction with the carry cluster = the H-CARRYX-4 primary (XS universe L, vol-scaled) beats v1b"
+    statement: "As H-CARRYX-9a with every cluster vol-scaled (v1 construction; the XS stream is not sparse, unlike the frozen cell) and CARRY = the universe-L XS primary, vs the operative v1b."
+    rationale: "A market-neutral daily XS stream can take a real risk budget, which the notional-sized hedge sleeve cannot."
+    test: "As H-CARRYX-9a."
+    success: "As H-CARRYX-9a."
+    prior: 0.06
+    family: CARRYX
+    status: proposed
