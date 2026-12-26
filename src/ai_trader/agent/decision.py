@@ -28,8 +28,10 @@ sleeves' rule exit (a flat intent sent by prepare, filled at the next 1h open as
 (trend_4h positions opened before D4), and Claude's early-close requests; the kill switch data/exec/KILL flattens the
 book and blocks new entries.
 
-Candidates: only the sleeves of agent.trend_sleeves (SLEEVES); shock_regime and setup C are retired (D5), trend_4h is
-legacy (D4: no new candidates, open positions keep their bracket). The strategy_runner paper signals are NOT included:
+Candidates: the sleeves of agent.trend_sleeves (SLEEVES) on the session symbols, and since 2026-12-26 the Book v1b crypto
+sleeve bookv1_specA (agent.bookv1_sleeve: spec A per coin on BTC, ETH, AVAX, SOL, ENA, SUI, both sides; ENA and SUI are
+analysed for it only); shock_regime and setup C are retired (D5), trend_4h is legacy (D4: no new candidates, open
+positions keep their bracket). The strategy_runner paper signals are NOT included:
 the non-sleeve strategies carry the driftless null (net E[R] <= 0, R-MAP-1 / R-PX-3: no validated edge, the engine
 rejects them anyway), and its zoo_ensemble events are the same bet as the trend sleeves with a vol-only placement, so
 adding them would double count one bet per symbol (R-PD-1 / R-PD-2).
@@ -53,7 +55,8 @@ from ai_trader.core.config import load
 from ai_trader.core.time import LookAheadError, now, utc
 from ai_trader.journal import Journal
 
-HARNESS = "decision_session.v2"       # v2 (2026-11-27, D4 / D5): trend-sleeve rule exits sent by prepare
+HARNESS = "decision_session.v3"       # v3 (2026-12-26): + the Book v1b sleeve bookv1_specA as a candidate source
+# v2 (2026-11-27, D4 / D5): trend-sleeve rule exits sent by prepare
 PACKET_VERSION = "compact-3"          # H-IC4 compact arm; changing the packet layout starts a new track record
 # compact-1 -> compact-2 (2026-11-15): header shows the entry mode; entries pegged to the touch (exec pegged-limit-v1)
 # compact-2 -> compact-3 (2026-11-27): WS16 trend sleeves (no target, signal exit), H-WS16-15 monitor, shock lines removed
@@ -67,8 +70,9 @@ MAX_PACKET_RULES = 8                  # R-BUDGET-1: short cards
 NS = uuid.UUID("2f0c1d7e-9a4b-4b8e-8d0e-6c3a5e7f9b11")
 # sleeve -> contract family (execution.intents.FAMILIES; the engine's max_positions_per_cluster counts per family) and
 # -> the strategy name the bias gate's rules use. trend_4h: legacy bracket sleeve (no new candidates since D4).
-SLEEVE_FAMILY = {"trend_zoo_ew": "trend", "trend_tsmom30": "trend", "trend_4h": "trend"}
-GATE_STRATEGY = {"trend_zoo_ew": "zoo_ensemble", "trend_tsmom30": "zoo_ensemble", "trend_4h": "zoo_ensemble"}   # the 4h trend sleeves in the gate's rules
+SLEEVE_FAMILY = {"trend_zoo_ew": "trend", "trend_tsmom30": "trend", "trend_4h": "trend", "bookv1_specA": "trend"}
+GATE_STRATEGY = {"trend_zoo_ew": "zoo_ensemble", "trend_tsmom30": "zoo_ensemble", "trend_4h": "zoo_ensemble",
+                 "bookv1_specA": "zoo_ensemble"}   # the 4h trend sleeves in the gate's rules
 TOP_KEYS = {"session_id", "model_id", "prompt_version", "decisions", "close", "market_view", "notes"}
 DECISION_KEYS = {"candidate_id", "action", "reason", "tilt"}
 TILT_KEYS = {"view_logodds", "confidence", "reason_codes", "evidence"}
@@ -392,9 +396,14 @@ def send_rule_exits(sid: str, as_of: datetime, exits: list[dict], paths: Paths, 
 
 def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbols: list[str] | None = None, pipeline_test: bool = False,
             analyse_fn: Callable | None = None, gate_fn: Callable | None = None, book: Book | None = None, wall: datetime | None = None,
-            signals_fn: Callable | None = None, monitor_fn: Callable | None = None) -> Path:
+            signals_fn: Callable | None = None, monitor_fn: Callable | None = None, dry_run: bool = False) -> Path:
     """`signals_fn(sym, t)` -> trend_sleeves.SymbolSignals (default trend_sleeves.symbol_signals); `monitor_fn(t)` -> the
-    H-WS16-15 monitor document (default trend_sleeves.monitor over the unconstrained stream; real sessions write)."""
+    H-WS16-15 monitor document (default trend_sleeves.monitor over the unconstrained stream; real sessions write).
+    With `symbols` None the session analyses DEFAULT plus the Book v1b coins missing from it (ENA, SUI), which give
+    bookv1_specA candidates only. `dry_run`: build the packet exactly as a real session would but change nothing outside
+    `paths` (point paths.sessions / book / journal at scratch, the book a copy): no stop-cap / edge / monitor writes, no
+    rule exits sent (listed as due), session.json marked dry_run (scripts/decision_session.py prepare --dry-run --out)."""
+    from ai_trader.agent import bookv1_sleeve as bv1
     from ai_trader.agent import trend_sleeves as ts
     from ai_trader.agent.session import CLUSTER, DEFAULT, analyse, net_er
     from ai_trader.risk import edge_posterior as ep
@@ -402,6 +411,13 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
 
     safety_check()
     paths = paths or Paths.default()
+    if dry_run:
+        real = Paths.default()
+        for name in ("sessions", "book"):
+            if Path(getattr(paths, name)).resolve() == Path(getattr(real, name)).resolve():
+                raise RefusedError(f"dry run: paths.{name} is the real {getattr(real, name)}; point it at scratch (decision_session.py prepare --dry-run --out DIR)")
+        if paths.journal is None or Path(paths.journal).resolve() == (load().root / "data" / "journal").resolve():
+            raise RefusedError("dry run: paths.journal must be a scratch folder")
     wall = utc(wall or now())
     as_of = utc(as_of or wall).replace(microsecond=0)
     if as_of > wall + timedelta(seconds=5):
@@ -421,14 +437,15 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
                 if not o.get("pipeline_test") and o.get("slot") == iso(slot):
                     raise RefusedError(f"slot {iso(slot)} already has session {other.name}: one session per slot (no re-rolls)")
     pin = pinned()
-    symbols = list(symbols or DEFAULT)
+    extras = [] if symbols else [x for x in bv1.COINS if x not in DEFAULT]     # analysed for bookv1_specA only
+    symbols = list(symbols or DEFAULT) + extras
     run = TEST_RUN if pipeline_test else BOOK_RUN
-    book = book or Book(paths, run, journal=not pipeline_test)
+    book = book or Book(paths, run, journal=not (pipeline_test or dry_run))
     kill = paths.kill.exists()
     j = Journal(sid, root=paths.journal)
 
     # 1) stop cap: weekly posterior update (real sessions write it; tests only read the cap in force at as_of)
-    if not pipeline_test:
+    if not pipeline_test and not dry_run:
         cap_doc = sp.run_update(as_of, path=paths.stop_cap, root=paths.book)
         edge_doc = ep.run_update(as_of, path=paths.edge, root=paths.book)
     else:
@@ -450,11 +467,12 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
     # 2b) trend sleeves (agent.trend_sleeves): the H-WS16-15 monitor on the unconstrained stream, and the rule exits due
     signals_fn = signals_fn or ts.symbol_signals
     try:
-        mon = (monitor_fn or (lambda t: ts.monitor(t, root=paths.trend, write=not pipeline_test, book_trades=trades)))(as_of)
+        mon = (monitor_fn or (lambda t: ts.monitor(t, root=paths.trend, write=not (pipeline_test or dry_run), book_trades=trades)))(as_of)
     except Exception as e:  # never blocks the session; a missing monitor is shown in the packet
         mon = {"version": ts.VERSION, "as_of": iso(as_of), "forward_start": ts.FORWARD_START.isoformat(), "sleeves": {}, "error": f"{type(e).__name__}: {e}"}
     exit_errs: list[str] = []
     exits = ts.exits_due(pos["positions"], as_of, signals_fn, exit_errs)      # a failed symbol is retried next session (late exit)
+    exits += bv1.exits_due(pos["positions"], as_of, signals_fn, exit_errs)
     exit_err = "; ".join(exit_errs) or None
     exiting = {x["symbol"] for x in exits}
 
@@ -468,6 +486,8 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
             raise
         except Exception as e:  # one bad symbol must not stop the session
             c, k, st = f"{sym}: unavailable ({e})", [], {"symbol": sym, "error": str(e)}
+        if sym in extras:
+            k = [x for x in k if x.sleeve == bv1.NAME]
         for key in ("data_max_ts", "data_max_ts_4h"):
             if st.get(key) and st[key] != "None" and utc(st[key]) > as_of:
                 raise LookAheadError(f"{sym}: {key} {st[key]} > as_of {iso(as_of)}")
@@ -505,6 +525,16 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
                 rb = f"re-entry state unavailable ({type(e).__name__}: {e})"
             if rb:
                 why.append(rb)
+        elif c.sleeve == bv1.NAME:
+            k_why = ts.killed(mon, bv1.KILL_FROM)
+            if k_why:
+                why.append(f"spec A KILLED by the H-WS16-15 monitor ({k_why})")
+            try:
+                rb = bv1.reentry_block(c.symbol, c.side, trades, signals_fn(c.symbol, as_of))
+            except Exception as e:
+                rb = f"re-entry state unavailable ({type(e).__name__}: {e})"
+            if rb:
+                why.append(rb)
         fam = SLEEVE_FAMILY.get(c.sleeve)
         if fam is not None and fam_n.get(fam, 0) >= fam_cap:
             why.append(f"family {fam} at the engine cap ({fam_n[fam]} open or pending, risk.yaml max_positions_per_cluster {fam_cap}): the engine rejects it")
@@ -523,10 +553,10 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
     meta = {"session_id": sid, "as_of": iso(as_of), "prepared_at": iso(wall), "slot": iso(slot), "off_schedule_min": round((as_of - slot).total_seconds() / 60, 1),
             "deadline": iso(as_of + DEADLINE), "pipeline_test": pipeline_test, "book_run": run, "symbols": symbols, "kill_switch": kill,
             "stop_cap_sigma": cap, "stop_cap_source": cap_src, "edges": edges, "edge_source": edge_src, "paper_gate": {"min_net_er": min_er, "exclusive": excl},
-            "lookback_bars": LOOKBACK_BARS, **pin,
+            "lookback_bars": LOOKBACK_BARS, "dry_run": dry_run, "bookv1_extra_symbols": extras, **pin,
             "paper_entry": em,
             "tool_versions": {"gate": _gate_version(), "stop_posterior": sp.VERSION, "edge_posterior": ep.VERSION, "exec": em["exec_version"],
-                              "trend_sleeves": ts.VERSION, "rules_hash": next(iter(gres.values()))["rules_hash"] if gres else None},
+                              "trend_sleeves": ts.VERSION, "bookv1_sleeve": bv1.VERSION, "rules_hash": next(iter(gres.values()))["rules_hash"] if gres else None},
             "trend_monitor": _finite({"error": mon.get("error"), "sleeves": {k: {kk: v.get(kk) for kk in ("killed", "kill_reason", "closed", "mean", "ub95", "open",
                                                                                          "carried", "peg")}
                                                                              for k, v in (mon.get("sleeves") or {}).items()}}),
@@ -535,7 +565,9 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
     (out / "cards.txt").write_text("\n\n".join(cards), encoding="utf-8")
     _write_json(out / "candidates.json", rows)
     rx: dict = {"sent": [], "error": exit_err}
-    if exits:
+    if exits and dry_run:
+        rx = {"sent": [], "error": exit_err, "due": exits, "dry_run": True}
+    elif exits:
         try:
             rx = send_rule_exits(sid, as_of, exits, paths, book, pipeline_test, pin["model_id"], j)
         except (RefusedError, OSError, ValueError) as e:  # nothing reached the book; the exit is due again next session
@@ -610,7 +642,7 @@ def _finite(o: Any) -> Any:
 def _exit_rule(p: dict) -> str:
     from ai_trader.agent.trend_sleeves import LEGACY, SLEEVES
 
-    if p.get("strategy") in SLEEVES:
+    if p.get("strategy") in SLEEVES or p.get("strategy") == "bookv1_specA":
         return "rule exit sent" if p.get("exit_requested") else "s x side <= 0 at a 4h close"
     if p.get("strategy") in LEGACY:
         return "legacy bracket"
@@ -619,12 +651,13 @@ def _exit_rule(p: dict) -> str:
 
 def render_packet(meta: dict, rows: list[dict], states: dict, gctx: dict, book: Book, adv: dict, cap_doc: dict | None, live: str,
                   edge_doc: dict | None = None, *, mon: dict | None = None, rx: dict | None = None) -> str:
+    from ai_trader.agent import bookv1_sleeve as bv1
     from ai_trader.agent import trend_sleeves as ts
     from ai_trader.risk.edge_posterior import describe as describe_edges
     from ai_trader.risk.stop_posterior import describe
 
     as_of = utc(meta["as_of"])
-    L = [f"# Decision packet {meta['session_id']}{'  [PIPELINE TEST]' if meta['pipeline_test'] else ''}",
+    L = [f"# Decision packet {meta['session_id']}{'  [PIPELINE TEST]' if meta['pipeline_test'] else ''}{'  [DRY RUN: not a session]' if meta.get('dry_run') else ''}",
          f"as_of {meta['as_of']} | slot {meta['slot'][11:16]}Z" + (f" (off schedule +{meta['off_schedule_min']:.0f} min)" if meta["off_schedule_min"] > 15 else "")
          + f" | decide by {meta['deadline']} | {meta['model_id']} prompt {meta['prompt_version']} packet {meta['packet_version']}",
          _entry_line(meta),
@@ -653,7 +686,9 @@ def render_packet(meta: dict, rows: list[dict], states: dict, gctx: dict, book: 
     L.append(f"since last pass: {len(adv.get('fills', []))} fills; closed: {', '.join(new) or 'none'}; cancels: {', '.join(canc) or 'none'}")
     rx = rx or {}
     sent = [f"{x['symbol']} {x['strategy']} ({x['reason'].removeprefix('sleeve rule exit: ')}) -> {x['decision']}" for x in rx.get("sent", [])]
+    due = [f"{x['symbol']} {x['strategy']} (s {x['s']:+.2f} at the {x['close_ts'][11:16]}Z close)" for x in rx.get("due", [])] if rx.get("dry_run") else []
     L.append("rule exits this pass (deterministic, not yours): " + ("; ".join(sent) if sent else "none")
+             + (f" | DRY RUN, due but not sent: {'; '.join(due)}" if due else "")
              + (f" | ERROR {rx['error']} (due again next session)" if rx.get("error") else ""))
     g = meta.get("paper_gate") or {}
     k = ts.stop_k(meta.get("stop_cap_sigma") or ts.STOP_K)
@@ -662,6 +697,7 @@ def render_packet(meta: dict, rows: list[dict], states: dict, gctx: dict, book: 
           f"stop {k:.2f} x risk sigma 4h (the cap), exit by rule at the first 4h close with s x side <= 0, no target / trailing / pyramiding, no "
           f"re-entry after a stop until s is flat or flips; net E[R] {ts.PRIOR_NET_R:+.2f} per closed trade (WS16 forward expectation, the engine's "
           f"check); one trend position in the book at a time (risk.yaml max_positions_per_cluster). Retired: shock_regime, setup C (D5).",
+          bv1.describe(),
           *ts.describe(mon),
           "legacy bracket edge posterior (open trend_4h position only): " + describe_edges(_legacy_edges(edge_doc)),
           f"paper EV gate: net E[R] {'>' if g.get('exclusive') else '>='} {g.get('min_net_er')} (risk.yaml min_net_expected_r_paper; live modes 0.10)",

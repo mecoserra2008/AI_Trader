@@ -8,6 +8,8 @@
      trend_tsmom30  WS16 spec B (tsmom_30d, benchmark): the same trade layer
    No target: the sleeves exit on their own signal (a rule exit the decision harness sends), so p_quant / R:R do not
    apply and net E[R] is the documented WS16 forward expectation (trend_sleeves.PRIOR_NET_R).
+     bookv1_specA   Book v1b crypto sleeve (agent.bookv1_sleeve, user-approved 2026-12-26): spec A per coin on BTC, ETH,
+                    AVAX, SOL, ENA, SUI, both sides, the same trade layer; on coins shared with trend_zoo_ew the same bet
    Retired: shock_regime (H-S2 shock fade, D5) and the 4h ema_stack bracket trend_4h (D4; its open positions run to
    completion under their bracket). The bracket machinery below (p_first, cap_stop, PRIOR_EDGE) stays for them.
    Stop cap (H-STOP1, user decision 2026-11-14): no stop farther than the applied cap (ai_trader.risk.stop_posterior:
@@ -41,7 +43,7 @@ from ai_trader.research.regimes import CELL_LABELS, label
 
 DEFAULT = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT", "XRPUSDT", "DOGEUSDT"]
 CLUSTER = {"BTCUSDT": "majors", "ETHUSDT": "majors", "SOLUSDT": "l1", "ADAUSDT": "l1", "AVAXUSDT": "l1",
-           "LINKUSDT": "defi", "XRPUSDT": "payments", "DOGEUSDT": "meme"}
+           "LINKUSDT": "defi", "XRPUSDT": "payments", "DOGEUSDT": "meme", "ENAUSDT": "defi", "SUIUSDT": "l1"}
 # Documented prior edges over the driftless null (probability points), from the scoreboard; deliberately small.
 # Since 2026-11-14 these are the PRIORS of ai_trader.risk.edge_posterior (30 pseudo-trades, weekly update from closed
 # paper trades). Bracket sleeves only: since D4 / D5 (2026-11-27) only the legacy trend_4h remains (open positions;
@@ -249,11 +251,14 @@ def trend_candidates(sym: str, px: float, sg, *, weekend: bool, cap: float, min_
     return out
 
 
-def analyse(sym: str, t, lookback_bars: int = 1, cap: float | None = None, edges: dict | None = None) -> tuple[str, list[Candidate], dict]:
+def analyse(sym: str, t, lookback_bars: int = 1, cap: float | None = None, edges: dict | None = None,
+            sleeves: tuple[str, ...] | None = None) -> tuple[str, list[Candidate], dict]:
     """State card, candidates and state for one symbol as of t: the trend sleeves' entry candidates (agent.trend_sleeves)
-    at the latest 4h close, entered at the current price. `cap`: the stop cap in per-bar sigmas (default the applied
+    and the Book v1b sleeve's (agent.bookv1_sleeve, its coins only) at the latest 4h close, entered at the current price.
+    `sleeves`: restrict the candidate sleeves (None: all). `cap`: the stop cap in per-bar sigmas (default the applied
     H-STOP1 cap at t). `lookback_bars` (the retired shock sleeve's new-signal window) and `edges` (bracket-sleeve p_tp
     edges; none active since D4 / D5) are kept for callers and recorded in the state."""
+    from ai_trader.agent import bookv1_sleeve as bv1
     from ai_trader.agent import trend_sleeves as ts
     from ai_trader.risk.edge_posterior import applied_edges
     from ai_trader.risk.stop_posterior import applied_cap
@@ -270,7 +275,13 @@ def analyse(sym: str, t, lookback_bars: int = 1, cap: float | None = None, edges
     weekend = bool(cal["tradfi_weekend"])
     har = _daily_har(f)
     sig_risk_h = float(last["sigma_risk_next"])
-    cands = trend_candidates(sym, px, sg, weekend=weekend, cap=cap, min_sig=min_sig, cell=last["cell"])
+    ws16 = sleeves is None or any(x in ts.SLEEVES for x in sleeves)
+    cands = trend_candidates(sym, px, sg, weekend=weekend, cap=cap, min_sig=min_sig, cell=last["cell"]) if ws16 else []
+    if sleeves is not None:
+        cands = [c for c in cands if c.sleeve in sleeves]
+    if sleeves is None or bv1.NAME in sleeves:
+        cands += bv1.candidates(sym, px, sg, weekend=weekend, cap=cap, min_sig=min_sig, cell=last["cell"], cluster=CLUSTER.get(sym, "other"),
+                                with_ws16=ws16)
     zoo, tsm = sg.last("zoo_ew"), sg.last("tsmom_30d")
     sig4 = float(sg.sigma4[-1]) if len(sg) else float("nan")
     lc = sg.last_close()

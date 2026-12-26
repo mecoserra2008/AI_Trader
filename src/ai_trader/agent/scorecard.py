@@ -147,11 +147,11 @@ def run(root: Path | None = None, t: datetime | None = None, lake: Lake | None =
             if sym not in bars_cache:
                 bars_cache[sym] = lake.bars(sym, "1h", t, start=t0).select("event_ts", "close_ts", "high", "low", "close").sort("event_ts")
             if c.get("exit_rule") == "signal_flat" or c.get("take_profit") is None:
-                from ai_trader.agent.trend_sleeves import SLEEVES
+                from ai_trader.agent.bookv1_sleeve import signal_key
 
-                sg, spec = signals(sym), SLEEVES.get(c["sleeve"])
-                if sg is not None and spec is not None:
-                    res = resolve_signal_exit(c, t0, bars_cache[sym], sg.close_ms, sg.s[spec.signal])
+                sg, key = signals(sym), signal_key(c["sleeve"])     # WS16 sleeves and bookv1_specA (spec A: zoo_ew)
+                if sg is not None and key is not None:
+                    res = resolve_signal_exit(c, t0, bars_cache[sym], sg.close_ms, sg.s[key])
                 else:
                     res = resolve_signal_exit(c, t0, bars_cache[sym], np.zeros(0, np.int64), np.zeros(0))
             else:
