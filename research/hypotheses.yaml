@@ -23893,3 +23893,66 @@ hypotheses:
     prior: 0.06
     family: CARRYX
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CARRYX round 2 (agent CARRYX, registered 2026-12-26 BEFORE any round-2 statistic and BEFORE the round-1 holdout
+  # was opened). POST HOC relative to round 1: both designs below were chosen after reading the round-1 llm_in_sample
+  # results (commit dc63fb7). The round-1 holdout run was started and stopped; its output files exist on disk but were not
+  # read; the holdouts below are therefore unseen. Common definitions, segments, costs, inference and the verdict rule are
+  # those of the round-1 block (CARRYX_r1.yaml). DSR trial count N = 64 (round 1's 60 + these 4).
+  #
+  # What round 1 showed in-sample, and what this round tries:
+  #   (1) XS legs. Universe W: the short leg (highest 7-day funding) earned +10.6 %/yr price and +5.8 %/yr funding (per unit
+  #       of book gross, half of which is the leg), the long leg (lowest / negative funding) -65.8 %/yr price and +54.1 %/yr
+  #       funding. Universe L: short leg +1.6 % price, +5.6 % funding; long leg +8.0 % price, +1.4 % funding. The short-
+  #       crowded-longs leg was positive in both universes on both components; the long leg flipped sign. H-CARRYX-10 /
+  #       10L keep only the short leg and hedge it with the BTC perp (beta-neutral). The payer named: leveraged longs in
+  #       crowded alts pay the funding and, by the round-1 IS sign, also unwind. The hedge leg pays BTC funding (near the
+  #       10.95 %/yr baseline times beta_S / (1 + beta_S)), charged in the P&L.
+  #       COST BREAK-EVEN: short-leg turnover ~35x/yr of its notional at ~18 bp (W) / ~13 bp (L) = ~6 / ~4.5 %/yr, plus the
+  #       BTC funding paid on the hedge (~5 %/yr of book gross), so the short leg must earn > ~11 %/yr (W) / ~9.5 %/yr (L) of
+  #       its notional in price + funding. The selection was made on IS, so the IS number is NOT evidence; the verdict is
+  #       the clean holdout alone (W 2026-07-01 .. 12-17, L .. 12-23), one-sided NW p < 0.05 to support, and the 3a flag at
+  #       p < 0.15 with the right sign. At ~170 days only a Sharpe above ~2.4 can pass at 5 %, ~1.5 at 15 %.
+  #   (2) Hedge churn (diary 'mistake' entry). H-CARRYX-11 bases entry and exit on persistent quantities with a band:
+  #       m30 / m7 = trailing 30 / 7-day mean annualised funding; enter iff m30 x 30 / 365 > c_rt AND m7 > 0; exit iff
+  #       m30 < 0 OR m7 x 30 / 365 < -c_rt; score m30; L 1, 23 slots, everything else as round 1 (hedge.gate_persistent).
+  #       This is a design fix of a logged mistake, not a tuned parameter: H 30 and L 1 are kept from round 1. Its IS has not
+  #       been computed. COST BREAK-EVEN: as round 1 (entry hurdle ~4.5-10 %/yr of notional over a 30-day hold); the
+  #       expected hold is months, so costs should fall below ~1 %/yr of capital.
+  #
+  H-CARRYX-10:
+    title: "Short crowded longs, universe W: short the top-20 % funding perps, beta-hedged with long BTC perp; holdout net > 0"
+    statement: "xs.run_book(hedge_btc=True), q 0.20, W 7, universe W: clean_holdout daily mean net (short-leg price + funding received - BTC funding paid - costs) > 0, one-sided NW p < 0.05. IS reported, in-sample for the selection."
+    rationale: "Round-1 IS leg decomposition (post hoc): the high-funding leg earned price and funding in both universes; crowded leveraged longs pay and unwind."
+    test: "NW lag 7; stale-30 / 90 placebos and maker sensitivity reported; per-name binomial; drawdown, CVaR, time under water."
+    success: "supports iff HO mean > 0 with one-sided p < 0.05 AND HO mean > the HO stale-30 placebo mean; contradicts iff HO mean <= 0; else inconclusive (tier3a flag: HO p < 0.15, right sign)."
+    prior: 0.06
+    family: CARRYX
+    status: proposed
+  H-CARRYX-10L:
+    title: "Short crowded longs, universe L (23 majors): as H-CARRYX-10"
+    statement: "As H-CARRYX-10 on universe L."
+    rationale: "Same payer on the majors; a per-universe check (charter 6)."
+    test: "As H-CARRYX-10."
+    success: "As H-CARRYX-10."
+    prior: 0.05
+    family: CARRYX
+    status: proposed
+  H-CARRYX-11:
+    title: "Hedge sleeve with a persistent banded gate (m30 entry, m30 < 0 or sharp-negative-week exit), L 1, 23 slots: net return on capital > 0"
+    statement: "hedge.run2: IS daily mean net > 0 with one-sided NW p < 0.05, AND IS worst day >= -0.5 % of capital, AND IS mean > the stale-30d placebo's IS mean; HO per the common rule."
+    rationale: "Fixes the round-1 churn: the payer (the baseline and mania funding prints) is persistent at the 30-day scale, the per-print forecast is not."
+    test: "NW lag 7; DSR N 64; decomposition; per-name binomial; maker, L 2 and stale-gate (30 / 90 d) sensitivities; entries, holds, time in market, deployed capital."
+    success: "Common verdict rule on the joint IS criterion (round-1 block)."
+    prior: 0.15
+    family: CARRYX
+    status: proposed
+  H-CARRYX-12:
+    title: "Book: v1b with the carry sleeve = the H-CARRYX-11 sleeve (notional-sized as v1b) beats v1b"
+    statement: "As H-CARRYX-9a with the H-CARRYX-11 stream: IS gain > 0 with p(gain <= 0) < 0.15; HO gain > 0."
+    rationale: "Monetisation as its own hypothesis (charter 4)."
+    test: "carryx.book --round 2."
+    success: "As H-CARRYX-9a."
+    prior: 0.10
+    family: CARRYX
+    status: proposed
