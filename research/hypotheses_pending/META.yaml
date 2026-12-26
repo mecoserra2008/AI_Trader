@@ -1,0 +1,141 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block META (registered 2026-12-26 BEFORE any feature-wise statistic): a meta-study of our own research record. Which
+  # traits did the hypotheses that survived share, versus those that failed? Coordinator request (2026-12-26). The user's
+  # prior: "the more elaborate, the less chance it works, maybe not because elaborate per se but because the data are
+  # non-stationary / chaotic". Code: scripts/meta_study.py; report research/reports/meta_2026-12-26.md. RESEARCH ONLY.
+  #
+  # DISCLOSURE (seen data, so this is confirmatory on SEEN outcomes and graded exploratory): the desk has read the aggregate
+  # outcomes for weeks (SCOREBOARD 2026-11-12: priors AUC 0.75 but ~2.3x optimistic, direction / lore hypotheses ~0.07 hit
+  # rate; BELIEFS.md; the 2026-12-24 robust-book plan: "direction forecasts from ML / state-space / HMM / classifiers did not
+  # hold up", trend / carry / vol forecasting did). Before writing this block the agent counted, over all 1,456 tested ids,
+  # the latest (IS, HO, pooled) verdict combinations (e.g. 110 IS+HO 'supports' with no pooled row) and family sizes (451
+  # registry families). No rate by any codebook feature, no regression and no prior calibration has been computed. There
+  # is no clean holdout for a meta-study; H-META-9 uses the later third of the registry (by registration order) as a
+  # pseudo-replication of patterns estimated on the earlier two thirds.
+  #
+  # UNIT: a registered id with >= 1 row in research/hypotheses_results.jsonl.
+  # VERDICT RESOLUTION: latest row per (id, segment) in file order (append-only = chronological). Sensitivity: a CORRECTION
+  #   row (note starts with 'CORRECTION') overrides any later non-correction row of the same (id, segment). Verdict strings
+  #   are normalised: starts with 'supports' -> supports ('3a' inside -> 3a flag), 'contradicts' -> contradicts,
+  #   'inconclusive' -> inconclusive, anything else (descriptive, information, per-cell strings) -> unresolved. A segment
+  #   'llm_in_sample+clean_holdout' fills both segments when they have no own row. 'exploratory ...' segments are ignored.
+  # OUTCOMES:
+  #   Y_strict (primary): IS supports AND HO supports; OR the protocol 3a tier: a latest IS / HO / pooled verdict string
+  #     'supports (3a ...)' or a top-level (or verdict_detail) metric tier3a / tier_3a / tier_3a_is == true, with the HO
+  #     verdict not 'contradicts' and any recorded same-sign flag (same_sign, ho_same_sign, registered_holdout_same_sign,
+  #     kept_sign_holdout) not false. Defined on ids with a resolved IS and HO verdict (or a 3a flag).
+  #   Y_soft (secondary): HO supports, on ids with a resolved HO verdict.
+  # CODEBOOK (deterministic regex rules over title + statement + rationale + test + success + mechanism + family, plus the
+  #   registry block comment above the id for SOURCE only; every rule is in scripts/meta_study.py and listed in the report):
+  #   claim_type: effect (asserts an edge / a forecast or cost improvement) / null (asserts no effect, non-superiority,
+  #     equivalence) / diagnostic (descriptive fact, audit, data quality, assumption check, model or simulator fidelity).
+  #   target: direction (first moment, incl. carry / premia harvests) / vol_risk (second moment, density, tails, risk) /
+  #     cost_exec / relative_value (spreads, pairs, long-short, cross-section) / descriptive.
+  #   horizon: intraday (< 1d) / daily_weekly / monthly_plus.
+  #   model_class: simple_rule / linear (regression, HAR, GARCH, VAR, PCA, logit) / state_space (HMM, Kalman, MS / TVTP,
+  #     threshold / smooth-transition, Hawkes) / tree_ml / neural / llm. tuned: fitted or selected on the data (in-fold
+  #     selection, walk-forward choice, grids, any ML) vs fixed a priori (frozen, exact / faithful rules, default).
+  #     grid_n: largest stated count of variants / cells / configs.
+  #     COMPLEXITY SCORE C = class rank (simple 0, linear 1, state_space 2, tree / neural / llm 3) + 1[tuned] + 1[grid_n >= 20];
+  #     tiers low C <= 1, mid C = 2, high C >= 3.
+  #   mechanism: payer (named premium / carry / insurance / hedging demand / liquidity provision / forced or structural flow
+  #     / arbitrage bound) vs pattern-only; 'na' for vol_risk and descriptive targets (statistical claims).
+  #   breadth: single / multi_same_class / cross_class (default multi_same_class when unstated, logged).
+  #   source: internal (incl. user ideas, sub-coded) / academic / practitioner_social / external_strategy.
+  #   turnover: high (round trips per day: MM, scalps, 1m-15m rules, intraday grids) / medium (1h-4h bars, daily rebalance,
+  #     weekend trades) / low (weekly+ rebalance, overlays, carry, trend on daily futures) / na (non-trading claims).
+  #   persistence of the target: persistent (vol / risk, costs, carry and premia, calendar structure of activity) / mixed
+  #     (direction at monthly+ or trend / momentum with a premium story, relative-value spreads) / near_martingale
+  #     (direction at intraday or daily-weekly horizons without a premium).
+  #   MANUAL PASS: run BLIND to outcomes (the codes file is produced and reviewed before outcomes are joined); overrides are
+  #     id- or family-level, each with a reason, listed in the report. The rules may be fixed during the blind pass only.
+  # PRIMARY SAMPLE S: effect claims with target in {direction, vol_risk, cost_exec, relative_value} and a defined Y_strict.
+  #   Descriptive / diagnostic and null claims are excluded from the strategy analysis and reported separately.
+  # CLUSTERS: family normalised to its first token before '-' or '_' (upper case), e.g. MODX-21 -> MODX, ml_models -> ML.
+  #   Inference = family-cluster bootstrap (B = 2000, resample clusters), one-sided p = share of draws on the wrong side
+  #   of 0. Model: L2 logistic (sklearn, C = 1.0, lbfgs), C standardised, the rest 0/1 dummies. Effective number of
+  #   independent families reported as cluster count, Kish n_eff = (sum m)^2 / sum m^2, and N / (1 + (m_bar - 1) ICC).
+  #   Wilson 95% intervals for every rate. Unpenalised cluster-robust GLM logit as a sensitivity.
+  # MODELS: M0 Y ~ C; M2 Y ~ C + persistence + horizon + payer + breadth + source + turnover; M3 = M2 + C x near_martingale;
+  #   M1 = M2 with target dummies in place of persistence.
+  H-META-1:
+    title: "Elaborate hypotheses survive less: Y_strict falls with the complexity score C (raw, M0)"
+    statement: "In S, the M0 coefficient on standardised C is < 0."
+    rationale: "The user's prior; the 2026-12-24 plan lists ML / state-space / HMM direction models among what did not hold up."
+    test: "M0 L2 logistic, family-cluster bootstrap; descriptive Wilson rates by complexity tier and model class."
+    success: "supports iff coefficient < 0 with one-sided cluster-bootstrap p < 0.05; contradicts iff > 0 with p_opp < 0.05; else inconclusive. Seen data: exploratory grade."
+    prior: 0.6
+    family: META
+    status: proposed
+  H-META-2:
+    title: "Persistent targets survive more than near-martingale targets (rival: the target, not the model)"
+    statement: "In S, the M2 coefficient on persistence = persistent (vs near_martingale) is > 0."
+    rationale: "Vol clustering, carry and costs are persistent quantities; short-horizon returns are close to a martingale and their structure drifts."
+    test: "M2, family-cluster bootstrap; Wilson rates by persistence and by target."
+    success: "supports iff coefficient > 0 with one-sided p < 0.05; contradicts iff < 0 with p_opp < 0.05; else inconclusive."
+    prior: 0.7
+    family: META
+    status: proposed
+  H-META-3:
+    title: "Separation: complexity hurts mainly where the target is near-martingale (C x near_martingale < 0)"
+    statement: "In S, the M3 interaction C x near_martingale is < 0; secondary: the C coefficient attenuates by >= 50% from M0 to M2."
+    rationale: "If elaborate models fail because the target is non-stationary / unpredictable, the penalty should concentrate on near-martingale targets and shrink once the target is controlled; if elaborate per se, it should persist within persistent targets."
+    test: "M3 interaction, family-cluster bootstrap; complexity tier x target and x persistence rate tables; within-stratum C coefficients."
+    success: "supports iff the interaction < 0 with one-sided p < 0.05; contradicts iff > 0 with p_opp < 0.05; else inconclusive. Attenuation reported with a bootstrap CI (no verdict)."
+    prior: 0.4
+    family: META
+    status: proposed
+  H-META-4:
+    title: "A named payer raises survival among trading claims"
+    statement: "In S restricted to targets direction / relative_value / cost_exec, the coefficient on mechanism = payer is > 0 (model M2 without the na level)."
+    rationale: "Edges that someone pays for (carry, insurance, liquidity provision, forced flow) should be more durable than pattern-only rules."
+    test: "M2 on the trading subset, family-cluster bootstrap; Wilson rates payer vs pattern-only."
+    success: "supports iff coefficient > 0 with one-sided p < 0.05; contradicts iff < 0 with p_opp < 0.05; else inconclusive."
+    prior: 0.55
+    family: META
+    status: proposed
+  H-META-5:
+    title: "Externally sourced strategies (practitioner / social / external) survive less than internal and academic ones"
+    statement: "In S, the M2 coefficient on source in {practitioner_social, external_strategy} (one dummy, vs internal + academic) is < 0."
+    rationale: "Public strategies are selected for good-looking backtests and often overfit (INTAKE, XVB, XBWB, folder audits)."
+    test: "M2 with the merged source dummy, family-cluster bootstrap; Wilson rates per source."
+    success: "supports iff coefficient < 0 with one-sided p < 0.05; contradicts iff > 0 with p_opp < 0.05; else inconclusive."
+    prior: 0.5
+    family: META
+    status: proposed
+  H-META-6:
+    title: "High-turnover trading claims survive less"
+    statement: "In S restricted to trading claims (turnover != na), the coefficient on turnover = high (vs low + medium) is < 0."
+    rationale: "Costs scale with round trips; many intraday rules die on costs."
+    test: "M2 on the trading subset, family-cluster bootstrap; Wilson rates per turnover level. Caveat: intraday tests have more observations (more power)."
+    success: "supports iff coefficient < 0 with one-sided p < 0.05; contradicts iff > 0 with p_opp < 0.05; else inconclusive."
+    prior: 0.55
+    family: META
+    status: proposed
+  H-META-7:
+    title: "Breadth: multi-asset and cross-class claims survive more than single-asset ones"
+    statement: "In S, the M2 coefficient on breadth != single is > 0."
+    rationale: "Breadth before depth: an effect seen across assets is less likely a fluke (and has more power, a disclosed confound)."
+    test: "M2, family-cluster bootstrap; Wilson rates per breadth level."
+    success: "supports iff coefficient > 0 with one-sided p < 0.05; contradicts iff < 0 with p_opp < 0.05; else inconclusive."
+    prior: 0.5
+    family: META
+    status: proposed
+  H-META-8:
+    title: "Registry priors rank outcomes but are over-optimistic"
+    statement: "On ids with a defined Y_strict (S primary; all claim types secondary): AUC(prior, Y_strict) > 0.5 and mean(prior) - mean(Y_strict) > 0."
+    rationale: "SCOREBOARD 2026-11-12 found AUC 0.75 and ~2.3x optimism on the early registry (SEEN); this re-checks on the full record."
+    test: "AUC with family-cluster bootstrap CI; optimism gap with bootstrap CI; Brier(prior) vs Brier(constant base rate); calibration slope / intercept (logit Y on logit prior); reliability table by prior bin; trend of the gap by registration third."
+    success: "supports iff AUC one-sided p < 0.05 AND gap one-sided p < 0.05; contradicts iff AUC <= 0.5 or gap < 0 with p_opp < 0.05; else inconclusive."
+    prior: 0.75
+    family: META
+    status: proposed
+  H-META-9:
+    title: "Pseudo-replication: feature effects estimated on the earlier two thirds keep their sign in the later third"
+    statement: "Split tested ids by registry order (first 2/3 vs last 1/3, within S); the M2 coefficient signs for C, persistent, payer, external source, high turnover and non-single breadth agree in >= 5 of 6."
+    rationale: "The only out-of-sample check a meta-study of one record allows; the later third was registered after many of the earlier results were known (not clean)."
+    test: "M2 fitted separately on each part (L2, C = 1.0); sign agreement count; exploratory."
+    success: "supports iff >= 5 of 6 signs agree; contradicts iff <= 2 agree; else inconclusive."
+    prior: 0.5
+    family: META
+    status: proposed
