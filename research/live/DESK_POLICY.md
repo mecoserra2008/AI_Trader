@@ -28,7 +28,10 @@ To make the decision layer measurable (H-AI1 needs at least 60 closed trades; it
 
 Anything else is a take. The decision file also records Claude's probability that the trade ends positive, so calibration can be scored.
 
-## 3. Pending work under this policy
+## 3. Work under this policy
 
-- **Long side:** find out why the generator almost never proposes longs, and add long candidates (for example the Book v1b crypto trend sleeve), without loosening any risk limit.
-- **Gates:** re-test the gate rules that blocked winning shorts before 2026-12-11. Register the hypothesis before any statistic.
+- **Long side (done 2026-12-26, dc689e1):** there was no long suppression. The 8 session coins' trend signals were short at every 4h close since 2026-11-01. The sleeve `bookv1_specA` (spec A zoo_ew on BTC, ETH, AVAX, SOL, ENA, SUI) now proposes long or short candidates through the same gates and risk engine. ENA had 49 long closes that the old universe never saw. Desk calls:
+  - keep `max_positions_per_cluster: 1`;
+  - the scorecard counts one bet per symbol, side and signal family;
+  - the H-WS16-15 spec A kill latch also applies to this sleeve.
+- **Gates:** re-test the gate rules that blocked winning shorts before 2026-12-11 (GATEX, registered before any statistic). In progress.
