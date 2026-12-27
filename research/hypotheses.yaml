@@ -25136,3 +25136,442 @@ hypotheses:
     prior: 0.5
     family: TRENDX
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTW3: options wave 2 remainder with REAL execution - O4 skew risk reversals, O7 expiry microstructure (pin / expiry
+  # vol), O8 convex trend via option spreads vs perps, O9 tail-hedge overlay for Book v1c, O10 structured income (covered calls /
+  # cash-secured puts), O6 event vol (data check). Written 2026-12-27 BEFORE any OPTW3 statistic. RESEARCH / PAPER ONLY: options
+  # are not authorised live; no orders anywhere. Program: research/programs/2026-12-24_robust_book_and_options_plan.md section 3;
+  # charter research/reports/meta_2026-12-26.md (persistent target, name the payer, monetisation is its own hypothesis, external
+  # ideas prior <= 0.05, cost break-even stated here).
+  #
+  # PRIOR RESULTS SEEN (disclosed): reports OPTX (2026-12-21; H-OPTX-4 long 30d options on the trend sign positive but not better
+  #   than vol-matched perps, drawdown not smaller), VOLX, OPTW1 (VRP timing fails at cost; maker perp hedge saving H-OPTW1-7 is
+  #   real), TCAL (quoted spreads ~2x the VOLX model; fill rates at the touch 9-41 %), OPTW2 (greek-isolated books cost-dominated;
+  #   R2 skew-z vega-neutral RR contradicts -0.043 %/wk t -2.3; R1 always-on long RR -0.032; S35 short strangle IS + / HO -),
+  #   SVIX + MKOUT (B6 fails on real prints; prints cross the mark by ~0.1 bp median, live touches 4-9 bp vs the model's 10-13 bp;
+  #   passive markouts lose to the 0.03 % fee), GEOM (H-GEOM-7 real-OI max-pain forward logger, read ~2027-06-24), XBWB failed at
+  #   posted parameters (task statement), BOOK_V1 (v1b / v1c published backtest statistics), FUNDR / VOLMON book code.
+  # Looked at before writing (no OPTW3 outcome): (i) spec A BTCUSDT / ETHUSDT trades in data/research/fundr/trades_A0.parquet:
+  #   counts 105 / 103, sides 102 long / 106 short, holding days p10 1.1, p50 8.5, p75 21.7, p90 37.8, p99 74.1, entry hours
+  #   spread over the six 4h closes - no R values were read; (ii) OPTW2 BTC tranche COST means (no P&L): R 35d vega-neutral RR at
+  #   2 % stress sizing: option cost 0.089 % of CAP per tranche, hedge cost 0.015 %, hedge funding +/-0.27 % (sign follows the RR
+  #   direction); S35 strangle option cost 0.029 %; (iii) schemas / date ranges of the data below; (iv) research/calendar contents
+  #   (only 2026-W46, W47, W52, written by the desk from 2026-11).
+  #
+  # DATA (read-only; data/research/options* is irreplaceable and never written). Hourly Deribit option aggregates
+  #   data/research/options (BTC 2020-01 ..), options_eth (ETH 2024-11 ..), opx/raw/opt (BTC after 2026-11-13); OPTW2 S(D, H)
+  #   surface rows and per-expiry SVI fits data/research/optw2/surface/<coin>/ (fits on hour 07 daily + Friday extra hours; BTC
+  #   to 2026-12-04, ETH to 2026-12-23) extended with the SVIX tick-built fits data/research/svix/ext_<coin>_smiles.parquet; tick
+  #   prints with aggressor side data/research/deribit_ticks (2024-11-21 .. 2026-12-26; block and combo prints excluded); settlement
+  #   proxy data/research/svix/deliv_<coin>.parquet (mean index of the prints in [07:30, 08:00)); OPTW2 rolling calibrated
+  #   quoted-half-spread model data/research/optw2/cost_model.json (from the Tardis first-of-month quote panel; only coefficients
+  #   leave the panel); perp hourly opens, funding and maker fill flags as optw1.build.Coin (Bybit / Binance splice; Binance USD-M
+  #   1m klines for the maker trade-through); Book v1c daily data/research/bookv1/book_daily_v1c.parquet and its stream builder
+  #   (volmon.book.v1c, reconciled to the file before any variant is read). Tardis raw quotes are not read by OPTW3. deribit_rec
+  #   (forward quotes since 2026-12-25) is used only by a forward read, if one is registered with the results.
+  #
+  # COMMON DEFINITIONS (all blocks).
+  # - Coins: BTC (tranches from 2021-01-08) and ETH (from 2024-11-29, the OPTW2 ETH start). Segments by entry day: llm_in_sample <
+  #   2026-07-01 <= clean_holdout; data end 2026-12-24 (surfaces) / 2026-12-26 (ticks) / 2026-12-22 (v1c). A held-to-expiry
+  #   structure is entered only if its expiry settles inside the data. Capital CAP = USD 250k per coin book (capital-agnostic).
+  # - EXECUTION HIERARCHY (registered; the SVIX lesson). In the tick window (>= 2024-11-21) every option leg trades at the first
+  #   print of that instrument at OUR aggressor side (buy -> side +1 print, sell -> side -1) with ts in [t + 5 s, t + 60 min) - a
+  #   PRINT FILL. If there is none, the leg is a MODEL FILL: mid +/- the calibrated quoted half-spread of the OPTW2 rolling model
+  #   at that hour, tick-rounded against us; mid = the instrument's own Deribit mark (last mark in the hour before t, hourly
+  #   aggregates) when it traded in the previous hour, else the point-in-time SVI smile (latest fit ending <= t, sticky
+  #   moneyness). Before the tick window every leg is a model fill, labelled 'calibrated quoted-spread model'. The print-fill share
+  #   is reported per block. Sensitivities (reported, not gridded): ALL-MODEL (model fills everywhere, also in the tick window),
+  #   model x 1.4, print window 240 min. For supports / 3a the ALL-MODEL sensitivity must keep the registered sign IS.
+  # - Fees: min(0.03 % of S, 12.5 % of premium) per option leg per side (verified 2026-12-27 via get_instruments; cap is Deribit's
+  #   published rule); delivery fee min(0.015 % of S, 12.5 % of value) on ITM settlement. Settlement at the deliv proxy in the tick
+  #   window, else the perp open at 08:00 (OPTW2 convention).
+  # - Delta hedge (only where a block says hedged): perp, hourly check, BAND10 (|Delta - h| > 10 % of the largest leg quantity),
+  #   MCHASE maker execution (post at the touch; filled iff the Binance 1m path trades 1 bp through within the hour; maker 2 bp;
+  #   unfilled residual crossed at taker 7.5 bp the next hour), Black-76 deltas at the entry IVs, funding paid / received on the
+  #   hedge (optw2.books.hedge_arrays / funding_hourly).
+  # - Daily P&L: option legs marked on the point-in-time SVI smile (model marks; they move P&L between days but not tranche totals,
+  #   which use the real entry, exit and settlement prices). O4 / O7 / O10 book days are [D 08:00, D+1 08:00) -> D; O8 / O9 streams
+  #   that enter Book v1c are marked at 00:00 UTC (latest fit, perp at 00:00) so their days align with v1c.
+  # - Statistics: weekly net P&L in % of CAP (pooled coins = sum of coin books / number of coins live that week), NW HAC lag 4,
+  #   one-sided. BLOCK VERDICT RULE (OPTW2): supports iff IS mean > 0 with p < 0.05 AND HO mean > 0 with one-sided p < 0.05;
+  #   3a flag iff IS p < 0.15 AND HO mean > 0; contradicts iff IS mean < 0 with p_neg < 0.05 AND HO mean <= 0; else inconclusive.
+  #   Book-level ids use the same thresholds on paired stationary-bootstrap p-values (block 10 days, 2,000 draws). Where a placebo
+  #   is declared, supports / 3a also need placebo p < 0.15. DSR with N = 1,059 prior options trials (SVIX's 1,020, which includes
+  #   every OPTX / OPTW1 / TCAL / OPTW2 trial, + 39 MKOUT ids and cells) + every OPTW3 variant (count stated in the report; planned
+  #   ~81). BH q within each block's neighbourhood. Sub-segments reported: IS-model (to 2024-11-20) and IS-ticks.
+  # - SECTION 3a BOOK TEST (every block's streams): stream = daily net P&L / CAP at fixed notional (1x), added to v1c; walk-forward
+  #   gate: in half-year H the stream is on iff its own weekly NW test on data before H has mean > 0 and p < 0.15 (>= 26 weeks).
+  #   Reported: walk-forward and static Delta Sharpe IS / HO (paired bootstrap), Delta max DD, correlation with v1c on all days, on
+  #   v1c drawdown days (v1c below its running peak by > 2 %) and in v1c's lower 10 % tail; the OPTW2 vol-scaled 1/3 version as
+  #   information. Ranking (H-OPTW3-BK): walk-forward Delta Sharpe IS, then static Delta Sharpe, then correlation on drawdown days.
+  #
+  # ======================= O4 SKEW. Family OPTW3-O4. PRIMARY H-OPTW3-4.
+  # PAYER: crash-insurance demand - put buyers (hedgers of spot / basis inventory, structured-product desks) pay for downside
+  #   convexity, which sits in the put skew; in crypto the call wing also carries upside lottery demand. PERSISTENCE: the skew
+  #   level and its gap to realised skew are slow-moving (D-OPTW3-4p reports their weekly AR(1)). PAYMENT MEASURED FIRST: H-OPTW3-4a.
+  # SIGNAL (Friday D 08:00, PIT surface S(D, 07)): RR25 = sigma(25-delta call) - sigma(25-delta put) at 30 d (total-variance
+  #   interpolation, optw2.books.tenor_metric). RS = realised skewness of the perp's hourly log returns over the 720 h before D 08:00
+  #   (mean r^3 / sd^3). z_rr = z-score of RR25 vs the previous 52 Fridays (>= 26). z_e = standardised residual of RR25 on [1, RS]
+  #   by OLS over the previous 104 Fridays (>= 52). Puts rich: z_rr <= -1 AND z_e <= -1 -> LONG RR (buy 25-delta call, sell
+  #   25-delta put). Calls rich: z_rr >= +1 AND z_e >= +1 -> SHORT RR. Else flat.
+  # STRUCTURE: expiry nearest 35 d within 28-49 d; legs at forward delta 0.25 on the PIT smile (listed strike nearest the target);
+  #   vega-neutral (q_put = -q_call x Vega_call / Vega_put); stress-sized so the worst of 12 gap x IV scenarios = 2 % of CAP
+  #   (direction-symmetric, OPTW2); held to expiry; delta-hedged (common definition); weekly tranches overlap (up to 5 alive).
+  # COST BREAK-EVEN: from OPTW2's R35 tranche costs at this sizing (model fills), option cost ~0.089 % of CAP per tranche + hedge
+  #   ~0.015 % -> the captured skew premium must exceed ~0.10 % of CAP per tranche, ~1.7 vol pts of RR mispricing over the life
+  #   (~146 USD per vol pt). Hedge funding (+/-0.27 % per tranche in OPTW2 R35, a perp-carry component, not skew) is reported
+  #   separately in the decomposition.
+  # EFFECT / POWER: OPTW2 R2 weekly SE ~0.019 %/wk; with ~15-25 % active weeks the IS SE is ~0.015-0.02 -> IS MDE (80 %, one-sided
+  #   5 %) ~0.04-0.05 %/wk; HO (~24 weeks) SE ~0.065, MDE ~0.16 %/wk (sign only). Expected effect if the payer is real: +1-2 vol pts
+  #   per tranche = +0.06-0.12 % of CAP per tranche, i.e. ~+0.02-0.05 %/wk at that activity - at the edge of IS power.
+  H-OPTW3-4a:
+    title: "O4 payment: put-side insurance is paid - the delta-hedged short 25-delta put earns more than the delta-hedged short 25-delta call (gross, at mid)"
+    statement: "Every Friday (BTC 2021-01-08 .., ETH 2024-11-29 ..): per unit of vega, the gross (mid entry, no option costs, hedge at zero cost) held-to-expiry P&L of a delta-hedged SHORT 35 d 25-delta put minus that of a delta-hedged SHORT 25-delta call (= a short vega-neutral RR) has weekly mean > 0."
+    rationale: "Charter: measure the payment before any rule. A positive mean says put buyers pay a skew premium; its size bounds what any skew rule can earn."
+    test: "NW lag 4 one-sided on the weekly series (pooled coins), always-on (no signal), daily hedge at mid; reported per year and by z_rr quintile (descriptive)."
+    success: "Block verdict rule."
+    prior: 0.30
+    family: OPTW3-O4
+    status: proposed
+  H-OPTW3-4:
+    title: "PRIMARY O4: the delta-hedged vega-neutral 25-delta RR traded when skew is extreme vs its own history AND vs realised skew earns money net of real execution"
+    statement: "Weekly net P&L (% of CAP, pooled BTC + ETH) of the O4 book (signal z_rr and z_e both beyond +/-1, 35 d vega-neutral 25-delta RR, stress-sized 2 % of CAP, held to expiry, BAND10 maker hedge, execution hierarchy, fees) > 0."
+    rationale: "If insurance demand overshoots both its history and what realised skew justifies, selling the rich wing and buying the cheap wing earns the overshoot. OPTW2 R2 (z of skew alone, model prices) contradicted; the realised-skew condition and real fills are what is new."
+    test: "NW lag 4 one-sided (weekly); placebos IS: SIGN (random direction per active tranche, 2,000) and TIME SHIFT (signal circularly shifted by 8 .. N-8 weeks, 2,000); DSR; BH within D-OPTW3-4n; decomposition option / hedge / funding / costs; ALL-MODEL sensitivity."
+    success: "Block verdict rule with both placebos p < 0.15 and the ALL-MODEL IS sign for supports / 3a."
+    prior: 0.04
+    family: OPTW3-O4
+    status: proposed
+  H-OPTW3-4b:
+    title: "O4 variant: skew extreme vs its own history only (z_rr beyond +/-1)"
+    statement: "As H-OPTW3-4 with the condition z_rr <= -1 (long RR) / z_rr >= +1 (short RR) only; weekly net P&L > 0."
+    rationale: "Separates the history condition from the realised-skew condition; close to OPTW2 R2 but at 25-delta delta-hedged with real fills."
+    test: "As H-OPTW3-4."
+    success: "Block verdict rule (placebos as H-OPTW3-4)."
+    prior: 0.03
+    family: OPTW3-O4
+    status: proposed
+  H-OPTW3-4c:
+    title: "O4 variant: skew extreme vs realised skew only (z_e beyond +/-1)"
+    statement: "As H-OPTW3-4 with the condition on z_e only; weekly net P&L > 0."
+    rationale: "Isolates the implied-minus-realised skew gap (the skew risk premium proper)."
+    test: "As H-OPTW3-4."
+    success: "Block verdict rule (placebos as H-OPTW3-4)."
+    prior: 0.04
+    family: OPTW3-O4
+    status: proposed
+  H-OPTW3-4d:
+    title: "O4 variant: the primary signal on 7 d risk reversals (expiry 5-9 d)"
+    statement: "As H-OPTW3-4 with the expiry nearest 7 d within 5-9 d (RR25 measured at 7 d); weekly net P&L > 0."
+    rationale: "Short-dated skew carries more of the jump premium but costs more per vega."
+    test: "As H-OPTW3-4."
+    success: "Block verdict rule (placebos as H-OPTW3-4)."
+    prior: 0.03
+    family: OPTW3-O4
+    status: proposed
+  D-OPTW3-4n:
+    title: "O4 neighbourhood and persistence (descriptive)"
+    statement: "Threshold {0.75, 1.0, 1.5} x tenor {7, 35} x hedge {BAND10 MCHASE, D24 TAKER} on the primary signal (12 cells incl. the primary); weekly AR(1) of RR25, z_rr and the RR25-on-RS residual (D-OPTW3-4p); IS / HO per cell; BH q."
+    rationale: "Robustness and the trial count; persistence of the target (charter item 1)."
+    test: "As H-OPTW3-4 per cell."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3-O4
+    status: proposed
+  H-OPTW3-4bk:
+    title: "O4 book: the primary O4 stream earns a place in Book v1c (section 3a walk-forward)"
+    statement: "Walk-forward Delta Sharpe (v1c + gated O4 stream at 1x CAP notional) - v1c > 0 under the common section-3a book test."
+    rationale: "Book-level judgement (protocol section 3a)."
+    test: "Paired stationary bootstrap, block 10, 2,000; correlations reported."
+    success: "IS p_le0 < 0.15 and HO Delta > 0 (3a); supports at 0.05 / 0.05."
+    prior: 0.04
+    family: OPTW3-O4
+    status: proposed
+  #
+  # ======================= O7 EXPIRY MICROSTRUCTURE. Family OPTW3-O7. PRIMARY H-OPTW3-7 (pin), monetisation H-OPTW3-7m.
+  # PAYER: option dealers' gamma hedging into the 08:00 settlement - long-gamma hedging at heavily held strikes sells rallies and
+  #   buys dips toward the strike (pin), and unwinds after 08:00 (release); option buyers / sellers at that strike pay through the
+  #   pinned payoff. PERSISTENCE: the expiry calendar is fixed and OI concentrates at round strikes. EXTERNAL IDEA (equity pinning
+  #   literature): prior <= 0.05. RELATION TO H-GEOM-7: H-GEOM-7 reads REAL-OI max pain forward (desk snapshots, top 3 strikes);
+  #   OPTW3 is historical and has no OI by strike, so it uses a VOLUME proxy (labelled) and does not duplicate or read H-GEOM-7.
+  # DEFINITIONS (Friday D; expiring series = options with expiry D): K* = the strike of the expiring series with the largest
+  #   cumulative traded volume (non-block, from listing to D 00:00, hourly aggregates) among strikes within +/-10 % of S(D 00:00) -
+  #   the OI proxy. S_set = mean price over [07:30, 08:00) (tick index in the tick window, else Binance USD-M 1m closes). S_00 =
+  #   price at D 00:00 (same source). s8 = sqrt(8 / 24) x the realised daily vol of the 24 h before D 00:00 (1m returns; PIT, not
+  #   affected by a pin). x(D) = (|ln(S_set / K*)| - |ln(S_00 / K*)|) / s8. Thursday T = D - 1 with the SAME K* and the same
+  #   definitions shifted one day (that strike does not expire on T).
+  # COST BREAK-EVEN (7m): an 8 h ATM straddle at IV 50 % is worth ~1.2 % of S; fees 2 x 3 bp + calibrated half-spreads at <= 2 d
+  #   (~6 % of mid per leg) ~0.13 % of S ~11 % of premium -> the pin must cut 00:00-08:00 realised vol to <= ~0.89 x implied.
+  # EFFECT / POWER: x has sd ~0.6-0.8; IS ~330 BTC + ~84 ETH Fridays -> SE of the paired weekly mean ~0.04-0.05 -> IS MDE ~0.12 s8
+  #   units; HO ~25 weeks SE ~0.15 (sign only). 7m: real prints only from 2024-11-21 (IS ~84 Fridays per coin, HO ~25).
+  H-OPTW3-7:
+    title: "PRIMARY O7: Friday settlement prices are pulled toward the volume-heaviest expiring strike (pin), relative to the same strike on Thursday"
+    statement: "Weekly paired mean of x(Friday D) - x(Thursday D-1), pooled BTC + ETH (mean over coins), < 0."
+    rationale: "Under no pin the 00:00 -> settlement move away from a fixed strike is the same on both days up to vol (normalised by s8); a pin makes Friday's distance shrink."
+    test: "NW lag 4 one-sided (lower tail); STRIKE PLACEBO: the same statistic with K' = the listed strike adjacent to K* on the side away from S_00 (pin should be to K*, not to its neighbour; p = share of K* - K' differences >= 0 under a weekly sign-flip of the paired difference, 2,000); per coin and per year reported."
+    success: "Block verdict rule on the sign-reversed statistic (supports iff IS mean < 0 with p < 0.05 and HO mean < 0 with p < 0.05; 3a iff IS p < 0.15 and HO mean < 0), strike placebo p < 0.15 for supports / 3a."
+    prior: 0.05
+    family: OPTW3-O7
+    status: proposed
+  H-OPTW3-7b:
+    title: "O7 dose: the pin is stronger on monthly (last-Friday) expiries"
+    statement: "Mean of x(Fri) - x(Thu) on last-Friday-of-month expiries minus the same on other Fridays < 0 (two-sample, weeks as units)."
+    rationale: "Monthly / quarterly series hold far more OI; a dealer-hedging pin should scale with it."
+    test: "Welch t on weekly paired differences, one-sided; per coin reported."
+    success: "IS p < 0.05 and HO sign (HO has ~6 monthly expiries: sign only) -> supports; IS p < 0.15 and HO sign -> 3a."
+    prior: 0.04
+    family: OPTW3-O7
+    status: proposed
+  H-OPTW3-7c:
+    title: "O7 expiry-hour vol: realised variance in 07:00-08:00 is suppressed on Fridays"
+    statement: "Mean over weeks of [ln RV(07-08) - ln median RV(hours 00-07)] on Fridays minus the mean of the same quantity on the previous Saturday-Thursday days of that week < 0."
+    rationale: "Pinning hedges damp the settlement hour; daily expiries (Sat-Thu) hold little OI."
+    test: "NW lag 4 one-sided on the weekly paired series (1m returns, Binance USD-M)."
+    success: "Block verdict rule on the sign-reversed statistic."
+    prior: 0.05
+    family: OPTW3-O7
+    status: proposed
+  H-OPTW3-7d:
+    title: "O7 release: realised variance in 08:00-09:00 relative to 07:00-08:00 is higher on Fridays"
+    statement: "Mean over weeks of [ln RV(08-09) - ln RV(07-08)] on Fridays minus the mean over Saturday-Thursday of that week > 0."
+    rationale: "Hedges unwind after settlement."
+    test: "NW lag 4 one-sided on the weekly paired series."
+    success: "Block verdict rule."
+    prior: 0.05
+    family: OPTW3-O7
+    status: proposed
+  H-OPTW3-7m:
+    title: "O7 monetisation: a short 8 h straddle at the pin strike into the Friday settlement earns money on real prints, delta-hedged"
+    statement: "Friday D 00:00: sell the straddle of the expiring series at K* (if |ln K*/S_00| <= 2 %, else the strike nearest the forward), quantity 1 coin per CAP-coin (q = CAP / S_00 coins), held to the 08:00 settlement, hourly BAND10 maker hedge; net P&L per Friday (% of CAP, pooled coins) > 0. Tick window only for the verdict (2024-11-21 ..); model-priced 2021-2024 reported as information."
+    rationale: "If the pin suppresses vol into settlement, the expiry-day theta is earned with less gamma paid. OPTW1 B1 (1 d straddles) lost; the claim here is specific to the pinned window."
+    test: "NW lag 4 one-sided over Fridays; paired vs the same trade on the Thursday 00:00 daily expiry at its own nearest-forward strike (reported); ALL-MODEL sensitivity."
+    success: "Block verdict rule (ALL-MODEL IS sign for supports / 3a)."
+    prior: 0.02
+    family: OPTW3-O7
+    status: proposed
+  D-OPTW3-7n:
+    title: "O7 neighbourhood (descriptive)"
+    statement: "Pin: K* by volume vs the volume max-pain strike vs the nearest 1,000 (BTC) / 50 (ETH) round strike; S_set TWAP vs the 08:00 price. 7m: strike K* vs nearest-forward; entry 00:00 vs 04:00; hedge BAND10 vs none (8 cells incl. primary). IS / HO, BH q."
+    rationale: "Robustness and the trial count."
+    test: "As the parent ids."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3-O7
+    status: proposed
+  H-OPTW3-7bk:
+    title: "O7 book: the 7m stream earns a place in Book v1c (section 3a walk-forward)"
+    statement: "Walk-forward Delta Sharpe of v1c + gated 7m stream (1x) > 0 under the common section-3a book test."
+    rationale: "Book-level judgement."
+    test: "As H-OPTW3-4bk."
+    success: "As H-OPTW3-4bk."
+    prior: 0.02
+    family: OPTW3-O7
+    status: proposed
+  #
+  # ======================= O8 CONVEX TREND. Family OPTW3-O8. PRIMARY H-OPTW3-8 (book level).
+  # PAYER: none new - a MONETISATION question (instrument choice) for an existing book premium (spec A crypto trend on BTC / ETH,
+  #   members of v1c). Options pay theta, four option spreads and fees per round trip; they receive convexity, a loss capped at the
+  #   debit (no stop slippage or gap through the stop), and no funding. The left-tail protection value is measured (H-OPTW3-8c).
+  # TRADES: spec A BTCUSDT and ETHUSDT as re-walked in FUNDR A0 (data/research/fundr/trades_A0.parquet: entry / exit ms at 4h
+  #   closes, side, net R incl. costs and funding); perp daily R streams = fundr.v1c_book.coin_streams('A0').
+  # OPTION EXPRESSION: at the trade's entry time t buy N vertical spreads: long -> call spread (long the listed strike nearest F,
+  #   short the 25-delta call); short -> put spread (long nearest F, short the 25-delta put); expiry = the first listed expiry >= 28
+  #   d after t on the latest PIT fit. N such that the entry debit incl. costs = D0 (1 R). Exit: sell at the perp trade's exit time
+  #   (same holding period, stop exits included). Roll: if the trade is still open 2 days before expiry, close and buy N spreads of
+  #   the then-current rule. Option R = cumulative net P&L / D0. Pricing by the execution hierarchy at the trade times; daily marks
+  #   at 00:00 UTC (latest fit, perp at 00:00).
+  # COST BREAK-EVEN: a 28-56 d ATM / 25-delta spread costs ~2-3 % of S at IV 60 %; a round trip crosses 4 calibrated half-spreads
+  #   (1.6 % of mid ATM, 3-6 % at 25 delta) plus 4 fees -> ~6-10 % of the debit = 0.06-0.10 R per trade vs perp costs ~0.02 R
+  #   (3.3 bp in + 7.5 bp out over a ~4 sigma stop distance). Options must earn >= ~0.05-0.08 R per trade more from convexity,
+  #   capped losses and saved funding.
+  # EFFECT / POWER: paired trade-level sd of R(option) - R(perp) ~1 R; ~190 IS trades -> SE ~0.07 R, MDE ~0.18 R; HO ~18 trades
+  #   SE ~0.24 (sign only). Book level: Delta Sharpe SE ~0.1-0.15 IS (VOLMON / FUNDR experience).
+  H-OPTW3-8:
+    title: "PRIMARY O8: expressing the BTC / ETH spec A trend trades with vertical option spreads instead of perps raises Book v1c's Sharpe"
+    statement: "Sharpe(v1c with the WS16 spec A BTC and ETH streams replaced by the O8 option-spread R streams) - Sharpe(v1c with the same two streams replaced by the A0 perp re-walk) > 0, everything else in v1c unchanged (volmon.book.v1c, BOOKX vol scaling)."
+    rationale: "The decision is which instrument carries the trend bet inside the book; convexity and capped losses can lower book risk even if the stand-alone mean is lower (charter item 8: judge low-frequency premia at the book level)."
+    test: "Paired stationary bootstrap (block 10, 2,000) IS / HO; Delta max DD and Delta ES5 reported; RANDOM-SIGN PLACEBO: the same trades with i.i.d. random sides in both instruments (2,000) - the actual option-minus-perp Delta must exceed the placebo distribution (p < 0.15)."
+    success: "Book-level rule: supports iff IS p_le0 < 0.05 and HO Delta > 0 with p < 0.05; 3a iff IS p_le0 < 0.15 and HO Delta > 0; contradicts iff IS Delta < 0 with p_ge0 < 0.05 and HO Delta <= 0; placebo p < 0.15 and the ALL-MODEL IS sign for supports / 3a."
+    prior: 0.06
+    family: OPTW3-O8
+    status: proposed
+  H-OPTW3-8b:
+    title: "O8 trade level: the option-spread R exceeds the perp R on the same trades"
+    statement: "Mean over trades of R(option) - R(perp) > 0 (pooled BTC + ETH; week-clustered SE)."
+    rationale: "Stand-alone instrument comparison per trade."
+    test: "Week-clustered t one-sided; per coin, per side and per holding-time tercile reported."
+    success: "Block verdict rule."
+    prior: 0.05
+    family: OPTW3-O8
+    status: proposed
+  H-OPTW3-8c:
+    title: "O8 left tail: the option expression has a thinner left tail than the perp at the trade and book level"
+    statement: "CVaR10 of trade R(option) > CVaR10 of trade R(perp) (less negative), and ES5 (daily) of the option-version v1c > ES5 of the perp-version v1c (less negative)."
+    rationale: "The protection value: losses capped at the debit vs stops that gap."
+    test: "Paired bootstrap over trades (2,000) for CVaR10; paired stationary bootstrap for the book ES5; worst trade and worst book week reported."
+    success: "Both differences > 0 with IS p < 0.05 and HO sign -> supports; IS p < 0.15 and HO sign -> 3a."
+    prior: 0.25
+    family: OPTW3-O8
+    status: proposed
+  D-OPTW3-8n:
+    title: "O8 neighbourhood (descriptive)"
+    statement: "Structure {ATM / 25-delta spread (primary), 40 / 15-delta spread, outright ATM option} x expiry rule {>= 14 d, >= 28 d (primary), >= 56 d} (9 cells): book Delta Sharpe and trade-level mean difference, IS / HO, BH q; roll count; print-fill share."
+    rationale: "Robustness and the trial count."
+    test: "As H-OPTW3-8 / 8b per cell."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3-O8
+    status: proposed
+  #
+  # ======================= O9 TAIL-HEDGE OVERLAY FOR BOOK v1c. Family OPTW3-O9. PRIMARY H-OPTW3-9.
+  # PAYER: WE are the payer (insurance buyer, the O4 put-skew premium). The question is whether the insurance cuts this book's
+  #   drawdowns more cheaply than cutting size. Scaling v1c by k leaves its mean / ES ratio unchanged, so the overlay beats a
+  #   cost-equivalent size cut iff it raises mean / |ES5| (equivalently: at equal mean it has the smaller ES).
+  # PROGRAMME P1 (primary): every Friday 08:00 buy BTC put spreads, long 25-delta / short 10-delta put, expiry nearest 35 d within
+  #   28-49 d, held to expiry, unhedged; units such that the debit incl. costs = b = 2 bp of book capital per tranche (~1.0 %/yr
+  #   spend); hedge stream = b x sum over live tranches of (value change / unit debit), marked at 00:00 UTC; execution hierarchy.
+  # COST BREAK-EVEN: spend ~1.0 %/yr against v1c's ~13-15 %/yr IS return (published BOOK_V1); if the programme recovers ~50 % of its
+  #   spend on average the book mean falls ~3.5 %, so ES5 must fall by more than ~3.5 % - the puts must pay on v1c's worst 5 % of days.
+  # EFFECT / POWER: low by construction (ES5 on ~2,000 IS days; HO ~175 days, sign only); the bootstrap SE of Delta(mean / |ES5|)
+  #   is reported.
+  H-OPTW3-9:
+    title: "PRIMARY O9: a systematic BTC put-spread programme raises Book v1c's return per unit of expected shortfall (beats a cost-equivalent size cut)"
+    statement: "mean / |ES5| (daily) of v1c + P1 hedge stream - mean / |ES5| of v1c > 0."
+    rationale: "If v1c's tail days coincide with BTC sell-offs, cheap convex puts cut the tail more than they cost; trend books are often short in crashes, so they may not."
+    test: "Paired stationary bootstrap (block 10, 2,000) IS / HO; TIMING PLACEBO: the hedge stream permuted in whole weeks (2,000) - the actual Delta must exceed the placebo distribution (p < 0.15); also the cost-equivalent size cut k x v1c (k with equal segment mean) with its max DD, ES5, worst week and worst month side by side."
+    success: "Book-level rule as H-OPTW3-8 with the timing placebo p < 0.15 and the ALL-MODEL IS sign for supports / 3a."
+    prior: 0.05
+    family: OPTW3-O9
+    status: proposed
+  H-OPTW3-9b:
+    title: "O9: the P1 overlay raises Book v1c's Calmar ratio (CAGR / |max DD|)"
+    statement: "Calmar(v1c + P1) - Calmar(v1c) > 0."
+    rationale: "Drawdown version of the same claim."
+    test: "Paired stationary bootstrap IS / HO."
+    success: "Book-level rule."
+    prior: 0.05
+    family: OPTW3-O9
+    status: proposed
+  H-OPTW3-9c:
+    title: "O9 variant P2: a 1 x 2 put backspread (sell one 25-delta put, buy two 10-delta puts, 35 d) instead of the put spread"
+    statement: "As H-OPTW3-9 with P2 sized so that the two long 10-delta puts cost b = 2 bp of capital per tranche; Delta(mean / |ES5|) > 0."
+    rationale: "Cheaper carry, more convexity in a crash, a loss pocket at the 10-delta strike."
+    test: "As H-OPTW3-9."
+    success: "As H-OPTW3-9."
+    prior: 0.04
+    family: OPTW3-O9
+    status: proposed
+  H-OPTW3-9d:
+    title: "O9 variant P3: the put spread only when v1c's crypto cluster is net long BTC / ETH"
+    statement: "As H-OPTW3-9 with tranches bought only on Fridays when the sum of the spec A BTC and ETH positions (sign, A0 re-walk, known at Friday 08:00) is > 0; Delta(mean / |ES5|) > 0."
+    rationale: "Insurance only when the book holds the risk it insures."
+    test: "As H-OPTW3-9."
+    success: "As H-OPTW3-9."
+    prior: 0.04
+    family: OPTW3-O9
+    status: proposed
+  D-OPTW3-9n:
+    title: "O9 neighbourhood (descriptive)"
+    statement: "Budget b {1, 2, 4} bp x strikes {25 / 10-delta, 20 / 5-delta} x tenor {35, 63 d} for P1 (12 cells incl. the primary): Delta(mean / |ES5|), Delta Calmar, Delta Sharpe, IS / HO, BH q; correlation of BTC weekly returns with v1c on v1c drawdown days (information)."
+    rationale: "Robustness and the trial count."
+    test: "As H-OPTW3-9."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3-O9
+    status: proposed
+  #
+  # ======================= O10 STRUCTURED INCOME. Family OPTW3-O10. PRIMARY H-OPTW3-10.
+  # PAYER: call overwriting sells to upside lottery / leveraged-long demand (call buyers), cash-secured puts sell crash insurance
+  #   (put buyers): the call- and put-side variance / skew premia. PERSISTENCE: OPTW1 gross 7 d VRP ~+0.3 %/wk (straddle); the
+  #   question here is whether an UNHEDGED single-leg overwrite (1 leg, held to expiry, capped fee) keeps it after real costs.
+  # BOOKS (per coin): B&H = long 1 coin per CAP-coin, return = perp-open price return (spot proxy, no funding). CC = B&H + short
+  #   calls on the same coin quantity; CSP = cash (0 return) + short puts on cash / S coins. Friday 08:00 entry, held to expiry,
+  #   settled at the deliv proxy / perp open; 7 d tenor (5-9 d) non-overlapping weekly; 35 d tenor (28-49 d) laddered 1/5 of the
+  #   quantity per weekly tranche. Strikes by forward delta on the PIT smile. Overlay P&L = premium received - payoff - costs.
+  # GRID (declared, 24 cells): delta {0.10, 0.25, 0.40} x tenor {7, 35} x structure {CC, CSP} x coin {BTC, ETH}.
+  # COST BREAK-EVEN: BTC 25-delta 7 d call at IV 50 % ~0.9 % of S; fee 3 bp + calibrated half-spread ~3.5 bp + delivery fee when ITM
+  #   -> ~0.07 %/wk ~8 % of premium: the call payoff must average <= ~92 % of the premium.
+  # EFFECT / POWER: overlay weekly sd ~1.5-2.5 % of notional; IS ~285 BTC weeks -> SE ~0.12 %/wk, MDE ~0.30 %/wk (low); HO sign only.
+  H-OPTW3-10:
+    title: "PRIMARY O10: overwriting BTC with weekly 25-delta calls beats buy-and-hold (the overwrite P&L is positive net of real costs)"
+    statement: "Weekly mean of the BTC 25-delta 7 d covered-call overlay P&L (short call, net of execution hierarchy, fees, delivery fee; % of notional) > 0."
+    rationale: "Call buyers pay for upside convexity; a single unhedged leg held to expiry pays the least cost per unit of premium in the options family."
+    test: "NW lag 4 one-sided on weekly overlay P&L; per year; ALL-MODEL sensitivity; DSR; BH within D-OPTW3-10n."
+    success: "Block verdict rule (ALL-MODEL IS sign for supports / 3a)."
+    prior: 0.06
+    family: OPTW3-O10
+    status: proposed
+  H-OPTW3-10a:
+    title: "O10 payment: the gross (mid) call and put premia exceed their payoffs (by delta and tenor)"
+    statement: "For the 12 coin x structure x delta cells at 7 d (and 35 d reported): weekly mean of premium at mid - payoff (no costs) > 0; registered claim on the pooled BTC 25-delta 7 d call and put."
+    rationale: "Charter: measure the payment first; a negative gross premium ends the family."
+    test: "NW lag 4 one-sided."
+    success: "Block verdict rule (descriptive cells reported, no verdict)."
+    prior: 0.30
+    family: OPTW3-O10
+    status: proposed
+  H-OPTW3-10b:
+    title: "O10: the BTC 25-delta 7 d covered call has a higher Sharpe than buy-and-hold"
+    statement: "Sharpe(weekly CC returns) - Sharpe(weekly B&H returns) > 0."
+    rationale: "The investor's comparison."
+    test: "Paired stationary bootstrap (block 4 weeks, 2,000)."
+    success: "Book-level rule (bootstrap p)."
+    prior: 0.10
+    family: OPTW3-O10
+    status: proposed
+  H-OPTW3-10c:
+    title: "O10: selling BTC weekly 25-delta cash-secured puts earns money net (CSP beats cash)"
+    statement: "Weekly mean of the BTC 25-delta 7 d short-put overlay P&L (net, % of notional) > 0; CSP vs B&H Sharpe reported."
+    rationale: "Put buyers pay crash insurance; the CSP collects it unhedged."
+    test: "As H-OPTW3-10."
+    success: "Block verdict rule (ALL-MODEL IS sign for supports / 3a)."
+    prior: 0.05
+    family: OPTW3-O10
+    status: proposed
+  D-OPTW3-10n:
+    title: "O10 grid (descriptive)"
+    statement: "All 24 cells: overlay mean, t, Sharpe vs B&H / cash, max DD, IS / HO, BH q, print-fill share."
+    rationale: "The declared delta / DTE grid (XBWB failed at posted parameters) and the trial count."
+    test: "As H-OPTW3-10 per cell."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3-O10
+    status: proposed
+  H-OPTW3-10bk:
+    title: "O10 book: the primary overwrite stream (short calls, 1x CAP notional) earns a place in Book v1c (section 3a walk-forward)"
+    statement: "Walk-forward Delta Sharpe of v1c + gated H-OPTW3-10 overlay stream > 0 under the common section-3a book test."
+    rationale: "Book-level judgement; the B&H beta itself is not a v1c candidate."
+    test: "As H-OPTW3-4bk."
+    success: "As H-OPTW3-4bk."
+    prior: 0.04
+    family: OPTW3-O10
+    status: proposed
+  #
+  # ======================= O6 EVENT VOL and the cross-block ranking.
+  D-OPTW3-6:
+    title: "O6 event vol: can scheduled crypto / macro events be dated point in time from research/calendar for 2021-2026?"
+    statement: "Data check only: research/calendar holds desk-written weeks 2026-W46, W47 and W52 (written from 2026-11); if no PIT event dates exist for the backtest window, O6 is reported DATA-BLOCKED and not tested."
+    rationale: "The task's condition for running O6."
+    test: "File inventory."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3-O6
+    status: proposed
+  H-OPTW3-BK:
+    title: "OPTW3 ranking of every stream by marginal contribution to Book v1c and correlation with v1c (descriptive)"
+    statement: "All OPTW3 primary and variant streams ranked by walk-forward Delta Sharpe IS, then static Delta Sharpe, then correlation with v1c on drawdown days; correlations overall, on drawdown days and in the lower tail."
+    rationale: "Program deliverable (section 3a ranking)."
+    test: "Common section-3a book test per stream."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3
+    status: proposed
+  D-OPTW3-0:
+    title: "OPTW3 execution coverage (descriptive)"
+    statement: "Per block and segment: share of option legs filled at real prints vs model fills, median print time after the decision, print price vs Deribit mark (bp of S), model half-spread at the same legs."
+    rationale: "SVIX lesson: real execution decides option results; the coverage must be visible."
+    test: "Counts and medians."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: OPTW3
+    status: proposed
