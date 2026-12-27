@@ -229,6 +229,11 @@ impl DecideConfig {
     }
 }
 
+/// Risk divisor for `cluster_risk_split`: max_positions_per_cluster (>= 1), else 1.
+pub fn cluster_split(rc: &RiskConfig) -> f64 {
+    if rc.cluster_risk_split { f64::from(rc.max_positions_per_cluster.max(1)) } else { 1.0 }
+}
+
 // ---------------------------------------------------------------- portfolio (input)
 
 /// An open position or a resting entry order. Resting entries count as positions for slots, symbols,
@@ -497,7 +502,7 @@ pub fn decide(intent: &OrderIntent, account: &AccountState, portfolio: &Portfoli
     if portfolio.entries.iter().any(|e| e.symbol == intent.symbol) {
         d.reject(R::DuplicateSymbol, format!("{} already has a position or resting entry", intent.symbol));
     }
-    let fam = portfolio.entries.iter().filter(|e| e.family == intent.family).count() as u32;
+    let fam = portfolio.entries.iter().filter(|e| e.family == intent.family && (rc.cluster_count_pending || !e.pending)).count() as u32;
     if fam >= rc.max_positions_per_cluster {
         d.reject(R::MaxPositionsPerCluster, format!("family {} has {fam}, max {}", intent.family, rc.max_positions_per_cluster));
     }
@@ -616,7 +621,7 @@ pub fn decide(intent: &OrderIntent, account: &AccountState, portfolio: &Portfoli
 
     // ---- size
     let risk_frac = if gate == "reduce" { cfg.reduce_risk_fraction } else { 1.0 };
-    let budget = equity.max(0.0) * rc.risk_per_trade_pct / 100.0 * risk_frac;
+    let budget = equity.max(0.0) * rc.risk_per_trade_pct / 100.0 * risk_frac / cluster_split(rc);
     let max_qty = match et {
         EntryType::Market => rule.max_mkt_qty.min(rule.max_qty),
         EntryType::Limit => rule.max_qty,
@@ -641,7 +646,7 @@ pub fn decide(intent: &OrderIntent, account: &AccountState, portfolio: &Portfoli
 
     if d.rejections.is_empty() {
         let risk_usd = qty * eff;
-        let unit = equity * rc.risk_per_trade_pct / 100.0;
+        let unit = equity * rc.risk_per_trade_pct / 100.0 / cluster_split(rc);
         d.decision = "accept".into();
         d.action = "open".into();
         d.qty = qty;
@@ -693,6 +698,8 @@ mod tests {
             min_net_expected_r: 0.10,
             costs: Costs { taker_bps: 5.5, maker_bps: 2.0, slippage_bps: 2.0 },
             slot_replacement_hurdle_r: 0.15,
+            cluster_count_pending: true,
+            cluster_risk_split: false,
         };
         let fees = FeeSchedule {
             default_class: "crypto".into(),
@@ -858,6 +865,31 @@ mod tests {
         assert_eq!(d.rejections.len(), 1, "only the family cap: {:?}", d.rejections);
         let p = Portfolio { entries: vec![held("BTCUSDT", "zscore_reversion", "mean_reversion", 0.001, 75_000.0)], ..Default::default() };
         assert!(run(&intent(), &acct(10_000.0), &p).accepted());
+    }
+
+    #[test]
+    fn cluster_cap_can_ignore_pending_entries_and_split_risk() {
+        // user 2026-12-26: pending entries do not count; up to 3 per family at equal total family risk
+        let mut c = cfg();
+        c.risk.max_positions_per_cluster = 3;
+        c.risk.cluster_count_pending = false;
+        c.risk.cluster_risk_split = true;
+        let mut pend = held("BTCUSDT", "donchian_breakout", "trend", 0.001, 75_000.0);
+        pend.pending = true;
+        let filled = |s: &str| held(s, "donchian_breakout", "trend", 0.001, 75_000.0);
+        // two filled + one pending: the pending one does not count -> accepted
+        let p = Portfolio { entries: vec![filled("SOLUSDT"), filled("XRPUSDT"), pend.clone()], ..Default::default() };
+        let d = decide(&intent(), &acct(10_000.0), &p, &rules(), &c);
+        assert!(d.accepted(), "{:?}", d.rejections);
+        // the split: the budget is 50 / 3 -> qty 0.26 at an effective stop of 62.85 (vs 0.79 unsplit)
+        assert_eq!(d.qty, 0.26);
+        assert!(d.risk_usd <= 50.0 / 3.0 + 1e-9);
+        // three filled: the cap binds
+        let p = Portfolio { entries: vec![filled("SOLUSDT"), filled("XRPUSDT"), filled("ADAUSDT")], ..Default::default() };
+        assert!(has(&decide(&intent(), &acct(10_000.0), &p, &rules(), &c), IntentRejection::MaxPositionsPerCluster));
+        // default config: a pending entry still counts
+        let p = Portfolio { entries: vec![pend], ..Default::default() };
+        assert!(has(&run(&intent(), &acct(10_000.0), &p), IntentRejection::MaxPositionsPerCluster));
     }
 
     #[test]

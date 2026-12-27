@@ -257,7 +257,9 @@ def test_paper_book_persists_across_sessions_and_size_comes_from_the_engine(env)
     pend = book.positions()["pending_orders"]
     assert len(pend) == 1 and pend[0]["qty"] > 0          # sized by the Rust risk engine
     risk = pend[0]["risk_usd"]
-    assert risk == pytest.approx(dm.BOOK_EQUITY * 0.005, rel=0.02)
+    rk = dm.load().risk           # cluster_risk_split (user 2026-12-27): per-trade risk / max_positions_per_cluster
+    split = rk["max_positions_per_cluster"] if rk.get("cluster_risk_split") else 1
+    assert risk == pytest.approx(dm.BOOK_EQUITY * 0.005 / split, rel=0.02)
     # second session 4h later: the order filled at the first open after the decision, the position is carried over
     out2, book2 = prep(env, as_of=T + timedelta(hours=4))
     pos = book2.positions()

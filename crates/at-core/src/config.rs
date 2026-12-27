@@ -133,6 +133,19 @@ pub struct RiskConfig {
     pub min_net_expected_r: f64,
     pub costs: Costs,
     pub slot_replacement_hurdle_r: f64,
+    /// Count resting (pending) entries toward max_positions_per_cluster (default true). false (user 2026-12-26): only
+    /// filled positions count at decision time, and the paper book cancels a pending entry at fill time when its family
+    /// already holds max_positions_per_cluster filled positions.
+    #[serde(default = "default_true")]
+    pub cluster_count_pending: bool,
+    /// Divide the per-trade risk by max_positions_per_cluster, so a full family risks risk_per_trade_pct in total
+    /// (user 2026-12-26: more positions per family at equal total risk). Default false.
+    #[serde(default)]
+    pub cluster_risk_split: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Deserialize)]

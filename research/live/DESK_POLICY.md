@@ -41,3 +41,8 @@ Anything else is a take. The decision file also records Claude's probability tha
   - Scored forward by H-GATEX-10 and H-GATEX-11 (d795f5c).
   - Desk stop rule: revert if the first 10 resolved tsmom_30d weekend episodes average below -0.5 R.
   - The funding guard (section 1) still applies to these entries.
+- **Family cap (user-approved 2026-12-27; harness decision_session.v5):**
+  - up to 3 trend positions at once (`max_positions_per_cluster` 1 -> 3);
+  - per-trade risk split by 3 (`cluster_risk_split`), so a full family risks the same 0.5 % as one position did;
+  - pending entries no longer count (`cluster_count_pending: false`), and the paper book cancels a pending entry at fill time if the family already holds 3 filled positions.
+  - Paper / replay engine only: live trading has its own live_small limits, which are unchanged.

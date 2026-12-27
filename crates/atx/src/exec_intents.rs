@@ -360,6 +360,7 @@ pub async fn run(ctx: &Ctx, a: ExecArgs) -> anyhow::Result<()> {
         }
         _ => RunState::new(&run_id, &a.freq, a.equity),
     };
+    state.book.family_cap = if ctx.risk.cluster_count_pending { None } else { Some(ctx.risk.max_positions_per_cluster) };
     if let Some((s, t)) = state.last_bar_ts.iter().find(|(_, t)| **t + bar_ms > now) {
         bail!("paper run {run_id} already processed the {s} bar opening {} (closes after {}): a book is never moved backwards", iso(*t), iso(now));
     }

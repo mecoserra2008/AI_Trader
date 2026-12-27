@@ -342,6 +342,11 @@ pub struct PaperBook {
     pub trades: Vec<PaperTrade>,
     #[serde(skip)]
     pub cancels: Vec<PaperCancel>,
+    /// Fill-time family cap (risk.yaml cluster_count_pending false): a pending entry is cancelled instead of filled
+    /// when its family already holds this many filled positions. None: no fill-time check (pending entries counted
+    /// at decision time instead). Set by the caller on every run.
+    #[serde(default)]
+    pub family_cap: Option<u32>,
 }
 
 fn adverse(price: f64, side: Side, opening: bool, slippage_bps: f64) -> f64 {
@@ -358,7 +363,7 @@ fn order_side(side: Side, opening: bool) -> String {
 
 impl PaperBook {
     pub fn new(label: &str, equity: f64) -> Self {
-        Self { label: label.into(), cash: equity, orders: vec![], positions: vec![], last_close: Default::default(), fills: vec![], trades: vec![], cancels: vec![] }
+        Self { label: label.into(), cash: equity, orders: vec![], positions: vec![], last_close: Default::default(), fills: vec![], trades: vec![], cancels: vec![], family_cap: None }
     }
 
     pub fn submit(&mut self, order: BookOrder) {
@@ -485,6 +490,12 @@ impl PaperBook {
         for mut o in std::mem::take(&mut self.orders) {
             if o.symbol != symbol || o.submitted_ts > ts {
                 keep.push(o);
+                continue;
+            }
+            if let Some(cap) = self.family_cap
+                && self.positions.iter().filter(|p| p.family == o.family).count() as u32 >= cap
+            {
+                self.cancels.push(PaperCancel { ts, id: o.id, symbol: o.symbol, reason: "family_cap_at_fill".into() });
                 continue;
             }
             let s = o.side.sign();
@@ -643,6 +654,32 @@ mod book_tests {
         let mut v = serde_json::to_value(order(EntryType::Limit, Side::Long, 100.0, 95.0, None, CRYPTO)).unwrap();
         v.as_object_mut().unwrap().remove("peg_slip_bps");
         assert_eq!(serde_json::from_value::<BookOrder>(v).unwrap().peg_slip_bps, None);
+    }
+
+    #[test]
+    fn family_cap_cancels_a_pending_entry_at_fill_time() {
+        let mut b = PaperBook::new("t", 1000.0);
+        b.family_cap = Some(1);
+        b.submit(order(EntryType::Market, Side::Long, 100.0, 95.0, None, CRYPTO));
+        b.on_bar("ETHUSDT", 0, 100.0, 101.0, 99.0, 100.5);
+        assert_eq!(b.positions.len(), 1);
+        let mut o = order(EntryType::Market, Side::Long, 50.0, 45.0, None, CRYPTO);
+        o.id = "o2".into();
+        o.symbol = "SOLUSDT".into();
+        b.submit(o);
+        b.on_bar("SOLUSDT", 3_600_000, 50.0, 51.0, 49.0, 50.5);
+        assert_eq!(b.positions.len(), 1, "family full: no second fill");
+        assert_eq!(b.cancels.last().unwrap().reason, "family_cap_at_fill");
+        // no cap: both fill
+        let mut b = PaperBook::new("t", 1000.0);
+        b.submit(order(EntryType::Market, Side::Long, 100.0, 95.0, None, CRYPTO));
+        let mut o = order(EntryType::Market, Side::Long, 50.0, 45.0, None, CRYPTO);
+        o.id = "o2".into();
+        o.symbol = "SOLUSDT".into();
+        b.submit(o);
+        b.on_bar("ETHUSDT", 0, 100.0, 101.0, 99.0, 100.5);
+        b.on_bar("SOLUSDT", 0, 50.0, 51.0, 49.0, 50.5);
+        assert_eq!(b.positions.len(), 2);
     }
 
     #[test]

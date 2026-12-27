@@ -248,6 +248,8 @@ mod tests {
             min_net_expected_r: 0.10,
             costs: Costs { taker_bps: 5.5, maker_bps: 2.0, slippage_bps: 2.0 },
             slot_replacement_hurdle_r: 0.15,
+            cluster_count_pending: true,
+            cluster_risk_split: false,
         }
     }
 

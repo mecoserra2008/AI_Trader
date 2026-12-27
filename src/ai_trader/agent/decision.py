@@ -55,7 +55,7 @@ from ai_trader.core.config import load
 from ai_trader.core.time import LookAheadError, now, utc
 from ai_trader.journal import Journal
 
-HARNESS = "decision_session.v4"       # v4 (2026-12-26): R-PX-9(a) weekend exemption for trend_tsmom30 (H-GATEX-10); v3: + bookv1_specA
+HARNESS = "decision_session.v5"       # v5 (2026-12-27): family cap 3, pending not counted, risk split by 3; v4: R-PX-9(a) tsmom30 weekend exemption; v3: + bookv1_specA
 # v2 (2026-11-27, D4 / D5): trend-sleeve rule exits sent by prepare
 PACKET_VERSION = "compact-3"          # H-IC4 compact arm; changing the packet layout starts a new track record
 # compact-1 -> compact-2 (2026-11-15): header shows the entry mode; entries pegged to the touch (exec pegged-limit-v1)
@@ -478,8 +478,9 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
     trades = book.trades()
     held = {p["symbol"] for p in pos["positions"]} | {o["symbol"] for o in pos["pending_orders"]}
     fam_cap = int(load().risk["max_positions_per_cluster"])
+    count_pending = bool(load().risk.get("cluster_count_pending", True))   # false (user 2026-12-26): only filled count
     fam_n: dict[str, int] = {}
-    for x in pos["positions"] + pos["pending_orders"]:
+    for x in pos["positions"] + (pos["pending_orders"] if count_pending else []):
         fam_n[x.get("family", "?")] = fam_n.get(x.get("family", "?"), 0) + 1
 
     # 2b) trend sleeves (agent.trend_sleeves): the H-WS16-15 monitor on the unconstrained stream, and the rule exits due
@@ -555,7 +556,7 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
                 why.append(rb)
         fam = SLEEVE_FAMILY.get(c.sleeve)
         if fam is not None and fam_n.get(fam, 0) >= fam_cap:
-            why.append(f"family {fam} at the engine cap ({fam_n[fam]} open or pending, risk.yaml max_positions_per_cluster {fam_cap}): the engine rejects it")
+            why.append(f"family {fam} at the engine cap ({fam_n[fam]} {'open or pending' if count_pending else 'filled'}, risk.yaml max_positions_per_cluster {fam_cap}): the engine rejects it")
         if c.symbol in held:
             why.append("symbol already in the paper book (one position per symbol)" + ("; its rule exit is sent this pass" if c.symbol in exiting else ""))
         if kill:
