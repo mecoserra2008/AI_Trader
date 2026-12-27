@@ -1,0 +1,114 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block V1CH (program V1C-HONEST, agent V1CH, registered 2026-12-27 BEFORE any V1CH statistic). DESCRIPTIVE /
+  # CALIBRATION: a de-biased estimate of Book v1c's expected Sharpe, with the coin and futures-variant hindsight removed,
+  # and what it implies for the frozen H-BOOKV1-Fc forward read (kill / success odds over 26 weeks). Research only: no
+  # orders; no change to configs, frozen specs (data/research/bookv1/frozen_spec*.json), forward loops, Book v1b / v1c or
+  # the desk. Every recommendation is a recommendation only. No downloads: existing caches only.
+  #
+  # PRIOR RESULTS SEEN (disclosed): BOOK_V1 / v1c backtests (v1c IS 2021-01 .. 2026-06 Sharpe 1.40, v1cP 1.39, HO 1.43 /
+  # 1.31; v1b_wfgate 1.15; frozen v1cP p95 182-day DD 0.0758, K2 / success threshold 2 x p95 = 15.17 %); TRENDX (daily
+  # survivorship-safe panel: the six v1c coins at the 98th percentile of 200 random point-in-time six-coin sets, random-six
+  # mean IS Sharpe 0.32 vs COINS6 0.65 on the daily sleeve; B-ALL 0.26; WF-GATE -0.08; first-come / large-cap-first slot
+  # order 96.5th percentile; H-TRENDX-6 broad vs six-coin composite inside v1c 0.86 vs 1.01 IS); TRENDSR (V11 trend-only
+  # 0.57 IS chosen among the 13 robustness variants V0..V12, DSR 0.24 at N 424; the variant IS Sharpes of its section 5.3
+  # table); BOOKX (honest walk-forward book 0.40, t 0.78; static full-sample book 2.23 IS / 1.02 HO; F2 recipe chosen
+  # from 216 configurations); META. Nothing below has been computed. Only data coverage was read: the TRENDX daily panel
+  # (614 perps, ends 2026-12-17; the six coins' first daily bars), the BOOKX stream conventions (calendar days, R per day,
+  # NaN before a stream starts, 0 when flat; TRENDSR-FUT 0-filled on weekends) and the TRENDSR daily_futures columns
+  # (V0..V12 from 2005-01-04).
+  #
+  # COMMON SPEC.
+  #   Engine (the ANALOG): the TRENDX daily survivorship-safe panel (data/research/trendx/daily_panel.parquet) and trade
+  #     layer (trendx.common.walk / trade_pnl: spec A zoo_ew, theta 0.30, stop 4.0 sigma, next-open fills, paper costs and
+  #     funding). Per coin, ONE unmasked stream: spec A trades whenever the coin's own rule says so (entries allowed on
+  #     every bar), each trade weight 1, daily marked net R; NaN before the coin's first bar with a warm signal and after
+  #     its last bar, 0 when flat. Coins: every perp ever eligible at the TRENDX 20m floor, plus the six.
+  #   Book construction: exactly the v1c construction (bookv1.spec.compose, frozen code, imported not copied): per-stream
+  #     BOOKX vol_scale (daily kind), CRYPTO cluster = sum over the coin streams ACTIVE on day t of (1/6) v_i, FUT = one
+  #     stream, a CARRY cluster held at zero (so K = 3 and e_k = M/3 exactly as v1c), L_k, M, crypto cap 0.60; v1c-analog =
+  #     book. A selection rule acts only through the active mask (date x coin); an open position of a coin is held by the
+  #     book only on days the coin is active (switch costs at rebalances are NOT charged; disclosed, measured as the
+  #     count of switches). Vol scaling of each coin uses its own full unmasked stream (observable point in time).
+  #   Reference streams: the official v1cP (six WS16 4h coins + V11, the forward-producible variant on which the frozen
+  #     p95 is defined) from bookv1.v1c.books('v1bP') and official v1c (with TRB) from books('v1b').
+  #   Segments: llm_in_sample (IS) 2022-01-01 .. 2026-06-30 (the daily panel's first full warm year; the official v1cP is
+  #     re-stated on this window too); clean_holdout (HO) 2026-07-01 .. 2026-12-17 (information only: the six were chosen
+  #     with the HO in view, and TRENDX's HO numbers were seen).
+  #   Statistics: Sharpe = mean / sd x sqrt(365) on calendar book days; NW t lag 10 (bookx.book.nw_t); joint stationary
+  #     bootstrap (mean block 20 days, 4000 reps, seed 20261227) of the IS day indices applied to all books at once.
+  #   DE-BIASING (delta method, primary): S_d = S_off - (A_six - A_rule), where S_off = official v1cP IS Sharpe, A_six =
+  #     the analog with the six coins always active and V11 as FUT, A_rule = the analog with the point-in-time rule and
+  #     the walk-forward FUT stream. Ratio method (sensitivity): S_off x A_rule / A_six. Hindsight share = (S_off - S_d)
+  #     / S_off. Reconciliation (information): correlation and Sharpe of A_six vs the official v1cP.
+  D-V1CH-1:
+    title: "V1CH (a): v1c-analog Sharpe with the crypto coins chosen point in time by declared rules"
+    statement: "Descriptive, no verdict. Rules (decided with data through the day before each rebalance; eligible = the TRENDX definition: 30-day median daily turnover >= USD 20m with >= 20 days present AND >= 271 daily bars of history): LIQ6-H (PRIMARY): at each 1 Jan / 1 Jul the six eligible coins with the highest 30-day median turnover, held for the half-year (fewer if fewer are eligible; a delisted coin leaves its slot empty until the next rebalance); LIQ6-H-AGE: LIQ6-H restricted to coins with >= 365 days since their first bar; LIQ6-Y: LIQ6-H rebalanced once a year (1 Jan); PERF6-H: the six eligible coins with the highest trailing 365-day Sharpe of their own unmasked stream (>= 180 non-NaN days; filled by liquidity rank when fewer qualify), half-yearly. Each with FUT = V11 (crypto effect alone) and with FUT = the walk-forward stream of D-V1CH-3. Reported: IS / HO Sharpe, NW t, max DD, p95 182-day DD, the per-rebalance sets, the overlap with the six, switches per year, Delta_crypto = A_six - A_rule (V11 fixed) with its bootstrap interval."
+    rationale: "Program V1C-HONEST step 1a: the six v1c coins were picked in 2026 with hindsight (TRENDX: 98th percentile); a liquidity-ranked point-in-time six is the closest honest analogue (the six are large caps; TRENDX found large-cap-first order pays)."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CH
+    status: proposed
+  D-V1CH-2:
+    title: "V1CH (b): distribution of the v1c-analog Sharpe over random point-in-time six-coin sets (TRENDX method)"
+    statement: "Descriptive, no verdict. 500 random sets (seed 20261227): at each 1 Jan (2021 .. 2026) six coins drawn without replacement from the coins eligible (floor 20m, warm) on that day, held for the year (TRENDX P_RAND6); sensitivity: 200 sets redrawn each 1 Jan / 1 Jul. Each composed as v1c-analog with FUT = V11 and with FUT = the walk-forward stream. Reported: mean, sd, 5/25/50/75/95 % quantiles of IS / HO Sharpe; the percentile of A_six and of LIQ6-H; S_off - (A_six - A_rand) per set (the de-biased distribution under random selection)."
+    rationale: "Step 1b: the agnostic counterfactual (no skill in picking coins) at the book level, where the crypto cap and normalisers change how much of the coin-level gap reaches the book."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CH
+    status: proposed
+  D-V1CH-3:
+    title: "V1CH (c): the futures sleeve's selection haircut (V11 chosen among the 13 TRENDSR variants)"
+    statement: "Descriptive, no verdict. Candidates: the 13 TRENDSR robustness variants V0, V1_lb0.5, V2_lb1.5, V3_cost1.5, V4_cost2, V5_theircost, V6_nextclose, V7_Fonly, V8_rollraw, V9_rollcotx, V10_nogates, V11_trendonly, V12_nocarry (data/research/trendsr/daily_futures.parquet). WF-13 (PRIMARY): at each 1 Jan Y (2006 .. 2026) pick the variant with the highest expanding daily Sharpe (sqrt 252, trading-day rows from 2005-01-04 to 31 Dec Y-1) and use its daily returns through 31 Dec Y; the stream is put on calendar days 0-filled within its span like the BOOKX FUT stream (reconciliation: V11 rebuilt this way equals the BOOKX TRENDSR|FUT|V11_trendonly column). WF-9 (sensitivity): the same over the 9 design variants (drops the cost / execution variants V3, V4, V5, V6). DSR haircut (sensitivity): SR0 = sqrt(var of the 13 IS Sharpes) x ((1 - g) z(1 - 1/13) + g z(1 - 1/(13 e))), V11's daily stream shifted down by a constant so its 2005-01 .. 2026-06 Sharpe falls by SR0. Reported: chosen variant per year; IS (2022-01 .. 2026-06) and 2006 .. 2026-06 Sharpe of WF-13 / WF-9 vs V11; Delta_fut = A_six(V11) - A_six(WF) at the book level; DSR of V11 at N 13 and N 424."
+    rationale: "Step 1c: V11 was selected after seeing all 13 variants over 2005-2026; a walk-forward choice is the honest version of that selection."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CH
+    status: proposed
+  D-V1CH-4:
+    title: "V1CH (d): the de-biased Book v1c expectation with an interval, and the hindsight share of the backtest Sharpe"
+    statement: "Descriptive, no verdict. PRIMARY point estimate S_d = S_off(v1cP, IS) - (A_six(V11) - A_LIQ6-H(WF-13)); decomposition into Delta_crypto and Delta_fut (and the interaction); 80 % and 90 % intervals from the joint stationary bootstrap of (official v1cP, A_six, A_rule) over the IS days; ratio-method value; the same with every D-V1CH-1 rule and the random-set mean / quantiles of D-V1CH-2 (rule uncertainty shown as the range); hindsight share of S_off and of the 1.40 (official v1c, 2021-01 .. 2026-06); context scenarios: BOOKX honest walk-forward 0.40 and 0. The analog's own level (A_rule) is reported next to S_d."
+    rationale: "Step 1d."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CH
+    status: proposed
+  D-V1CH-5:
+    title: "V1CH: probability that the frozen H-BOOKV1-Fc (and -Fb) rules fire over 26 weeks under the de-biased expectation"
+    statement: "Descriptive, no verdict; the frozen spec is not edited. Simulation: 20,000 paths of 182 book days; daily returns = a stationary bootstrap (mean block 20, seed 20261227) of the official v1cP IS daily returns (2021-01-01 .. 2026-06-30), standardised and rescaled to the v1cP IS daily sd with mean set to the scenario Sharpe. Scenarios: S_off (as if no hindsight), S_d, the 10 % / 90 % interval ends, the random-set mean, 0.40, 0; plus the PREDICTIVE case (true Sharpe drawn per path from the S_d bootstrap distribution). Per path, the registered Fc rules: success = Sharpe > 0 AND NW t (lag 10) >= 1.04 AND max DD (compounded) <= 2 x 0.07583977; contradicts = (Sharpe < 0 AND t <= -1.04) OR (max DD > threshold AND Sharpe < 0); K2 fires = max DD > threshold at any time; coverage assumed met. Reported: P(success), P(contradicts), P(inconclusive), P(K2), quantiles of the realised Sharpe and DD. Fb: the same with the v1bP threshold 2 x 0.07508173 (forward v1b = v1c + the carry cell; the carry cell's forward contribution is taken as 0, disclosed)."
+    rationale: "Step 2: what the de-biased expectation implies for how the main forward read will most likely end."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CH
+    status: proposed
+  D-V1CH-6:
+    title: "V1CH: odds of the BOOKX F1-P and F2 forward reads under honest expectations"
+    statement: "Descriptive, no verdict. As D-V1CH-5 with the BOOKX rules (success = Sharpe > 0 AND NW t >= 1.04; contradicts = Sharpe < 0 AND t <= -1.04; coverage assumed met; no DD rule), the same return shape, scenarios: the static full-sample book (2.23), its HO (1.02), the honest walk-forward primary 0.40 (the F1-P expectation), the stored walk-forward Sharpe of the F2 recipe's configuration (HRP, R15, quarterly, ALL on U') and 0."
+    rationale: "Step 3 (cheap)."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CH
+    status: proposed
+  D-V1CH-R:
+    title: "V1CH recommendation rule (declared before the numbers): should a re-registered v1c' with point-in-time coin selection run beside v1c?"
+    statement: "Recommendation only (the user decides; nothing is started). Recommend a v1c' (v1c construction, crypto coins by LIQ6-H, its own frozen p95 from its own honest IS backtest, forward from its own registration) iff the hindsight share of S_off is >= 0.20 OR the LIQ6-H set for 2027-H1 (decided with data through 2026-12-17, the panel edge) differs from the six by >= 2 coins. Otherwise recommend no new read (one fewer post hoc trial). Either way the de-biased predictive distribution is frozen for H-V1CH-F1."
+    rationale: "A forward read that keeps a hindsight-chosen list tests that list; a point-in-time rule tests the deployable procedure and calibrates its kill threshold without hindsight."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CH
+    status: proposed
+  H-V1CH-F1:
+    title: "Forward calibration: the de-biased predictive distribution forecasts the H-BOOKV1-Fc read better than the official backtest"
+    statement: "At the H-BOOKV1-Fc read (after the 2027-06-26 book day; the same v1c raw first-seen marks, 182 book days), the realised annualised Sharpe of v1c has a higher predictive density under the DE-BIASED predictive distribution (D-V1CH-5 PREDICTIVE case: 182-day realised Sharpe simulated with the true Sharpe drawn from the S_d bootstrap distribution) than under the OFFICIAL one (182-day realised Sharpe simulated at S_off with sampling noise only). Both distributions are frozen in data/research/v1ch/forward_expectation.json (sha256 in the D-V1CH-5 result row) before the first v1c forward book day is finalised."
+    rationale: "If the six coins and V11 carry hindsight, the forward Sharpe should centre near S_d, not S_off. One 26-week observation has little power (the realised Sharpe's sd is about 1.4), so the read is a calibration check, not proof."
+    test: "Single read with H-BOOKV1-Fc: log predictive density of the realised Sharpe under each frozen distribution (Gaussian kernel density, Silverman bandwidth, on the frozen simulated samples); also the realised Sharpe's percentile under each."
+    success: "clean_holdout supports iff log density (de-biased) - log density (official) > 0; contradicts iff < 0; inconclusive iff the read's coverage condition fails (as in H-BOOKV1-Fc) or the two densities are equal. Read once; no interim verdicts."
+    prior: 0.6
+    family: V1CH-F
+    status: proposed
