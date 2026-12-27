@@ -10,13 +10,12 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 22:11 UTC.
+Last updated: 2026-12-27 22:30 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| LIVENESS | 2026-12-27 | META2 rule 7: a read-only health check of every desk loop (pid, exit codes, cadence, whether forward-read outputs advance, `### WARN` lines), shown as a Feeds section in every desk snapshot so silent failures surface within a cycle. |
 
 ## Queue (next first)
 
@@ -41,6 +40,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | LIVENESS | ai_trader.ops.liveness checks all 48 desk loops (pid and duplicate copies, exit runs, missed slots, output staleness, WARN lines) in about 0.6 s; every desk snapshot now writes feeds.md/feeds.json. Backdated, it would have flagged fpt_fwd and biases RED within 2 h. Now: 0 RED, 5 AMBER (old biases overruns, spreadmm_fwd overrunning its hour, svix_fwd/forward_tests/fundx_feed awaiting first passes). The ledger now links forward_tests and FUNDX reads to their loops. |
 | 2026-12-27 | SRZ-PERF | The hourly SRZ step went from 2,100–4,500 s to about 109 s (one wide lake read per table per pass instead of about 3,500 per-row reads), with byte-identical forward output (full-universe proof). Overruns had silently dropped SRZ origins (07, 09, 11, 13, 15 and 18 on 12-27; not recoverable). The hourly pass now logs its duration and `### WARN` for skips, gaps and overruns. Commit a2ab10f. |
 | 2026-12-27 | BIASES-REPLAY | 355 hourly ledger rows replayed point in time (no leak; live rows reproduce exactly apart from a timestamp tie). 85 shadow sessions (1,019 candidates) recomputed, with the old ones kept as .stale: 0 decisions changed, scorecard identical. It found the SRZ step takes about 50 min per hour (now SRZ-PERF). |
 | 2026-12-27 | FOMCW-FWD | H-FOMCW-1 registered (50c73bc): Fisher test on the 8 FOMC weeks of 2027 vs 44 others, on the official v1c forward marks. MDE P(bad given FOMC) ≈ 0.56, so the expected outcome is inconclusive. H-FOMCW-H1 (V11 sleeve 2005–2016) is registered as blocked: it needs the user's OK for a ~KB download of the old FOMC schedule. The dry run reproduces 20.5 % vs 8.3 % exactly. |
