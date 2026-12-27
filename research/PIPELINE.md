@@ -10,14 +10,13 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 20:21 UTC.
+Last updated: 2026-12-27 20:34 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | BIASES-REPLAY | 2026-12-27 | Point-in-time replay of the biases ledger 12-13..12-27, then recompute of the 85 shadow sessions (old scores kept as .stale). |
-| FOMCW-FWD | 2026-12-27 | Register a forward re-read of FUT-TAIL's post hoc lead (v1c bad weeks 20 % in FOMC weeks vs 8 %, 2017+) on the 2027 FOMC weeks, read once on or after 2027-12-31, with a refusing reader. The pre-2017 out-of-sample check needs a small download (user's call). |
 
 ## Queue (next first)
 
@@ -35,13 +34,14 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 - **Books:** BOOKV1-Fb, Fc and FcP (v1c', from 2026-12-28; all to 2027-06-26), BOOKX-F1-P/F2, TRENDSR-F1.
 - **Strategies:** H-IN1F (MEF, VIX2, X6), H-COMPA-F1 (Treasury month-end), H-CB-F1 (Coinbase premium), H-CARRYX-11F (180 days).
 - **Risk and options inputs:** ACFR-F1..F4, RVX, OPTX, OPTW1-F7, H-GEOM-7 (max-pain).
-- **Re-reads:** P2REREAD (H-P2RR-1/2, pre-FOMC drift on the 2027 dates, read once on or after 2027-12-31; no loop).
+- **Re-reads:** FOMCW (H-FOMCW-1, v1c bad weeks in the 2027 FOMC weeks, from the bookv1_fwd v1c marks, read on or after 2027-12-31); P2REREAD (H-P2RR-1/2, pre-FOMC drift on the 2027 dates, read once on or after 2027-12-31; no loop).
 - **Desk rules:** H-DESK-FG1 (funding guard; weekly review, next 2027-01-02), H-GATEX-10/11 (weekend exemption), decision layer H-AI1/H-AI2 (harness v5).
 
 ## Done recently (see research/reports/)
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | FOMCW-FWD | H-FOMCW-1 registered (50c73bc): Fisher test on the 8 FOMC weeks of 2027 vs 44 others, on the official v1c forward marks. MDE P(bad given FOMC) ≈ 0.56, so the expected outcome is inconclusive. H-FOMCW-H1 (V11 sleeve 2005–2016) is registered as blocked: it needs the user's OK for a ~KB download of the old FOMC schedule. The dry run reproduces 20.5 % vs 8.3 % exactly. |
 | 2026-12-27 | FUT-TAIL | The futures sleeve's bad weeks are mature, profitable trends reversing together across about 5 of 7 classes (83 % late-trend reversals; equity indices take 31 % of the loss; Feb 2018, Jul 2007, Mar 2008, SVB...). They are predictable ex ante only through the sleeve's own volatility (AUC 0.71), and every structure feature is about 0.5 on the vol-standardised label. v1c already scales by trailing vol, so its bad weeks are not predictable (AUC 0.51). No Stage 1 cap passed the gate (each would be vol targeting under another name). Recommendation: no change; the tail is the price of the trend payoff. Lead: FOMC weeks (now FOMCW-FWD). |
 | 2026-12-27 | SQUEEZE-HEDGE | The premise was wrong: v1c's bad weeks are futures-sleeve weeks (70 % of the IS bad-week loss, 82 % HO; e.g. the SVB week), not crypto squeezes. The crypto sleeve was net long going in, and BTC rally weeks are good for v1c (this corrects OPTW3/O9's reading). Nothing predicts the bad weeks ex ante (walk-forward AUC 0.52, HO 0.38). No hedge qualifies (call spreads, straddles, halving shorts, a squeeze sleeve, a learned cut); the in-sample tail "passes" are mechanical (random-date placebo). Recommendation: stop crypto-squeeze insurance; do tail work on the futures sleeve (now FUT-TAIL). |
 | 2026-12-27 | FUNDX-F3-RIDGE | The F3 ridge baseline is frozen (sha256 75b7ccdf…, pinned in code; it reproduces the registered holdout ridge IC exactly) before any F3 outcome; fundx_feed refuses on a hash mismatch. Commit 926b10f. |
