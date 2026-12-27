@@ -26924,3 +26924,119 @@ hypotheses:
     prior: 0.5
     family: O6FOMC
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block V11U (program V11-UNIVERSE, agent V11U, registered 2026-12-27 BEFORE any V11U statistic). DESCRIPTIVE /
+  # CALIBRATION, like V1CH: how much of the V11 futures trend sleeve's Sharpe (and so Book v1c's) depends on the futures
+  # markets having been chosen with knowledge of the full sample, and what that adds to V1CH's coin correction for the
+  # frozen H-BOOKV1-Fc / -FcP forward reads. Research only: no orders; no change to configs, frozen specs
+  # (data/research/bookv1/frozen_spec*.json), the V11 rule (src/ai_trader/research/trendsr/engine.py is imported, never
+  # edited or re-fitted), forward loops, Book v1b / v1c / v1c' or the desk. Recommendations only. No downloads: the
+  # existing yfinance futures panel (data/research/trendsr/raw, data/research/cotx/raw) and the cached CFTC COT files
+  # (data/raw/cftc) only. If a market that a rule needs is missing, it is listed and that branch STOPS.
+  #
+  # PRIOR RESULTS SEEN (disclosed): V1CH (research/reports/v1ch_2026-12-27.md: hindsight share 0.205, de-biased v1cP 1.10,
+  # 80 % 0.55-1.65; WF-13 picks V11 every year, futures variant haircut 0.00; analog SIX|V11 IS 0.94, LIQ6-H|V11 0.66;
+  # Fc odds 0.40 / 0.56 / 0.04 predictive); V1C-PRIME (H-BOOKV1-FcP, threshold 18.11 %); TRENDSR (V11 IS 0.57, t 2.37,
+  # DSR 0.24 at N 424; the asset-class contribution table and the best / worst instruments IS: LE, FDAX, HSI, GF, HG best;
+  # KC, PL, ZT, ZF, ZC worst; V7 futures-only V0 0.17 vs 0.33); TRENDX (per-class V11 books: only metals passes; class
+  # books correlate 0.00-0.25; YM=F is the one extra cached future, a near-copy of ES; ETF markets lower V11); METALS (a
+  # metals cluster lowers v1c; leave-one-metal-out sleeves all > 0; N = 892). Data read before this block (no return, P&L,
+  # signal or Sharpe of any universe computed): the TRENDSR UNIVERSE table, coverage.json and git history of
+  # trendsr/data.py (the universe table is unchanged since the spec commit 63e0564); the cached COT codes and their first
+  # report dates; the share of sessions with a positive yfinance volume per market and year (FX futures about 0.44 before
+  # 2008, 6M / NIY / PL / PA partial throughout, HE 0.00 in 2004, LE 0.27 / GF 0.45 in 2004, otherwise about 1). No volume
+  # LEVEL was looked at.
+  #
+  # COMMON SPEC.
+  #   Panel U47: the 46 V11 markets (39 yfinance futures + 7 cash-index proxies DX FESX9 FDAX9 LFT9 HSI YAP4 SXF; trendsr
+  #     run.futures_frames('cal', 'FS'), costs set_costs('base')) plus YM (YM=F from the COTX cache; class Equity; mult 5,
+  #     tick 1.0, HMUZ, anchor 15, the ES conventions), the only other future on disk. Classes as the TRENDSR table (FX 9,
+  #     Bond 5, Equity 10 (+YM), OilGas 5, Metals 5, Ags 10, Crypto 2).
+  #   Engine: V11 = TRENDSR Cfg(sleeves=('trend',)) unchanged (TS EWMAC + XS z of the 256-day return, normalisation, 1/n,
+  #     correlation IDM, vol / drawdown gates, 10 % buffer, whole contracts, next-open fills, USD 100m compounding NAV,
+  #     1280-session warm-up). A UNIVERSE is a (session x market) in-universe mask, fixed per calendar year (decided on 1 Jan
+  #     with data through the prior session). The rule sees only in-universe markets: the XS mean / sd on each day is taken
+  #     over in-universe markets with a finite 256-day return (a market outside the universe still gets a z relative to that
+  #     cross-section, so its normalisation history is continuous; it holds no position); 1/n and the IDM use in-universe
+  #     markets only; a market leaving the universe is closed at the first session of the year (target 0, costs charged).
+  #     Implementation: a vectorised re-implementation (v11u.fastv11) on the U47 union session grid with the pairwise EWM
+  #     correlations precomputed once; RECONCILIATION (required before any statistic is used): with the official 46 it must
+  #     equal the TRENDSR V11_trendonly stream (data/research/trendsr/daily_futures.parquet) to max |diff| < 1e-9; for 5
+  #     random subsets the exact trendsr engine run on the subset alone (own grid) must correlate >= 0.99 with the fast
+  #     engine (differences reported).
+  #   Liquidity (point in time): L(m, Y) = median, over the sessions with a positive volume among the last 250 sessions
+  #     before 1 Jan Y, of yfinance volume x raw close x multiplier x FX (USD); needs >= 50 positive-volume sessions, else
+  #     the last L(m, Y-k) for k <= 3 is used, else unknown (a future with unknown L is not eligible). Proxies (cash indices
+  #     standing for foreign index futures listed before 2000, and the ICE dollar index) have no contract volume and are
+  #     always eligible (assumption, stated).
+  #   Segments: sleeve llm_in_sample 2005-01-04 .. 2026-06-30 (trading days, Sharpe x sqrt 252); clean_holdout 2026-07-01
+  #     .. panel end (2026-12-22). The holdout is information only: the official list and every prior V11 result were seen.
+  #     Book segments exactly as V1CH (IS 2022-01-01 .. 2026-06-30, HO 2026-07-01 .. 2026-12-17, calendar days, sqrt 365).
+  #   Statistics: Sharpe, NW t (lag rule of trendsr.run.nw_t); a universe vs official: Sharpe difference with a paired
+  #     stationary bootstrap (mean block 20, 4000 reps, seed 20261227) and the NW t of the daily difference after scaling the
+  #     rule stream to the official IS vol (HAC).
+  #   Trials: N = 892 (TRENDSR + TRENDX + METALS) + the 10 V11U rule universes of D-V11U-2 and the ORACLE of D-V11U-3 = 903.
+  #     Random / bootstrap draws and leave-one-out runs are null or influence distributions, not trials.
+  D-V11U-1:
+    title: "V11U: how V11's market list was formed (documentation)"
+    statement: "Descriptive, no verdict. From the TRENDSR registration (d0475f6), spec (63e0564) and code: which markets, when, by what criterion; which of the 63 trends-research markets were dropped and why; whether any market was added or dropped after a TRENDSR / TRENDX / METALS / V1CH result (git history of the universe table); the markets a point-in-time 2005 universe would hold that the panel lacks (survivorship list; that branch stops)."
+    rationale: "Program V11-UNIVERSE step 1."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V11U
+    status: proposed
+  D-V11U-2:
+    title: "V11U: V11 run unchanged on point-in-time market universes vs the official list"
+    statement: "Descriptive, no verdict. Universes (re-chosen each 1 Jan 2005 .. 2026): PIT-LIQ50 (PRIMARY): proxies + the U47 futures with L >= USD 50m; PIT-LIQ20 / PIT-LIQ200: floors 20m / 200m; PIT-COT: CFTC-covered futures (cached legacy COT: 28 futures incl. YM; before a market's first cached report the volume rule applies; open interest of the last report released before 1 Jan, x raw close x multiplier x FX) eligible iff notional OI >= USD 1bn, other futures by the 50m volume rule, proxies in; PIT-AGE10: PIT-LIQ50 restricted to markets with >= 2520 sessions of history; PIT-ALL: every U47 market (incl. YM; the engine's warm-up only), the broad 'all available futures at t' universe; FUT-ONLY: the 39 official futures (no proxies); CLASS-EQ: the official 46 with per-class equal risk (weight 1 / (classes active x markets active in the class), IDM = 1 / sqrt(w'Cw) with the same correlations); LIQ-T23: the top 2/3 (rounded up) of each class's eligible futures by L, proxies in; PIT-LIQ50-EQ: PIT-LIQ50 with CLASS-EQ weights. Reported per universe: IS / HO Sharpe, NW t, max DD, markets per year, the yearly sets' differences from the official list, the paired difference vs official (bootstrap interval, NW t); the PRIMARY sleeve hindsight share h_F = (S_off - S_PIT-LIQ50) / S_off over the sleeve IS."
+    rationale: "Step 2: a universe a trader could have formed at each date, with the V11 rule unchanged."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V11U
+    status: proposed
+  D-V11U-3:
+    title: "V11U: random point-in-time market universes, the official list's percentile and class composition effects"
+    statement: "Descriptive, no verdict. Seed 20261227; each draw re-made on every 1 Jan from the PIT-ALL eligible markets of that day. (a) BOOT (official size): 500 market bootstraps - as many markets as the official list holds that year, drawn WITH replacement (a duplicate is a second copy at its own 1/n weight; IDM counts it at correlation 1) - because U47 is only one market larger than the official list, subsets of the official size without replacement are degenerate (disclosed); reported: the official list's percentile, the bootstrap mean minus official (bias), sd. (b) RAND-T23: 500 draws of 2/3 of each class's eligible markets (the LIQ-T23 sizes); LIQ-T23's percentile (liquidity selection vs chance at equal size and class mix). (c) RAND-U23: 500 unstratified draws of 2/3 of all eligible markets; OLS (HC1) of IS Sharpe on the time-averaged class shares, and the predicted Sharpe at the official and at an equal class mix. (d) ORACLE-T23 (hindsight bound): per class the top 2/3 markets by their full-IS net P&L inside the official V11 run; ORACLE - mean RAND-T23 = the gain a full-sample chooser keeping 2/3 of a universe like the panel would get (an upper-bound scenario for the unmeasured survivorship part). (e) Leave-one-class-out and leave-one-market-out official books (influence)."
+    rationale: "Step 3: the composition noise of V11's Sharpe and how much a hindsight choice of markets could move it."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V11U
+    status: proposed
+  D-V11U-4:
+    title: "V11U: the combined de-biased Book v1c / v1c' expectation (coin correction of V1CH plus the market correction)"
+    statement: "Descriptive, no verdict. The V1CH analog (v1ch.common.compose_analog, frozen bookv1.spec.compose), V1CH coin streams and LIQ6-H masks; FUT = the universe's V11 stream on calendar days, 0-filled (the BOOKX convention), vol-scaled. PRIMARY: S_d2 = S_off(v1cP IS) - (A(SIX, V11) - A(LIQ6-H, PIT-LIQ50)); decomposition Delta_crypto (V1CH), Delta_market = A(LIQ6-H, V11) - A(LIQ6-H, PIT-LIQ50) and the interaction; 80 / 90 % intervals from the V1CH joint stationary bootstrap (the same IS day indices: block 20, 4000 reps, seed 20261227) over (official, A(SIX, V11), A(LIQ6-H, PIT-LIQ50)); ratio method; the range over every D-V11U-2 universe; the BOOT distribution (S_off - (A(SIX, V11) - A(LIQ6-H, BOOT_j))); the bound scenario S_d2 - (A(LIQ6-H, ORACLE-T23) - mean_j A(LIQ6-H, RAND-T23_j)). The v1c' (H-BOOKV1-FcP) expectation is S_d2 by the same construction (V1CH: S_d is the LIQ6-H procedure's expectation). Combined hindsight share = (S_off - S_d2) / S_off."
+    rationale: "Step 4."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V11U
+    status: proposed
+  D-V11U-5:
+    title: "V11U: updated odds of the frozen H-BOOKV1-Fc / -Fb / -FcP rules under the combined expectation"
+    statement: "Descriptive, no verdict; nothing frozen is edited. The V1CH simulator unchanged (v1ch.odds path_idx / simulate / rules: 20,000 paths of 182 days, stationary bootstrap of the standardised official v1cP IS returns at its IS vol, mean set to the scenario). Fc threshold 2 x 0.07583977, Fb 2 x 0.07508173, FcP 2 x 0.0905693566 = 0.1811387 (FcP coverage assumed met; the empty ZEC slot ignored). Scenarios: S_d2 and its 80 % ends, the BOOT mean, the bound scenario, V1CH's S_d (1.10) and 0; PREDICTIVE: the true Sharpe per path drawn from the S_d2 bootstrap; PREDICTIVE+M: the same plus the centred BOOT book-level dispersion added independently. Sensitivity for FcP: the return shape and vol of the LIQ6-H|V11 analog instead of the official v1cP."
+    rationale: "Step 4: what the market correction changes for how the reads will end."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V11U
+    status: proposed
+  D-V11U-6:
+    title: "V11U: deflated Sharpe of V11 and of the PIT-LIQ50 sleeve at N = 903"
+    statement: "Descriptive, no verdict. DSR (Bailey / Lopez de Prado, as v1ch.futures) of the official V11 and the PRIMARY universe's sleeve over the sleeve IS, at N = 903, with the cross-trial Sharpe variance from (i) the 13 TRENDSR variants and (ii) the D-V11U-2 universes; also at N = 13 and 424 for comparison."
+    rationale: "Step 5."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V11U
+    status: proposed
+  D-V11U-R:
+    title: "V11U recommendation rule (declared before the numbers)"
+    statement: "Recommendation only (the user decides; nothing is started or changed). Always: restate the expectation used to judge H-BOOKV1-Fc / -FcP and the TRENDSR / BOOKX V11 reads as S_d2 (no frozen rule edited). R1: recommend a re-registered point-in-time futures universe (V11 on PIT-LIQ50, re-chosen each 1 Jan) as a forward shadow beside V11 iff the book-level Delta_market >= 0.10 AND the PIT-LIQ50 universe for 2027 (data through the panel end) differs from the official 46 by >= 3 markets; otherwise no new read (the official list is fixed, so its forward reads carry no new market selection). R2: recommend that the user consider sourcing the missing-market history (a paid-data decision) iff the bound scenario's book-level market gap (A(LIQ6-H, ORACLE-T23) - mean A(LIQ6-H, RAND-T23)) >= 0.15; otherwise state that the unmeasured survivorship part is bounded below 0.15 book Sharpe under the bound's assumption."
+    rationale: "A fixed list forward-tests itself; only a material, deployable difference justifies another post hoc trial."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V11U
+    status: proposed
