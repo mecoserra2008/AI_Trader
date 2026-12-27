@@ -1,0 +1,348 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block INTAKE3 (program INTAKE3, agent INTAKE3, registered 2026-12-27 BEFORE any INTAKE3 statistic): external systematic
+  # strategies, batch 3. META charter (research/reports/meta_2026-12-26.md): external ideas survive ~3-4 %, so every prior
+  # here is <= 0.05; only ideas that name a measurable payer were kept; persistent targets (vol, relative value, positioning /
+  # flow) preferred over direction; validation on >= 2 assets or classes; cost break-even stated per tradeable stream; each
+  # monetisation is its own hypothesis. RESEARCH ONLY: no orders, no downloads, no change to configs, the frozen Book v1c spec,
+  # forward loops, scripts/ops/desk_start.sh or the desk. data/research/options*, deribit_ticks: read only.
+  #
+  # SOURCES READ (screen; full table with payer, data and verdict of the screen in D-IN3-1 and the report): docs/reading_list.md,
+  #   docs/paper_notes/ (46 notes), papers/ (one pipeline paper, off-topic), the INTAKE1 catalogue (research/programs/
+  #   strategy_intake_2026-12-24.md, 62 candidates) and web pages read (no scraping, no paywall): Glassnode 'taker-flow-based
+  #   gamma exposure' (research.glassnode.com/gamma-exposure) and Deribit Insights option-flow notes; Ni, Pearson, Poteshman
+  #   and White (2021 RFS, market-maker net gamma and absolute returns / autocorrelation); Barbon and Buraschi (2021, 'gamma
+  #   fragility'); Alexander, Deng, Feng and Wan (arXiv 2109.02776, net buying pressure in Deribit BTC options, after Bollen
+  #   and Whaley 2004); Fernandez-Perez, Frijns, Fuertes and Miffre (2018 JBF, 'The skewness of commodity futures returns',
+  #   author PDF openaccess.city.ac.uk/17843); Boons and Prado (2019 JF, basis-momentum); S&P Dow Jones Indices risk-control
+  #   index methodology and practitioner notes on volatility-control fund rebalancing flows (convextrade glossary, investing.com
+  #   / Interactive Advisors 'VIX reset' notes, kitco 2026-10-01 news).
+  #
+  # SCREENED OUT (no test; reason): basis-momentum (needs first AND second nearby contract histories; the futures panel is
+  #   yfinance continuous front only -> DATA-BLOCKED, estimate in D-IN3-1); token-unlock supply shocks (needs unlock calendars,
+  #   paid API -> DATA-BLOCKED); kimchi premium (needs Upbit KRW history -> DATA-BLOCKED); leveraged-ETF end-of-day rebalancing
+  #   (intraday momentum already failed in INTAKE1 H-IN1-20..24; LETF AUM history not on disk); Treasury auction cycle, CPI
+  #   event vol, weekday / hour rules (calendar / clock: excluded by the program and by STRANGE1's recommendation; CPI event vol
+  #   is the O6FOMC design on another date list); crypto BAB, realised skewness / MAX / IVOL cross-sections (tested: PX-BAB,
+  #   PX RSK, H-WS08-18); commodity carry / roll yield (CARRYX, METALS); COT hedging pressure (COTX); funding / basis carry
+  #   (CARRY, CARRYX, FUNDR); VIX term-structure timing (INTAKE1 VIX2).
+  #
+  # SEEN BEFORE WRITING (disclosed; no INTAKE3 outcome): data coverage only - deribit_ticks BTC / ETH daily files 2024-11-21 ..
+  #   2026-12-26 (schema: ts, instrument, exp_ms, K, cp +-1, price, mark, iv, index, side +-1, amount, block, combo, liq; one
+  #   file's head printed, no side or vega statistic); hourly Deribit aggregates (no side) from 2020; DVOL (lake alt_series
+  #   deribit dvol_close, BTC / ETH hourly 2021-03-24 ..); Binance 1m klines BTC / ETH to 2026-12-19 23:59; the optw3 perp
+  #   hourly cache; the futures panel universe (trendsr.data.UNIVERSE; front-month continuous, daily to 2026-12-22); the COTX
+  #   panel columns and tickers (29 markets, 1986 .. 2026-12-16); ^GSPC daily 1928 .. 2026-12-24, ES=F 2000-09-18 ..,
+  #   ^STOXX50E 2007-03-30 ... Prior results seen: INTAKE1 / INTAKE2 (all verdicts), STRANGE1, O6FOMC (1-day ATM straddle round
+  #   trip option cost ~0.42 % of S IS on the 'hier' mode + hedge ~0.08 %; aggressor-signed vega before FOMC = matched days;
+  #   every straddle monetisation lost), MKOUT (passive option markouts negative at every horizon after the fee), OPTW1-3, VOLMON
+  #   (risk uses of vol forecasts 0 / 21), META, the FUNDR / CASCADE / METALS v1c tests and the v1c backtest.
+  #
+  # COMMON SPEC.
+  #   Segments: llm_in_sample (IS) before 2026-07-01; clean_holdout (HO) 2026-07-01 .. data end (options / perp families: ticks
+  #     to 2026-12-26, 1-day straddles settle by 2026-12-18, klines to 2026-12-19; futures to 2026-12-22; ^GSPC to 2026-12-24).
+  #     The holdout is read once. Signals are computed on the full history, P&L is split by segment.
+  #   Verdict rule (block rule as INTAKE1 / 2): IS supports iff the estimate has the registered sign with one-sided p < 0.05;
+  #     contradicts iff the opposite sign with one-sided p < 0.05; else inconclusive. HO the same rule (p < 0.05). Section-3a
+  #     tier flag: registered sign with one-sided p < 0.15 IS, net of costs, and the HO estimate of the same sign.
+  #   Family INTAKE3: Benjamini-Hochberg at q 0.10 over the IS one-sided p of every confirmatory id below (H-IN3-01 .. 14e),
+  #     reported next to the block verdicts (verdicts follow the block rule; BH is the discovery count).
+  #   Inference: Newey-West (Bartlett) t; pooled two-asset panels by stacked OLS with asset-specific intercepts and controls and
+  #     a common slope, Driscoll-Kraay SE (lag 5) by date; both assets' own slopes are reported and 'same sign on >= 2 assets'
+  #     is required for any 'supports' (if the second asset has the opposite sign the verdict is at most inconclusive).
+  #   DSR: deflated Sharpe of every tradeable stream at N = 1,497 (INTAKE2's N, which counts INTAKE1 and the prior trend /
+  #     breakout trials) + K_IN3 (every INTAKE3 variant computed, counted in code and reported) - D-IN3-3.
+  #   Book v1c (section 3a, H-IN3-14a..e): each tradeable stream as a FOURTH cluster through the frozen bookv1.spec.compose
+  #     (the METALS A4 construction, imported not edited: v1b clusters with CARRY notional, v1c = book - contrib_CARRY, crypto
+  #     cap 0.60, equal total risk, M re-targets 10 % vol); BASE = official v1c reconciled to data/research/bookv1/
+  #     book_daily_v1c.parquet (max |diff| < 1e-10) before any variant is read. Streams go to calendar days 0-filled (futures:
+  #     metals.common.to_calendar), vol-scaled by bookx.book.vol_scale (daily kind). Walk-forward gate (past data only, decided
+  #     each 1 Jan): active in year Y iff the stream's rows through 31 Dec Y-1 number >= 504 trading days (futures / equity
+  #     streams) or >= 180 calendar days (crypto / option streams, which start 2025-01) with mean > 0 and one-sided NW (lag 10)
+  #     p < 0.15; inactive = 0. Books IS 2021-01-01 .. 2026-06-30, HO 2026-07-01 .. 2026-12-22 (the v1c book end); joint
+  #     stationary bootstrap (block 20, 4000 reps, seed 20261227); verdict = volmon.sizing.verdict_3a (IS Delta Sharpe > 0 with
+  #     p(Delta <= 0) < 0.15 AND HO Delta > 0). Always-on (ST) books are information only. Low power is disclosed: crypto /
+  #     option streams can only be active from 2026.
+  #   Costs: crypto perps taker 15 bp per round trip (5.5 bp fee + 2 bp slip per side, as STRANGE1; maker 6.6 bp information
+  #     only); options: the OPTW3 execution hierarchy 'hier' mode unchanged (primary), BAND10 MCHASE perp hedge with funding (as
+  #     O6FOMC M1); futures: one tick + trendsr.data.COMMISSION_SIDE per side per contract, expressed per unit notional
+  #     ((tick x mult + commission) / (price x mult)) at the day's price.
+  #
+  # ========================= FAMILY GEX: option-dealer gamma (BTC, ETH)
+  #   PAYER: Deribit option dealers (the passive side). When end users are net short options, dealers are long gamma and
+  #     their delta hedge sells rallies / buys dips (they are paid the spread and the variance premium, and dampen moves);
+  #     when end users are net long, dealers are short gamma and hedge pro-cyclically. Persistent target: realised variance
+  #     and its autocorrelation. Measurable: the signed taker flow on every Deribit option print.
+  #   CONSTRUCTION (data/research/deribit_ticks, read only): customer = taker. Customer position per instrument = cumulative
+  #     sum of side x amount over every print (blocks and combo legs included in the primary) from the first tick
+  #     (2024-11-21); positions of instruments listed before 2024-11-21 start at 0 (unknown open interest; flow-based GEX as
+  #     Glassnode). Decision time D 08:00 UTC. For every instrument with expiry > D 08:00: Black-Scholes gamma (no rates) at
+  #     S = the last tick index before D 08:00, sigma = the instrument's last trade iv before D 08:00 (instruments with no
+  #     print yet are skipped), tau = (expiry - D 08:00) / 365 d. Dealer dollar gamma per 1 % move G_D = - sum_i pos_i x
+  #     Gamma_i x S^2 x 0.01 (USD per 1 % move; > 0 = dealers long gamma). GEXn_D = G_D / ADV7_D, ADV7 = mean daily Binance
+  #     perp quote volume over [D - 7 d, D) (1m klines). Regression input winsorised at the IS 1 / 99 % points of each coin.
+  #     Sample 2025-01-01 .. (41 days of flow accumulation first). Sensitivities (D-IN3-2): COVERED (only instruments first
+  #     printed on or after 2024-11-28, i.e. listed inside the data), NOBLOCK (blocks and combos excluded), NEAR (expiry <= D +
+  #     30 d only).
+  #   TARGETS from the optw3 perp hourly opens (Bybit / Binance splice) and the Binance 1m klines: RV1_D = sum of squared
+  #     hourly log returns over [D 08:00, D+1 08:00) (o6fomc.build.price_day rv1); VR_D = sum of squared 1h log returns /
+  #     sum of squared 5m log returns over the same 24 h (1m klines, >= 90 % of minutes present). Controls: HAR (log RV of the
+  #     previous 1 d, mean of the previous 7 d and 30 d daily RVs, same hourly construction), log of the D+1 ATM implied
+  #     variance rate sig1^2 from the PIT SVI surface (o6fomc.build.price_day, Ctx3 + the o6fomc ext-smile fix); for VR also
+  #     the previous day's log VR.
+  H-IN3-01:
+    title: "GEX: dealer gamma (Deribit taker flow) negatively predicts next-24 h realised variance beyond HAR and implied variance (BTC, ETH)"
+    statement: "Stacked OLS over BTC and ETH days D (2025-01-01 ..): log RV1_D = a_coin + b GEXn_D + HAR_coin + c_coin log sig1_D^2 + e; b < 0, Driscoll-Kraay (lag 5) one-sided p; both coins' own b < 0 required for supports."
+    rationale: "Ni, Pearson, Poteshman and White (2021 RFS): market makers' net purchased gamma lowers absolute returns; Barbon and Buraschi (2021); Glassnode / Deribit practitioner GEX notes claim crypto realised vol comes in below implied inside positive-gamma bands. Vol is the persistent target class (18.5 % survival) but the external source halves it."
+    mechanism: "Dealers long gamma hedge counter-cyclically (sell strength, buy weakness), absorbing order flow; short gamma amplifies it. Payer: end users who sold (bought) options pay (receive) the variance premium to (from) the dealers who dampen (amplify) moves."
+    test: "Block rule; placebo: the same regression with GEXn circularly shifted by 30, 60, ..., 330 days within coin (11 shifts), the observed b must be below every placebo b's median and the rank p is reported; COVERED / NOBLOCK / NEAR sensitivities (D-IN3-2)."
+    success: "IS b < 0 with one-sided p < 0.05 and both coins negative; HO same rule."
+    prior: 0.05
+    family: INTAKE3
+    status: proposed
+  H-IN3-02:
+    title: "GEX: dealer gamma negatively predicts the next-24 h variance ratio (mean reversion when dealers are long gamma)"
+    statement: "Stacked OLS: log VR_D = a_coin + b GEXn_D + d_coin log VR_{D-1} + c_coin log sig1_D^2 + h_coin log RV_{D-1} + e; b < 0 (DK lag 5); both coins negative."
+    rationale: "Ni et al. (2021): net market-maker gamma lowers return autocorrelation; pinning / fading inside positive-gamma bands (Glassnode heatmap note)."
+    mechanism: "As H-IN3-01: counter-cyclical hedging makes 5m moves partly revert within the hour."
+    test: "Block rule; the same circular-shift placebo as H-IN3-01."
+    success: "IS b < 0 with one-sided p < 0.05 and both coins negative; HO same rule."
+    prior: 0.04
+    family: INTAKE3
+    status: proposed
+  H-IN3-03:
+    title: "M-GEXP: a gamma-regime perp rule (fade 4 h moves when dealers are long gamma, follow them when short) earns money net of taker costs"
+    statement: "Regime at D 08:00 from GEXn_D against its own trailing 90 daily values (D-90 .. D-1, >= 60 present): LONG if above the 2/3 quantile, SHORT if below the 1/3 quantile, else flat. Binance perp 4 h bars from D 08:00; for bars k = 2..6 of the day, if |r_{k-1}| > sigma4h (sd of the previous 30 days of 4 h log returns), hold -sign(r_{k-1}) in LONG and +sign(r_{k-1}) in SHORT over bar k, 1x notional; net = position x r_k - 15 bp. Mean net log return per trade > 0, NW (lag 5) on the daily net sum, BTC and ETH pooled (both coins' means reported)."
+    rationale: "The tradeable form of H-IN3-01/02 on the asset the desk trades. Cost break-even: gross >= 15 bp per trade (~0.12 sigma4h at a 1.2 % 4 h sigma); the maker 6.6 bp figure is information only (no fill model)."
+    mechanism: "Liquidity supplied (LONG) or demanded (SHORT) by dealer hedging creates short-horizon reversal (continuation) that the rule harvests; payer = the counterparties of the dealers' hedge flow."
+    test: "Block rule on net; gross reported; side-randomised null (500 draws, same trades, random signs) for the gross; per-regime means."
+    success: "IS net mean > 0 with one-sided p < 0.05 (both coins > 0); HO same rule."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  H-IN3-04:
+    title: "M-GEXV: selling the 1-day ATM straddle only on dealer-long-gamma days earns money net of real option costs"
+    statement: "On days D with regime LONG (H-IN3-03 definition): at D 08:00 sell the D+1 ATM straddle exactly as o6fomc.build.straddle(side -1, hedge BAND10, kind atm) (OPTW3 hierarchy, q = CAP / S0 per leg, MCHASE hedge, funding), held to D+1 08:00; net P&L 'hier' / CAP > 0 per trade, coins pooled per day."
+    rationale: "Monetises H-IN3-01: if dealers are long gamma, realised variance should undershoot implied. Cost break-even (O6FOMC): option round trip ~0.42 % of S plus hedge ~0.08 %, against a 1-day ATM straddle premium of ~2 % of S, so the hedged seller needs 1 - RV/IV >= ~0.5 on the selected days. Prior very low."
+    mechanism: "The seller is paid the variance premium by end-user option buyers; the dealer-long-gamma regime is when the realised leg should be smallest."
+    test: "Block rule; NW (lag 5) over trade days; the unconditional all-days mean and LONG minus other days (descriptive)."
+    success: "IS mean > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  #
+  # ========================= FAMILY NBP: option net buying pressure and the implied-vol reversal (BTC, ETH)
+  #   PAYER: end users who buy (sell) vega in size push implied vol up (down) because dealers' inventory capacity is limited
+  #     (Bollen-Whaley limits to arbitrage); if the push is temporary price pressure, the buyers pay a premium that reverts.
+  #   CONSTRUCTION: NBP_D = sum over prints in [D-1 08:00, D 08:00), blocks and combo legs EXCLUDED in the primary, of side x
+  #     amount x Vega_BS(index, K, iv, tau) per 1 vol point in USD (vega / 100 x index). NBPz_D = NBP_D / mean |NBP| over the
+  #     previous 30 days. DVOL_D = the dvol_close hourly value at D 08:00 (Lake.read_asof, known_ts <= as_of). Sample from
+  #     2025-01-01.
+  H-IN3-05:
+    title: "NBP: customer net vega buying predicts a next-day DVOL reversal (BTC, ETH)"
+    statement: "Stacked OLS: dlogDVOL(D -> D+1) = a_coin + b NBPz_D + c_coin dlogDVOL(D-1 -> D) + d_coin log DVOL_D + f_coin r(D-1 08:00 -> D 08:00) + g_coin |r(D-1 -> D)| + e; b < 0 (DK lag 5); both coins negative."
+    rationale: "Bollen and Whaley (2004); Alexander et al. (arXiv 2109.02776): Deribit net buying pressure moves the BTC smile; they find market makers increasingly absorb it. A reversal would make the push a payment by the buyers. MKOUT (passive markouts negative) and O6FOMC (takers sell vega after events) argue the takers are informed: prior low."
+    mechanism: "Temporary inventory price pressure: dealers raise IV to take on short vega, and lower it as inventory is laid off."
+    test: "Block rule; the contemporaneous slope (dlogDVOL(D-1 -> D) on NBPz_D, D-IN3-4) reported as the replication; with blocks included as sensitivity."
+    success: "IS b < 0 with one-sided p < 0.05, both coins negative; HO same rule."
+    prior: 0.03
+    family: INTAKE3
+    status: proposed
+  H-IN3-06:
+    title: "M-NBP: selling the 1-day ATM straddle after heavy customer vega buying earns money net of real costs"
+    statement: "On days D with NBPz_D above the 2/3 quantile of its own trailing 90 daily values: the H-IN3-04 trade (o6fomc.build.straddle, side -1, BAND10, 'hier'); net / CAP > 0 per trade, coins pooled per day."
+    rationale: "The tradeable form of H-IN3-05. Same cost break-even as H-IN3-04 (1 - RV/IV >= ~0.5, or an IV fall worth ~0.5 % of S over 24 h)."
+    mechanism: "The seller collects the temporary vega premium paid by the buyers."
+    test: "Block rule; NW (lag 5)."
+    success: "IS mean > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  #
+  # ========================= FAMILY FSKEW: the commodity skewness premium (futures panel)
+  #   PAYER: speculators with a preference for positive skew (cumulative prospect theory) overpay for lottery-like commodity
+  #     futures, and producers hedge selectively; Fernandez-Perez et al. (2018) report ~5 %/yr for long the most negative
+  #     skew / short the most positive skew. Relative-value target.
+  #   CONSTRUCTION: universe = the 22 commodity futures of trendsr.data.UNIVERSE with tier F (OilGas CL, BRN, RB, HO, NG;
+  #     Metals GC, SI, HG, PL, PA; Ags ZC, ZS, ZL, ZM, ZW, CC, KC, SB, CT, LE, HE, GF); roll_frame(code, 'cal') roll-cleaned
+  #     daily r_cc as log returns. At each month's last trading day t: SKEW = sample skewness of the previous 252 daily log
+  #     returns (>= 200 present). Long the bottom third by SKEW (most negative), short the top third (rounded down, >= 3 per leg,
+  #     >= 12 markets eligible), each position weighted by 1 / sigma60 within its leg, each leg summing to 1, held to the next
+  #     month end (daily marks). Costs on the change in weights at each rebalance (per side, per unit notional, as COMMON
+  #     SPEC). Stand-alone segments: IS 2005-01-01 .. 2026-06-30 (2001-2004 reported as information), HO 2026-07-01 ..
+  #     2026-12-22 (~6 rebalances, low power).
+  H-IN3-07:
+    title: "FSKEW: long low-skew / short high-skew commodity futures earns a positive net return"
+    statement: "Daily net log return of the FSKEW book has mean > 0 (NW lag 10, 252 / yr)."
+    rationale: "Fernandez-Perez, Frijns, Fuertes and Miffre (2018 JBF). Cost break-even: about one-way turnover x 2 sides x ~3 bp per month ~ 0.5-1 %/yr; the cost multiplier k* at which the net mean reaches 0 is reported."
+    mechanism: "Positive-skew futures are bid by lottery-seeking speculators and under-hedged by selective hedgers, so their expected return is lower."
+    test: "Block rule; placebo: 500 books with random ranks (same leg sizes, same weights rule), observed net Sharpe percentile; sub-periods 2005-09, 2010-14, 2015-19, 2020-26H1; leave-one-class-out (OilGas / Metals / Ags)."
+    success: "IS mean > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.04
+    family: INTAKE3
+    status: proposed
+  H-IN3-08:
+    title: "FSKEW-FIN: the same skewness sort on financial futures (FX, bonds, equity) has the same positive sign"
+    statement: "The H-IN3-07 construction on the tier F / S financial futures and proxies of trendsr.data.UNIVERSE (FX 6A 6B 6C 6E 6J 6M 6N 6S DX; Bond ZT ZF ZN ZB UB; Equity ES NQ EMD RTY NIY and the index proxies FESX9 FDAX9 LFT9 HSI YAP4 SXF; >= 12 eligible), net, mean > 0."
+    rationale: "Second asset class for the same sign (charter: validate per asset class). Lottery preference is not commodity-specific; selective hedging is, so a null here would point to the hedging leg of the story."
+    mechanism: "As H-IN3-07 (the preference half only)."
+    test: "Block rule (NW lag 10)."
+    success: "IS mean > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.03
+    family: INTAKE3
+    status: proposed
+  H-IN3-09:
+    title: "FSKEW-PAY: speculators hold larger net long positions in high-skew commodities (the payer is visible in COT)"
+    statement: "Each month end t from 2006-07: Spearman correlation across the COT-covered commodities (COTX panel tickers CL BZ NG GC SI HG PL ZC ZS ZW KC SB LE) between SKEW_t and the speculator net position share S_noi of the latest COT report released on or before t; mean correlation > 0 (NW lag 3 over months)."
+    rationale: "Names and measures the payer of H-IN3-07: if lottery demand pays, speculators should be overweight positive-skew contracts."
+    mechanism: "Speculator demand for positive skew."
+    test: "Block rule; also the correlation of SKEW with the hedger share H_noi (expected < 0) as information."
+    success: "IS mean > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.05
+    family: INTAKE3
+    status: proposed
+  #
+  # ========================= FAMILY VCF: volatility-control fund rebalancing flows (equity index)
+  #   PAYER: volatility-control / risk-control funds and notes (practitioner estimates USD 300-500 bn) rebalance mechanically
+  #     at the close to a target vol; their trades are known a day ahead because the exposure uses lagged realised vol. The
+  #     counterparties who absorb this flow are paid a price-pressure premium.
+  #   CONSTRUCTION (S&P DJI Daily Risk Control 10 % rule): from ^GSPC daily closes, log returns r; sigma_S = EWMA (lambda 0.94)
+  #     and sigma_L = EWMA (0.97) of r^2 (seeded with the first 20 days), sigma = max(sigma_S, sigma_L) x sqrt(252); exposure
+  #     E_t = min(1.5, 0.10 / sigma_{t-2}) (lag 2 days: E_t is known at the close of t-1); predicted flow f_t = E_t - E_{t-1}
+  #     (the drift term from E x r is ignored, disclosed). fz_t = f_t / sd(f) over the previous 252 days. Target: z_t = r_t /
+  #     sigma_{t-1,daily} (vol-standardised close-to-close return of day t, sigma from the EWMA max rule). The same rule on
+  #     ^STOXX50E closes for the second asset. Primary period 2010-01-01 .. 2026-06-30 (risk-control products material after
+  #     the 2008 crisis); placebo era 1990-01-01 .. 2007-12-31 (product AUM negligible); HO 2026-07-01 .. 2026-12-24.
+  H-IN3-10:
+    title: "VCF: the predicted volatility-control flow pushes the S&P 500 return the same day (2010-2026H1)"
+    statement: "OLS z_t = a + b fz_t + c z_{t-1} + e on ^GSPC, 2010-01-01 .. 2026-06-30; b > 0 (NW lag 5)."
+    rationale: "Practitioner claim (vol-control 'de-leveraging' / 'vol reset rebound'); the S&P risk-control methodology is public, so the flow is computable ex ante. Direction target (survival ~5 %), so the prior is low despite the named payer."
+    mechanism: "Mechanical close-time buying (selling) by vol-control products when lagged vol falls (rises) moves the close in the flow's direction."
+    test: "Block rule; circular-shift placebo of fz (shifts of 21 .. 252 x k trading days, 20 shifts), rank p."
+    success: "IS b > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.03
+    family: INTAKE3
+    status: proposed
+  H-IN3-11:
+    title: "VCF-ERA: the flow effect is larger when the payer exists (2010-2026H1) than in the 1990-2007 placebo era"
+    statement: "b(2010-2026H1) - b(1990-2007) > 0 from the H-IN3-10 regression run in each era (difference of independent estimates, NW SEs)."
+    rationale: "A built-in payer placebo: the same rule with no product AUM should show nothing."
+    mechanism: "As H-IN3-10."
+    test: "One-sided z on the difference."
+    success: "IS difference > 0 with one-sided p < 0.05 (no HO segment for this id; recorded as not applicable)."
+    prior: 0.03
+    family: INTAKE3
+    status: proposed
+  H-IN3-12:
+    title: "VCF-STOXX: the same predicted flow rule has the same positive sign on the Euro Stoxx 50"
+    statement: "H-IN3-10 regression on ^STOXX50E with its own flow rule, 2010-01-01 .. 2026-06-30; b > 0 (NW lag 5)."
+    rationale: "Second asset (risk-control indices exist on the Euro Stoxx 50)."
+    mechanism: "As H-IN3-10."
+    test: "Block rule."
+    success: "IS b > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.03
+    family: INTAKE3
+    status: proposed
+  H-IN3-13:
+    title: "M-VCF: trading ES futures with the predicted flow on large-flow days earns money net of costs"
+    statement: "On days t with |fz_t| above the 80th percentile of the previous 252 days' |fz|: hold sign(f_t) x ES (trendsr roll_frame('ES', 'cal') r_cc, close t-1 -> close t), 1x notional; net = position x r - 2 x cost per side (one tick + commission per contract at the day's price). Mean net log return per trade > 0 (NW lag 5), 2010-01-01 .. 2026-06-30."
+    rationale: "Cost break-even: ~0.6-2.7 bp per side (2026 vs 2010 price levels), so gross >= ~1.2-5.4 bp per trade."
+    mechanism: "Front-runs the close-time flow of H-IN3-10."
+    test: "Block rule on net; gross reported; side-randomised null."
+    success: "IS mean > 0 with one-sided p < 0.05; HO same rule."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  #
+  # ========================= BOOK v1c (section 3a; COMMON SPEC construction)
+  H-IN3-14a:
+    title: "M-GEXP earns a place in Book v1c (walk-forward gated fourth cluster)"
+    statement: "Delta Sharpe (v1c + gated M-GEXP daily net stream) - v1c > 0 with joint-bootstrap p(Delta <= 0) < 0.15 IS and HO Delta > 0 (verdict_3a)."
+    rationale: "Section 3a book test."
+    test: "COMMON SPEC Book v1c."
+    success: "verdict_3a supports."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  H-IN3-14b:
+    title: "M-GEXV earns a place in Book v1c"
+    statement: "As H-IN3-14a with the M-GEXV daily net / CAP stream (0 on non-trade days)."
+    rationale: "Section 3a book test."
+    test: "COMMON SPEC Book v1c."
+    success: "verdict_3a supports."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  H-IN3-14c:
+    title: "M-NBP earns a place in Book v1c"
+    statement: "As H-IN3-14a with the M-NBP daily net / CAP stream."
+    rationale: "Section 3a book test."
+    test: "COMMON SPEC Book v1c."
+    success: "verdict_3a supports."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  H-IN3-14d:
+    title: "FSKEW earns a place in Book v1c"
+    statement: "As H-IN3-14a with the FSKEW daily net stream (trading days -> calendar, 504-row gate)."
+    rationale: "Section 3a book test; futures streams can be active over the whole v1c IS."
+    test: "COMMON SPEC Book v1c."
+    success: "verdict_3a supports."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  H-IN3-14e:
+    title: "M-VCF earns a place in Book v1c"
+    statement: "As H-IN3-14a with the M-VCF daily net stream (0 on non-trade days; trading days -> calendar, 504-row gate)."
+    rationale: "Section 3a book test."
+    test: "COMMON SPEC Book v1c."
+    success: "verdict_3a supports."
+    prior: 0.02
+    family: INTAKE3
+    status: proposed
+  #
+  # ========================= DESCRIPTIVE
+  D-IN3-1:
+    title: "INTAKE3 screen: candidates, named payer, data, cost break-even, and data-blocked estimates"
+    statement: "Descriptive, no verdict. The screened list with payer and reason; for each DATA-BLOCKED branch the data that would be needed, its size and source, and the decision STOP (no download)."
+    rationale: "Program step 2."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: INTAKE3
+    status: proposed
+  D-IN3-2:
+    title: "GEX construction diagnostics"
+    statement: "Descriptive, no verdict. Per coin: share of days with G_D > 0; share of |G_D| from instruments first printed before 2024-11-28; correlation of GEXn with COVERED / NOBLOCK / NEAR variants; H-IN3-01/02 slopes under each variant; mean RV1 / sig1^2 in LONG / flat / SHORT regimes."
+    rationale: "The flow-based position has an unknown starting open interest; how much depends on it."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: INTAKE3
+    status: proposed
+  D-IN3-3:
+    title: "INTAKE3 deflated Sharpe at N = 1,497 + K_IN3"
+    statement: "Descriptive, no verdict. DSR (metals.book.dsr) of each tradeable stream (M-GEXP, M-GEXV, M-NBP, FSKEW, FSKEW-FIN, M-VCF) over its IS, cross-trial Sharpe variance from the INTAKE3 variants; K_IN3 counted in code."
+    rationale: "Deflation counting INTAKE1 / 2 trials."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: INTAKE3
+    status: proposed
+  D-IN3-4:
+    title: "NBP contemporaneous replication (Alexander et al.)"
+    statement: "Descriptive, no verdict. Slope of dlogDVOL(D-1 -> D) on NBPz_D with the H-IN3-05 controls lagged one day, per coin and pooled; blocks included / excluded."
+    rationale: "Checks that the net buying pressure measure moves IV at all before asking whether the move reverts."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: INTAKE3
+    status: proposed
+  D-IN3-R:
+    title: "INTAKE3 recommendation and forward-read rule (declared before the numbers)"
+    statement: "Recommendation only. A forward paper read is registered (separately, before its first day) for a stream iff its stand-alone id reaches the section-3a tier (IS p < 0.15 net, HO same sign) AND its H-IN3-14 book test supports; otherwise no forward read. A forecasting id (H-IN3-01/02/05) that supports both segments is recommended as a candidate desk input (GEX / NBP regime shown in the desk snapshot), not as a trade."
+    rationale: "Charter: a persistent forecast is not money; monetisation is a separate hurdle."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: INTAKE3
+    status: proposed
