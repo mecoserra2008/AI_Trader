@@ -1,0 +1,262 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FUTTAIL (agent FUT-TAIL; registered 2026-12-27 BEFORE any FUTTAIL statistic): the tail of Book v1c is a
+  # futures-sleeve tail (SQZH). Measure first: Stage 0 decomposes the worst weeks of the TRENDSR V11 futures sleeve (and of
+  # v1c) by market, class, position direction and age, macro context, going-in correlation and concentration, separates
+  # ex-ante observables from ex-post descriptions and tests the ex-ante ones out of sample. Stage 1 registers three
+  # structural, low-parameter changes to how the sleeve is COMBINED (not vol-forecast sizing), each tested only if Stage 0
+  # supports its trigger ex ante by the gate rule below, and judged by the section-3a marginal walk-forward contribution to
+  # v1c (Sharpe AND ES5 / max DD, trade-off rule below) against a timing-matched uniform-cut placebo, a random-date placebo
+  # and the plain mean-matched size cut. Research only: no orders, no downloads; the frozen v1c spec, V11 and the TRENDSR
+  # engine are imported, never edited or re-fitted; nothing in the desk, risk engine, loops or PIPELINE.md changes.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed; none of it is FUTTAIL evidence):
+  #   - SQZH (research/reports/sqzh_2026-12-27.md): v1c's IS bad weeks (bottom decile, <= -1.28 %/week, 29 IS / 3 HO) are
+  #     futures-led: futures supply 70 % of the IS bad-week loss (82 % HO), 22/29 IS weeks futures-led, all 3 HO weeks;
+  #     futures led 8 of the 10 deepest IS drawdowns; 2023-03-13 (SVB) futures -2.01 %; no crypto feature ranks bad weeks
+  #     out of sample (walk-forward AUC 0.52). METALS: metals lost -0.67 %/week in v1c's bad weeks.
+  #   - META2 (meta2_2026-12-27.md): process rules 1-11; priors min(analyst / 3, cell rate), <= 0.05 for overlays;
+  #     vol-forecast risk uses 0/13 strict (0/21 incl. VOLMON); trend overlays 0/32 after audit.
+  #   - VOLMON (volmon_2026-12-27.md): vol-forecast sizing shrinks trend winners; V11 with HAR sigma +/- 0 (H-VOLMON-8/9).
+  #   - V11U (v11u_2026-12-27.md): V11 IS Sharpe 0.566 (2005-01-04 .. 2026-06-30); class Sharpes; FX share hurts; the fast
+  #     engine v11u.fastv11 reproduces trendsr V11_trendonly to 7e-18; book de-biased about 1.0.
+  #   - Code read: trendsr.engine, v11u.fastv11 / common / book, bookv1.spec / v1c / backtest, metals.book, sqzh.common,
+  #     volmon.sizing, ledger. Data coverage only (no return, no bad-week list, no feature value computed by me):
+  #     data/research/news/events/events.parquet (fomc 2017-02 .. 2027-11, cpi and nfp 2020-01 .. 2027-12, scheduled with
+  #     schedule_known_ts about 30 days earlier; 3 unscheduled FOMC 2019-20 not used); data/research/macro FRED VIXCLS
+  #     (1990+), DGS2 (1976+), DGS10 (1962+), effective_ts = obs_date + 1 day; HY OAS only 2023+ (not used); the V11 class
+  #     labels (Bond 5, Equity 10, FX 9, OilGas 5, Metals 5, Ags 10, Crypto 2).
+  #
+  # COMMON DEFINITIONS (fixed before any statistic):
+  #   V11: TRENDSR V11_trendonly, run by v11u.fastv11 (precompute on the 46 official markets, multiplicity mask = 1);
+  #     reconciled to data/research/trendsr/daily_futures.parquet V11_trendonly (max |diff| < 1e-9) before any number.
+  #     Per-market daily P&L inst_i (net of that market's costs, fraction of the prior NAV), held contracts N_i, NAV.
+  #   v1c: the frozen bookv1.spec.compose through metals.book.compose_book (clusters SP.clusters('v1'), v1c = book -
+  #     contrib_CARRY), reconciled to data/research/bookv1/book_daily_v1c.parquet (max |diff| < 1e-10). The futures-market
+  #     contribution to v1c on calendar day d = (contrib_FUT_d / W_FUT_d) x inst_i,d where W_FUT_d != 0 (sums to contrib_FUT).
+  #   Segments: sleeve IS 2005-01-04 .. 2026-06-30, HO 2026-07-01 .. 2026-12-22; book IS 2021-01-01 .. 2026-06-30, HO
+  #     2026-07-01 .. 2026-12-22 (llm_in_sample / clean_holdout).
+  #   Weeks: Monday-indexed. Sleeve week = the V11 sessions of that week (kept if >= 3 sessions), value = sum of daily net;
+  #     IS weeks end (Sunday) <= 2026-06-28, HO weeks start >= 2026-07-06 and end <= 2026-12-20. Book weeks and the v1c
+  #     bad-week label are exactly sqzh.common.bad_weeks (SQZH's END 2026-12-18) so they reproduce SQZH.
+  #   Labels: L-SLV (PRIMARY) = sleeve week <= the 10 % quantile of IS sleeve weeks (HO uses the IS threshold); L-SLVZ =
+  #     the same on the vol-standardised week (week value / exvol at the week start); L-V1C = SQZH's v1c bad weeks.
+  #   Week-start state t = the last V11 session strictly before the Monday (positions decided at that close, NAV, sigma).
+  #   Correlation C_m: sample correlation of V11 daily returns (engine daily_ret) over the 252 sessions ending at the last
+  #     session of the PREVIOUS calendar month (NaN -> 0; markets with < 126 finite returns in the window excluded), used
+  #     for every session of month m. Statistical clusters: average-linkage hierarchical clustering of distance 1 - |rho|
+  #     on C_m, cut at height 0.5. Economic classes: the 7 V11 classes (Bond, Equity, FX, OilGas, Metals, Ags, Crypto).
+  #   Risk units: u_i = N_i x sigma_i / NAV (sigma_i = the engine's price_vol_USD_ann: blended std x mult x sqrt(256) x FX),
+  #     signed. For a group g of markets: R_g = sqrt(u_g' C_g u_g).
+  #   Position age: sessions since N_i last changed sign (from 0 or the opposite side); in profit = the market's cumulative
+  #     inst P&L since that change > 0.
+  #   EX-ANTE FEATURES at t (16; registered direction in brackets; all inputs known at t):
+  #     gross (sum |N x price x mult x FX| / NAV) [+]; exvol (sqrt(u'Cu), reference only, never a Stage 1 trigger) [+];
+  #     pcr (sqrt(u'Cu) / sqrt(u'u)) [+]; ccr (sqrt(sum over statistical clusters R_c^2) / sqrt(u'u)) [+]; kcr (the same
+  #     over the 7 classes) [+]; xcc ((u'Cu - sum over classes R_k^2) / u'u, the cross-class share) [+]; hhi (Herfindahl of
+  #     |u_i| / sum |u|) [+]; topcls (largest class share of sum |u|) [+]; mature (share of sum |u| in positions aged >= 60
+  #     sessions) [+]; sigext (|u|-weighted mean |SIGNAL|) [+]; inprofit (share of sum |u| in positions in profit) [+];
+  #     r4w (V11 net return over the prior 20 sessions) [+]; dd (V11 drawdown depth at t, <= 0) [-, deeper is worse];
+  #     vix (VIXCLS latest with effective_ts <= Monday 00:00 UTC) [+]; dvix (vix minus its value 7 days earlier) [+];
+  #     d2y (|DGS2 change over the prior 28 days|) [+].
+  #   Ex post (descriptions only, never used ex ante): the week's per-market P&L, classes, directions, realised in-week
+  #     alignment A = -sum_i x_i / sqrt(sum_i x_i^2) over the markets' weekly P&L x_i, the VIX / DGS2 / DGS10 change over
+  #     the week, named episodes.
+  #   Scheduled macro events (pre-published, ex ante): events.parquet kinds fomc, cpi, nfp with scheduled_ts in
+  #     [Monday 00:00, next Monday 00:00) UTC and schedule_known_ts <= Monday 00:00; evaluated on weeks from 2020-01-13.
+  #
+  # STAGE 1 CANDIDATES (fixed; neighbourhood cells are reported, never selected):
+  #   S1 CLUSTER-CAP (inside V11): at each session, after the target position E x k x gdd and before truncation and the
+  #     buffer, every statistical cluster c (C_m clusters) is scaled by s_c = min(1, sqrt(sum_{i in c} u_i^2) / R_c) on the
+  #     TARGET risk units: a correlated cluster may carry no more risk than its markets would if they were independent.
+  #     Zero free parameters beyond the cluster definition. Neighbourhood: cut height 1 - |rho| in {0.4, 0.6}; window
+  #     {126, 504} at 0.5 (4 cells). Trigger feature: ccr.
+  #   S2 XCORR-SHARE (book level): g_d = 0.5 on the FUT stream of v1c on day d when xcc at the previous V11 session close
+  #     exceeds the expanding 80th percentile of its own past daily values (>= 252 values; else g = 1); applied as the
+  #     compose overlay (raw L, M, e: it only cuts the sleeve's share of book risk). Cost of each change: |dg| x e_FUT x
+  #     L_FUT x (BOOKX vol scale of FUT) x gross_t x c_bar, c_bar = V11's IS total cost / total traded notional. Sleeve
+  #     analog: V11 x g - |dg| x gross x c_bar. Neighbourhood: percentile {70, 90} at 0.5; 80 at g = 0 (3 cells). Trigger
+  #     feature: xcc.
+  #   S3 CLASS-CAP (inside V11): S1's rule with the 7 economic classes as the groups (no estimated clusters). No
+  #     neighbourhood. Trigger feature: kcr.
+  #   PLACEBOS: P-UNI (timing-matched uniform cut): S1 / S3 = V11 with every market scaled by phi_t = sqrt((s u)'C(s u)) /
+  #     sqrt(u'Cu) computed from the candidate's own target units (the same ex-ante risk cut at the same sessions, not
+  #     targeted); S2 = constant g equal to the IS mean of g. P-RAND (random-date placebo): phi (S1 / S3) or g (S2)
+  #     circularly shifted by a uniform random offset of at least 252 sessions; 200 draws for S1 / S3 (engine runs), 1,000
+  #     for S2; seed 20261227. Plain cut: the mean-matched size cut k x base, k = mean(X) / mean(base) (sqzh.common
+  #     size_cut_check).
+  #
+  # SECTION-3a WALK-FORWARD GATE (book ids): a candidate is active in calendar year Y (2021 .. 2026) iff over the sleeve
+  #   history [2005-01-04, 31 Dec Y-1] the always-on candidate sleeve beats V11 on the trade-off point estimates (dSR > 0,
+  #   or dES5 < 0 with dSR >= -0.05; daily, x sqrt(252)). Inactive years use the official V11 stream (S1 / S3) or g = 1 (S2);
+  #   the walk-forward stream then goes through the frozen BOOKX vol scaling and compose (S1 / S3) or the overlay (S2).
+  #
+  # TRADE-OFF RULE (every Stage 1 id; X = the candidate, base = v1c (book ids) or V11 (sleeve ids); daily returns; joint
+  #   paired stationary bootstrap per segment, mean block 20 days, 4,000 reps, seed 20261227, one index matrix per segment
+  #   for every pair; Sharpe x sqrt(365) book, x sqrt(252) sleeve; ES5 = mean of the worst 5 % days as a positive loss;
+  #   MDD compounded, positive):
+  #   SUPPORTS (Sharpe route): IS dSR > 0 with p(dSR <= 0) < 0.15, HO dSR > 0, IS dSR > dSR(P-UNI), and the P-RAND placebo
+  #     p (share of draws with dSR >= the actual) < 0.15.
+  #   SUPPORTS (tail route): IS dES5 < 0 with p(dES5 >= 0) < 0.15, IS dMDD <= 0, HO dES5 < 0, IS dSR >= -0.05; X has a
+  #     lower IS ES5 AND a smaller IS MDD than both P-UNI and the plain mean-matched cut; and the P-RAND placebo p (share
+  #     of draws with dES5 <= the actual) < 0.15.
+  #   CONTRADICTS: IS dSR < 0 with p(dSR >= 0) < 0.15 and HO dSR < 0, and the tail route fails. Otherwise INCONCLUSIVE.
+  #   tier3a = true iff a SUPPORTS route holds; strict = the route's IS p < 0.05 and its HO one-sided p < 0.05.
+  #
+  # STAGE 1 GATE (D-FUTTAIL-G, which candidates are tested): candidate Sj is tested iff its trigger feature, on the
+  #   PRIMARY label L-SLV over IS weeks 2005 .. 2026H1, has (i) AUC >= 0.55 in the registered direction, (ii) BH q < 0.10
+  #   over the 16 features' one-sided bootstrap p, (iii) AUC > 0.5 in at least 3 of the 4 sub-periods 2005-09, 2010-14,
+  #   2015-19, 2020-26H1, and (iv) AUC > 0.5 on L-SLVZ (not only a vol effect). A candidate that is not tested gets its rows
+  #   recorded as inconclusive with tested = false.
+  # STATISTICS: AUC of a fixed-direction feature (no fitted parameter) with a stationary week-block bootstrap (mean block 8
+  #   weeks, 2,000 reps): 90 % percentile CI and one-sided p = share of bootstrap AUC <= 0.5. BH q 0.10 within the 16
+  #   features (D-FUTTAIL-5) and, separately, over the tested claim ids. DSR of the walk-forward daily increment X - v1c at
+  #   N = ledger.n_trials('TREND_OVERLAY', run date) + 10 (FUTTAIL Stage 1 cells: 3 primaries + 7 neighbourhood); TREND N
+  #   reported as a sensitivity.
+  # PRIORS (META2 rule 10): P1 / P2 are conditional direction measurements (cell 0.047 -> 0.04 / 0.03); Stage 1 ids are
+  #   trend overlays (cell 0.041, overlays <= 0.05; analyst 0.10 / 3 -> 0.03 book, 0.04 sleeve), conditional on being tested.
+  # REPRODUCE BEFORE REUSE (D-FUTTAIL-0) runs before any other FUTTAIL number; a failure stops the dependent stage.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-FUTTAIL-0:
+    title: "Reproductions before reuse: V11, Book v1c, SQZH's bad-week anatomy, the decompositions and the modified engine (descriptive)"
+    statement: "(a) v11u.fastv11 on the 46 official markets equals trendsr daily_futures V11_trendonly (max |diff| < 1e-9) and its IS Sharpe is V11U's 0.566 (+/- 0.001). (b) v1c through compose equals book_daily_v1c.parquet (max |diff| < 1e-10); SQZH's IS / HO Sharpe 1.396 / 1.428, ES5 117.6 / 119.5 bp, max DD 9.00 / 5.54 % on its segments. (c) SQZH's bad weeks: 29 IS / 3 HO, futures share of the bad-week loss 70 % IS / 82 % HO, 22 IS weeks futures-led. (d) sum_i inst_i = V11 net (< 1e-12); the book-market contributions sum to contrib_FUT (< 1e-12). (e) The FUTTAIL engine (fastv11 loop plus a per-market scale hook) with scale = 1 equals the official run exactly."
+    rationale: "META2 rule 5: reproduce one published number before reusing another program's code."
+    test: "futtail.common / futtail.engine."
+    success: "n/a (descriptive); any failure stops the dependent stage and is reported."
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
+  D-FUTTAIL-1:
+    title: "Anatomy of the futures sleeve's worst weeks by market and class (descriptive)"
+    statement: "For L-SLV (IS 2005-2026H1 and HO) and L-V1C (futures part of v1c's bad weeks, in book units): loss by class (Bond = rates, Equity, FX, OilGas = energy, Metals, Ags, Crypto) as a share of the bad-week loss vs each class's share of ex-ante risk sum |u| at the week start and vs its share of all-week P&L; the ten largest losing markets; the number of classes losing per bad week; the Herfindahl of the loss across markets; per-period split (2005-09, 2010-14, 2015-19, 2020-26H1)."
+    rationale: "SQZH located v1c's tail in the futures sleeve; find which markets carry it."
+    test: "futtail.stage0."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
+  D-FUTTAIL-2:
+    title: "Position direction and age in the bad weeks: late-trend reversal vs whipsaw vs broad co-movement (descriptive)"
+    statement: "Share of each bad week's loss (losing markets) from long vs short positions, by class x direction, by age bucket (< 20, 20-59, >= 60 sessions) and by in-profit at the week start. Declared week type (precedence REVERSAL > WHIPSAW > MIXED): REVERSAL iff >= 50 % of the loss of the losing markets comes from positions aged >= 60 sessions that were in profit at the week start; WHIPSAW iff >= 50 % comes from positions aged < 20 sessions; else MIXED. Separate flags: BROAD iff >= 3 classes each carry >= 15 % of that loss; ex-post alignment A vs its distribution in all IS weeks. Base rates: the same over all IS losing weeks (sleeve week < 0)."
+    rationale: "Distinguish the mechanisms the user named: late-trend reversals, whipsaw in choppy markets, correlation spikes across classes."
+    test: "futtail.stage0."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
+  D-FUTTAIL-3:
+    title: "Macro context of the bad weeks: scheduled events, rates and VIX moves, named episodes (descriptive)"
+    statement: "(a) Share of bad weeks containing >= 1 scheduled FOMC / CPI / NFP event vs all weeks (weeks from 2020-01-13; L-SLV and L-V1C; Fisher exact p, odds ratio; FOMC weeks alone from 2017-02). (b) Ex post: VIX, DGS2, DGS10 change over the week in bad vs other weeks (medians, Mann-Whitney p). (c) The 15 worst IS sleeve weeks and the HO bad weeks listed with date, loss, top three losing markets with direction, and week type; named episodes (e.g. 2023-03-13 SVB) described from that table."
+    rationale: "Policy shocks (SVB) and data weeks (CPI / FOMC) are candidate contexts; only the pre-published calendar is ex ante."
+    test: "futtail.stage0."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
+  D-FUTTAIL-4:
+    title: "Going-in state: the 16 ex-ante features in bad vs other weeks (descriptive)"
+    statement: "For L-SLV, L-SLVZ and L-V1C: the mean / median of each ex-ante feature at the week start in bad vs other IS weeks (Mann-Whitney p, information), and the same for the HO."
+    rationale: "Separate what was knowable at the week start from the ex-post story."
+    test: "futtail.stage0."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
+  D-FUTTAIL-5:
+    title: "Univariate ex-ante ranking of the sleeve's bad weeks: AUC with CI and BH (descriptive; drives the Stage 1 gate)"
+    statement: "For each of the 16 features in its registered direction: AUC on L-SLV over IS weeks 2005-2026H1 with the week-block bootstrap 90 % CI and one-sided p, BH q 0.10 over the 16; AUC per sub-period; AUC on L-SLVZ; AUC on L-V1C (IS 2021-2026H1) and on the HO weeks (information). Event-week indicator: AUC and Fisher on weeks from 2020-01-13 (information, outside the BH family)."
+    rationale: "A fixed-direction feature has no fitted parameter, so its IS AUC is an honest check; the sub-periods test stability."
+    test: "futtail.stage0."
+    success: "n/a (descriptive); the D-FUTTAIL-G gate reads it."
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
+  D-FUTTAIL-G:
+    title: "Stage 1 gate (declared before any number): which candidates are tested"
+    statement: "Candidate S1 / S2 / S3 is tested iff its trigger feature (ccr / xcc / kcr) passes (i)-(iv) of the block header on D-FUTTAIL-5. Untested candidates are recorded as inconclusive with tested = false."
+    rationale: "Only structure that Stage 0 supports ex ante earns a monetisation test (no treadmill)."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-P1:
+    title: "A walk-forward model on the 16 ex-ante features ranks the futures sleeve's bad weeks out of sample"
+    statement: "L2 logistic (C 0.1) on the 16 standardised features (training mean / sd; NaN -> training median), refitted every January from 2010 on all earlier IS weeks with a one-week embargo, training label = the training window's own bottom 10 %; pooled out-of-sample AUC over test weeks 2010 .. 2026H1 against L-SLV is > 0.5. HO: the model fitted on all IS weeks scores the HO weeks."
+    rationale: "If the sleeve's tail weeks have an ex-ante signature, a simple regularised model finds it with honest timing."
+    test: "Pooled walk-forward AUC, week-block bootstrap (mean block 8 weeks, 2,000 reps) 90 % CI and one-sided p; per test year; HO AUC with Mann-Whitney one-sided p."
+    success: "IS supports iff p(AUC <= 0.5) < 0.05; HO supports iff HO AUC > 0.5 with one-sided p < 0.05; verdict supports iff both; contradicts iff IS AUC < 0.5 with p(AUC >= 0.5) < 0.05 and HO AUC < 0.5; else inconclusive. Classification DISTINGUISHES iff the 90 % CI lower bound > 0.5, else DOES-NOT."
+    prior: 0.04
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-P2:
+    title: "The same walk-forward sleeve model ranks Book v1c's bad weeks out of sample"
+    statement: "The P1 walk-forward scores (trained on L-SLV only, never on v1c) evaluated on L-V1C over v1c's IS weeks 2021-01 .. 2026-06 and on its HO weeks; AUC > 0.5."
+    rationale: "v1c's tail is a futures tail (SQZH); a sleeve signature trained on 2005+ history may carry to v1c's weeks."
+    test: "As P1 (bootstrap CI and p on the v1c weeks)."
+    success: "As P1."
+    prior: 0.03
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-1:
+    title: "Section 3a: v1c with the walk-forward-gated S1 correlation-cluster cap in V11 beats v1c (trade-off rule)"
+    statement: "S1 inside V11 under the walk-forward gate, through the frozen BOOKX vol scaling and compose, vs v1c; the TRADE-OFF RULE with P-UNI, P-RAND and the plain cut. Tested only if D-FUTTAIL-G passes S1."
+    rationale: "If aligned exposure in correlated markets drives the tail, capping it at its independent-market risk should cut the tail more than an untargeted cut of the same size."
+    test: "TRADE-OFF RULE; information: always-on book, neighbourhood cells, DSR, per-year, bad-week loss saved."
+    success: "TRADE-OFF RULE."
+    prior: 0.03
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-1s:
+    title: "Sleeve level: V11 with the S1 correlation-cluster cap beats V11 (trade-off rule, 2005-2026)"
+    statement: "Always-on S1 sleeve vs V11, sleeve segments; the TRADE-OFF RULE with sleeve P-UNI, P-RAND and plain cut. Tested only if D-FUTTAIL-G passes S1."
+    rationale: "The sleeve history is 21 years: the power the book segment lacks."
+    test: "TRADE-OFF RULE (sleeve)."
+    success: "TRADE-OFF RULE."
+    prior: 0.04
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-2:
+    title: "Section 3a: v1c with the walk-forward-gated S2 cross-correlation sleeve-share cap beats v1c (trade-off rule)"
+    statement: "S2 overlay on the FUT stream under the walk-forward gate vs v1c; the TRADE-OFF RULE with P-UNI (constant mean g), P-RAND (shifted g) and the plain cut. Tested only if D-FUTTAIL-G passes S2."
+    rationale: "If the tail comes when the sleeve's classes are positioned as one bet, cutting the sleeve's book share then should cut the tail more than a cut at random dates."
+    test: "TRADE-OFF RULE; information: always-on, neighbourhood, DSR, flag rate."
+    success: "TRADE-OFF RULE."
+    prior: 0.03
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-2s:
+    title: "Sleeve level: V11 x g (S2) beats V11 (trade-off rule, 2005-2026)"
+    statement: "Always-on V11 x g - costs vs V11; sleeve placebos. Tested only if D-FUTTAIL-G passes S2."
+    rationale: "Long-history check of S2."
+    test: "TRADE-OFF RULE (sleeve)."
+    success: "TRADE-OFF RULE."
+    prior: 0.04
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-3:
+    title: "Section 3a: v1c with the walk-forward-gated S3 class cap in V11 beats v1c (trade-off rule)"
+    statement: "S3 inside V11 under the walk-forward gate through the frozen book; the TRADE-OFF RULE. Tested only if D-FUTTAIL-G passes S3."
+    rationale: "The economic-class version of S1, with no estimated clusters."
+    test: "TRADE-OFF RULE; information: always-on, DSR."
+    success: "TRADE-OFF RULE."
+    prior: 0.03
+    family: FUTTAIL
+    status: proposed
+  H-FUTTAIL-3s:
+    title: "Sleeve level: V11 with the S3 class cap beats V11 (trade-off rule, 2005-2026)"
+    statement: "Always-on S3 sleeve vs V11; sleeve placebos. Tested only if D-FUTTAIL-G passes S3."
+    rationale: "Long-history check of S3."
+    test: "TRADE-OFF RULE (sleeve)."
+    success: "TRADE-OFF RULE."
+    prior: 0.04
+    family: FUTTAIL
+    status: proposed
+  D-FUTTAIL-R:
+    title: "FUTTAIL decision rule (declared before any number; recommendation only)"
+    statement: "(a) A candidate is recommended for a paper shadow next to v1c only if its book id SUPPORTS by the trade-off rule, its IS BH q <= 0.10 over the tested claim ids, and its sleeve id is not contradicted; that shadow is then registered as its own block with its loop command and nothing starts without the user. (b) If no candidate qualifies, I recommend no change and state which ex-ante observables (if any) rank the sleeve's bad weeks and which mechanism dominates the anatomy. (c) Nothing changes in v1c, V11, the TRENDSR engine, the desk, the risk engine or the loops."
+    rationale: "Pre-commit the use of the result."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: FUTTAIL
+    status: proposed
