@@ -1,0 +1,268 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CASCLONG (agent CASC-LONG, registered 2026-12-27 BEFORE any CASCLONG return statistic): is there a 24 h LONG
+  # premium after liquidation-cascade bars (long flushes AND short squeezes), and who pays it?
+  #
+  # PROVENANCE OF THE IDEA - STATED PLAINLY: the lead was found POST HOC in PAYMENT-SCAN (block PAYSCAN, d4483d2; report
+  # research/reports/payscan_2026-12-27.md, section 4 'Leads outside the screen'). PAYSCAN split its CASC-FADE-24H row by
+  # direction after seeing it: after long flushes the 24 h move rebounded (+0.147 sigma IS / +0.132 HO, simple-return
+  # units), after short squeezes it kept rising (+0.138 / +0.430 for a long), so a long after either earned about
+  # +0.14 sigma IS (+0.28 HO) against +0.004 / +0.018 sigma for a long at any 4h close. That split was NOT registered.
+  # Consequences: (1) the PAYSCAN event set itself (Bybit L20, cascade bar, 2020-11 .. 2026-12-19) is contaminated in BOTH
+  # segments: its holdout was read too. It is re-run here only as a replication (D-CASCLONG-0), never as evidence.
+  # (2) The confirmatory evidence must come from what PAYSCAN did not look at: (a) the clean holdout of NEW event sets and
+  # (b) assets, a venue and event definitions not used in PAYSCAN. The primary is the PAYSCAN event definition applied
+  # verbatim to Binance USD-M perps outside L20 (S1). (3) Big cascades hit every coin on the same days, so even S1 shares
+  # the market-wide component of the move with the contaminated set; H-CASCLONG-1R (market-relative) and -1D (S1 events on
+  # days with no L20 cascade within 24 h) separate that. The in-sample segment of every set is llm_in_sample in the
+  # protocol sense. Prior <= 0.05 (META charter: direction 5 %, post hoc ids 0 / 18 survived, priors / 3).
+  #
+  # PRIOR WORK THIS OVERLAPS: post_cascade H-RB1 (2026-11-15): a rebound long after a 48h flush with the stop under the
+  # flush low LOST (-0.19 R IS / -0.34 R HO) because the low is usually still ahead (median -8.7 % further, 54 h later);
+  # hence NO tight stop here (time stop, or the sigma-scaled 3.97 cap). CASCADE (3941682): post-cascade tails are thinner
+  # in sigma units (the tail is priced by sigma4); its cascade-bar proxy is only weakly validated (V1 p 0.058; 2.1 % of
+  # recorded liquidation USD in proxy bars). PAYSCAN CASC-FADE-24H: +36 bp gross but ~0 sigma per event; the fade loses
+  # after squeezes.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed): the PAYSCAN, CASCADE, post_cascade and META reports and the PAYSCAN
+  # table.json CASC rows quoted above. Data coverage only for the new work: relx binance_klines_1m / binance_metrics_5m /
+  # binance_funding (180 names, 2021-01-01 .. 2026-12-19; metrics OI from ~2021-12), altwk raw k15 / oi / funding (778 Bybit
+  # perps, 2024-12-01 .. 2026-12-18), cascade/recent (recorded liquidations 2026-11-08 .. 12-20), MODX paths, Book v1c
+  # files. I built the 4h feature panels (src/ai_trader/research/casclong/data.py: no forward return) and computed
+  # FEATURE-ONLY event counts (below) and, as a smoke test, AAVE's event counts per definition (P 52 / 45 liquid, N 150 / 119,
+  # R 106 / 92) with three tail rows of its panel (price, sigma4, z_bar of the last 3 bars). No forward return, no
+  # 'long after event' statistic, no null, no cost or book number was computed before this commit.
+  #
+  # A FINDING ABOUT THE PAYSCAN / CASCADE DEFINITION (found while checking timestamp conventions, before any return):
+  # the lake stores Bybit 4h OI snapshots with known_ts = snapshot + 4 h (+2 s); the row at event_ts T equals the 1h
+  # snapshot at T (verified on 526 BTC rows of 2026, median |log diff| 0.0). cascade.data reads 'the latest OI known at the
+  # close t', which is the snapshot at t - 8 h (verified: feat 'oi' equals the lake snapshot at close - 8 h on 2,190 BTC
+  # rows of 2025). So the PAYSCAN / CASCADE 'cascade bar' is: a >= 2 sigma move in the bar (t - 4 h, t] AND an extreme OI
+  # decline between the snapshots at t - 12 h and t - 8 h, i.e. 4 to 8 hours BEFORE the move's bar. It is a valid
+  # point-in-time event but not 'OI forced out during the move'. DEF-P keeps this timing verbatim (no tuning); DEF-N is
+  # the contemporaneous version (a new definition, S4).
+  #
+  # EVENT DEFINITIONS (fixed; no tuning):
+  #   DEF-P (PAYSCAN / CASCADE verbatim): at the 4h close t (bars on the 00/04/../20 UTC grid), z_bar = ln(C_t / C_{t-1}) /
+  #     sigma4_{t-1}; doi = ln OI(snapshot at t - 8 h) - ln OI(snapshot at t - 12 h); pct_doi_90 = its trailing 90-day
+  #     percentile (fundr.data.trailing_pct: values at closes in [t - 90 d, t), ties 1/2, NaN until 45 days); event iff
+  #     pct_doi_90 <= 0.10 AND |z_bar| >= 2; direction sign(z_bar): down = long flush, up = short squeeze.
+  #   DEF-N (native timing, NEW): as DEF-P with doi = ln OI(snapshot at t) - ln OI(snapshot at t - 4 h). The t snapshot is
+  #     known by t + 5 min (Binance metrics create_time), so DEF-N entries are at the price at t + 15 min.
+  #   DEF-R (post_cascade RB definition, mirrored, NEW for squeezes): r48 = ln(C_t / C_{t-12}) below its trailing-365-day
+  #     5 % quantile (flush) or above its 95 % quantile (squeeze; values strictly before t, >= 180 days), AND OI(snapshot at
+  #     t - 8 h, the RB / lake timing) <= 0.95 x its max over the 18 closes ending at t; one event per asset per direction
+  #     per 7 days. The RB 'v0 cell R9' condition is dropped (the labeller does not exist for these assets; disclosed).
+  #   sigma4: S0 the fundr / MODX frame sigma4 (PAYSCAN); new sets robust_bc (features.vol_models, bias-corrected,
+  #     use_weekend=False) on the venue's own 4h log returns, the forecast for the next bar known at t.
+  # EVENT SETS: S0 Bybit L20 DEF-P (the PAYSCAN set; inputs exactly PAYSCAN's: cascade feat, fundr frames, MODX); S1 Binance
+  #   USD-M names in relx NOT in L20, DEF-P (PRIMARY); S2 Binance L20 names, DEF-P (venue replication; same assets and times
+  #   as S0, so NOT clean); S3 Bybit perps from altwk raw NOT in L20, DEF-P (2024-12 ..); S4 = S1 names, DEF-N; S5 = S1
+  #   names, DEF-R. Liquidity (new sets, point in time): trailing 30-day median daily quote volume of the signal venue
+  #   >= 50 M USD (Binance) / >= 20 M USD (Bybit turnover), and >= 90 days since the asset's first 4h bar. Bars are built
+  #   from Binance 1m / Bybit 15m klines (a 4h bar needs all 4 hours). Disclosed: the relx universe is names that were ever
+  #   in DCX point-in-time tiers T1-T3 (a liquidity-survivorship selection); altwk lists Bybit perps alive from 2024-12.
+  # FEATURE-ONLY COUNTS at registration (events IS / HO; distinct event days IS / HO; assets HO): S1 894 / 78 (451 / 55;
+  #   24); S2 937 / 98 (465 / 39); S3 436 / 57 (200 / 37); S4 2,219 / 177 (686 / 91); S5 1,593 / 179 (650 / 98); S0
+  #   (PAYSCAN) 1,094 / 119.
+  #
+  # COMMON DEFINITIONS:
+  #   Segments: llm_in_sample = event close < 2026-07-01 <= clean_holdout. Data ends: Binance 2026-12-19, Bybit altwk
+  #     2026-12-18, L20 frames 2026-12-22 (events need the full 24 h window).
+  #   Outcome: z_long = ln(P_exit / P_entry) / (sigma4_t x sqrt(6)) (log return, vol-standardised); entry = close t (DEF-P,
+  #     DEF-R) or the price at t + 15 min (DEF-N); exit = close t + 24 h; window bars consecutive and finite. The simple-
+  #     return version (PAYSCAN's units) is reported beside it.
+  #   Matched random-long null (>= 1,000 draws): for each event, one draw from the closes of the SAME symbol and SAME segment
+  #     with the same 4h close hour (UTC) and the same own-vol tercile (sigma4_t vs the symbol's trailing-180-day sigma4
+  #     distribution, values strictly before, >= 90 days), not within +-24 h of any event of that set, with a valid window
+  #     and passing the liquidity rule; 1,000 replicates of the event-set mean (seed 20261227). Excess_e = z_e - the mean of
+  #     its key's pool (the draw's expectation). Inference: the mean excess with a CR1 cluster-robust SE clustered by the
+  #     event's UTC day (event clustering across coins), Student-t with (days - 1) df, one-sided; the permutation p = share
+  #     of replicate means >= the event mean. A Student-t MLE location of the excess is reported (house default; info).
+  #     Sensitivity (info): the unconditional long at every pool close.
+  #   Shifted-event placebo: the same events moved +7 days (+42 closes) and -7 days, scored against the same kind of null.
+  #   Per asset: mean excess per asset with >= 5 events; the share positive and a one-sided sign test. Per year: mean excess.
+  #   Segment verdicts (protocol D7a): supports iff mean excess > 0 with one-sided p < 0.05; contradicts iff < 0 with
+  #     p(neg) < 0.05; else inconclusive. A hypothesis is SUPPORTED only if its IS supports AND its HO supports.
+  #   MDE (one-sided 5 %, power 0.8, day-cluster sd 1.0 sigma assumed): S1 0.117 sigma IS, 0.335 HO; S2 0.115 / 0.398;
+  #     S3 0.176 / 0.409; S4 0.095 / 0.261; S5 0.098 / 0.251; S0 0.106 IS. The post hoc lead is +0.14 sigma; divided by 3
+  #     (charter) it is ~0.05 sigma, below every MDE: the expected verdict under a true-but-shrunk effect is 'inconclusive'.
+  #     A holdout able to resolve 0.10 sigma at S1's event rate needs about 11x the present S1 holdout (~5 years).
+  #   Multiplicity: family F_CASCLONG = {1, 1F, 1S, 1R, 1D, 2, 3, 4, 5, P1, P2, M1, M2, M3, B} (15); Benjamini-Hochberg at
+  #     q = 0.10 over their HO one-sided p-values, and separately over the IS p-values of the clean ids (all but 2); a
+  #     verdict is reported with and without BH. The primary is judged by its own rule.
+  #   DSR: on the S1 M1 daily stream, N = ai_trader.research.ledger.n_trials('TREND_OVERLAY', 2026-12-27) (138: the
+  #     post_cascade / CASCADE / FUNDR lineage) + K_CASCLONG 24 (15 family ids + 9 declared variants: the unconditional-long baseline, two placebos,
+  #     four direction splits of M1 / B, the S0 replication, the static book) = 162; N = PROGRAM (13,185) + 24 as a
+  #     sensitivity. Registry family label CASCLONG (ledger family OTHER until the ledger maps it).
+  #
+  H-CASCLONG-1:
+    title: "CASC-LONG (PRIMARY): a 24 h long after a cascade bar (either direction) beats a matched random long, on Binance USD-M perps outside L20 (S1, DEF-P verbatim)"
+    statement: "On event set S1 (Binance USD-M names not in L20, liquidity rule, DEF-P), the mean z_long after cascade bars of either direction exceeds the matched random-long null: mean excess > 0."
+    rationale: "PAYSCAN's post hoc lead (+0.14 sigma vs +0.004 for any 4h close). Mechanism candidates: forced sellers sell below value in flushes (a liquidity concession repaid as a rebound); in squeezes forced short covering continues for hours. S1 shares no asset with the set where the lead was found."
+    test: "casclong.study: excess block (cluster-robust by day, Student-t df = days - 1) and permutation p (1,000 replicates), per segment; +-7-day placebos; per asset; per year."
+    success: "SUPPORTED iff IS: mean excess > 0 with cluster one-sided p < 0.05 AND permutation p < 0.05 AND the real excess > the +7-day placebo excess AND >= 2 assets (>= 5 events) with positive excess; AND HO: mean excess > 0 with cluster one-sided p < 0.05. CONTRADICTS iff mean excess < 0 with p(neg) < 0.05 in IS or in HO. Else INCONCLUSIVE (HO MDE 0.335 sigma: the expected outcome). 'Replicates on new assets' (reported label, not supported) iff the IS conditions hold and the HO mean excess is > 0."
+    prior: 0.04
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-1F:
+    title: "CASC-LONG on S1: long after LONG FLUSHES only (the rebound)"
+    statement: "Mean excess of z_long over the matched null among S1 flush events (direction -1) > 0."
+    rationale: "PAYSCAN: +0.147 sigma IS / +0.132 HO after long flushes (post hoc)."
+    test: "As H-CASCLONG-1 on the flush subset."
+    success: "Segment rule (D7a): IS and HO one-sided p < 0.05 with mean > 0."
+    prior: 0.04
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-1S:
+    title: "CASC-LONG on S1: long after SHORT SQUEEZES only (continuation)"
+    statement: "Mean excess of z_long over the matched null among S1 squeeze events (direction +1) > 0."
+    rationale: "PAYSCAN: a long after squeezes earned +0.138 sigma IS / +0.430 HO (post hoc); CASCADE: fatter right tail after a chase."
+    test: "As H-CASCLONG-1 on the squeeze subset."
+    success: "Segment rule (D7a)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-1R:
+    title: "CASC-LONG on S1, market-relative: the premium survives removing the coin's BTC beta"
+    statement: "z_rel = (ln(P_exit / P_entry) - beta_t x ln(BTC_exit / BTC_entry)) / (sigma4_t sqrt 6), beta_t = cov / var of the coin's and BTC's 4h log returns on the same venue over the 540 closes before t (>= 180); mean excess of z_rel over the matched null (same key, z_rel of the pool) > 0 among all S1 events."
+    rationale: "Cascades cluster on market-wide days whose subsequent market move was seen in PAYSCAN; an idiosyncratic forced-flow premium should survive the hedge, a market rebound should not."
+    test: "As H-CASCLONG-1 with z_rel."
+    success: "Segment rule (D7a)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-1D:
+    title: "CASC-LONG on S1, disjoint days: events with no L20 (S0) cascade bar within +-24 h"
+    statement: "Mean excess of z_long over the matched null among S1 events whose close is more than 24 h from every S0 event close > 0."
+    rationale: "The cleanest subset with respect to the contaminated set: neither the coin nor the episode was in PAYSCAN."
+    test: "As H-CASCLONG-1 on the disjoint subset (the share of S1 events kept is reported)."
+    success: "Segment rule (D7a)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-2:
+    title: "CASC-LONG on Binance L20 (S2, DEF-P): venue replication (NOT clean: same assets and times as S0)"
+    statement: "Mean excess of z_long over the matched null among S2 events > 0."
+    rationale: "Checks that the effect is not a Bybit-OI artefact; shares price paths with the contaminated set, so it cannot confirm."
+    test: "As H-CASCLONG-1 on S2."
+    success: "Segment rule (D7a); reported as replication only."
+    prior: 0.04
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-3:
+    title: "CASC-LONG on Bybit perps outside L20 (S3, altwk raw, DEF-P, 2024-12 ..)"
+    statement: "Mean excess of z_long over the matched null among S3 events > 0."
+    rationale: "Same venue as the desk (Bybit OI), new assets; short history (IS 2024-12 .. 2026-06)."
+    test: "As H-CASCLONG-1 on S3."
+    success: "Segment rule (D7a)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-4:
+    title: "CASC-LONG with the native (contemporaneous) OI timing (S4, DEF-N, S1 names)"
+    statement: "Mean excess of z_long (entry at t + 15 min) over the matched null (pool entries also at t + 15 min) among S4 events > 0."
+    rationale: "DEF-N is what 'OI forced out during the move' means; a premium paid by forced flow should be at least as visible here."
+    test: "As H-CASCLONG-1 on S4."
+    success: "Segment rule (D7a)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-5:
+    title: "CASC-LONG with the post_cascade 48h definition, mirrored for squeezes (S5, DEF-R, S1 names)"
+    statement: "Mean excess of z_long over the matched null among S5 events > 0."
+    rationale: "A slower, declustered definition of a flush / squeeze; RB's stop-based trade lost, the 24 h return after it was not tested."
+    test: "As H-CASCLONG-1 on S5."
+    success: "Segment rule (D7a)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  D-CASCLONG-0:
+    title: "CASC-LONG replication on the PAYSCAN set (S0, Bybit L20, DEF-P): descriptive, CONTAMINATED in both segments"
+    statement: "Reproduce PAYSCAN's direction split (simple-return sigma units) and report the log-return z_long, the matched null, the placebos, per asset (>= 2 assets same sign) and per year. Never counted as evidence for or against H-CASCLONG-1."
+    rationale: "Checks that the code reproduces the lead and shows how much of it a matched random long explains."
+    test: "casclong.study on S0."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-P1:
+    title: "Payer, flushes: the rebound is larger after more forced selling (event-bar net taker selling share), S1"
+    statement: "Among S1 flush events, OLS of z_long on the standardised event-bar net taker SELLING share (-imb4, imb4 = (2 x taker-buy quote volume - quote volume) / quote volume over the 4h bar, Binance 1m klines) has a positive slope (CR1 clusters by day)."
+    rationale: "If forced sellers pay the premium (a price concession to liquidity providers), the rebound should scale with the forced selling actually printed. Taker flow is measured directly; liquidation prints have no history."
+    test: "casclong.study.payer: slope, cluster t (Student-t, days - 1 df), per segment; z_long by tercile of the selling share (info)."
+    success: "Segment rule (D7a) on the slope."
+    prior: 0.05
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-P2:
+    title: "Payer, squeezes: forced covering continues after a squeeze (net taker buying and falling OI over the next 24 h), S1"
+    statement: "Among S1 squeeze events, over (t, t + 24 h]: the net taker flow share (quote-volume weighted) minus its matched-null expectation is > 0 AND the OI change ln OI(t + 24 h) - ln OI(t) (snapshots) minus its matched-null expectation is < 0."
+    rationale: "A long after a squeeze is paid by shorts still being forced out; that shows as continued net taker buying while OI keeps falling."
+    test: "casclong.study.payer (excess blocks on imb_post and doi_post, day clusters)."
+    success: "A segment supports iff both differences have the stated sign with one-sided p < 0.05; SUPPORTED iff IS and HO support."
+    prior: 0.05
+    family: CASCLONG
+    status: proposed
+  D-CASCLONG-P:
+    title: "Payer tables (descriptive): forced flow before, during and after the events, by direction; recorded liquidations"
+    statement: "For S1 and S2: event-bar net taker flow share, post-event 24 h flow share and OI change for flushes and squeezes vs the pool; for flushes the same post-event quantities (do buyers step in, does OI rebuild). For S0 events in the recorded window (Bybit L20, 2026-11-08 .. 12-20, cascade/recent): recorded long / short liquidation USD in the event bar and the next 24 h vs non-event bars; and 'print events' = 4h bars whose one-sided recorded liquidation USD / OI notional is in the top 1 % of the window's pooled L20 bars (window quantile: descriptive only), with their 24 h z_long (sign check)."
+    rationale: "Name the payer and measure the payment where the proxy allows."
+    test: "casclong.study.payer, casclong.liqs."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-M1:
+    title: "Monetisation M1: taker long at the event close, 24 h time stop, no price stop, real costs (S1)"
+    statement: "On S1, a long entered at the event close (taker) and exited at the close t + 24 h earns a mean net R > 0. One position per symbol at a time. Costs per leg 5.5 bp + liquidity tier on the Binance trailing 30-day median daily quote volume (2 bp >= 400 M USD, 6 bp >= 80 M, 16 bp else; ~ CARRYX tiers at Bybit volume x 4, an assumption); funding paid by the long = Binance settled rates in the hold (after 2026-11-30, the last rate x settlements). R = net simple return / (1 - exp(-3.97 sigma4_t)), the loss at the risk engine's 3.97-sigma stop cap (fixed risk per trade). Break-even stated before data: with sigma4 ~ 2-3 % and a ~25 bp round trip, the trade needs about +0.04 R (~ +0.03 sigma of 24 h move) gross just to pay costs."
+    rationale: "Monetisation is a separate hypothesis (META charter 4). No tight stop: RB's stop under the flush low lost because the low is usually still ahead."
+    test: "casclong.money: per-trade mean net R, CR1 clusters by entry day, Student-t; per year; flush / squeeze split (info)."
+    success: "Strict: IS and HO mean net R > 0 with one-sided p < 0.05. Section-3a book-candidate tier: IS one-sided p < 0.15 and HO mean > 0."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-M2:
+    title: "Monetisation M2: as M1 with a stop at entry x exp(-3.97 sigma4_t) checked on 1h lows (gap-aware), plus the 24 h time stop (S1)"
+    statement: "Mean net R > 0 on S1 with the sigma-scaled 3.97 stop cap (fill = min(stop, the 1h bar's open)) and the 24 h time stop."
+    rationale: "The desk's stop-cap convention; reported beside the time-stop-only version as asked."
+    test: "As M1."
+    success: "As M1 (strict and section-3a tier)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-M3:
+    title: "Monetisation M3: maker entry (limit at the event close, filled iff a 1h low in the next 4 h <= close x (1 - 1 bp)), taker exit at t + 24 h (S1)"
+    statement: "Mean net R of filled trades > 0 on S1 (maker leg 3.3 bp = 2.0 fee + 1.3 peg slip; taker exit as M1). Fill rate and the taker outcome of unfilled events (adverse selection) are reported."
+    rationale: "Limit entries at the touch were the one execution claim that survived (H-EXE1); after a cascade the fill itself may select the worse paths."
+    test: "As M1."
+    success: "As M1 (strict and section-3a tier)."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  H-CASCLONG-B:
+    title: "Section 3a: the S1 M1 daily stream as a fourth cluster of Book v1c, walk-forward gated"
+    statement: "Stream = mean net R of S1 M1 trades exiting on each UTC day (0 on days without exits), calendar days, vol-scaled by bookx.book.vol_scale and added as a fourth cluster through the frozen bookv1.spec.compose (metals.book.compose_book); walk-forward gate metals.common.gate (active in year Y iff >= 180 rows through 31 Dec Y-1, mean > 0, one-sided NW (lag 10) p < 0.15), years 2021-2026; the base v1c is reconciled to data/research/bookv1/book_daily_v1c.parquet (max |diff| < 1e-10) first. Segments IS 2021-01-01 .. 2026-06-30, HO 2026-07-01 .. 2026-12-19. The book with the gated stream has a higher Sharpe than v1c."
+    rationale: "Section 3a judges candidates jointly as a book; v1c is short-biased lately, so a long-after-cascade stream might hedge v1c's bad weeks (D-CASCLONG-H measures it)."
+    test: "metals.book.compare (joint paired stationary bootstrap, metals.common REPS / BLOCK / SEED); volmon.sizing.verdict_3a. Information: the always-on (static) version, the flush-only and squeeze-only streams, the S0 stream."
+    success: "Section-3a rule: supports iff IS p(diff <= 0) < 0.15 and HO diff > 0; contradicts iff IS diff < 0 with p(diff >= 0) < 0.15 and HO diff < 0; else inconclusive."
+    prior: 0.03
+    family: CASCLONG
+    status: proposed
+  D-CASCLONG-H:
+    title: "Does a long-after-cascade stream hedge v1c? Correlations and bad-week behaviour (descriptive)"
+    statement: "For the S1 M1 stream (and its flush-only and squeeze-only parts, and the S0 stream): daily and weekly correlation with v1c and with v1c's crypto contribution (contrib_CRYPTO), IS and HO; the stream's mean in v1c's bad weeks (bottom IS decile of weekly v1c; HO uses the IS threshold), in BTC-rally weeks (top IS decile of BTC's weekly log return) and in squeeze weeks (BTC rally AND crypto contribution < 0); and over the last 13 weeks."
+    rationale: "The user's question: v1c's bad weeks are short squeezes; a long-after-squeeze stream might pay in them."
+    test: "casclong.book."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: CASCLONG
+    status: proposed
+  D-CASCLONG-R:
+    title: "CASCLONG decision rule (declared before any number; recommendation only)"
+    statement: "(a) If H-CASCLONG-1 is SUPPORTED, or its IS conditions hold with a positive HO ('replicates on new assets') AND M1 or M2 reaches the section-3a tier AND H-CASCLONG-B does not contradict, I recommend registering a forward paper read (a separate later block, fixed read date, Bybit-signalled events with lake OI) and give the loop command; otherwise no forward read. (b) If H-CASCLONG-1 is inconclusive with a non-positive or insignificant IS excess, or contradicts, the lead is closed: no further variants (charter 9). (c) Nothing changes in the desk, the risk engine, configs, forward loops or Book v1c."
+    rationale: "Pre-commit the use of the result."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: CASCLONG
+    status: proposed
