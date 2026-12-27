@@ -1,0 +1,222 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block METALS (program METALS, agent METALS, registered 2026-12-27 BEFORE any METALS statistic): futures metals trend as
+  # its own sleeve and as a Book v1c add-on (research/PIPELINE.md queue item METALS; META charter research/reports/
+  # meta_2026-12-26.md: persistent target, name the payer and measure it, validate per asset class, cost break-even stated
+  # here, priors / 3). Research only: no orders, no downloads; no change to configs, the frozen Book v1c spec
+  # (src/ai_trader/research/bookv1/, data/research/bookv1/frozen_spec*.json), V11 (not re-fitted, not re-parameterised),
+  # forward loops, scripts/ops/desk_start.sh or the desk. Every recommendation is a recommendation only.
+  #
+  # PRIOR RESULTS SEEN (disclosed): TRENDX futures per class (H-TRENDX-7-METALS supports: the V11 engine run on the five
+  # metals only, IS 2005-01 .. 2026-06 Sharpe 0.35, HAC t 1.69, one-sided p 0.045, HO 2026-07-01 .. 2026-12-22 Sharpe
+  # 1.11; per-instrument binomial 3/5 pass, p 0.03; metals attribution inside the full V11 0.43 IS; class books
+  # correlate 0.00-0.25 IS); TRENDSR (V11 trend-only 0.57 IS, DSR 0.24 at N 424); TRENDX N = 876 trend trials; V1CH
+  # (V11 chosen walk-forward every year 2006-2026 among the 13 TRENDSR variants: futures haircut 0.00; de-biased v1cP
+  # 1.10, 80 % 0.55-1.65; BOOKX honest walk-forward book 0.40); the official v1c backtest (IS 2021-01 .. 2026-06 Sharpe
+  # 1.40, HO 1.43); OPTW3 / CASCADE (v1c's bad weeks are BTC rallies / short squeezes). Because the stand-alone metals
+  # Sharpe was SEEN, H-METALS-5's stand-alone part is a replication (no evidential weight); only its sub-period part is
+  # new. Data coverage read only (no returns): yfinance GC / SI / HG from 2000-08-30, PL 1997-10-29, PA 1998-09-28, all
+  # to 2026-12-22 (data/research/trendsr/raw, roll_frame 'cal'); CFTC disaggregated COT producer/merchant positions for
+  # GC / SI / HG / PL 2006-06-13 .. 2026-12-16 (data/research/cotx/panel.parquet; PA not in the cache); the Bybit
+  # instrument snapshot data/catalog/bybit_instruments_2026-11-07.parquet lists XAUUSDT and XAGUSDT (linear perps,
+  # assetClass commodity, launched 2026-03-09, qtyStep 0.001, 4 h funding) and the gold tokens XAUTUSDT / PAXGUSDT; no
+  # copper, platinum or palladium contract.
+  #
+  # COMMON SPEC.
+  #   Streams (all from cached data; the V11 engine trendsr.engine with Cfg(sleeves=("trend",)), base costs, whole
+  #     contracts, NAV 1e8, exactly as TRENDX; nothing re-fitted):
+  #     MET-SA (PRIMARY metals sleeve): the V11 engine run on the five metals frames only (GC, SI, HG, PL, PA;
+  #       trendsr.run.futures_frames('cal', 'FS') restricted to class Metals). Reconciliation gate: correlation >= 0.999
+  #       with the TRENDX METALS column of data/research/trendx/futures_streams.parquet.
+  #     MET-ATTR (sensitivity): the metals instruments' P&L inside the full V11 run divided by lagged NAV.
+  #     V11: the BOOKX column TRENDSR|FUT|V11_trendonly (unchanged).
+  #     Futures streams go to calendar days 0-filled inside their span (the BOOKX FUT convention) and are vol-scaled by
+  #     the BOOKX registered ex-ante rule (bookx.book.vol_scale, daily kind).
+  #   Walk-forward gate (the section-3a selection procedure, decided with past data only): the metals stream is ACTIVE in
+  #     calendar year Y iff MET-SA's trading-day returns from its first live day through 31 Dec Y-1 number >= 504 and
+  #     have mean > 0 and one-sided Newey-West (lag 10) p < 0.15; inactive = the metals stream is 0 for that year (for the
+  #     reweight books: the FUT composite reverts to V11 alone). '-WF' marks gated books; '-ST' = always active (info).
+  #   Book construction: the frozen v1c construction (bookv1.spec.compose, imported, not copied or edited): v1b clusters
+  #     with CARRY notional, then v1c = book - contrib_CARRY; crypto cap 0.60; L_k, M, LEV_CAP 4. BASE = official v1c
+  #     (variant v1b -> v1c, with TRB), reconciled to data/research/bookv1/book_daily_v1c.parquet (max |diff| < 1e-10)
+  #     before any variant is read; v1cP base as sensitivity.
+  #     A4 (test 2a, PRIMARY): a fourth cluster METALS = {MET-SA: 1} added to the v1b cluster set (K = 4; equal total risk:
+  #       e_k = M / 4, M re-targets the book to 10 % vol), carry subtracted as v1c.
+  #     A3 (sensitivity): METALS in place of the carry cluster (K = 3: CRYPTO, FUT, METALS).
+  #     RW50 (test 2b, primary of the reweight): the FUT cluster's composite = 0.5 v(V11) + 0.5 v(MET-SA) (within-cluster
+  #       weights on the vol-scaled streams; K = 3 as v1c); RW25 (sensitivity): 0.75 / 0.25.
+  #     FB (test 2c, long horizon): a futures-only book through the same compose (no crypto cluster, no cap): FB1 = {FUT:
+  #       V11}, FB2 = {FUT: V11} + {METALS: MET-SA} (K = 2).
+  #   Segments: stand-alone futures (trading days, sqrt 252): llm_in_sample (IS) 2005-01-01 .. 2026-06-30, clean_holdout
+  #     (HO) 2026-07-01 .. 2026-12-22. v1c books (calendar days, sqrt 365): IS 2021-01-01 .. 2026-06-30 (the frozen v1c
+  #     backtest IS; 2022-01-01 .. restated as info), HO 2026-07-01 .. 2026-12-22. FB: IS 2006-01-01 .. 2026-06-30, HO as
+  #     above. The holdout is read once.
+  #   Statistics: paired stationary bootstrap (mean block 20 days, 4000 reps, seed 20261227) applied jointly to all books
+  #     of a segment (one index matrix); one-sided p_le0 = share of resampled differences <= 0; 90 % interval of the
+  #     difference = 'joint bootstrap interval'. ES5 = mean of the worst 5 % of days (positive loss). Section-3a verdict
+  #     (volmon.sizing.verdict_3a, alpha 0.15): supports iff IS diff > 0 with p_le0 < 0.15 AND HO diff > 0; contradicts
+  #     iff IS diff < 0 with p_ge0 < 0.15 AND HO diff < 0; else inconclusive. The strict rule (5 % both segments) is
+  #     reported too. HAC = Newey-West lag 10 (trendsr.run.nw_t for trading-day streams).
+  #   Family METALS: BH at q 0.10 over the IS p-values of H-METALS-1, -2, -3, -3b, -4, -7, -8, -9 (reported next to the
+  #     section-3a verdicts; the verdicts follow the protocol).
+  #   POWER / MDE (computed from the construction, not from data): adding an uncorrelated equal-risk third live cluster
+  #     gives a with / without book correlation of about sqrt(2/3) = 0.82, so SE(Delta Sharpe) ~ sqrt(2 (1 - 0.82) / T):
+  #     v1c IS T = 5.5 years -> SE 0.26 -> MDE (one-sided 0.15, power 0.8) ~ 0.48 Sharpe; FB (T = 20.5, correlation ~
+  #     0.71) -> SE 0.17 -> MDE ~ 0.32. Expected effect from the seen Sharpes: with crypto ~1.0, V11 0.57 and metals
+  #     0.35 uncorrelated, equal-risk addition gives (1.0 + 0.57 + 0.35) / sqrt 3 = 1.11 vs (1.0 + 0.57) / sqrt 2 = 1.11
+  #     -> Delta ~ 0; adding a stream at equal risk helps only if its Sharpe exceeds ~0.22 x the sum of the others'
+  #     Sharpes or it is negatively correlated with the book. Power against the plausible effect is ~alpha: most likely
+  #     verdict inconclusive. The program exists because TRENDX left metals as the only per-class section-3a candidate
+  #     and the protocol judges candidates at the book level.
+  #   COST BREAK-EVEN (stated before the data): base cost per contract side = tick x multiplier + USD 2.50 commission;
+  #     roll days charge both legs (GC 6 rolls / yr, SI / HG 5, PL / PA 4). At late-2026 prices that is about GC 0.5 bp,
+  #     SI 1.1 bp, HG 1.3 bp, PL 1.0 bp, PA 4.4 bp per side. Break-even k* = the cost multiplier (grid 0, 1, 2, 4, 8, 16,
+  #     32, linear interpolation) at which MET-SA's IS net Sharpe reaches 0, and k*_book at which the A4-WF IS Delta
+  #     Sharpe reaches 0. Venue multiples (pre-declared): CME full-size 1; CME micro (MGC, SIL, MHG; PL / PA full-size)
+  #     3; Bybit XAU / XAG perps 10 (taker 5.5 bp per side plus spread vs ~0.6 bp; funding extra; HG / PL / PA not listed).
+  #     A venue is cost-feasible iff k* >= its multiple.
+  #   NAMED PAYER and what is measured: (i) hedgers (producers / merchants) who hedge into trends, selling forward into
+  #     rallies and covering into declines, pay a premium to the trend follower who takes the other side (Keynes / Hicks
+  #     hedging pressure, Moskowitz-Ooi-Pedersen 2012): measured directly as the trend P&L conditional on the trend sign
+  #     being OPPOSITE the producer/merchant net-position change of the prior 4 COT reports (H-METALS-8); (ii) slow
+  #     diffusion of commodity supply / inventory information: measured as the time-series-momentum predictive slope of
+  #     the past 12-month sign on the next 21-session vol-standardised return (H-METALS-9); (iii) roll yield: the share of
+  #     MET-SA P&L earned while the position agrees with the sign of the roll-gap carry estimate (descriptive).
+  #   TRIALS: METALS evaluates 16 strategy / book variants (MET-SA, MET-ATTR, 5 leave-one-out books, A4-WF, A4-ST, A3,
+  #     A4-ATTR, RW50, RW25, FB2-WF, FB2-ST, plus the two payer tests); DSR N = 876 (TRENDSR + TRENDX) + 16 = 892.
+  #   FORWARD: none registered now. If D-METALS-R recommends an add-on, a forward paper read is registered as a separate
+  #     addendum (new id) before its first forward day; the user starts the loop.
+  H-METALS-1:
+    title: "METALS primary: a fourth metals-trend cluster (walk-forward gated, equal total risk) raises Book v1c's Sharpe"
+    statement: "A4-WF (v1c construction with METALS = {MET-SA} as a fourth cluster, K = 4, walk-forward gate) has a higher daily book Sharpe than the official v1c over IS 2021-01-01 .. 2026-06-30, and the difference keeps its sign in the HO 2026-07-01 .. 2026-12-22."
+    rationale: "TRENDX: metals is the only futures class passing per class (0.35, HAC p 0.045, HO 1.11) with class books correlating 0.00-0.25; section 3a judges a per-class candidate by its marginal walk-forward contribution to the book. Payer: hedging pressure / slow commodity information (common spec)."
+    test: "Paired stationary bootstrap of the Sharpe difference A4-WF - v1c per segment (common spec); joint bootstrap 90 % interval; NW t of the daily difference; strict rule reported."
+    success: "Section-3a verdict (common spec). MDE ~0.48 Sharpe at power 0.8; expected Delta ~0 (power ~alpha), so inconclusive is the likely honest outcome."
+    prior: 0.05
+    family: METALS
+    status: proposed
+  H-METALS-2:
+    title: "METALS: the fourth metals cluster lowers Book v1c's daily CVaR (ES5)"
+    statement: "ES5(A4-WF) < ES5(v1c) in IS (bootstrap p = share of resampled ES differences >= 0 below 0.15) and the HO difference is also < 0. Both books target 10 % vol, so raw daily ES5 is comparable; ES5 / sd, ES1, max drawdown and worst week are reported."
+    rationale: "Metals trend is a different risk factor from crypto trend; if it is uncorrelated or hedging in v1c's bad weeks (BTC rallies / short squeezes) it should thin the book's left tail at equal total risk."
+    test: "Paired stationary bootstrap of ES5(alt) - ES5(base) per segment (common spec)."
+    success: "supports iff IS diff < 0 with p < 0.15 AND HO diff < 0; contradicts iff IS diff > 0 with p (share <= 0) < 0.15 AND HO diff > 0; else inconclusive."
+    prior: 0.08
+    family: METALS
+    status: proposed
+  H-METALS-3:
+    title: "METALS: reweighting v1c's futures sleeve 50/50 toward the metals sleeve raises the book Sharpe"
+    statement: "RW50-WF (FUT cluster composite = 0.5 v(V11) + 0.5 v(MET-SA) while the gate is on, V11 alone otherwise; K = 3 as v1c) has a higher book Sharpe than v1c in IS and the same sign in HO."
+    rationale: "Test 2b: if metals is the strongest per-class futures stream, tilting the futures budget toward it (rather than adding risk) may improve the futures cluster; V11 already holds metals, so this doubles metals' share inside FUT."
+    test: "As H-METALS-1 (RW50-WF vs v1c)."
+    success: "Section-3a verdict."
+    prior: 0.04
+    family: METALS
+    status: proposed
+  H-METALS-3b:
+    title: "METALS: the 50/50 futures reweight lowers Book v1c's ES5"
+    statement: "ES5(RW50-WF) < ES5(v1c) in IS (p < 0.15) and HO difference < 0."
+    rationale: "Risk side of test 2b."
+    test: "As H-METALS-2 (RW50-WF vs v1c)."
+    success: "As H-METALS-2."
+    prior: 0.05
+    family: METALS
+    status: proposed
+  H-METALS-4:
+    title: "METALS long horizon: adding the metals sleeve as a second cluster raises the futures-only book's Sharpe (2006-2026)"
+    statement: "FB2-WF (futures-only compose: {FUT: V11} + {METALS: MET-SA}, K = 2, gate) has a higher Sharpe than FB1 ({FUT: V11}) over IS 2006-01-01 .. 2026-06-30, with the same sign in HO."
+    rationale: "The v1c window is 5.5 years; the futures side has 20 years. If metals adds to V11 at the cluster level anywhere, this is where the test has power (MDE ~0.32)."
+    test: "As H-METALS-1 (FB2-WF vs FB1)."
+    success: "Section-3a verdict."
+    prior: 0.05
+    family: METALS
+    status: proposed
+  H-METALS-5:
+    title: "METALS stand-alone: MET-SA is positive and stable across sub-periods"
+    statement: "MET-SA IS Sharpe > 0 with HAC one-sided p < 0.15 and HO Sharpe > 0 (REPLICATION of the seen H-TRENDX-7-METALS; no evidential weight) AND (new) the Sharpe is positive in at least 3 of the 4 IS sub-periods 2005-2009, 2010-2014, 2015-2019, 2020-2026H1."
+    rationale: "Test 1: sign stability over time is the charter's robustness-over-time filter; a single trend episode (e.g. 2024-2026 gold) should not carry the whole result."
+    test: "seg stats as trendx.futures.seg_stats; per sub-period Sharpe and HAC t; a per-year table (info)."
+    success: "supports iff the replication passes AND >= 3 / 4 sub-periods > 0; contradicts iff <= 1 / 4 sub-periods > 0; else inconclusive."
+    prior: 0.35
+    family: METALS
+    status: proposed
+  H-METALS-6:
+    title: "METALS: the sleeve is not one metal (leave-one-metal-out)"
+    statement: "Each of the five leave-one-out books (the V11 engine on the four remaining metals; XS minimum 3 holds) has IS Sharpe > 0. Per-metal P&L attribution inside MET-SA (instrument P&L / lagged NAV), per-metal IS / HO Sharpe and HAC t are reported."
+    rationale: "Test 1: a per-class result carried by one market (gold) is a single-instrument bet, not a class property."
+    test: "Five engine runs; IS / HO Sharpe and HAC t each."
+    success: "supports iff all five LOO IS Sharpes > 0 AND the HO Sharpe of MET-SA > 0; contradicts iff >= 2 LOO IS Sharpes <= 0; else inconclusive."
+    prior: 0.25
+    family: METALS
+    status: proposed
+  H-METALS-7:
+    title: "METALS placebo: the metals sleeve beats shifted-signal placebos"
+    statement: "MET-SA's IS Sharpe exceeds the shifted-signal placebo distribution: 200 runs (seed 20261227) in which each metal's final SIGNAL series is circularly shifted by an independent uniform offset in [252, n - 252] sessions within its valid span and the engine re-simulated with the same costs (p = share of placebo IS Sharpes >= real). Random-sign placebo (info): SIGNAL multiplied by an independent +-1 held constant in 63-session blocks, 200 runs."
+    rationale: "Test 1: a trend sleeve's Sharpe must come from the timing of its signals, not from the sizing, cost or carry structure the placebo keeps."
+    test: "Engine re-simulations on the MET-SA panel."
+    success: "supports iff p < 0.10 AND the HO real Sharpe > the HO placebo median; contradicts iff p > 0.50; else inconclusive."
+    prior: 0.30
+    family: METALS
+    status: proposed
+  H-METALS-8:
+    title: "METALS payer (hedging pressure): the trend earns more when it takes the other side of hedgers' recent flow"
+    statement: "For GC, SI, HG, PL (disaggregated COT, producer/merchant H_noi = net / OI), per report r: dH4 = H_noi(r) - H_noi(r-4); s = sign of the metal's MET-SA SIGNAL at the last session <= the release date (point-in-time); aligned = 1 iff s x (-dH4) > 0. y = s x (log change of the adjusted price over the 5 sessions from the first session after release) / (ex-ante EWMA daily sigma (lambda 0.94, lagged) x sqrt 5). Pooled OLS y = a + b aligned with SEs clustered by report week: b > 0."
+    rationale: "Payer measurement (i): if hedgers selling into rallies / buying into declines fund the trend premium, trend returns should be larger when the trend is absorbing fresh hedger flow."
+    test: "Pooled OLS, week-clustered SEs, one-sided b > 0, IS = releases before 2026-07-01 (from 2006-06 plus 4 reports), HO after; reported per metal too."
+    success: "supports iff IS b > 0 with p < 0.15 AND HO b > 0; contradicts iff IS b < 0 with p(b >= 0) < 0.15 AND HO b < 0; else inconclusive."
+    prior: 0.08
+    family: METALS
+    status: proposed
+  H-METALS-9:
+    title: "METALS payer (slow information): time-series momentum predicts the next month in metals"
+    statement: "For the five metals, non-overlapping 21-session periods: y = log change of the adjusted price over the next 21 sessions / (ex-ante EWMA daily sigma x sqrt 21); x = sign of the past 252-session log change. Pooled OLS y = a + b x, SEs clustered by period: b > 0."
+    rationale: "Payer measurement (ii): slow diffusion of supply / inventory information shows up as positive return autocorrelation at the trend horizon; the sleeve's Sharpe should rest on it."
+    test: "Pooled OLS, period-clustered SEs, one-sided; IS periods ending before 2026-07-01, HO after; per metal reported."
+    success: "supports iff IS b > 0 with p < 0.15 AND HO b > 0; contradicts iff IS b < 0 with p(b >= 0) < 0.15 AND HO b < 0; else inconclusive."
+    prior: 0.20
+    family: METALS
+    status: proposed
+  D-METALS-1:
+    title: "METALS descriptive: sensitivities, per-metal attribution and cost break-even"
+    statement: "Descriptive, no verdict. A4-ST, A3-WF, A4-ATTR-WF, RW25-WF vs v1c; every book also vs the v1cP base and on the 2022-01-01 IS window; gate decisions per year; cost grid k in {0, 1, 2, 4, 8, 16, 32} for MET-SA IS Sharpe and the A4-WF IS Delta, with k* and k*_book (common spec) and the venue feasibility; per-metal attribution; the roll-yield agreement share (payer iii)."
+    rationale: "Robustness and executability context for the verdicts."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: METALS
+    status: proposed
+  D-METALS-2:
+    title: "METALS descriptive: metals trend vs the v1c crypto sleeve, especially in v1c's bad weeks"
+    statement: "Descriptive, no verdict. Daily and weekly (Mon-Sun) correlation of MET-SA (calendar, vol-scaled) with the v1c crypto-cluster contribution and with the v1c book, IS / HO; in v1c's bad weeks (worst decile of IS weekly v1c returns), in BTC-rally weeks (top decile of weekly BTC log return) and in squeeze weeks (BTC-rally weeks in which the crypto contribution is negative): mean weekly MET-SA return with a t-stat, the correlation, and the share of bad weeks in which metals is positive."
+    rationale: "Charter / test 2: an add-on is worth more if it pays when v1c hurts."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: METALS
+    status: proposed
+  D-METALS-3:
+    title: "METALS descriptive: deflated Sharpe at N = 892"
+    statement: "Descriptive, no verdict. DSR (Bailey / Lopez de Prado, with skew and kurtosis) of MET-SA (trading days, IS) and of A4-WF (calendar, IS) at N = 892 trials, with two cross-trial Sharpe variances: (a) the TRENDX per-class book Sharpes (6 classes), (b) this program's stand-alone variants (MET-SA, MET-ATTR, 5 LOO); also at N = 16 (this program alone)."
+    rationale: "Protocol 3b: deflate anything chosen from > 5 variants; the user asked for N counting TRENDSR + TRENDX + METALS."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: METALS
+    status: proposed
+  D-METALS-4:
+    title: "METALS descriptive: executability (venue, contract sizes vs the live $2 risk unit)"
+    statement: "Descriptive, no verdict; report only (research is capital-agnostic: nothing is dropped for lack of capital). Venues: CME full-size (GC 100 oz, SI 5000 oz, HG 25000 lb, PL 50 oz, PA 100 oz), CME micro (MGC 10 oz, SIL 1000 oz, MHG 2500 lb), Bybit XAUUSDT / XAGUSDT perps (from the cached instrument snapshot; funding from the lake if cached, else stated as unknown). Per venue: notional per contract at the last cached price, the one-contract risk at the sleeve's typical stop-equivalent (1 daily sigma and the 4-sigma stop convention) vs $2, the minimum account for the MET-SA sizing at 10 % vol, and the k* feasibility."
+    rationale: "Test 4."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: METALS
+    status: proposed
+  D-METALS-R:
+    title: "METALS recommendation rule (declared before the numbers)"
+    statement: "Recommendation only. Recommend a metals add-on (A4 if H-METALS-1 supports, else RW50 if H-METALS-3 supports) for a registered forward paper read beside v1c iff that hypothesis supports under section 3a AND it survives BH at q 0.10 within the family AND k*_book >= 3 (feasible on CME micro) AND H-METALS-7 does not contradict. Otherwise recommend no change and no forward read (charter 9); if H-METALS-5 and -6 support, metals stays a documented per-class candidate for a future wider futures book."
+    rationale: "Pre-declared decision rule; avoids a post hoc forward read."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: METALS
+    status: proposed
