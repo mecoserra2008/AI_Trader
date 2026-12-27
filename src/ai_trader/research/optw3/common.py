@@ -142,11 +142,15 @@ class Ctx3(B.Ctx):
         self.own: dict = {}
         ext = SF.OUT.parent / "svix" / f"ext_{coin}_smiles.parquet"
         if ext.exists():
+            # OPTW3-FIX 2026-12-27: test the key against the OPTW2 snapshots only (not per row against the growing dict), so
+            # every expiry of an ext snapshot is kept; OPTW2 snapshots stay untouched
+            base = set(self.surf)
             for r in pl.read_parquet(ext).iter_rows(named=True):
                 key = (r["day"], int(r["hh"]))
-                if key not in self.surf:
+                if key not in base:
+                    if key not in self.surf:
+                        self._keys_by_day.setdefault(r["day"], []).append(key)
                     self.surf.setdefault(key, {})[r["expiry"]] = r
-                    self._keys_by_day.setdefault(r["day"], []).append(key)
         er = SF.OUT.parent / "svix" / f"ext_{coin}_rows.parquet"
         if er.exists():
             rw = pl.read_parquet(er, columns=["day", "expiry", "strike", "cp", "iv_mark", "hh"]).filter(pl.col("hh") == 7)

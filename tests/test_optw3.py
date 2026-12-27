@@ -82,3 +82,43 @@ def test_journal_md_matches_diary_format():
 
     row = {"ts": "2026-12-27T14:29:00+00:00", "kind": "result", "title": "T", "tags": ["a", "b"], "hypotheses": ["H-X"], "links": [], "body": "body\n"}
     assert J.md_of(row) == "## 14:29 UTC [result] T\n_a, b · H-X_\n\nbody\n\n\n"
+
+
+def _fake_ctx3(tmp_path, monkeypatch):
+    """Ctx3 on synthetic files: one OPTW2 snapshot (d0, 7) with expiry e1 and an SVIX extension holding (d0, 7) [overlap: the
+    OPTW2 snapshot must stay untouched] and a three-expiry snapshot (d1, 7)."""
+    from ai_trader.research.optw2 import surface as SF
+
+    d0, d1 = date(2026, 12, 4), date(2026, 12, 5)
+    e1, e2, e3 = date(2026, 12, 6), date(2026, 12, 11), date(2026, 12, 25)
+
+    class _Lean:
+        def __init__(self, coin):
+            self.ms = self.op = self.f_ms = self.f_rate = np.zeros(1)
+
+    def row(d, e, rmse):
+        return {"day": d, "hh": 7, "expiry": e, "tau": 0.01, "basis": 0.0, "rmse": rmse, "n_strikes": 9}
+
+    monkeypatch.setattr(CM, "LeanCoin", _Lean)
+    monkeypatch.setattr(CM, "OUT", tmp_path / "optw3")
+    monkeypatch.setattr(SF, "OUT", tmp_path / "optw2")
+    monkeypatch.setattr(SF, "load_smiles", lambda coin: pl.DataFrame([row(d0, e1, 0.1)]))
+    (tmp_path / "optw3" / "cache").mkdir(parents=True)
+    pl.DataFrame({"day": [d0], "expiry": [e1], "strike": [[100.0, 110.0]]}).write_parquet(tmp_path / "optw3" / "cache" / "BTC_strikes.parquet")
+    sv = tmp_path / "svix"
+    sv.mkdir()
+    pl.DataFrame([row(d0, e2, 0.9), row(d1, e1, 0.2), row(d1, e2, 0.3), row(d1, e3, 0.4)]).write_parquet(sv / "ext_BTC_smiles.parquet")
+    pl.DataFrame({"day": [d1] * 3, "expiry": [e1, e2, e3], "strike": [100.0] * 3, "cp": ["C"] * 3, "iv_mark": [0.5] * 3,
+                  "hh": [7] * 3}).write_parquet(sv / "ext_BTC_rows.parquet")
+    pl.DataFrame({"day": [d1], "deliv": [100.0]}).write_parquet(sv / "deliv_BTC.parquet")
+    return CM.Ctx3("BTC"), (d0, d1, e1, e2, e3)
+
+
+def test_ctx3_keeps_every_expiry_of_ext_snapshots(tmp_path, monkeypatch):
+    """OPTW3-FIX (bug found by O6FOMC): Ctx3 kept only the first expiry of each SVIX extension snapshot."""
+    ctx, (d0, d1, e1, e2, e3) = _fake_ctx3(tmp_path, monkeypatch)
+    assert set(ctx.surf[(d1, 7)]) == {e1, e2, e3}                # every expiry of the ext snapshot
+    assert ctx._keys_by_day[d1] == [(d1, 7)]                    # snapshot key listed once
+    assert set(ctx.surf[(d0, 7)]) == {e1} and ctx.surf[(d0, 7)][e1]["rmse"] == 0.1   # OPTW2 snapshot untouched
+    assert set(ctx.surface_for(date(2026, 12, 5), 8)) == {e1, e2, e3}
+    assert set(ctx.latest_surface(CM.ms_of(d1, 9))[0]) == {e1, e2, e3}
