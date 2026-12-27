@@ -10,13 +10,13 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 18:00 UTC.
+Last updated: 2026-12-27 18:30 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| LEDGER | 2026-12-27 | Forward-trial ledger (research/ledger/forward_reads.yaml, trials.yaml) with a validator against the registry and desk_start.sh, one consistent DSR N per family, expected false successes among the live forward reads, and the 2027 read calendar. |
+| FEEDFIX | 2026-12-27 | Repair the forward feeds LEDGER found broken: fpt_fwd (truncated parquet since 12-11, H-FPT-21 stuck at 4/90), biases (JSON error since 12-13), the forward_tests runner (stopped 11-27, 11 confirmations stalled), closed windows without result rows (SPREADMM-8, XT-1..8, XG-17..19, WMN-15), and the FUNDX feed. Atomic writes plus regression tests; the desk restarts the loops. |
 | PAYMENT-SCAN | 2026-12-27 | Descriptive scan: every payment measurable point in time (funding by regime, basis, option VRP by tenor, Coinbase/ETF premia, cascade overshoot, maker capture vs markouts, with the trend premium as benchmark), each against the cost of collecting it and its persistence. A pre-declared screen picks which become future strategy programs. |
 
 ## Queue (next first)
@@ -27,7 +27,7 @@ Last updated: 2026-12-27 18:00 UTC.
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
-These are tracked in research/hypotheses.yaml; the forward loops are listed in scripts/ops/desk_start.sh.
+The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of which 73 are post hoc or picked after results. Expected false successes under the null are about 5.4. Validate with ai_trader.research.ledger.validate(); use n_trials(family) for DSR. Loops are in scripts/ops/desk_start.sh. Main reads:
 
 - **Books:** BOOKV1-Fb, Fc and FcP (v1c', from 2026-12-28; all to 2027-06-26), BOOKX-F1-P/F2, TRENDSR-F1.
 - **Strategies:** H-IN1F (MEF, VIX2, X6), H-COMPA-F1 (Treasury month-end), H-CB-F1 (Coinbase premium), H-CARRYX-11F (180 days).
@@ -39,6 +39,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | LEDGER | research/ledger/ built: 168 forward reads (109 live, 40 post hoc by registration, 33 picked after results), program-wide N 13,166 with per-family Ns (TREND 2,028, OPTIONS 1,244...), 15 N inconsistencies (largest: TRENDSR double-counted 189 trials, which is conservative). About 5.4 false "successes" are expected across the live reads; a Fc success has a likelihood ratio of 3.3 (P(edge given success) 0.23). Found broken feeds: now FEEDFIX. |
 | 2026-12-27 | V11-UNIVERSE | Market-list hindsight in V11 is small: the list was fixed before any return (survivorship is the only residue). Point-in-time universes give −0.05 to +0.01 Sharpe; the official list sits at the 74th percentile of random lists. Combined with V1CH, the de-biased v1c/v1c' expectation is about 1.0 (80 % 0.44–1.55), against 1.38 official. Fc/FcP/Fb odds: P(success) 0.37, P(inconclusive) 0.58. Desk decision: no PIT-LIQ50 shadow (its trigger fires only because yfinance volume understates metals/FX). Paid history for the missing markets (bonds, STIRs, VX...) is the user's call. |
 | 2026-12-27 | P2-REREAD | H-P2RR-1/2 registered (c67950b): pooled z on the 8 FOMC dates of 2027, read on or after 2027-12-31. MDE about +0.87 z (3× the IS mean), so the expected result under decay is "inconclusive". The dry run reproduces H-O6F-P2 exactly. |
 | 2026-12-27 | INTAKE3 | 0/18 pass BH (min p 0.12). Dealer gamma from Deribit flow does not predict vol (wrong sign); the GEX and NBP straddle trades lose after costs; the commodity skew premium fails and its payer runs the other way (t −5.8); vol-control fund flows contradict in the holdout. FSKEW on financial futures hit the §3a flag (+0.26, p 0.12) but cuts v1c walk-forward. Basis-momentum, token unlocks and the kimchi premium are data-blocked (paid or KRW data). |
