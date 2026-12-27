@@ -10,13 +10,13 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 18:44 UTC.
+Last updated: 2026-12-27 18:45 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| META2 | 2026-12-27 | Refresh the meta-study with the about 250 December result rows: an out-of-sample test of the charter's predictors, exhausted directions, and the ranked remaining odds with their data needs. Proposes the next queue. |
+| EXEC-V1C | 2026-12-27 | Stage 1: measure maker fills, adverse selection and missed-trade cost for v1c-style entries (order-flow lake). Stage 2: v1c Sharpe/CVaR under taker, maker-then-taker and maker-or-skip execution, scored by the §3a marginal. Costs eat 17 % of the trend gross, so this is the one item that directly improves the surviving book. |
 | BIASES-REPLAY | 2026-12-27 | Point-in-time replay of the biases ledger 12-13..12-27, then recompute of the 85 shadow sessions (old scores kept as .stale). |
 | FUNDX-FEED | 2026-12-27 | `--out` snapshots with vintage manifests, a month-end snapshot command, the F1..F5 forward scorer extension and the loop line. The scanner stays read-only, and the user must rerun it (last run 11-16). |
 
@@ -24,7 +24,10 @@ Last updated: 2026-12-27 18:44 UTC.
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| - | (next items come from META2's proposed queue) | | |
+| 1 | SQUEEZE-HEDGE: what pays in v1c's bad weeks (short squeezes) | META2 item 2. v1c's losses come in BTC rallies / short squeezes. Look for a stream that pays then, measured first (CASC-LONG showed the long-after-squeeze stream does not). | 0.04 |
+| 2 | ETF-FLOW: US spot-BTC ETF premium/discount and flows (measurement) | META2 item 3. Needs the user's approval of a ~2 MB free download (daily NAVs). | 0.05 |
+| 3 | FSKEW-FIN: the financial-futures skew sort (filler) | Hit the §3a flag in INTAKE3 (+0.26, p 0.12) but cut v1c walk-forward. Filler only. | 0.03 |
+| user | FUT-BREADTH: V11 on the missing futures markets (paid history) | The book-level prior is about 0.08 per META2; the paid data is the user's call. | 0.02–0.08 |
 | deferred | VGATE: block spec A entries in BTC's top 30-day realised-vol tercile | The only main sub-row that clears (trend in low vol +0.68 R IS / +0.79 R HO), but 2 of 102 clears is consistent with chance, and VOLMON showed vol rules shrink winners. Wait for the Book v1c forward read (2027-06-26). | 0.05 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
@@ -41,6 +44,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | META2 | The charter's predictors did not hold out of sample as a model (frozen META model AUC 0.54 on 250 new ids; survival halved to 5.6 %), though none reversed. Priors are still about 2.6× too high after ÷3. New rule: prior = min(prior/3, cell rate), ≤ 0.05 for overlays and vol trades. Effectively exhausted: external strategies, clock/calendar rules, carry vs cash, option monetisation at our costs, VIP0 MM, gamma/flow option signals, vol-forecast risk uses. What survives: Book v1c (≈ 1.0 de-biased) and the trend premium. 10 process rules (cash benchmarks, a `tier3a` field, ledger.n_trials, reproduce before reusing code, feed liveness checks...). |
 | 2026-12-27 | CASC-LONG | Lead closed. On clean coins (Binance off-L20) the 24 h long after cascades is +0.09σ IS (p 0.057) / +0.14σ HO (p 0.25): inconclusive, nothing survives BH, DSR 0.003. The rebound is not proportional to the forced selling (no payer); squeeze continuation doesn't carry over off L20. It is not a v1c hedge (it loses in v1c's bad weeks). It found that the PAYSCAN/CASCADE "cascade bar" uses OI lagged 4–8 h: future cascade work must use the contemporaneous definition or recorded liquidations. |
 | 2026-12-27 | FEEDFIX | Both broken loops are fixed (the root cause: two copies of a loop ran at once on 12-11/12). New core/atomic.py adds atomic writes and run locks. fpt_fwd: one stray byte in a parquet; restored, H-FPT-21 gap filled point in time (now 20/90). biases: torn JSONL repaired (146 rows). The forward_tests runner was added to desk_start (daily 03:40, OF6/OF7 excluded until chunked). SPREADMM-8 and XT-1/2/3/4/8 scored (all inconclusive; XT is a data failure, not evidence). XT-5/6/7, XG-17..19 and WMN-15 are data-blocked (XT-7 recorded as data-blocked by desk decision). |
 | 2026-12-27 | XFUND | Neither relative-value payment clears its cost plus cash. Binance–Bybit funding-spread pair: gross 6.6 %/yr, cost 14 %/yr (the sign flips about every 11 days; half-life 1.6 days vs a 27-day break-even); −10.7 %/yr after cash IS, −20 HO; 0/20 coins positive. CME cash-and-carry BTC: +0.9 %/yr after cash IS (lower bound +0.04), −2.4 HO; beats cash only in crowded-funding years. Missing free data: Bybit pre-lake history (about 100 MB), USD/USDT (< 50 MB). |
