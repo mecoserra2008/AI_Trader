@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import math
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import polars as pl
@@ -499,6 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         run()
     elif a[0] == "freeze":
         print(json.dumps(freeze_gbr(), indent=1))
+    elif a[0] == "freeze-ridge":
+        print(json.dumps({k: v for k, v in freeze_ridge().items() if k != "coef"}, indent=1, default=str))
     elif a[0] == "holdout-models":
         print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "ic_by_month"} if isinstance(v, dict) else v for k, v in holdout_models().items()}, indent=1, default=float))
     return 0
@@ -588,6 +590,123 @@ def freeze_gbr() -> dict:
     path.write_bytes(pickle.dumps({"model": m, "features": F1, "transform": "rank_gauss per month, NaN -> 0", "trained_through_D": "2026-05-29"}))
     meta = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "features": F1}
     (ROOT_MODELS / "gbr_d3_F3.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    return meta
+
+
+# ------------------------------------------------------------------ H-FUNDX-F3 paired ridge baseline (frozen 2026-12-27)
+
+# The frozen GBR (2026-12-19 20:42) was fit on the 2026-12-19 panel, before the 2026-12-21 mcap correction ("the frozen F3
+# model is not refit"); that file was kept byte-for-byte in pre_mcapfix_2026-12-19/. Its sha256 is pinned here.
+F3_TRAIN_PANEL = OUT / "pre_mcapfix_2026-12-19" / "panel_ar.parquet"
+F3_TRAIN_PANEL_SHA256 = "fe978e06e3de9c09d0a553d8f4ceb235cd9b061191a766f71c5a24b05ce9ddee"
+F3_TRAIN_D0 = date(2012, 6, 1)
+F3_GBR_SUB, F3_GBR_SEED = 120_000, 7
+
+
+def _sha(b: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(b).hexdigest()
+
+
+def f3_training_set(panel_path) -> dict:
+    """The H-FUNDX-F3 training set exactly as freeze_gbr / holdout_models build it: month-ends 2012-06-01 <= D < CUT_D with
+    a realised AR_sec h21; the 14 F1 signals rank-gauss per month over those rows, NaN -> 0; target AR_sec h21 clipped at
+    its pooled 1st / 99th percentiles. `sub` is the seeded (rng 7) 120,000-row subsample the frozen GBR was fit on.
+    Row-set hashes are taken in (D, security_id) order, so they do not depend on the within-month row order."""
+    p = pl.read_parquet(panel_path).filter((pl.col("D") < CUT_D) & (pl.col("D") >= F3_TRAIN_D0) & pl.col("ar_r21").is_not_null())
+    Xs, ys, ks = [], [], []
+    for (_,), g in p.sort("D").group_by(["D"], maintain_order=True):
+        Xs.append(np.column_stack([np.nan_to_num(rank_gauss(g[s].to_numpy().astype(float)), nan=0.0) for s in F1]))
+        ys.append(g["ar_r21"].to_numpy().astype(float))
+        ks.append(g.select(pl.col("D").cast(pl.Utf8), pl.col("security_id").cast(pl.Utf8)))
+    X, y_raw = np.vstack(Xs), np.concatenate(ys)
+    lo, hi = float(np.nanpercentile(y_raw, 1)), float(np.nanpercentile(y_raw, 99))
+    y = np.clip(y_raw, lo, hi)
+    sub = np.random.default_rng(F3_GBR_SEED).choice(len(y), size=min(len(y), F3_GBR_SUB), replace=False)
+    k = pl.concat(ks)
+    d, s = k["D"].to_numpy(), k["security_id"].to_numpy()
+    order = np.lexsort((s, d))
+    if len(set(zip(d, s, strict=True))) != len(d):
+        raise ValueError("duplicate (D, security_id) training rows")
+    lines = "\n".join(f"{d[i]}|{s[i]}" for i in order).encode()
+    sub_lines = "\n".join(f"{d[i]}|{s[i]}" for i in np.sort(sub)).encode()
+    return {"X": X, "y": y, "sub": sub, "clip": (lo, hi), "D_first": str(d.min()), "D_last": str(d.max()),
+            "n_months": int(len(np.unique(d))), "rows_sha256": _sha(lines), "sub_rows_sha256": _sha(sub_lines),
+            "X_sha256": _sha(np.ascontiguousarray(X[order]).tobytes()), "y_sha256": _sha(np.ascontiguousarray(y[order]).tobytes())}
+
+
+def freeze_ridge(panel_path=None, out_dir=None, panel_sha256: str | None = F3_TRAIN_PANEL_SHA256,
+                 gbr_path=None, check_gbr: bool = True) -> dict:
+    """Freeze the H-FUNDX-F3 paired ridge baseline (desk decision 2026-12-27, FUNDX-FEED item 3): Ridge(alpha=10), the
+    registered holdout_models configuration, refit on ALL rows of the frozen GBR's training pool (f3_training_set; the
+    GBR itself was fit on a seeded 120k subsample of that pool). Refuses (returns the existing manifest) if the artefact
+    exists; refuses if the panel sha256 differs from the pinned one or if refitting the GBR on the pool's subsample does
+    not reproduce the frozen GBR's predictions exactly (training rows not proven). Reads in-sample rows only
+    (D <= 2026-05-29); no holdout or forward outcome is read. Writes ridge_a10_F3.pkl and ridge_a10_F3.json (manifest)."""
+    import pickle
+    import platform
+    import subprocess
+
+    import scipy
+    import sklearn
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    from sklearn.linear_model import Ridge
+
+    panel_path = F3_TRAIN_PANEL if panel_path is None else panel_path
+    out_dir = ROOT_MODELS if out_dir is None else out_dir
+    gbr_path = (ROOT_MODELS / "gbr_d3_F3.pkl") if gbr_path is None else gbr_path
+    path, mpath = out_dir / "ridge_a10_F3.pkl", out_dir / "ridge_a10_F3.json"
+    if path.exists() or mpath.exists():
+        return {**json.loads(mpath.read_text(encoding="utf-8")), "existing": True}
+    psha = _sha(panel_path.read_bytes())
+    if panel_sha256 is not None and psha != panel_sha256:
+        raise ValueError(f"training panel sha256 {psha} != pinned {panel_sha256}")
+    T = f3_training_set(panel_path)
+    X, y, sub = T["X"], T["y"], T["sub"]
+    if T["D_last"] > "2026-05-29":
+        raise ValueError(f"training rows reach {T['D_last']} (> 2026-05-29)")
+    gbr_check = None
+    if check_gbr:
+        gbytes = gbr_path.read_bytes()
+        frozen = pickle.loads(gbytes)["model"]
+        refit = HistGradientBoostingRegressor(max_depth=3, max_iter=150, learning_rate=0.05, min_samples_leaf=200,
+                                              random_state=7).fit(X[sub], y[sub])
+        diff = float(np.max(np.abs(frozen.predict(X) - refit.predict(X))))
+        if diff > 1e-12:
+            raise ValueError(f"the pool does not reproduce the frozen GBR (max |pred diff| {diff:g}); training rows not proven")
+        gbr_check = {"gbr_sha256": _sha(gbytes), "max_abs_pred_diff": diff, "n_iter": int(refit.n_iter_)}
+    r = Ridge(alpha=10.0).fit(X, y)
+    rs = Ridge(alpha=10.0).fit(X[sub], y[sub])
+    obj = {"model": r, "features": F1, "transform": "rank_gauss per month, NaN -> 0", "trained_through_D": "2026-05-29",
+           "target": "AR_sec h21, clipped at the pooled 1st / 99th percentiles", "role": "H-FUNDX-F3 paired ridge baseline (reported)"}
+    blob = pickle.dumps(obj)
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, cwd=OUT.parents[2]).stdout.strip() or None
+    except Exception:  # noqa: BLE001 - provenance only
+        head = None
+    rel = path.relative_to(OUT.parents[2]).as_posix() if path.is_relative_to(OUT.parents[2]) else str(path)
+    meta = {"path": rel, "sha256": _sha(blob), "hypothesis": "H-FUNDX-F3", "role": obj["role"],
+            "model": "sklearn.linear_model.Ridge", "params": r.get_params(),
+            "features": F1, "transform": obj["transform"], "target": obj["target"],
+            "coef": [float(c) for c in r.coef_], "intercept": float(r.intercept_),
+            "training": {"panel": panel_path.relative_to(OUT.parents[2]).as_posix() if panel_path.is_relative_to(OUT.parents[2]) else str(panel_path),
+                         "panel_sha256": psha, "filter": "2012-06-01 <= D < 2026-06-30, ar_r21 not null",
+                         "n_rows": int(len(y)), "n_months": T["n_months"], "D_first": T["D_first"], "D_last": T["D_last"],
+                         "rows_sha256": T["rows_sha256"], "X_sha256": T["X_sha256"], "y_sha256": T["y_sha256"],
+                         "clip": list(T["clip"]), "rows": "all rows of the frozen GBR's training pool (the registered holdout_models ridge)"},
+            "gbr_subsample": {"n": int(len(sub)), "seed": F3_GBR_SEED, "rows_sha256": T["sub_rows_sha256"],
+                              "ridge_on_subsample_coef": [float(c) for c in rs.coef_],
+                              "corr_pred_full_vs_subsample": float(np.corrcoef(r.predict(X), rs.predict(X))[0, 1])},
+            "gbr_check": gbr_check,
+            "versions": {"python": platform.python_version(), "sklearn": sklearn.__version__, "numpy": np.__version__,
+                         "scipy": scipy.__version__, "polars": pl.__version__, "pickle_protocol": pickle.DEFAULT_PROTOCOL},
+            "git_head": head, "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+            "forward_outcomes_read": False}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(blob)
+    if _sha(path.read_bytes()) != meta["sha256"]:
+        raise OSError("written ridge artefact does not match its sha256")
+    mpath.write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return meta
 
 

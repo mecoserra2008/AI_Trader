@@ -58,6 +58,12 @@ F4_FILED = (date(2026, 12, 21), date(2027, 9, 30))
 F4_MIN_EVENTS = 100
 MODEL_F3 = fd.ROOT / "data" / "models" / "fundx" / "gbr_d3_F3.pkl"
 MODEL_F3_META = MODEL_F3.with_suffix(".json")
+# H-FUNDX-F3 paired ridge baseline, frozen 2026-12-27 by fundx_signals.freeze_ridge (desk decision, FUNDX-FEED item 3),
+# before the first F3 outcome exists. The sha256 is pinned in code as well as in the manifest: both must match the file.
+MODEL_F3_RIDGE = MODEL_F3.with_name("ridge_a10_F3.pkl")
+MODEL_F3_RIDGE_META = MODEL_F3_RIDGE.with_suffix(".json")
+F3_RIDGE_SHA256 = "75b7ccdf7cffdd88ecb35ebce145999ea6311b425f4b20d5da5f4b4d0809c782"
+F3_RIDGE_HID = "H-FUNDX-F3:ridge"     # IC rows of the paired ridge baseline (reported; never a verdict of its own)
 Q_SIGS = ["S3_fcfy", "S4_gpa", "S6_gmstab"]
 RET_COLS = ["r5", "r21", "r63", "ar_r5", "ar_r21", "ar_r63"]
 
@@ -472,8 +478,26 @@ def load_f3_model(path: Path = MODEL_F3, meta: Path = MODEL_F3_META) -> dict:
     return obj
 
 
+def load_f3_ridge(path: Path = MODEL_F3_RIDGE, meta: Path = MODEL_F3_RIDGE_META, pinned: str | None = None) -> dict:
+    """The frozen F3 ridge baseline; refuses unless the file's sha256 equals both the manifest's and the pinned one
+    (F3_RIDGE_SHA256) and the unpickled coefficients equal the manifest's."""
+    pinned = F3_RIDGE_SHA256 if pinned is None else pinned
+    man = json.loads(Path(meta).read_text(encoding="utf-8"))
+    got = sha256_file(path)
+    if got != man["sha256"] or got != pinned:
+        raise ValueError(f"F3 ridge sha256 {got} != manifest {man['sha256']} / pinned {pinned}")
+    obj = pickle.loads(Path(path).read_bytes())
+    m = obj["model"]
+    if (obj["features"] != man["features"] or not np.array_equal(np.asarray(m.coef_, float), np.asarray(man["coef"], float))
+            or float(m.intercept_) != float(man["intercept"])):
+        raise ValueError("F3 ridge pickle does not match its manifest (features / coefficients)")
+    obj["sha256"] = got
+    return obj
+
+
 def f3_predict(df: pl.DataFrame, model: dict) -> np.ndarray:
-    """H-FUNDX-F3: frozen GBR(d3) on the 14 F1 signals, rank-gauss per month over the eligible cross-section, NaN -> 0."""
+    """H-FUNDX-F3: frozen GBR(d3) (or the frozen ridge baseline) on the 14 F1 signals, rank-gauss per month over the
+    eligible cross-section, NaN -> 0."""
     X = np.column_stack([rank_gauss_col(df[s].cast(pl.Float64).to_numpy()) for s in model["features"]])
     return model["model"].predict(X)
 
@@ -486,7 +510,7 @@ def bybit_map() -> dict[str, str]:
     return tick
 
 
-def finish_signals(p: pl.DataFrame, model: dict | None, tick: dict[str, str]) -> pl.DataFrame:
+def finish_signals(p: pl.DataFrame, model: dict | None, tick: dict[str, str], ridge: dict | None = None) -> pl.DataFrame:
     """Cleaned eligible cross-section (2026-12-21 mcap unit-error rule) + the forward signals; no return column."""
     from ai_trader.research.fundx_signals import drop_mcap_unit_errors
     p = p.drop([c for c in RET_COLS if c in p.columns])
@@ -495,6 +519,8 @@ def finish_signals(p: pl.DataFrame, model: dict | None, tick: dict[str, str]) ->
     p = p.with_columns(pl.Series("F1_qcomp", f1_composite(p)), pl.col("S11_dcf").alias("F2_dcf"))
     if model is not None:
         p = p.with_columns(pl.Series("F3_gbr", f3_predict(p, model)))
+    if ridge is not None:
+        p = p.with_columns(pl.Series("F3_ridge", f3_predict(p, ridge)))
     return p
 
 
@@ -516,9 +542,11 @@ def signals(D: date, root: Path = FWD, dry_run: bool = False, keep_work: bool = 
     try:
         p = cross_section(snap, D, work)
         model = load_f3_model() if MODEL_F3.exists() else None
-        p = finish_signals(p, model, bybit_map())
+        ridge = load_f3_ridge() if MODEL_F3_RIDGE.exists() else None          # a hash mismatch raises: no signals
+        p = finish_signals(p, model, bybit_map(), ridge)
         meta.update({"D_trade": str(p["D"][0]) if p.height else None, "n_eligible": p.height, "n_bybit": int(p["bybit"].is_not_null().sum()),
                      "n_dcf": int(p["F2_dcf"].is_not_null().sum()), "f3_model_sha256": model["sha256"] if model else None,
+                     "f3_ridge": "frozen" if ridge else "missing (artefact absent)", "f3_ridge_sha256": ridge["sha256"] if ridge else None,
                      "coverage": {s: int(p[s].is_not_null().sum()) for s in [c for c in p.columns if c.startswith("S") and "_" in c]}})
         atomic_write_parquet(p, out_p)
         try:
@@ -647,7 +675,8 @@ def ic_rows(sig: pl.DataFrame, r21: np.ndarray, D: date) -> list[dict]:
     from scipy import stats
     p = sig.with_columns(pl.Series("r21", r21)).with_columns((pl.col("r21") - pl.col("r21").mean().over("sector_id")).alias("ar_r21"))
     out = []
-    for hid, col, min_n in (("H-FUNDX-F1", "F1_qcomp", 30), ("H-FUNDX-F2", "F2_dcf", 10), ("H-FUNDX-F3", "F3_gbr", 30)):
+    for hid, col, min_n in (("H-FUNDX-F1", "F1_qcomp", 30), ("H-FUNDX-F2", "F2_dcf", 10), ("H-FUNDX-F3", "F3_gbr", 30),
+                            (F3_RIDGE_HID, "F3_ridge", 30)):
         if col not in p.columns:
             continue
         for subset, q in (("U_US", p), ("U_BY", p.filter(pl.col("bybit").is_not_null()))):
@@ -746,10 +775,19 @@ def score(root: Path = FWD, interim: bool = False) -> dict:
         for subset in ("U_US", "U_BY"):
             ics = [r["ic"] for r in ic_all if r["hid"] == hid and r["subset"] == subset]
             res["F1_F3"][f"{hid}:{subset}"] = verdict_ic(ics, 9, interim)
-    if interim and ic_all:
+    # paired baselines of F3 (registration: F1 composite and ridge, reported): same gating as the verdict (no statistic
+    # before 9 months unless interim)
+    res["F3_ridge_baseline"] = {}
+    for subset in ("U_US", "U_BY"):
+        v = verdict_ic([r["ic"] for r in ic_all if r["hid"] == F3_RIDGE_HID and r["subset"] == subset], 9, interim)
+        v.pop("verdict", None)
+        res["F3_ridge_baseline"][subset] = {**v, "role": "paired baseline (reported, no verdict)"}
+    f3_months = sum(np.isfinite(r["ic"]) for r in ic_all if r["hid"] == "H-FUNDX-F3" and r["subset"] == "U_US")
+    if ic_all and (interim or f3_months >= 9):
         g = {D: {r["hid"]: r["ic"] for r in ic_all if r["month_end"] == D and r["subset"] == "U_US"} for D in {r["month_end"] for r in ic_all}}
-        d3 = [v["H-FUNDX-F3"] - v["H-FUNDX-F1"] for v in g.values() if "H-FUNDX-F3" in v and "H-FUNDX-F1" in v]
-        res["F3_minus_F1_ic_mean"] = float(np.nanmean(d3)) if d3 else None
+        for base, key in (("H-FUNDX-F1", "F3_minus_F1_ic_mean"), (F3_RIDGE_HID, "F3_minus_ridge_ic_mean")):
+            d3 = [v["H-FUNDX-F3"] - v[base] for v in g.values() if "H-FUNDX-F3" in v and base in v]
+            res[key] = float(np.nanmean(d3)) if d3 and np.isfinite(d3).any() else None
     res["F4"] = score_f4(root, latest, W, secs, interim) if W is not None else {"status": "running", "events": 0}
     res["F5"] = score_f5(root, latest, interim)
     atomic_write_text(out_dir / "summary.json", json.dumps(res, indent=1, default=str))

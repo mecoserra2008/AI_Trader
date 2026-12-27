@@ -287,5 +287,95 @@ def test_score_never_scores_pre_window_months(tmp_path):
     pl.DataFrame({"security_id": ["A"], "D": [date(2026, 11, 30)], "F1_qcomp": [0.0]}).write_parquet(sig / "signals_2026-11-30.parquet")
     res = ff.score(root)
     assert res["months_frozen"] == [] and res["F1_F3"]["H-FUNDX-F1:U_US"]["status"] == "running"
+    assert res["F3_ridge_baseline"]["U_US"]["status"] == "running" and "F3_minus_ridge_ic_mean" not in res
     assert not (root / "scores" / "ic_monthly.parquet").exists()
     assert json.loads((root / "scores" / "summary.json").read_text(encoding="utf-8"))["latest_snapshot"] == "snap_2026-11-30"
+
+
+# ------------------------------------------------------------------ F3 ridge baseline (frozen 2026-12-27)
+
+
+def _synthetic_f3_panel(path: Path) -> pl.DataFrame:
+    from ai_trader.research import fundx_signals as fs
+    rng = np.random.default_rng(3)
+    months = [ff.month_end_of(2012 + (i + 3) // 12, (i + 3) % 12 + 1) for i in range(-2, 40)] +              [date(2026, 5, 29), date(2026, 6, 30), date(2026, 7, 31)]           # before 2012-06, in-sample, holdout
+    rows = []
+    for D in months:
+        for j in range(60):
+            r = {"D": D, "security_id": f"s{j}", "ar_r21": None if j % 17 == 0 else float(rng.normal(0, 0.1))}
+            r.update({s: (None if (j + k) % 11 == 0 else float(rng.normal())) for k, s in enumerate(fs.F1)})
+            rows.append(r)
+    df = pl.DataFrame(rows, schema_overrides={"ar_r21": pl.Float64, **{s: pl.Float64 for s in fs.F1}}).sample(fraction=1.0, shuffle=True, seed=1)
+    df.write_parquet(path)
+    return df
+
+
+def test_f3_ridge_freeze_rows_determinism_and_verified_load(tmp_path):
+    import pickle
+
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    from ai_trader.research import fundx_signals as fs
+    panel = tmp_path / "panel_ar.parquet"
+    df = _synthetic_f3_panel(panel)
+    T = fs.f3_training_set(panel)
+    want = df.filter((pl.col("D") >= date(2012, 6, 1)) & (pl.col("D") < fs.CUT_D) & pl.col("ar_r21").is_not_null())
+    assert len(T["y"]) == want.height and T["D_last"] == "2026-05-29" and T["D_first"] >= "2012-06-01"
+    assert T["y"].min() >= T["clip"][0] and T["y"].max() <= T["clip"][1]                        # 1/99 clip
+    assert fs.f3_training_set(panel)["rows_sha256"] == T["rows_sha256"]
+    # a GBR fit exactly as freeze_gbr on this pool passes the row check; any other model is refused
+    gbr = HistGradientBoostingRegressor(max_depth=3, max_iter=150, learning_rate=0.05, min_samples_leaf=200, random_state=7)
+    (tmp_path / "gbr.pkl").write_bytes(pickle.dumps({"model": gbr.fit(T["X"][T["sub"]], T["y"][T["sub"]])}))
+    bad = HistGradientBoostingRegressor(max_depth=2, max_iter=20, random_state=7).fit(T["X"], T["y"])
+    (tmp_path / "bad.pkl").write_bytes(pickle.dumps({"model": bad}))
+    with pytest.raises(ValueError, match="not proven"):
+        fs.freeze_ridge(panel, tmp_path / "m_bad", panel_sha256=None, gbr_path=tmp_path / "bad.pkl")
+    with pytest.raises(ValueError, match="pinned"):
+        fs.freeze_ridge(panel, tmp_path / "m_bad", panel_sha256="0" * 64, gbr_path=tmp_path / "gbr.pkl")
+    out = tmp_path / "m"
+    man = fs.freeze_ridge(panel, out, panel_sha256=None, gbr_path=tmp_path / "gbr.pkl")
+    assert man["gbr_check"]["max_abs_pred_diff"] == 0.0 and man["training"]["n_rows"] == want.height
+    assert man["params"]["alpha"] == 10.0 and man["features"] == fs.F1 and not man["forward_outcomes_read"]
+    pkl, js = out / "ridge_a10_F3.pkl", out / "ridge_a10_F3.json"
+    blob = pkl.read_bytes()
+    assert fs.freeze_ridge(panel, out, panel_sha256=None, gbr_path=tmp_path / "gbr.pkl")["existing"]      # never refit in place
+    assert pkl.read_bytes() == blob
+    out2 = tmp_path / "m2"                                                                       # deterministic refit
+    assert fs.freeze_ridge(panel, out2, panel_sha256=None, check_gbr=False)["sha256"] == man["sha256"]
+    r = ff.load_f3_ridge(pkl, js, pinned=man["sha256"])
+    cs = df.filter(pl.col("D") == date(2026, 7, 31))
+    X = np.column_stack([ff.rank_gauss_col(cs[s].to_numpy()) for s in fs.F1])
+    assert np.allclose(ff.f3_predict(cs, r), X @ np.array(man["coef"]) + man["intercept"])
+    sig = ff.finish_signals(cs.with_columns(pl.lit("X").alias("sector_id"), pl.lit("T").alias("ticker"), pl.lit(1e9).alias("mcap"),
+                                            pl.lit(1e8).alias("dv21"), pl.lit(None, pl.Float64).alias("S11_dcf")), None, {}, r)
+    assert "F3_ridge" in sig.columns and "ar_r21" not in sig.columns
+    # refusals: pinned hash differs, file tampered, manifest coefficients differ
+    with pytest.raises(ValueError, match="sha256"):
+        ff.load_f3_ridge(pkl, js, pinned="0" * 64)
+    m2 = json.loads(js.read_text(encoding="utf-8"))
+    m2["coef"][0] += 1e-9
+    (tmp_path / "m2.json").write_text(json.dumps(m2), encoding="utf-8")
+    with pytest.raises(ValueError, match="manifest"):
+        ff.load_f3_ridge(pkl, tmp_path / "m2.json", pinned=man["sha256"])
+    pkl.write_bytes(blob[:-1] + bytes([blob[-1] ^ 1]))
+    with pytest.raises(ValueError, match="sha256"):
+        ff.load_f3_ridge(pkl, js, pinned=man["sha256"])
+
+
+def test_ic_rows_report_the_ridge_baseline():
+    rng = np.random.default_rng(2)
+    n = 60
+    ar = rng.normal(size=n)
+    sig = pl.DataFrame({"security_id": [f"x{i}" for i in range(n)], "sector_id": ["A"] * n, "bybit": [None] * n,
+                        "F1_qcomp": ar, "F3_gbr": ar, "F3_ridge": -ar})
+    rows = {(r["hid"], r["subset"]): r for r in ff.ic_rows(sig, ar, date(2026, 12, 31))}
+    assert rows[(ff.F3_RIDGE_HID, "U_US")]["ic"] < -0.99 and rows[("H-FUNDX-F3", "U_US")]["ic"] > 0.99
+
+
+@pytest.mark.skipif(not ff.MODEL_F3_RIDGE.exists(), reason="frozen artefact not on this machine (data/ is git-ignored)")
+def test_real_f3_ridge_artefact_matches_the_pinned_hash():
+    r = ff.load_f3_ridge()
+    man = json.loads(ff.MODEL_F3_RIDGE_META.read_text(encoding="utf-8"))
+    assert r["sha256"] == ff.F3_RIDGE_SHA256 == man["sha256"]
+    assert man["training"]["D_last"] <= "2026-05-29" and man["training"]["n_rows"] == 303217
+    assert man["gbr_check"]["max_abs_pred_diff"] == 0.0 and man["forward_outcomes_read"] is False
