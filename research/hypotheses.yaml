@@ -27388,3 +27388,78 @@ hypotheses:
     prior: 0.5
     family: INTAKE3
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block P2REREAD (agent P2-REREAD, registered 2026-12-27, BEFORE any 2027 FOMC date has happened): forward re-read of
+  # H-O6F-P2 (pre-FOMC 24 h perp drift, vol-standardised) on the 2027 FOMC dates. RESEARCH ONLY: no orders, no paper loop,
+  # no desk rule. Parent: block O6FOMC (registered c0b4a9c; results 2026-12-27, report research/reports/o6fomc_2026-12-27.md
+  # section 4 and recommendation 7.3), which recorded H-O6F-P2 "supports" (IS z +0.279, NW t 2.39, n 50, BH q 0.046; HO +0.297
+  # on 4 dates) while showing it decaying: pooled z +0.567 (2020-21, n 14), +0.335 (2022-23, n 16), +0.032 (2024-26H1, n 20;
+  # BTC -0.019, ETH +0.083). Related and disclosed: INTAKE1 H-IN1-29 (raw pre-FOMC 24 h return to statement - 5 min, BTC and
+  # equity proxies, ungated and high-VIX gated) was inconclusive in both segments (BTC all IS t 0.09, n 44).
+  #
+  # SAME STATISTIC, SAME CODE PATH (no redefinition). For each 2027 event D and coin c in (BTC, ETH):
+  #   z_pre(c, D) = ai_trader.research.o6fomc.perp.rec(P_c, D, off)["z_pre"], off = statement ms - midnight-UTC ms of D, i.e.
+  #   ln(S(t_stmt) / S(t_stmt - 24 h)) / (sigma_1h x sqrt(24)), t_stmt = statement time rounded down to the hour, S = hourly
+  #   perp open, sigma_1h = SD (ddof 1) of hourly log returns over the 30 days ending at t_stmt - 24 h (missing hours -> NaN).
+  #   Event-date unit = mean over the coins with a finite z (o6fomc.analyse.pool); statistics = o6fomc.analyse.seg_stats
+  #   (mean, NW HAC lag 1 t when n >= 5 else simple t, one-sided p, Student-t location MLE). Perp series: the registered OPTX
+  #   splice (Deribit perpetual 1 h until the first Bybit 1 h bar, Bybit BTCUSDT / ETHUSDT 1 h 'last' after), read point in
+  #   time from the lake with Lake.read_asof(as_of) (the O6FOMC run read the same bars through the optw3 npz cache built at
+  #   optx_data.AS_OF 2026-12-21; the re-read reads the lake directly at its own as_of, bars only, no other input).
+  #   Implementation: src/ai_trader/research/o6fomc/p2_reread.py reread(as_of) (committed after this registration).
+  #
+  # EVENT DATES (frozen here) AND PUBLICATION EVIDENCE. The 2027 scheduled FOMC statements in
+  #   data/research/news/events/events.parquet (kind 'fomc'; built 2026-11-28 by ai_trader.news.events from federalreserve.gov
+  #   fomccalendars.htm, which already listed the 2027 meetings; file sha256 6133404f...5d7f at registration; schedule_known_ts =
+  #   statement - 30 d, a conservative proxy, the real publication being earlier than 2026-11-28):
+  #     2027-01-27 19:00 UTC, 2027-03-17 18:00, 2027-04-28 18:00, 2027-06-09 18:00, 2027-07-28 18:00, 2027-09-15 18:00,
+  #     2027-10-27 18:00, 2027-11-17 19:00 UTC (8 meetings; statement 14:00 ET).
+  #   The dates were on disk 2026-11-28 and frozen here on 2026-12-27, before the first of them. Unscheduled meetings are never
+  #   events. If the Fed moves or cancels a registered meeting, that date is dropped (not replaced) and disclosed; n falls.
+  #
+  # READ: once, on or after 2027-12-31 00:00 UTC (after the last 2027 statement + 24 h; the code refuses earlier real runs).
+  #   reread(as_of, dry_run=True) may run at any time: it checks the pipeline on PAST (pre-2027) dates only and never computes
+  #   or prints a 2027 statistic. The 2027 statistic is computed once, at the read, and recorded (segment clean_holdout).
+  #
+  # POWER (stated honestly, it is low). SD of the event-date z: 0.88 (IS, n 50). With n = 8, one-sided alpha 0.05, NW lag 1 ~
+  #   simple t (7 df): the critical mean is ~ +0.59 and the MDE at 80 % power is ~ +0.87 z (normal approx 2.49 SD / sqrt n:
+  #   +0.78), i.e. ~3x the full-IS mean (+0.279) and ~27x the 2024-26H1 mean (+0.032). Power if the true 2027 mean equals the
+  #   full-IS mean +0.279: ~0.20; equals 2022-23 (+0.335 pooled; BTC +0.44): ~0.25-0.36; equals BTC 2020-21 (+0.74): ~0.69;
+  #   equals 2024-26H1 (+0.03): ~0.06 (the false-positive rate). With n = 6 (two events lost) the MDE is ~ +1.06. A "supports"
+  #   would need a 2027 drift as large as 2020-21's; the read mainly guards against a revival going unnoticed, and an
+  #   inconclusive result is the expected outcome under decay. It cannot by itself establish that the drift is zero.
+  #
+  # TRIALS: 2 new ids with a test (H-P2RR-1, H-P2RR-2) plus a decision rule; single primary, no BH family (H-P2RR-2 is the
+  #   pre-declared alternative, reported alongside, not a second shot at the primary). No variants, no other windows, no
+  #   per-coin claims (per-coin z is descriptive only).
+  #
+  # SEEN BEFORE WRITING (disclosed; no 2027 outcome exists): the O6FOMC report and results.json; the pooled sub-period means and
+  #   SDs above (recomputed from data/research/o6fomc/perp.parquet with o6fomc.analyse, IS data already analysed); the 2027 rows
+  #   of events.parquet; that the lake has Bybit 1 h bars through 2026-12-27.
+  H-P2RR-1:
+    title: "Forward re-read of H-O6F-P2: the pre-FOMC 24 h vol-standardised perp drift is positive on the 2027 FOMC dates (primary)"
+    statement: "Over the 8 frozen 2027 scheduled FOMC statements, the mean of the event-date z_pre (BTC / ETH pooled per date; o6fomc.perp.rec + o6fomc.analyse.pool + seg_stats, exactly as H-O6F-P2) is > 0. Read once on/after 2027-12-31 with reread(as_of)."
+    rationale: "H-O6F-P2 supports IS (t 2.4) but decays to ~0 in 2024-26H1 (+0.03, n 20); the only clean test of whether it is alive is new dates after registration. Cheap: perp bars only, no loop."
+    test: "One-sided test of mean > 0: NW HAC lag 1 t (simple t if n < 5), Student-t location MLE as the sign check (both from seg_stats). n = number of 2027 dates with a finite pooled z."
+    success: "supports iff mean > 0 AND one-sided p < 0.05 AND Student-t location > 0 (n >= 5 required); contradicts iff mean < 0 AND one-sided p(mean < 0) < 0.05; inconclusive otherwise (including n < 5). A 2027 mean <= 0 that is not significant is reported as 'inconclusive, consistent with decay', never as support."
+    prior: 0.05
+    family: P2REREAD
+    status: proposed
+  H-P2RR-2:
+    title: "Decay alternative: the 2027 pre-FOMC z is no larger than the 2024-26H1 z (+0.032)"
+    statement: "H1 (decay holds): mean 2027 event-date z_pre <= z_ref, z_ref = +0.0323 = pooled event-date mean over the 20 scheduled FOMC dates 2024-01-01 .. 2026-06-30 (fixed here; reread recomputes it from the same code path and reports any difference)."
+    rationale: "The O6FOMC sub-periods show a monotone decline (+0.57 -> +0.34 -> +0.03); a published anomaly decaying after publication is the base case (charter: persistent targets survive, direction targets mostly do not)."
+    test: "Difference d = mean_2027 - z_ref (z_ref from the 20 IS dates); Welch one-sided t of the 2027 dates vs the 20 reference dates for d > 0 (SE ~0.37 at n 8, so the MDE for d is ~0.92). Point estimate decides the decay side."
+    success: "supports (decay holds) iff d <= 0; contradicts (revival) iff d > 0 AND Welch one-sided p < 0.05; inconclusive otherwise (0 < d, not significant). Reported with H-P2RR-1; it does not change H-P2RR-1's verdict."
+    prior: 0.6
+    family: P2REREAD
+    status: proposed
+  D-P2RR-R:
+    title: "P2REREAD consequences (declared before the numbers): no trading or loop follows from the read"
+    statement: "Whatever the verdicts, the read changes no desk rule, starts no paper or live loop and sizes nothing. If H-P2RR-1 supports, the only permitted follow-up is a NEW registration (its own ids, disclosing this block and N) before any monetisation test or loop; if it is inconclusive or contradicts, H-O6F-P2 is treated as decayed and FOMC remains a vol event only (existing live gates unchanged)."
+    rationale: "Research only; a single 8-event read cannot justify a trade (O6FOMC recommendation 7.3)."
+    test: "n/a (decision rule)"
+    success: "n/a"
+    prior: 0.5
+    family: P2REREAD
+    status: proposed
