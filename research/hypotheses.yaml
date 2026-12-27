@@ -24315,3 +24315,242 @@ hypotheses:
     prior: 0.05
     family: VOLMON-9
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SVIX + MKOUT: (a) the OPTW2 B6 SVI-residual reversion checked on REAL Deribit executions (tick prints with aggressor
+  # side) plus a paper forward read on the deribit_rec real quotes; (b) passive-side option markouts over the full ~25-month tick
+  # window. Written 2026-12-27 BEFORE any SVIX / MKOUT statistic. RESEARCH / PAPER ONLY: options are not authorised live; no
+  # orders anywhere; the forward read is a paper stream.
+  #
+  # PRIOR RESULTS SEEN (disclosed):
+  # - OPTW2 report (research/reports/optw2_2026-12-25.md): H-OPTW2-B6 SVI taker +10.0 bp of underlying per day (IS t 6.1) /
+  #   +10.7 (HO t 2.5), 353 BTC + 31 ETH trades 2020-2026, top 5 % of trades = 44 % of the P&L, every year positive, median
+  #   residual 1.9 vol pts / tenor 39 d / |ln K/F| 0.09; BK2 walk-forward Delta Sharpe vs v1b IS +0.85 / HO +1.72 (vol-scaled,
+  #   ~7x leverage on trade days); at 1x USD 250k notional per trade ~+5.7 %/yr. The mark-based HO (2026-07-01 .. 12-03 BTC,
+  #   .. 12-22 ETH) of the B6 idea is therefore USED: the SVIX holdout re-reads those signal days with real prices. Only the
+  #   execution layer is new information there. Unseen signal days: BTC 2026-12-04 .. 12-24 and ETH 2026-12-24 (built from the
+  #   tick files with the OPTW2 snapshot / SVI code), and the forward read.
+  # - OPTW2 markout pilot (H-OPTW2-M1): 71 BTC tick days 2026-09-25 .. 12-04 (all HO): net -1.74 / -1.85 / -1.90 / -2.48 bp at
+  #   1m / 10m / 1h / 1d; zero fee +0.53 / +0.42 / +0.37 / +0.09; passive half-spread vs mark +0.58 .. +0.77 bp; fee 2.27 bp.
+  #   Those days are part of the MKOUT HO.
+  # - OPTW2 cost model (rolling median regression, block K), TCAL calibration (quotes rise with IV; HO day 1.4x wider), TCAL-2
+  #   fill rates. Book v1c spec (H-BOOKV1-Fc; v1b without the carry cell).
+  # - Before writing this block (no outcome statistic): (i) the tick schema and the head rows of one day per coin; (ii) the
+  #   COUNT of point-in-time qualifying B6 signals (definition below) on the OPTW2 SVI rows in the tick window: BTC 439
+  #   (IS 272, HO 167) on 155 days, ETH 154 (IS 107, HO 47) on 72 days - signal counts only, no P&L or price after the signal;
+  #   (iii) the fee check of 2026-12-27 13:30 UTC via public/get_instruments (wired in optx_forward.PublicFeed): BTC 944 and ETH
+  #   722 options, maker_commission = taker_commission = block_trade_commission = 0.0003 for every one; min size 0.1 BTC / 1
+  #   ETH; tick 0.0001 below 0.005 coin, 0.0005 above. The 12.5 %-of-premium cap is Deribit's published rule (not in the API).
+  # - A flaw found while reading the OPTW2 code before this block (disclosed, no statistic computed on it): OPTW2 B6 used only
+  #   instrument-days whose instrument ALSO traded in hour 07 of D+1 (inner join with the D+1 snapshot) and its qualification
+  #   threshold used the D+1 half-spread. Both are look-ahead in the selection. SVIX's primary set removes them.
+  #
+  # DATA (read-only). Ticks data/research/deribit_ticks/{btc,eth}/YYYY-MM-DD.parquet, 2024-11-21 .. 2026-12-26 (reader
+  # deribit_ticks.load); prints used: block = false and combo = false (liquidation prints kept). OPTW2 S(D, 07) rows with
+  # per-expiry SVI IVs: data/research/optw2/fv/*_is.parquet (BTC to 2026-12-03, ETH to 2026-12-23); later days: the same
+  # aggregation (last mark / index / ts, n per instrument-hour) built from the tick files, then optw2.surface.snapshot and
+  # fit_expiry (warm = the expiry's latest earlier SVI fit). Cost model data/research/optw2/cost_model.json (month m beta; months
+  # after the model's last use its last beta). Book v1c daily data/research/bookv1/book_daily_v1c.parquet ('v1c'). Regimes: v0
+  # labeller (regimes.label) on the coin's USDT perp 4h frame (frame.market_frame, point in time). Forward: deribit_rec
+  # (trades / tob / fwd, reader deribit_rec.read_*; PIT by receive time). Tardis is not used.
+  #
+  # ======================= (a) SVIX: does B6 survive real executions? Family SVIX. PRIMARY H-SVIX-1.
+  # PAYER: the persistent one-sided demand for a strike (structured-product hedging, retail lottery calls, put buyers) that market
+  #   makers price into that strike's quotes and mark (demand-based option pricing); the trade supplies the other side and is paid
+  #   when the local dislocation decays. COST BREAK-EVEN (stated now): the real prints already include the spread; the remaining
+  #   costs are the option fee min(3 bp of S, 12.5 % of premium) per leg (<= 6 bp round trip) plus the perp hedge 2 x |Delta| x 2 bp
+  #   (~1 bp at |Delta| 0.25). B6's gross reversion edge in OPTW2 terms was about 10 bp NET of its modelled spreads, so the trade
+  #   survives only if the real crossing cost is not more than ~10 bp of S worse than the model's half-spreads.
+  # SIGNAL (day D in 2024-11-21 .. 2026-12-24, so that every exit window lies inside the tick data; decision at D 08:00:00
+  #   UTC). Rows: S(D, 07) usable rows with a finite SVI IV (the OPTW2 definitions: last
+  #   mark in [07:00, 08:00), parity forward, OTM, 1 .. 180 d, |delta| >= 0.03). r = iv_mark - iv_svi (vol units). h0 = the rolling
+  #   cost model's half-spread at D (mid = last_mark x F, hour 08). PIT qualification: |r| >= k x 2 h0 / Vega, k = 1 (round trip at
+  #   the entry cost; nothing from D+1). Direction q = -sign(r) (sell rich, buy cheap); 1 contract (1 coin of underlying).
+  # EXECUTION ON REAL PRINTS. Entry: the instrument's first print at OUR aggressor side (sell -> side -1 print, buy -> side +1)
+  #   with ts in [D 08:00:05, D 08:00:05 + W), W = 60 min; price P0, index S0, iv0 from that print; no such print -> no trade
+  #   (fill rate reported). Exit: the first print at the OPPOSITE aggressor side with ts in [D+1 08:00:05, D+1 08:00:05 + W);
+  #   if none, the first such print in [D+1 08:00:05 + W, D+2 08:00) (late exit); if none, the instrument's last mark before D+2
+  #   08:00 with 2 modelled half-spreads against us (penalised model exit, flagged; share reported). If the option expires before
+  #   its exit: settlement at intrinsic against the mean index of the coin's prints in the 30 min before expiry, minus the
+  #   delivery fee min(1.5 bp of S, 12.5 % of value) when ITM.
+  # P&L per trade, USD per contract (V = price x index, the OPTW2 / markout convention): gross = q (P1 S1 - P0 S0) - q Delta0 (S1
+  #   - S0), Delta0 = Black-76 delta at iv0 with F0 = S0 x exp(basis_D) (basis from the S(D, 07) row), a static hedge from entry
+  #   to exit at the index prices of the two prints; fees min(0.03 % S, 12.5 % P S) per option leg; hedge cost |Delta0| x S x
+  #   2 bp per hedge leg (2 legs). net bp = (gross - fees - hedge cost) / S0 x 1e4.
+  # STATISTICS. Segment by entry day D: llm_in_sample < 2026-07-01 <= clean_holdout. Daily series: per coin the mean net bp of
+  #   the day's trades, pooled = mean over coins with a trade that day (trade days only; OPTW2 B6 convention); NW lag 5, one-sided.
+  #   Robustness: trade-level mean with day-clustered SE. Block verdict rule (OPTW2): supports iff IS mean > 0 with p < 0.05 AND
+  #   HO mean > 0 with one-sided p < 0.05; 3a flag iff IS p < 0.15 AND HO mean > 0; contradicts iff IS mean < 0 with p_neg <
+  #   0.05 AND HO mean <= 0; else inconclusive. For supports / 3a the two IS placebos must also have p < 0.15: (i) SIGN: signs
+  #   i.i.d. +/-1 per trade (gross sign-flipped, costs kept), 2,000 draws; (ii) TIME SHIFT (stale signal): the qualifying
+  #   (instrument, direction) set of day D - L executed on day D with the same execution rules, for every L in 5 .. 30 days (26
+  #   shifts); p = (1 + #{placebo mean >= actual}) / 27. DSR with N = 1,001 (OPTW2's count incl. 455 earlier options trials) +
+  #   every SVIX variant (count stated in the report), var(SR) from the neighbourhood. Power: per-trade sd of a delta-hedged
+  #   1-day option P&L ~ 40-50 bp (vega x daily IV move + static-hedge gamma); ~380 IS trades on ~150 days with day clustering ->
+  #   SE ~ 4-5 bp, so a 10 bp edge gives t ~ 2-2.5; HO ~ 210 trades -> SE ~ 6 bp, t ~ 1.6 at 10 bp.
+  # NEIGHBOURHOOD (H-SVIX-6): W in {15, 60, 240} min x k in {0.75, 1.0, 1.5, 2.0} (12 cells, primary W 60 / k 1.0).
+  #   Sensitivities (reported, not gridded): hedge cost {0, 5} bp; latency 60 s; cost model x 1.4 in the qualification.
+  H-SVIX-1:
+    title: "PRIMARY SVIX: the B6 SVI-residual trade earns money on real aggressor-side prints, delta-hedged, net of fees (PIT signal set)"
+    statement: "Daily mean (pooled coins, trade days) of net bp of underlying per trade > 0, with the SVIX signal (PIT qualification |r| >= 2 h0 / Vega on S(D, 07) SVI residuals), entry at the first own-side aggressor print in [08:00:05, +60 min) on D, exit at the first opposite-side print from D+1 08:00:05 (rules above), static Black-76 delta hedge, fees 0.03 % capped at 12.5 % of premium, hedge cost 2 bp per leg."
+    rationale: "OPTW2 B6 assumed execution at mark +/- modelled half-spread and a free hedge of the surface move; real prints settle whether the residual can be harvested by a taker."
+    test: "NW lag 5 on the daily series, one-sided; trade-level day-clustered t; sign and time-shift (stale-signal) placebos IS; DSR; fill rate and exit-type shares."
+    success: "Block verdict rule with both placebos p < 0.15 for supports / 3a."
+    prior: 0.12
+    family: SVIX
+    status: proposed
+  H-SVIX-2:
+    title: "The OPTW2-replica B6 set (with its D+1 selection) on real prints"
+    statement: "As H-SVIX-1 but on exactly the OPTW2 B6 SVI qualifying rows (instrument also in S(D+1, 07); threshold (h0 + h1) / Vega) inside the tick window; daily mean net bp > 0."
+    rationale: "Separates the effect of real prices from the effect of removing OPTW2's look-ahead selection."
+    test: "As H-SVIX-1 (placebos on this set too)."
+    success: "Block verdict rule."
+    prior: 0.15
+    family: SVIX
+    status: proposed
+  D-SVIX-3:
+    title: "Descriptive: real crossing cost vs the modelled half-spread, and the P&L decomposition"
+    statement: "Per filled trade: entry crossing cost q (mark0 - P0) S0 at the print (and the exit analogue) vs the rolling model half-spread h; the OPTW2 model P&L on the same trades where S(D+1, 07) exists; real delta-hedged gross split into the IV-level move (q Vega0 (iv_svi,D+1(k1) - iv_svi,D(k0))) and the rest; fill rates; time to fill; exit types; by tenor and |delta| bucket, IS / HO."
+    rationale: "Where any gap between OPTW2's +10 bp and the real P&L comes from."
+    test: "Means, medians, day-clustered SE."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: SVIX
+    status: proposed
+  H-SVIX-4:
+    title: "Surface-hedged real-print P&L (free surface hedge, OPTW2's assumption) > 0"
+    statement: "H-SVIX-1 net bp minus q x Vega0 x (iv_svi,D+1(k1) - iv_svi,D(k0)) in USD (the same-expiry SVI level move at the instrument's log-moneyness, D+1 07 fit; trades without a D+1 fit of the expiry dropped); daily mean > 0."
+    rationale: "Isolates the residual's reversion on real prices from the IV level noise. Model-dependent: the surface hedge is assumed free."
+    test: "As H-SVIX-1 (no placebo requirement; labelled model-dependent)."
+    success: "Block verdict rule without the placebo condition."
+    prior: 0.25
+    family: SVIX
+    status: proposed
+  H-SVIX-5:
+    title: "Book: v1c plus the H-SVIX-1 stream at fixed notional earns a place (walk-forward, section 3a)"
+    statement: "Stream_D = sum over H-SVIX-1 trades entered on D of net bp x 1e-4 x (N / CAP), N / CAP = 1 (one contract-unit of underlying notional per trade per unit of book capital, OPTW2's honest-size convention; no vol scaling); B' = v1c + gate x stream. WALK-FORWARD gate: the stream enters for the half-year starting each Jan 1 / Jul 1 only if its weekly P&L before that date passes the 3a test (mean > 0, one-sided NW lag 4 p < 0.15, >= 26 weeks); the 2026-07-01 gate uses IS data only. Delta Sharpe = Sharpe(B') - Sharpe(v1c), IS and HO, paired stationary bootstrap (block 10 d, 2,000 draws)."
+    rationale: "Section 3a: a stream earns its place by raising the book's Sharpe out of sample; fixed notional avoids OPTW2's 7x vol-scaling artefact."
+    test: "As stated; also reported: N / CAP = 0.25, the OPTW2-style vol-scaled 1/3 version (information), correlations with v1c (full, drawdown days, lower tail), max DD of B'."
+    success: "supports iff H-SVIX-1 is supports or 3a AND walk-forward Delta IS > 0 with p(Delta <= 0) < 0.15 AND Delta HO > 0; contradicts iff IS Delta < 0 with p(Delta >= 0) < 0.05; else inconclusive."
+    prior: 0.08
+    family: SVIX
+    status: proposed
+  H-SVIX-6:
+    title: "Parameter neighbourhood: the H-SVIX-1 result is not an isolated cell"
+    statement: "Over the 12 cells W in {15, 60, 240} min x k in {0.75, 1.0, 1.5, 2.0}: at least 9 of 12 cells have an IS daily mean with the same sign as the primary, and the median cell's IS mean has the primary's sign."
+    rationale: "Robustness over execution windows and thresholds; a real edge should not depend on one window."
+    test: "Count of same-sign cells and the median, IS and HO; BH over the 12 IS p-values (information)."
+    success: "supports iff the condition holds in IS AND in HO (same sign as the IS primary); contradicts iff fewer than 6 of 12 cells share the IS primary's sign in IS; else inconclusive."
+    prior: 0.3
+    family: SVIX
+    status: proposed
+  #
+  # ----- SVIX forward read on real quotes (deribit_rec), paper only, no orders. All of it is clean_holdout.
+  # Daily decision at D 08:00 UTC from the recorder: S(D, 07) = recorder prints with event_ts in [07:00, 08:00) known by 08:00:05
+  #   (max(event_ts, recv_ts)), block / combo excluded, aggregated per instrument like OPTW2 (last mark, last index, last ts, n),
+  #   then optw2.surface.snapshot + fit_expiry (warm = the expiry's previous forward fit) and the H-SVIX-1 PIT rule (k = 1, cost
+  #   model month beta, last available beta after the model's end). Entry at the first tob snapshot with snap_ts >= D 08:01 at the
+  #   real quote: sell at bid_price / buy at ask_price, only if that side has size >= 1 contract (else the signal is skipped;
+  #   share reported). Exit at the first tob snapshot >= D+1 08:01 at the opposite quote with size >= 1 (first snapshot up to D+1
+  #   09:00 that has one; else mark with 2 modelled half-spreads against us, flagged); expiry before exit -> intrinsic vs the
+  #   fwd estimated_delivery_price, delivery fee as above. Hedge: static Black-76 delta at mark_iv with F = underlying_price at
+  #   entry; hedge P&L on the instrument's underlying_price change; fees and hedge costs as H-SVIX-1. Ledger in
+  #   data/research/svix/forward/ (git-ignored), processed daily by the svix_fwd loop (scripts/ops/desk_start.sh), idempotent,
+  #   catch-up within the recorder's 60-day retention. First decision day 2026-12-28.
+  H-SVIX-F1:
+    title: "FORWARD: the SVIX trade on real quotes (deribit_rec) earns > 0 net per trade"
+    statement: "Paper stream above; daily mean (pooled coins, trade days) of net bp per trade > 0 at the read date 2027-06-30 (decision days 2026-12-28 .. 2027-06-29)."
+    rationale: "The only fully clean test: decisions on bid/ask at decision time, no tick-print conditioning."
+    test: "NW lag 5 one-sided on the daily series; trade-level day-clustered t; DSR as H-SVIX-1."
+    success: "supports iff mean > 0 with one-sided p < 0.05 AND >= 30 closed trades; contradicts iff mean < 0 with p_neg < 0.05; else inconclusive. If fewer than 30 trades have closed by 2027-06-30 the read moves once to 2027-12-31 (registered now)."
+    prior: 0.1
+    family: SVIX
+    status: proposed
+  D-SVIX-F2:
+    title: "Forward descriptive: quote availability, real quote cost vs the model half-spread, mark vs mid at decision"
+    statement: "Per forward signal: touch size, quoted half-spread vs the rolling model, (mark - mid) at decision, skipped share; reported at every read."
+    rationale: "Calibrates the cost model on the live book."
+    test: "Descriptive."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: SVIX
+    status: proposed
+  #
+  # ======================= (b) MKOUT: passive-side markouts over the full tick window. Family MKOUT. PRIMARY H-MKOUT-1.
+  # UPPER BOUND: every print is treated as a fill for the passive side; no queue position, and our own passive fills would be the
+  #   adversely selected ones (conditional adverse selection). PAYER: takers pay the half-spread; informed takers recover it via
+  #   adverse selection; the exchange takes the fee. COST BREAK-EVEN (stated now): the passive side needs effective half-spread
+  #   minus the delta-hedged move > the fee min(3 bp of S, 12.5 % of premium); the pilot's zero-fee 1h markout was +0.37 bp, i.e.
+  #   a break-even fee of ~0.004 % of S, an order of magnitude below Deribit's 0.03 %.
+  # DEFINITIONS (OPTW2 M, extended): per print i (block = false, combo = false; taker side s = +1 buy / -1 sell; both coins;
+  #   2024-11-21 .. 2026-12-25 with the next day available for 1d): V = mark x index; es = s (price - mark) index (passive
+  #   effective half-spread vs the mark); m_h = s ((V_{t+h} - V_t) - Delta (index_{t+h} - index_t)), V_{t+h} = the instrument's
+  #   first print at / after t + h within h / 2 + 5 min (else missing), Delta = Black-76 delta at the print IV with F = index;
+  #   fee = min(0.03 % index, 12.5 % price index). markout_h = es - m_h - fee; zero-fee markout = es - m_h. h in {1m, 10m, 1h,
+  #   1d}. bp of the underlying. Buckets: tenor {<= 2 d, 3-10 d, 11-45 d, > 45 d} x |delta| {< 0.10, 0.10-0.25, 0.25-0.40,
+  #   >= 0.40}; v0 cell (R1..R9) and v0 vol state (low / normal / high) of the coin's USDT perp at the latest 4h bar closed at or
+  #   before the print; size: top quintile = amount >= the 80th percentile of the coin's print amounts over the previous 30 days.
+  # STATISTICS. Per coin-day print-weighted mean (primary; amount-weighted reported); pooled = mean over coins with prints that
+  #   day; NW lag 5 on the daily series (day clustering + HAC); one-sided in the registered direction. Segments by print day.
+  H-MKOUT-1:
+    title: "PRIMARY MKOUT: passive quoting at the touch loses net of the 0.03 % fee at every horizon (upper bound)"
+    statement: "Pooled daily mean net markout < 0 at each of 1m, 10m, 1h and 1d."
+    rationale: "The pilot (71 BTC HO days) said the fee, not adverse selection, kills it; the full window and ETH test it."
+    test: "NW lag 5, one-sided p for mean < 0 per horizon."
+    success: "supports iff all four horizons have mean < 0 with one-sided p < 0.05 in IS AND in HO; contradicts iff any horizon has mean > 0 with one-sided p < 0.05 in IS AND HO mean > 0 at that horizon; else inconclusive."
+    prior: 0.85
+    family: MKOUT
+    status: proposed
+  H-MKOUT-2:
+    title: "Before fees the passive side earns at 1m (zero-fee markout > 0)"
+    statement: "Pooled daily mean zero-fee markout at 1m > 0."
+    rationale: "The pilot's +0.53 bp; does the edge before fees exist across the window and in ETH?"
+    test: "NW lag 5, one-sided."
+    success: "supports iff IS and HO mean > 0 with one-sided p < 0.05; contradicts iff IS mean < 0 with p_neg < 0.05 and HO <= 0; else inconclusive."
+    prior: 0.75
+    family: MKOUT
+    status: proposed
+  H-MKOUT-3:
+    title: "Adverse selection grows with the horizon: the delta-hedged move against the passive side at 1d exceeds that at 1m"
+    statement: "Daily mean of (m_1d - m_1m) over prints with both horizons available > 0 (pooled)."
+    rationale: "Informed option flow is revealed over hours, not seconds (pilot: 0.04 -> 0.69 bp)."
+    test: "NW lag 5, one-sided, paired within print."
+    success: "supports iff IS and HO mean > 0 with one-sided p < 0.05; contradicts iff IS mean < 0 with p_neg < 0.05; else inconclusive."
+    prior: 0.7
+    family: MKOUT
+    status: proposed
+  H-MKOUT-4:
+    title: "A profitable passive cell exists: some coin x tenor x |delta| cell has a positive net 1h markout"
+    statement: "Among the 32 cells (2 coins x 4 tenors x 4 |delta| buckets), at least one has IS daily mean net 1h markout > 0 with BH q < 0.10 over the 32 one-sided IS p-values, AND the same cell has HO mean > 0 with one-sided p < 0.05."
+    rationale: "Fee cap: for cheap OTM options the fee is 12.5 % of premium and can be below the effective half-spread; the cell average can hide a viable corner."
+    test: "Per-cell NW lag 5 on the cell's daily series; BH."
+    success: "supports iff the statement holds; contradicts iff no cell has IS mean > 0; else inconclusive. A supported cell gets its own registration with a queue / fill model before any book test (passive fills are not a stream without one)."
+    prior: 0.05
+    family: MKOUT
+    status: proposed
+  H-MKOUT-5:
+    title: "Adverse selection is regime dependent: the 1h net markout is lower in the v0 high-vol state than in the low-vol state"
+    statement: "Print-count-weighted OLS of the per-(coin, day, vol state) mean 1h net markout on dummies for normal and high vol (low = base); coefficient on high < 0."
+    rationale: "Informed flow and fast IV repricing cluster in high-vol regimes."
+    test: "SE clustered by day; one-sided."
+    success: "supports iff the coefficient < 0 with one-sided p < 0.05 in IS AND in HO; contradicts iff > 0 with p < 0.05 IS; else inconclusive."
+    prior: 0.4
+    family: MKOUT
+    status: proposed
+  H-MKOUT-6:
+    title: "Large prints adversely select more: zero-fee 1h markout of top-quintile prints is below the rest"
+    statement: "Daily pooled mean of (zero-fee 1h markout of top-quintile-size prints - that of the other prints) < 0, days with both."
+    rationale: "Size carries information (block-like flow)."
+    test: "NW lag 5, one-sided."
+    success: "supports iff IS and HO mean < 0 with one-sided p < 0.05; contradicts iff IS mean > 0 with p < 0.05; else inconclusive."
+    prior: 0.4
+    family: MKOUT
+    status: proposed
+  D-MKOUT-7:
+    title: "Descriptive: the markout table by coin x tenor x |delta| x v0 cell / vol state x horizon, net and at zero fee, IS / HO, with the fee break-even"
+    statement: "Effective half-spread, delta-hedged move, fee, net and zero-fee markout (print- and amount-weighted), coverage; the break-even fee (es - m_h as a share of S) per coin and horizon; labelled UPPER BOUND."
+    rationale: "The full-window answer the pilot could not give."
+    test: "Day-clustered means."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: MKOUT
+    status: proposed
