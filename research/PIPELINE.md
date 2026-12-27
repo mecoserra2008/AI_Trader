@@ -10,14 +10,14 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 14:55 UTC.
+Last updated: 2026-12-27 15:30 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | OPTW3 | 2026-12-27 | Options wave 2 remainder with real execution: O4 skew risk reversals, O7 expiry microstructure, O8 convex trend via options, O9 tail-hedge overlay for Book v1c, O10 structured income, O6 event vol if datable; ranked by marginal v1c contribution. |
-| CASCADE | 2026-12-27 | Liquidation-cascade and crowding tail control at the Book v1c level, designed not to cut winners: entry delay, protection only on new entries in flagged states, a gross cap on new risk. Sharpe and CVaR are co-primary. |
+| V1C-HONEST | 2026-12-27 | De-biased Book v1c expectation: walk-forward coin selection, random point-in-time coin sets, V11 selection haircut; what it implies for the H-BOOKV1-Fc kill and success odds. Moved ahead of STRANGE-1 because it changes how the main forward read is judged. |
 
 ## Queue (next first)
 
@@ -25,8 +25,7 @@ Last updated: 2026-12-27 14:55 UTC.
 |---|---|---|---|
 | 1 | STRANGE-1: expiry and funding-time effects in perps | Order-of-work item 3, narrowed because INTAKE2's calendar family failed: only effects with a payer (funding settlement hours, quarterly and monthly expiry hedging flows). | 0.06 |
 | 2 | INTAKE3: external strategies, batch 3 | A continuous scan of public strategies. Only those claiming a measurable payer are tested; prior ≤ 0.05 each. | 0.04 |
-| 3 | V1C-HONEST: Book v1c honest expectation | TRENDX found the v1c six coins at the 98th percentile of random point-in-time sixes. Re-estimate v1c with walk-forward coin selection, set the forward read's expectation and kill thresholds on that, and report how much of the 1.40 is hindsight. | descriptive |
-| 4 | METALS: futures metals trend as its own sleeve | The only futures class passing per class (TRENDX: 0.35, HAC p 0.045, HO 1.11). Test it as a v1c add-on or reweight under §3a, without re-fitting V11. | 0.10 |
+| 3 | METALS: futures metals trend as its own sleeve | The only futures class passing per class (TRENDX: 0.35, HAC p 0.045, HO 1.11). Test it as a v1c add-on or reweight under §3a, without re-fitting V11. | 0.10 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -41,6 +40,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | CASCADE | No entry-only cascade or crowding control improves v1c Sharpe or CVaR (the primary contradicts). In sigma units the left tail is thinner after cascades, so the tail is already priced by vol-scaled stops and size. Delays re-enter the same bad episode (as in FUNDR). Bybit has no liquidation history before 2026-11-08, so history used stand-ins. |
 | 2026-12-27 | TRENDX | Breadth does not help crypto trend: a broad point-in-time universe (614 perps) gives 0.26 vs 0.65 IS, and only 5/69 coins pass. The v1c six are at the 98th percentile of random sixes (hindsight), so the honest IS expectation is about 0.3. Futures: only metals passes per class. Slots: first-come (in effect large-cap-first) beats strongest-signal and least-correlated; keep 3 slots. |
 | 2026-12-27 | FUNDR | Funding regimes are persistent and forecastable (half-life about 34 h; DM t 9 in-sample, 3.1 in the holdout). Only the delay-form entry gate passes the §3a tier: the desk's short guard on history (+0.057 Sharpe IS, +0.044 HO, 14/19 coins), and the v1c marginal (+0.039 IS, +0.066 HO). The primary was inconclusive. The overlay cuts the winners; crowded-regime v1c scaling contradicts. Recommendation: keep H-DESK-FG1 as a delay, not a skip. |
 | 2026-12-27 | SVIX + MKOUT | The B6 SVI-residual lead fails on real executions (IS -8.5 bp/day; OPTW2 had hedged the surface for free and had a look-ahead in its selection). Passive option markouts are negative at every horizon and in every cell after the 0.03 % fee; break-even fee 0.005–0.016 %. Forward paper read H-SVIX-F1 (svix_fwd) is running. |
