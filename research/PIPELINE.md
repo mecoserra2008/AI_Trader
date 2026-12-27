@@ -10,20 +10,22 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 16:30 UTC.
+Last updated: 2026-12-27 17:00 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| O6-FOMC | 2026-12-27 | FOMC event vol in BTC/ETH options: the implied event variance from the term structure vs the realised move, the payer and the measured payment, and monetisation with real prints and costs. Moved ahead of INTAKE3 because vol targets have the highest base rate (18.5 %). |
+| OPTW3-FIX | 2026-12-27 | Fix the shared optw3 Ctx3 bug found by O6-FOMC: it kept only the first expiry of each SVIX extension snapshot (BTC after 12-04, ETH after 12-23). Rerun the affected OPTW3 holdout tail, append correction rows, and check other modules. |
+| INTAKE3 | 2026-12-27 | External strategies, batch 3: at most about 8 candidates, each with a written payer and cost break-even; no calendar/clock rules; priors ≤ 0.05. |
 | V11-UNIVERSE | 2026-12-27 | Market-universe hindsight in the V11 futures sleeve: point-in-time market lists and random subsets, then the combined de-biased v1c/v1cP expectation and updated Fc/FcP odds. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | INTAKE3: external strategies, batch 3 | A continuous scan of public strategies. Only those claiming a measurable payer are tested; prior ≤ 0.05 each. | 0.04 |
+| 1 | LEDGER: forward-trial ledger and a program-level multiple-testing account | No ledger file exists for forward trials (V1C-PRIME), and every program counts DSR trials its own way. One ledger of forward reads (F, Fb, Fc, FcP, BOOKX, ...) and the trial count per family, so every forward read is judged with the right number of tries. | - |
+| 2 | P2-REREAD: register the pre-FOMC drift re-read for 2027 | O6-FOMC's P2 (pre-statement 24 h drift) is supported but decaying (BTC z +0.74 -> +0.44 -> −0.02). Register a re-read of the same statistic on the 2027 dates, read at 2027-12-31. Perp data only, no loop. | 0.03 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -38,6 +40,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | O6-FOMC | Options price FOMC days roughly fairly: event-day implied variance is 1.49× a normal day (supports), but there is no measurable premium (t 0.83) and no visible payer (takers don't buy vega beforehand). Selling, buying and calendars all lose after real costs (M1 −0.54 %, M1b −0.62 %, M3 −0.97 % per event); DSR 0 at N 1,203. The pre-FOMC perp drift (P2) supports but is decaying to 0 since 2024. It found the optw3 Ctx3 bug (now OPTW3-FIX). Dates come from the pre-published Fed schedule (events.parquet, 2017–2027), with the six fomcbase dates as a sensitivity. |
 | 2026-12-27 | METALS | No place in v1c: as a 4th cluster at equal risk the primary contradicts (Sharpe 1.40 -> 1.09 IS, Δ −0.31 [−0.68, +0.06]; ES5 worse), because metals earned about 0 in 2021–26 and loses in v1c's bad weeks (−0.67 %/wk). The stand-alone sleeve holds up (4/4 sub-periods positive but decaying; every leave-one-out positive). The payer is not visible (COT t 0.31, roll yield not it). Pre-declared rule: no change, no forward read. |
 | 2026-12-27 | V1C-PRIME | H-BOOKV1-FcP is registered (v1c' = LIQ6-H coins BTC, ETH, SOL, ZEC, XRP, HYPE; kill/success drawdown 18.11 %, from the honest analog's p95). The forward runner was added to the bookv1_fwd loop. The ZEC slot is empty until the lake carries ZEC (user decision). |
 | 2026-12-27 | STRANGE-1 | 0/23 discoveries (min BH q 0.65). Every gross effect around funding settlements, Deribit/CME expiries and month-end is 0.5–1.5 bp against a 15 bp round trip. The payer exists but is small (median 2.3 bp per 8 h); the harvest trade nets −13.7 bp. Recommendation: stop clock/calendar rule mining in liquid perps until a measured payment covers the cost. Index rebalances and CME roll are data-blocked. |
