@@ -10,13 +10,12 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 19:24 UTC.
+Last updated: 2026-12-27 19:36 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| FUNDX-F3-RIDGE | 2026-12-27 | Freeze the F3 ridge baseline (deterministic refit, sha256-verified) before the first F3 outcome. |
 | BIASES-REPLAY | 2026-12-27 | Point-in-time replay of the biases ledger 12-13..12-27, then recompute of the 85 shadow sessions (old scores kept as .stale). |
 | SQUEEZE-HEDGE | 2026-12-27 | Stage 0: what distinguishes v1c's worst weeks ex ante. Stage 1: hedges that pay in squeeze/rally weeks (calls or call spreads on real prints, long vol when net short, a net-short cap when funding is negative, a small squeeze-candidate sleeve), each judged by the v1c Sharpe and tail trade-off. |
 
@@ -43,6 +42,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | FUNDX-F3-RIDGE | The F3 ridge baseline is frozen (sha256 75b7ccdf…, pinned in code; it reproduces the registered holdout ridge IC exactly) before any F3 outcome; fundx_feed refuses on a hash mismatch. Commit 926b10f. |
 | 2026-12-27 | EXEC-V1C | Execution moves v1c by at most ±0.02 Sharpe; the best-to-worst gap is about 0.008 R per trade (1.3 % of gross), because the "17 % cost" was mostly funding. The official v1c already books pegged entries (3.3 bp) and taker exits, and is nearly realisable (no re-costing). Touch fills: 90 % at 5 min, 98 % at 60 min; misses are price running away (+0.3σ) but missed entries are not the winners (−0.42 R vs +0.69 R). Recommendation: pegged entries with a taker chase after about 15 min, never maker-or-skip, taker exits. Program closed. |
 | 2026-12-27 | FUNDX-FEED | Month-end snapshots of the scanner (read-only copy, vintage manifests, staleness flags), and the FUNDX-F1..F5 forward scorer reading snapshots only. The dry run reproduces the registered panel exactly (2568/2568 names). The fundx_feed loop was added (daily 01:30, acts on days 1–7). Registration ambiguities were settled by the desk (diary ef4f036). The 12-31 snapshot will be stale unless the user reruns the scanner (prices end 12-11). |
 | 2026-12-27 | META2 | The charter's predictors did not hold out of sample as a model (frozen META model AUC 0.54 on 250 new ids; survival halved to 5.6 %), though none reversed. Priors are still about 2.6× too high after ÷3. New rule: prior = min(prior/3, cell rate), ≤ 0.05 for overlays and vol trades. Effectively exhausted: external strategies, clock/calendar rules, carry vs cash, option monetisation at our costs, VIP0 MM, gamma/flow option signals, vol-forecast risk uses. What survives: Book v1c (≈ 1.0 de-biased) and the trend premium. 10 process rules (cash benchmarks, a `tier3a` field, ledger.n_trials, reproduce before reusing code, feed liveness checks...). |
