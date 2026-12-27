@@ -16,7 +16,7 @@ Last updated: 2026-12-27 17:00 UTC.
 
 | Item | Started | What |
 |---|---|---|
-| OPTW3-FIX | 2026-12-27 | Fix the shared optw3 Ctx3 bug found by O6-FOMC: it kept only the first expiry of each SVIX extension snapshot (BTC after 12-04, ETH after 12-23). Rerun the affected OPTW3 holdout tail, append correction rows, and check other modules. |
+| LEDGER | 2026-12-27 | Forward-trial ledger (research/ledger/forward_reads.yaml, trials.yaml) with a validator against the registry and desk_start.sh, one consistent DSR N per family, expected false successes among the live forward reads, and the 2027 read calendar. |
 | INTAKE3 | 2026-12-27 | External strategies, batch 3: at most about 8 candidates, each with a written payer and cost break-even; no calendar/clock rules; priors ≤ 0.05. |
 | V11-UNIVERSE | 2026-12-27 | Market-universe hindsight in the V11 futures sleeve: point-in-time market lists and random subsets, then the combined de-biased v1c/v1cP expectation and updated Fc/FcP odds. |
 
@@ -24,8 +24,7 @@ Last updated: 2026-12-27 17:00 UTC.
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | LEDGER: forward-trial ledger and a program-level multiple-testing account | No ledger file exists for forward trials (V1C-PRIME), and every program counts DSR trials its own way. One ledger of forward reads (F, Fb, Fc, FcP, BOOKX, ...) and the trial count per family, so every forward read is judged with the right number of tries. | - |
-| 2 | P2-REREAD: register the pre-FOMC drift re-read for 2027 | O6-FOMC's P2 (pre-statement 24 h drift) is supported but decaying (BTC z +0.74 -> +0.44 -> −0.02). Register a re-read of the same statistic on the 2027 dates, read at 2027-12-31. Perp data only, no loop. | 0.03 |
+| 1 | P2-REREAD: register the pre-FOMC drift re-read for 2027 | O6-FOMC's P2 (pre-statement 24 h drift) is supported but decaying (BTC z +0.74 -> +0.44 -> −0.02). Register a re-read of the same statistic on the 2027 dates, read at 2027-12-31. Perp data only, no loop. | 0.03 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -40,6 +39,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | OPTW3-FIX | The Ctx3 bug dropped 127 of 148 BTC expiry fits after 12-04, but only one entry Friday (12-11) was lost. 21 correction rows were appended; no verdict changes and no §3a tier opens (O10 slightly less negative, O4 4d HO t 2.10 -> 2.05). No other module had the pattern. Commit 64147f1. |
 | 2026-12-27 | O6-FOMC | Options price FOMC days roughly fairly: event-day implied variance is 1.49× a normal day (supports), but there is no measurable premium (t 0.83) and no visible payer (takers don't buy vega beforehand). Selling, buying and calendars all lose after real costs (M1 −0.54 %, M1b −0.62 %, M3 −0.97 % per event); DSR 0 at N 1,203. The pre-FOMC perp drift (P2) supports but is decaying to 0 since 2024. It found the optw3 Ctx3 bug (now OPTW3-FIX). Dates come from the pre-published Fed schedule (events.parquet, 2017–2027), with the six fomcbase dates as a sensitivity. |
 | 2026-12-27 | METALS | No place in v1c: as a 4th cluster at equal risk the primary contradicts (Sharpe 1.40 -> 1.09 IS, Δ −0.31 [−0.68, +0.06]; ES5 worse), because metals earned about 0 in 2021–26 and loses in v1c's bad weeks (−0.67 %/wk). The stand-alone sleeve holds up (4/4 sub-periods positive but decaying; every leave-one-out positive). The payer is not visible (COT t 0.31, roll yield not it). Pre-declared rule: no change, no forward read. |
 | 2026-12-27 | V1C-PRIME | H-BOOKV1-FcP is registered (v1c' = LIQ6-H coins BTC, ETH, SOL, ZEC, XRP, HYPE; kill/success drawdown 18.11 %, from the honest analog's p95). The forward runner was added to the bookv1_fwd loop. The ZEC slot is empty until the lake carries ZEC (user decision). |
