@@ -10,14 +10,14 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 19:45 UTC.
+Last updated: 2026-12-27 20:21 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | BIASES-REPLAY | 2026-12-27 | Point-in-time replay of the biases ledger 12-13..12-27, then recompute of the 85 shadow sessions (old scores kept as .stale). |
-| FUT-TAIL | 2026-12-27 | v1c's tail is a futures-trend tail (SQZH). Stage 0: anatomy of the V11 sleeve's worst weeks (markets, direction/age, macro events, cross-class correlation), with honest ex-ante tests. Stage 1: only structural combination caps that Stage 0 supports, judged against the size-cut and random-date placebos. |
+| FOMCW-FWD | 2026-12-27 | Register a forward re-read of FUT-TAIL's post hoc lead (v1c bad weeks 20 % in FOMC weeks vs 8 %, 2017+) on the 2027 FOMC weeks, read once on or after 2027-12-31, with a refusing reader. The pre-2017 out-of-sample check needs a small download (user's call). |
 
 ## Queue (next first)
 
@@ -42,6 +42,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | FUT-TAIL | The futures sleeve's bad weeks are mature, profitable trends reversing together across about 5 of 7 classes (83 % late-trend reversals; equity indices take 31 % of the loss; Feb 2018, Jul 2007, Mar 2008, SVB...). They are predictable ex ante only through the sleeve's own volatility (AUC 0.71), and every structure feature is about 0.5 on the vol-standardised label. v1c already scales by trailing vol, so its bad weeks are not predictable (AUC 0.51). No Stage 1 cap passed the gate (each would be vol targeting under another name). Recommendation: no change; the tail is the price of the trend payoff. Lead: FOMC weeks (now FOMCW-FWD). |
 | 2026-12-27 | SQUEEZE-HEDGE | The premise was wrong: v1c's bad weeks are futures-sleeve weeks (70 % of the IS bad-week loss, 82 % HO; e.g. the SVB week), not crypto squeezes. The crypto sleeve was net long going in, and BTC rally weeks are good for v1c (this corrects OPTW3/O9's reading). Nothing predicts the bad weeks ex ante (walk-forward AUC 0.52, HO 0.38). No hedge qualifies (call spreads, straddles, halving shorts, a squeeze sleeve, a learned cut); the in-sample tail "passes" are mechanical (random-date placebo). Recommendation: stop crypto-squeeze insurance; do tail work on the futures sleeve (now FUT-TAIL). |
 | 2026-12-27 | FUNDX-F3-RIDGE | The F3 ridge baseline is frozen (sha256 75b7ccdf…, pinned in code; it reproduces the registered holdout ridge IC exactly) before any F3 outcome; fundx_feed refuses on a hash mismatch. Commit 926b10f. |
 | 2026-12-27 | EXEC-V1C | Execution moves v1c by at most ±0.02 Sharpe; the best-to-worst gap is about 0.008 R per trade (1.3 % of gross), because the "17 % cost" was mostly funding. The official v1c already books pegged entries (3.3 bp) and taker exits, and is nearly realisable (no re-costing). Touch fills: 90 % at 5 min, 98 % at 60 min; misses are price running away (+0.3σ) but missed entries are not the winners (−0.42 R vs +0.69 R). Recommendation: pegged entries with a taker chase after about 15 min, never maker-or-skip, taker exits. Program closed. |
