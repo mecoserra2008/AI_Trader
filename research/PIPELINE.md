@@ -10,14 +10,14 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 19:36 UTC.
+Last updated: 2026-12-27 19:45 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | BIASES-REPLAY | 2026-12-27 | Point-in-time replay of the biases ledger 12-13..12-27, then recompute of the 85 shadow sessions (old scores kept as .stale). |
-| SQUEEZE-HEDGE | 2026-12-27 | Stage 0: what distinguishes v1c's worst weeks ex ante. Stage 1: hedges that pay in squeeze/rally weeks (calls or call spreads on real prints, long vol when net short, a net-short cap when funding is negative, a small squeeze-candidate sleeve), each judged by the v1c Sharpe and tail trade-off. |
+| FUT-TAIL | 2026-12-27 | v1c's tail is a futures-trend tail (SQZH). Stage 0: anatomy of the V11 sleeve's worst weeks (markets, direction/age, macro events, cross-class correlation), with honest ex-ante tests. Stage 1: only structural combination caps that Stage 0 supports, judged against the size-cut and random-date placebos. |
 
 ## Queue (next first)
 
@@ -42,6 +42,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | SQUEEZE-HEDGE | The premise was wrong: v1c's bad weeks are futures-sleeve weeks (70 % of the IS bad-week loss, 82 % HO; e.g. the SVB week), not crypto squeezes. The crypto sleeve was net long going in, and BTC rally weeks are good for v1c (this corrects OPTW3/O9's reading). Nothing predicts the bad weeks ex ante (walk-forward AUC 0.52, HO 0.38). No hedge qualifies (call spreads, straddles, halving shorts, a squeeze sleeve, a learned cut); the in-sample tail "passes" are mechanical (random-date placebo). Recommendation: stop crypto-squeeze insurance; do tail work on the futures sleeve (now FUT-TAIL). |
 | 2026-12-27 | FUNDX-F3-RIDGE | The F3 ridge baseline is frozen (sha256 75b7ccdf…, pinned in code; it reproduces the registered holdout ridge IC exactly) before any F3 outcome; fundx_feed refuses on a hash mismatch. Commit 926b10f. |
 | 2026-12-27 | EXEC-V1C | Execution moves v1c by at most ±0.02 Sharpe; the best-to-worst gap is about 0.008 R per trade (1.3 % of gross), because the "17 % cost" was mostly funding. The official v1c already books pegged entries (3.3 bp) and taker exits, and is nearly realisable (no re-costing). Touch fills: 90 % at 5 min, 98 % at 60 min; misses are price running away (+0.3σ) but missed entries are not the winners (−0.42 R vs +0.69 R). Recommendation: pegged entries with a taker chase after about 15 min, never maker-or-skip, taker exits. Program closed. |
 | 2026-12-27 | FUNDX-FEED | Month-end snapshots of the scanner (read-only copy, vintage manifests, staleness flags), and the FUNDX-F1..F5 forward scorer reading snapshots only. The dry run reproduces the registered panel exactly (2568/2568 names). The fundx_feed loop was added (daily 01:30, acts on days 1–7). Registration ambiguities were settled by the desk (diary ef4f036). The 12-31 snapshot will be stale unless the user reruns the scanner (prices end 12-11). |
