@@ -1,0 +1,64 @@
+# Loop liveness table (LIVENESS, 2026-12-27), read by src/ai_trader/ops/liveness.py (python -m ai_trader.ops.liveness).
+# Schedules, log files and timeouts are parsed from scripts/ops/desk_start.sh itself; this file only adds what the
+# loop bodies don't say: the output each loop must advance, its cadence when it differs from the loop slot, and
+# cadences of service loops (no slot in their body). Bookkeeping only: nothing here changes a loop.
+#
+# FIELDS (per loop name, all optional)
+#   outputs     list of a path or a one-level glob (newest mtime counts), or {path, cadence_s, lag_s}:
+#               RED when older than 2 x cadence_s + lag_s (cadence_s defaults to the loop slot period, lag_s to the
+#               loop's `timeout` or min(cadence / 2, 30 min)); a loop younger than that is judged from its start
+#   cadence_s   loop cadence when the body has no slot (service / restart loops) or acts less often than its slot
+#   offset_s    slot offset when cadence_s is overridden
+#   active_dom  [lo, hi]: the loop acts only on these UTC days of the month (fundx_feed)
+#   retired     true: the loop is expected to be gone (not RED when dead)
+#   note        free text shown in the JSON output
+loops:
+  # ---- always-on infrastructure
+  updater:      {outputs: [{path: "logs/updater_*.log", cadence_s: 600}]}
+  collector:    {outputs: [{path: "logs/collector_*.log", cadence_s: 600}]}
+  tape:         {outputs: [{path: logs/tape.log, cadence_s: 600}]}
+  xvenue:       {outputs: [{path: logs/xvenue_tape.log, cadence_s: 600}]}
+  live_gates:   {outputs: [{path: data/live/gates.json, cadence_s: 120, lag_s: 60}],
+                 note: "atx live refuses new entries when gates.json is older than 5 min"}
+  desk_collect: {outputs: [{path: data/research/sentiment/status.json, cadence_s: 3600}]}
+  level_watch:  {outputs: [{path: logs/level_watch.log, cadence_s: 3600}]}
+  deribit_rec:  {outputs: [{path: data/research/deribit_rec/status.json, cadence_s: 600}]}
+  spreadmm_rec: {outputs: [{path: "data/research/spreadmm/forward/rec/*", cadence_s: 3600}]}
+  # ---- hourly / sub-hourly forward feeds
+  live_nn:      {outputs: [research/live/LATEST.md]}
+  vol_ml:       {outputs: ["data/research/vol_ml_forward/*.jsonl"]}
+  xs_v4:        {cadence_s: 3600, offset_s: 180, outputs: [{path: data/journal/live_xs_v4/loop.log, cadence_s: 3600}]}
+  sigma_shadow: {cadence_s: 3600, outputs: [{path: "data/journal/sigma_shadow/*.jsonl", cadence_s: 3600, lag_s: 1200}]}
+  biases:       {outputs: [data/research/biases/hourly_passes.jsonl, data/research/srz/forward/status.json]}
+  fpt_fwd:      {outputs: [data/research/fpt/forward/status_history.jsonl]}
+  carry_fwd:    {outputs: [data/research/carry/forward/status_history.jsonl]}
+  spreadmm_fwd: {outputs: [data/research/spreadmm/forward/status_history.jsonl]}
+  dcx_paper:    {outputs: [data/research/dcx/paper/cycles.jsonl]}
+  altwk_fwd:    {outputs: [data/research/altwk/forward/cycles.jsonl]}
+  rvx_fwd:      {outputs: [data/research/rvx/forward/cycles.jsonl]}
+  acfr_fwd:     {outputs: [data/research/acfr/forward/cycles.jsonl]}
+  optw1_fwd:    {outputs: [data/research/optw1/forward/log.jsonl]}
+  optx_fwd:     {outputs: [{path: data/research/optx/forward/state.json, cadence_s: 86400}],
+                 note: "acts only 08:00-08:55 UTC, so its state advances daily"}
+  challenge:    {outputs: [data/desk/challenge/LATEST.json]}
+  # ---- daily forward feeds
+  daily_ops:    {}
+  news_alt:     {}
+  tsx:          {outputs: [data/research/tsx/forward/status_history.jsonl, data/research/tsx/forward2/status_history.jsonl]}
+  carryx_fwd:   {outputs: [data/research/carryx/forward/status_history.jsonl]}
+  pairs:        {outputs: [data/research/pairs/forward/status_history.jsonl]}
+  spreads2_fwd: {outputs: [data/research/spreads2/forward/status_history.jsonl]}
+  ecmdtw_fwd:   {outputs: [data/research/ecmdtw/forward/status_history.jsonl]}
+  sprgb_fwd:    {outputs: [data/research/sprgb/forward/status_history.jsonl]}
+  trendsr_fwd:  {outputs: [data/research/trendsr/forward/cycles.jsonl]}
+  bookx_fwd:    {outputs: [data/research/bookx/forward/cycles.jsonl]}
+  bookv1_fwd:   {outputs: [data/research/bookv1/forward/cycles.jsonl]}
+  intake1_fwd:  {outputs: [data/research/intake1/forward/cycles.jsonl]}
+  compb_fwd:    {outputs: [data/research/compb/forward/cycles.jsonl]}
+  compa_fwd:    {outputs: [data/research/compa/forward/cycles.jsonl]}
+  geom_maxpain: {outputs: [data/research/geom/maxpain/status.json]}
+  deribit_ticks: {outputs: [data/research/deribit_ticks/btc/manifest.json]}
+  svix_fwd:     {outputs: ["data/research/svix/forward/*"], note: "H-SVIX-F1 decisions start 2026-12-28"}
+  forward_tests: {outputs: [data/research/forward_tests/status.json]}
+  fundx_feed:   {active_dom: [1, 7], outputs: [{path: data/research/fundx/forward/scores/summary.json, cadence_s: 2764800}],
+                 note: "daily 01:30 UTC slot, acts on days 1-7 of each month"}

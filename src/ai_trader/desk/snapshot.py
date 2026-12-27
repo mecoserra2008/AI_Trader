@@ -1,6 +1,7 @@
 """Desk snapshot orchestration: fetch (public REST + lake + local stores), cut as_of, build every domain, write files.
 
     research/desk/<UTC date>/<HHMM>/{xs,geometry,news,sentiment,tape,account}.json + <domain>.md digests + index.json
+    (+ challenge.md, and feeds.md / feeds.json: desk_start.sh loop liveness from ai_trader.ops.liveness)
     research/desk/LATEST.json -> the newest snapshot directory
 
 Point in time: all network fetches finish first; as_of = the time the last response was received (the data cut), so
@@ -495,6 +496,16 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
         digests["challenge"] = compact_section(root, as_of)
     except Exception as e:  # noqa: BLE001
         errors.append(f"challenge section: {type(e).__name__}: {str(e)[:100]}")
+    feeds_json = None
+    try:   # desk_start.sh loop liveness (python -m ai_trader.ops.liveness; read-only, ~0.5 s): RED feeds every cycle
+        from ai_trader.ops import liveness
+
+        fres = liveness.check(root)
+        digests["feeds"], feeds_json = liveness.digest(fres), liveness.to_json(fres)
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"feeds section: {type(e).__name__}: {str(e)[:100]}")
+        digests["feeds"] = ["# Feeds (liveness)", f"liveness check failed: {type(e).__name__}: {str(e)[:160]}"]
+    lap("feeds")
     out_root = out_root or (root / "research" / "desk")
     snap_dir = out_root / as_of.strftime("%Y-%m-%d") / as_of.strftime("%H%M")
     index = {"desk_version": DESK_VERSION, "as_of": as_of.isoformat(), "started": started.isoformat(), "snapshot": snap_dir.relative_to(root).as_posix() if snap_dir.is_relative_to(root) else str(snap_dir),
@@ -508,6 +519,9 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
             (snap_dir / f"{k}.md").write_text("\n".join(digests[k]) + "\n", encoding="utf-8")
         if "challenge" in digests:
             (snap_dir / "challenge.md").write_text("\n".join(digests["challenge"]) + "\n", encoding="utf-8")
+        (snap_dir / "feeds.md").write_text("\n".join(digests["feeds"]) + "\n", encoding="utf-8")
+        if feeds_json is not None:
+            (snap_dir / "feeds.json").write_text(json.dumps(feeds_json, default=str, indent=1), encoding="utf-8")
         index["runtime_s"] = round(time.monotonic() - t0, 1)
         (snap_dir / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
         (out_root / "LATEST.json").write_text(json.dumps({"snapshot": index["snapshot"], "as_of": index["as_of"]}, indent=1), encoding="utf-8")

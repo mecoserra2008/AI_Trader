@@ -4,7 +4,7 @@
         [--out-dir DIR] [--print xs,geometry,tape]
 
 Writes research/desk/<UTC date>/<HHMM>/{xs,geometry,news,sentiment,tape,account}.json, a markdown digest per domain
-(<= 60 lines each), index.json (timings, errors, data cut) and research/desk/LATEST.json. Public REST (Bybit
+(<= 60 lines each), feeds.md / feeds.json (desk_start.sh loop liveness, RED feeds first: ai_trader.ops.liveness), index.json (timings, errors, data cut) and research/desk/LATEST.json. Public REST (Bybit
 /v5/market, Deribit /public) and local data only; no trading endpoint is reachable from this code. Budget: < 90 s,
 <= 2 threads, <= 1 GB. The sentiment / news domains read the stores filled by scripts/desk_collect.py.
 """
@@ -36,6 +36,9 @@ def main() -> None:
     r = snapshot.run(out_root=Path(a.out_dir) if a.out_dir else None, watch=a.watch, n_xs=a.n_xs, n_geo=a.n_geo, n_tape=a.n_tape)
     for k in [x for x in a.print.split(",") if x]:
         print("\n".join(r["digests"][k]) + "\n")
+    feeds = r["digests"].get("feeds") or []      # desk_start.sh loop liveness: the summary line + every RED item
+    red = feeds[feeds.index("## RED") + 1:feeds.index("## AMBER")] if "## RED" in feeds and "## AMBER" in feeds else []
+    print(feeds[1] if len(feeds) > 1 else "feeds: no liveness digest", *[x for x in red if x.startswith("- **")], sep="\n  ")
     if r["index"]["errors"]:
         print(f"{len(r['index']['errors'])} errors (see index.json):", *r["index"]["errors"][:5], sep="\n  ")
 
