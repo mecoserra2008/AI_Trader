@@ -1,0 +1,254 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CASCADE (agent CASCADE, registered 2026-12-27 BEFORE any CASCADE return statistic): liquidation-cascade and
+  # crowding tail control as a monetisation hypothesis at the BOOK level (Book v1c), designed NOT to cut the trend winners
+  # (META charter 1-2: name the payer and measure it directly; charter 4: each monetisation is its own hypothesis).
+  # Research only: no orders, no live / paper config, desk policy, risk-engine or Book v1c change; recommendations only.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed): data coverage (lake liquidations = Bybit allLiquidation prints from
+  # 2026-11-08 only; flow_1m from 2026-11-07; open_interest 1h only in 2026, 4h from 2020) and FEATURE-ONLY counts on the
+  # deployed spec A walk, no return of any kind: spec A L20 entries 2022-01-01 .. 2026-12-20: 1,588 IS / 133 HO. Flag
+  # counts on those entries: F1 (fresh cascade, chase side, 24h / q 0.10 / k 2) 77 IS / 12 HO; F2 (adverse est-liq cluster,
+  # m 4, pct >= 0.90) 32 / 2; FLAG = F1 or F2 105 / 13; F3 (OI build-up with the trend) 177 / 9. F1 neighbourhood counts
+  # (IS): 12h 58, 48h 111, k 1.5 133, k 3 26, q 0.05 34, q 0.20 148; F2 m 2 / 4 at 0.8: 61 / 62, at 0.9: 29 / 32. Entries
+  # AGAINST a fresh cascade never occur (the "both sides" F1 equals F1). Cascade bars (q 0.10, k 2) are 0.55 % of the
+  # L20 4h bars since 2022. The recent window holds 754 hourly flow_1m rows per coin (recorder uptime) and USD 1.6 bn of
+  # recorded L20 liquidations (BTC 1.0 bn, ETH 0.36 bn). Nothing else was computed.
+  #
+  # PRIOR WORK THIS OVERLAPS (built on, not repeated; trials counted in the DSR):
+  #   - post_cascade (H-RB1..3, 2026-11-15): buying a flush loses (-0.19 R IS / -0.34 R HO); after a flush the low is
+  #     usually still ahead (median -8.7 % further, 54 h later) with a +15 % rebound from it: two-sided fat tails, an
+  #     ambiguous mean for a chase entry. The flush definition there (48h return < 5th pct, OI >= 5 % below its 72h high)
+  #     is the daily cousin of the 4h cascade bar here.
+  #   - LQ2 / LQ3 (est-liq map): clusters concentrate recorded forced flow (H-LQ2-4 / 4b supports) but do not attract
+  #     price (H-LQ2-5 / 5b inconclusive). F2 uses the desk's map conventions, not the refit mix.
+  #   - RELX-16 (supports): account crowding predicts lower returns and a fatter left tail; its monetisations H-RELX-R3a-1
+  #     (gate) / -3 (QR sizing) were inconclusive and the gate's CVaR gain was proportional to the exposure it cut.
+  #   - FUNDR (2026-12-27): only delay-form entry gates passed (H-FUNDR-4 / -9 / -10, section 3a); the de-risk overlay
+  #     cut the winners (90 % of top-quintile R in cut trades); crowded-regime v1c scaling contradicted. FUNDR's 'OI'
+  #     variant (G1 only while OI rises) overlaps F3; the overlap of FLAG with FUNDR G1 flags is reported.
+  #   - VOLMON (2026-12-27): every vol-keyed size change shrank the winners (vol rises during the winning trend legs).
+  #   - TRENDX: the v1c six are at the 98th percentile of random sixes (hindsight); honest crypto-trend IS Sharpe ~0.3.
+  #     Gains measured on the six are therefore read against an optimistic base.
+  #   Hence every monetisation below acts ONLY on NEW entries in flagged states and never touches an open position, and
+  #   H-CASCADE-W tests the cuts-winners failure mode explicitly.
+  #
+  # DATA (point in time; MODX stage-3b frames / 1h paths as-of 2026-12-22, lake open_interest 4h read_asof 2026-12-22;
+  # every feature at the 4h close t uses rows with known_ts <= t; code src/ai_trader/research/cascade/data.py, outputs
+  # data/research/cascade/feat/<SYM>.parquet). Bybit has no historical liquidation source, so history uses two proxies,
+  # each validated on the recorded window (H-CASCADE-V1 / V2):
+  #   z_bar = ln(C_t / C_{t-1}) / sigma4_{t-1}; doi_bar = ln OI(t) - ln OI(t - 4h); pct_doi_90 = its trailing 90-day pct.
+  #   CASCADE BAR (q, k): pct_doi_90 <= q AND |z_bar| >= k (a large move while OI is forced out); direction sign(z_bar).
+  #   F1 (q, k, L) at close t for side d: a cascade bar of direction d among the bars ending in (t - L, t] (the entry
+  #     would CHASE the forced flow: buy a squeeze, sell a flush). Primary F1: L 24h, q 0.10, k 2.0.
+  #   F2 (m, p) for side d: the ADVERSE estimated liquidation cluster (long liquidations below price for a long, short
+  #     liquidations above for a short) within m x sigma4_t of price, as a share of OI notional, is at or above its
+  #     trailing 90-day percentile p. Model = the desk geometry.liq_map (every OI rise over 7 days opens 50 / 50 long /
+  #     short at the bar's typical price at 10x / 25x / 50x, mmr 0.5 %, lots removed once traded through) on 4h OI
+  #     (1h OI does not exist before 2026). Primary F2: m 4 (inside the 4-sigma stop), p 0.90 ("extreme proximity").
+  #   FLAG = F1 OR F2 (the primary flag). F3 (crowding build-up) for side d: pct of dloi72 (72h ln OI change) >= 0.90 AND
+  #     sign(r72) = d (piling in late with the trend). NaN features never flag (the trade is taken).
+  #
+  # TRADES AND BOOKS (crypto perps only). L20 = the FUNDR / VOLMON universe; spec A walk exactly as FUNDR
+  # (fundr.book.walk_gated: zoo_ew, theta 0.30, exit s x side <= 0, re-arm after a stop, stop 4 x sigma4 on the 1h path),
+  # walked from 2021-01-01; daily R book summed over coins, entry maker 2.0 + 1.3 bp, exit taker 5.5 + 2.0 bp, FUNDING
+  # INCLUDED (fundr.book.trade_book). Segments (book days, UTC): llm_in_sample 2022-01-01 .. 2026-06-30; clean_holdout
+  # 2026-07-01 .. 2026-12-20.
+  # MONETISATIONS (all act on NEW entries in flagged states only; open positions are never resized, re-stopped or closed):
+  #   (a) DELAY: a flagged entry is skipped and re-proposed at every later 4h close while the signal qualifies (the desk's
+  #       guard semantics; with no flags the walk equals trend_sleeves.walk, unit test).
+  #   (b) TIGHT: a flagged entry is taken with its exchange stop at 2.5 x sigma4 instead of 4 x sigma4 while its NOTIONAL
+  #       stays sized off the standard 4-sigma stop (den unchanged), so the protection is paid for by a higher stop-out
+  #       rate only in flagged states (max loss about 0.625 R + costs). Neighbourhood 2.0 / 3.0 reported.
+  #   (c) HALF: a flagged entry is taken at m = 0.5 for its life ("gross cap <= 1 on new risk in flagged states").
+  # BOOK V1C: bookv1.v1c on the BOOKX streams via volmon.book (reconciled to book_daily_v1c.parquet before any variant is
+  # read); the six v1c coin streams (BTC ETH AVAX SOL ENA SUI) replaced by re-walks under A0 and under each monetisation
+  # (funding included), vol_scale rebuilt; variant vs the A0 re-walk (the re-walk vs official offset reported); v1cP
+  # reported. TRB and V11 untouched.
+  #
+  # TESTS. Book / sleeve comparisons: paired stationary bootstrap of daily books (mean block 20 days, 4,000 reps, seed
+  # 20261227) for the Sharpe difference (x sqrt 365) and for the ES5 (CVaR 5 %, daily, as a positive loss) improvement
+  # ES5(base) - ES5(alt); HAC (NW lag 10) t of the standardised daily difference; max DD, CVaR 1 %, worst week, time under
+  # water (share of days, longest spell); per-coin binomial; DSR of the primary-flag delay book with N = 107 (CASCADE 38
+  # monetisation trials + FUNDR's 45 funding / crowding-on-trend trials, which already include SAX G-gates, H-TR-20,
+  # H-TF-7 and RELX-R3a-1 x 3 / -3, + VOLMON's 21 risk uses of vol forecasts + post_cascade H-RB1..3) and N = 138
+  # (+ the 31 FUNDX ids FUNDR counted conservatively). Section-3a rule: supports iff IS p(diff <= 0) < 0.15 and HO diff
+  # > 0; contradicts iff IS diff < 0 with p(diff >= 0) < 0.15 and HO diff < 0; else inconclusive.
+  # PLACEBOS (L20, the primary flag, delay walk): P-shift = both flag masks lagged 90 days; P-shuffle = per coin, whole UTC
+  # days of the (long, short) flag masks permuted together within (sign of the zoo signal at 00:00, tercile of trailing
+  # 30-day vol; full-sample cut points, a null construct), 200 permutations; placebo gate = P-shuffle p < 0.15 AND real IS
+  # diff > P-shift diff.
+  # PURGED WALK-FORWARD (H-CASCADE-5): each period (2023, 2024, 2025, 2026-H1, HO) the config with the highest IS Sharpe
+  # difference to A0 among {A0, FLAG, the 27 F1 configs, the 4 F2 configs} on book days [2022-01-01, period start -
+  # 30 days) is applied in the period; stitched stream vs A0.
+  # NEIGHBOURHOOD (D-CASCADE-N, reported, never selected): F1 L {12, 24, 48} h x q {0.05, 0.10, 0.20} x k {1.5, 2, 3}
+  # (27 delay configs) and F2 m {2, 4} x p {0.8, 0.9} (4); TIGHT at 2.0 / 3.0 sigma.
+  # WINNERS (VOLMON / FUNDR failure mode) for every monetisation: TQR_removed = sum over base top-quintile trades (A0 net R,
+  # IS, closed) of (R_base - R_variant on the same sym / side / entry; 0 if the entry is gone) / their total R; and the
+  # top-quintile share among flagged entries (binomial both ways vs 0.20).
+  #
+  # EXPECTED EFFECT AND POWER (stated before any return). FLAG binds on 6.6 % of IS entries (13 HO entries), F1 on 4.8 %.
+  # If flagged entries are worse by about 0.5 R (post_cascade-sized) and a delay recovers half of that, the L20 Sharpe gain
+  # is about +0.02 .. +0.05 on a base near 0.7 with a paired SE near 0.03 (FUNDR G1 delay), so power at the 0.15 level is
+  # about 0.25 - 0.5. In v1c the six coins carry roughly 30 flagged IS entries and the book SE is about 0.03 (FUNDR-9):
+  # power for the primary is about 0.15 - 0.3. The HO (13 flagged entries, 173 days) is a sign check only. The
+  # tail tests (T1-T3) pool all entry-eligible closes (thousands of flagged closes), so their power is much higher.
+  # Cost / turnover: DELAY reduces or postpones entries (no cost break-even); TIGHT adds stop-outs (exit taker 7.5 bp each;
+  # extra stop-outs and cost R reported); HALF halves the costs of flagged trades. Charter 8: the forward read is the real
+  # test.
+  #
+  # FORWARD: none registered now. If H-CASCADE-1 supports (or H-CASCADE-1s supports with the placebo gate) and
+  # H-CASCADE-W does not contradict, a paper forward read of the winning monetisation on the spec A paper candidates is
+  # registered separately (new id, new commit, HEAD-blob method).
+  H-CASCADE-V1:
+    title: "CASCADE proxy validation: 4h cascade bars carry more recorded forced flow than same-size moves without the OI drop"
+    statement: "On the recorded window (2026-11-08 .. 2026-12-20, L20, 4h bars with flow coverage), recorded liquidation USD / OI notional in cascade bars (q 0.10, k 2) exceeds that in control bars with |z_bar| >= 2 and pct_doi_90 > 0.10: mean ln(1 + 1e4 x share) difference > 0 with a day-cluster bootstrap one-sided p < 0.05 (clean_holdout only; 2,000 reps)."
+    rationale: "History uses a proxy because Bybit has no liquidation history; the proxy must be about forced flow, not just big moves."
+    test: "Day-cluster bootstrap; Spearman of share vs -doi_bar among |z| >= 2 bars reported."
+    success: "One-sided p < 0.05 (HO only; no IS exists)."
+    prior: 0.6
+    family: CASCADE
+    status: proposed
+  H-CASCADE-V2:
+    title: "CASCADE est-liq validation: the desk-convention near-price cluster share predicts recorded liquidations on that side over the next 24h"
+    statement: "On the recorded window, per coin and 4h close, Spearman(liqL_4, recorded long-liquidation USD / OI notional over the next 24h) and the same for liqS_4 / short liquidations, pooled across coins and sides: mean rank correlation > 0 with a day-cluster bootstrap one-sided p < 0.05 (clean_holdout only)."
+    rationale: "F2 uses the desk's map on 4h OI; LQ2-4 showed the 1h map concentrates recorded forced flow. This checks the 4h version used here."
+    test: "Day-cluster bootstrap of the pooled Spearman."
+    success: "One-sided p < 0.05 (HO only)."
+    prior: 0.5
+    family: CASCADE
+    status: proposed
+  H-CASCADE-T1:
+    title: "CASCADE payer / tail: after a fresh cascade, a trend-side position that chases it has a worse next-24h left tail (ES5) than other entry-eligible closes"
+    statement: "Entry-eligible closes (|s_zoo| >= 0.30, side d = sign(s)), L20, from 2022-01-01; y = d x ln(C_{t+6} / C_t) / (sigma4_t x sqrt 6). ES5(y | F1) - ES5(y | not F1) > 0 (worse loss tail) with a week-cluster bootstrap one-sided p < 0.05 in llm_in_sample; clean_holdout supports iff > 0 with p < 0.05 (same sign = inconclusive). Mean, sd, kurtosis, P(y < -2), P(y > 2) and the right-tail ES5 reported for both groups."
+    rationale: "Charter 2: measure the payer directly, in tails not means: a cascade leaves a thin, one-sided book and two-sided jump risk (post_cascade: further low then a large rebound)."
+    test: "Week-cluster bootstrap (2,000 reps, seed 20261227)."
+    success: "Standard rule (IS p < 0.05; HO one-sided p < 0.05)."
+    prior: 0.25
+    family: CASCADE
+    status: proposed
+  H-CASCADE-T2:
+    title: "CASCADE payer / tail: with an extreme adverse estimated liquidation cluster inside the stop, the next-24h left tail of a trend-side position is worse"
+    statement: "As H-CASCADE-T1 with F2 (m 4, p 0.90) in place of F1."
+    rationale: "Resting forced flow on the adverse side is cascade fuel; LQ2-4 says it holds more forced flow than the same move elsewhere."
+    test: "As T1."
+    success: "As T1."
+    prior: 0.15
+    family: CASCADE
+    status: proposed
+  H-CASCADE-T3:
+    title: "CASCADE payer / tail: when OI has built up with the trend (top-decile 72h OI rise in the trend direction), the next-24h left tail of a trend-side position is worse"
+    statement: "As H-CASCADE-T1 with F3 in place of F1."
+    rationale: "Crowding that has just been built with the move is the inventory a later cascade liquidates (RELX-16's left tail, on OI)."
+    test: "As T1."
+    success: "As T1."
+    prior: 0.15
+    family: CASCADE
+    status: proposed
+  H-CASCADE-1:
+    title: "CASCADE PRIMARY: Book v1c with the six coin streams re-walked under the FLAG entry delay beats the A0 re-walk on Sharpe OR CVaR, without cutting the winners"
+    statement: "v1c with the six coin streams re-walked under DELAY on FLAG = F1 or F2 vs v1c with the A0 re-walks. Co-primary: (i) Sharpe difference, (ii) ES5 improvement ES5(base) - ES5(alt). Each passes iff IS one-sided bootstrap p < 0.075 (0.15 split over the two) and its HO difference > 0. Supports iff at least one passes AND the other is not significantly worse in IS (its p(diff >= 0) >= 0.15) AND the L20 placebo gate holds AND H-CASCADE-W does not contradict. Contradicts iff the Sharpe or ES5 difference is < 0 in IS with p(diff >= 0) < 0.15 and < 0 in HO. Else inconclusive. Max DD, CVaR 1 %, time under water and ES5 / sd reported."
+    rationale: "Section 3a: the book is the judge. Delay is the only form that passed in FUNDR; it acts on new risk only."
+    test: "Paired stationary bootstrap of daily v1c returns; placebo from the L20 sleeve; winners check."
+    success: "As the statement."
+    prior: 0.06
+    family: CASCADE
+    status: proposed
+  H-CASCADE-1s:
+    title: "CASCADE: the FLAG entry delay raises the L20 spec A sleeve Sharpe (section 3a, placebo-gated)"
+    statement: "Spec A L20 daily net R book (funding included) with DELAY on FLAG vs A0: section-3a rule on the Sharpe difference AND the placebo gate. ES5 improvement, NW t, per-coin binomial, DSR (N 107 / 138) reported."
+    rationale: "More power than the six-coin book; the placebo separates cascade timing from the trend state."
+    test: "As the block text."
+    success: "Section-3a rule plus the placebo gate."
+    prior: 0.07
+    family: CASCADE
+    status: proposed
+  H-CASCADE-2:
+    title: "CASCADE (b): a tighter exchange stop (2.5 sigma, notional unchanged) on NEW entries in flagged states raises the L20 sleeve Sharpe or CVaR"
+    statement: "Spec A L20 book where FLAG-ged entries are taken with the stop at 2.5 x sigma4 (den sized off the 4-sigma stop); open positions never touched. Sharpe: section-3a rule; ES5 improvement reported with its own section-3a rule; supports iff the Sharpe passes, or the ES5 passes with the Sharpe IS diff not significantly negative (p(diff >= 0) >= 0.15). Extra stop-outs, cost R and TQR_removed reported."
+    rationale: "Tail-hedge-style protection paid for only in flagged states, by a higher stop-out rate."
+    test: "As H-CASCADE-1s (no placebo gate)."
+    success: "As the statement."
+    prior: 0.05
+    family: CASCADE
+    status: proposed
+  H-CASCADE-2b:
+    title: "CASCADE (b) at the book: v1c with the six coin streams re-walked under TIGHT beats the A0 re-walk on Sharpe or CVaR (section 3a)"
+    statement: "As H-CASCADE-1 (co-primary Sharpe / ES5 rule at 0.075 each, other not significantly worse) for TIGHT, without the placebo gate; must not be flagged as cutting winners (TQR_removed IS <= 0.10)."
+    rationale: "Section 3a marginal contribution of (b)."
+    test: "Paired stationary bootstrap of daily v1c returns."
+    success: "As the statement."
+    prior: 0.05
+    family: CASCADE
+    status: proposed
+  H-CASCADE-3:
+    title: "CASCADE (c): half size on NEW entries in flagged states ('gross cap <= 1 on new risk') at the book: v1c beats the A0 re-walk on Sharpe or CVaR"
+    statement: "As H-CASCADE-2b for HALF (FLAG-ged entries at m = 0.5 for their life; open positions untouched); TQR_removed IS <= 0.10 required. The L20 sleeve version (H-CASCADE-3s) is reported with the section-3a rule."
+    rationale: "A size cap on new risk only; RELX-R3a warned that tail gains from exposure cuts are often proportional to the cut."
+    test: "Paired stationary bootstrap; ES5 / sd reported to separate tail shape from de-leveraging."
+    success: "As the statement."
+    prior: 0.05
+    family: CASCADE
+    status: proposed
+  H-CASCADE-3s:
+    title: "CASCADE (c) on the L20 sleeve: half size on FLAG-ged new entries raises the Sharpe (section 3a)"
+    statement: "Spec A L20 book with FLAG-ged entries at m = 0.5 vs A0; section-3a rule on the Sharpe difference; ES5 reported."
+    rationale: "Sleeve-level power for (c)."
+    test: "As H-CASCADE-1s (no placebo gate)."
+    success: "Section-3a rule."
+    prior: 0.05
+    family: CASCADE
+    status: proposed
+  H-CASCADE-4:
+    title: "CASCADE: delaying entries that chase a fresh top-decile OI build-up (F3) raises the L20 sleeve Sharpe (section 3a)"
+    statement: "Spec A L20 book with DELAY on F3 vs A0; section-3a rule; ES5 reported; overlap with FUNDR's OI / G1 flags reported."
+    rationale: "Crowding built with the move is cascade inventory (RELX-16 on OI)."
+    test: "As H-CASCADE-1s (no placebo gate)."
+    success: "Section-3a rule."
+    prior: 0.05
+    family: CASCADE
+    status: proposed
+  H-CASCADE-5:
+    title: "CASCADE: purged walk-forward selection over the flag neighbourhood beats A0 out of sample (L20)"
+    statement: "Selection as in the block text; the stitched stream vs A0 over 2023-01-01 .. 2026-06-30 (IS-WF) and HO; section-3a rule."
+    rationale: "Section 3a: the selection procedure itself is tested out of sample."
+    test: "Paired stationary bootstrap on the WF segment."
+    success: "Section-3a rule."
+    prior: 0.05
+    family: CASCADE
+    status: proposed
+  H-CASCADE-W:
+    title: "CASCADE: the primary flag does not preferentially select the winners, and no recommended monetisation removes more than 10 % of the top-quintile R"
+    statement: "Among IS A0 spec A L20 trades (closed), the share of FLAG-ged trades in the top quintile of A0 net R is below 0.20 with one-sided binomial p < 0.15 (supports) or above 0.20 with p < 0.15 (contradicts: the flag is enriched in winners and every monetisation is rejected regardless of its Sharpe); HO share <= 0.20 required for the overall supports. TQR_removed per monetisation reported; a monetisation with TQR_removed IS > 0.10 is labelled 'cuts winners' and is not recommendable."
+    rationale: "VOLMON and FUNDR-6: risk controls keyed to states that coincide with the trend payoff shrink the winners."
+    test: "Binomial on trade counts; R shares."
+    success: "As the statement."
+    prior: 0.35
+    family: CASCADE
+    status: proposed
+  D-CASCADE-P1:
+    title: "CASCADE descriptive: the payer on history (cascade-bar frequency and size, OI build-up vs price, est-liq shares, conditional next-24h distributions)"
+    statement: "Descriptive, no verdict: per segment, cascade bars per coin-year; z_bar / doi_bar of cascade bars; correlation of dloi72 with r72; distribution of liqL_4 / liqS_4; next-24h y quantiles (1, 5, 25, 50, 75, 95, 99 %), both-side ES5 and kurtosis by state (F1 chase, F1 fade, F2, F3, none)."
+    rationale: "Charter 2."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: CASCADE
+    status: proposed
+  D-CASCADE-P2:
+    title: "CASCADE descriptive: recorded liquidations vs depth on the recent window (size vs depth, clusters, next-24h moves)"
+    statement: "Descriptive, no verdict (clean_holdout only): hourly recorded liquidation USD vs the flow_1m depth within 100 bp on the side being hit (long liquidations hit bids) and vs traded notional; the share of liquidation USD in the top 1 % of hours; the next-24h |move| (sigma units) by tercile of liquidation / depth; the share of recorded liquidation USD inside proxy cascade bars."
+    rationale: "Charter 2: size vs depth is the cascade mechanism; only the recorded window has it."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: CASCADE
+    status: proposed
+  D-CASCADE-N:
+    title: "CASCADE descriptive: the flag neighbourhood (27 F1 + 4 F2 delay configs, TIGHT 2.0 / 3.0), placebo distribution and overlap with FUNDR G1"
+    statement: "Descriptive, no verdict: every neighbourhood Sharpe / ES5 difference in both segments; the share of configs with a positive IS difference; the share of FLAG-ged entries also flagged by FUNDR G1."
+    rationale: "Robustness and the trial count for the DSR."
+    test: "As H-CASCADE-1s per config."
+    success: "n/a"
+    prior: 0.5
+    family: CASCADE
+    status: proposed
