@@ -1,0 +1,297 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block O6FOMC (agent O6-FOMC, registered 2026-12-27 BEFORE any O6FOMC statistic): event volatility around SCHEDULED FOMC
+  # decisions in BTC / ETH Deribit options - the implied event variance priced by the term structure vs the realised event
+  # variance, the payer and the measured payment, and each monetisation as its own hypothesis (real prints, real costs).
+  # RESEARCH / PAPER ONLY: options are not authorised live; no orders anywhere; recommendations only.
+  #
+  # CONTINUATION OF OPTW3 O6 (no silent redefinition). OPTW3 registered only D-OPTW3-6, a data check ("can events be dated point
+  #   in time from research/calendar?"), and reported it DATA-BLOCKED (report optw3_2026-12-27.md item 6; no O6 cell, signal or
+  #   statistic was defined or computed). The desk then decided (2026-12-27): the pre-published FOMC meeting schedule counts as
+  #   point-in-time event dates; no other calendar backfill; no downloads. O6FOMC is the unblocked continuation; D-OPTW3-6 stays
+  #   as recorded.
+  #
+  # EVENT DATES AND PUBLICATION EVIDENCE. research.fomcbase (build.PRESSERS) holds the 2026 presser dates 01-28, 03-18, 06-17,
+  #   07-29, 09-16, 10-28. The full pre-published schedule 2017-2027 is already on disk in data/research/news/events/events.parquet
+  #   (kind 'fomc'; built 2026-11-28 by ai_trader.news.events from federalreserve.gov fomccalendars.htm and fomchistorical<year>.htm;
+  #   already used by GEO3, COMPA FOMCC and INTAKE1). Its 2026 rows contain fomcbase's six dates exactly, plus 04-29 and 12-09.
+  #   INTERPRETATION (decided here, logged in the diary): the desk decision admits "the pre-published FOMC schedule"; O6FOMC
+  #   reads it from that existing file (no download, no research/calendar backfill, no other event type: CPI / NFP rows are NOT
+  #   used, not even to clean the matched days). The six-date fomcbase-only subset is reported as a sensitivity (D-O6F-N).
+  #   Publication: the Board publishes each year's tentative FOMC schedule months before the year starts (summer of the year
+  #   before); events.parquet sets a conservative schedule_known_ts = statement - 30 days. Every O6FOMC use of a date is at most
+  #   34 h before its statement (the payer window starts D-1 08:00), i.e. >= 28 days after schedule_known_ts. Assumption, stated:
+  #   no scheduled date in the sample moved after publication except the 2020-03-18 meeting, replaced on 2020-03-15 by an
+  #   unscheduled meeting (public before any decision time; the file drops it). Unscheduled meetings (2019-10-04, 2020-03-03,
+  #   2020-03-15) are never events and are excluded from matched days. Statement 14:00 ET = 18:00 UTC (EDT) / 19:00 UTC (EST);
+  #   two scheduled Thursday statements (2020-11-05, 2024-11-07) are kept with their own weekday.
+  #
+  # SEEN BEFORE WRITING (disclosed; no O6FOMC outcome): (i) for every FOMC date 2020-2026 the list of expiry offsets (days) in
+  #   the hour-07 PIT surface of that day (BTC, and ETH from 2024-11): every date has a D+1 expiry except BTC 2020-01-29 (D+2
+  #   only); ETH 2026-07-29 and 2026-10-28 have few expiries; (ii) perp hourly cache range (BTC / ETH 2020-01-01 .. 2026-12-21
+  #   17:00, no gaps); (iii) tick-file schema and a units check (column summary of iv / amount / price / index) on the
+  #   2025-03-19 BTC tick file - an FOMC day; no window, side or vega statistic was computed; (iv) the event file rows above;
+  #   (v) the code of optw3.common / optw3.expiry / optw2.books. Prior results on FOMC seen: H-GEO3 (5m variance spike at
+  #   CPI / NFP / FOMC releases, supports both segments), INTAKE1 fomc_btc_gated (no place in its book), COMPA FOMCC (equity
+  #   FOMC cycle, inconclusive), H-FOMC-1..3 (live presser features, forward, unread). Options priors: OPTW1 B1 (generic 1 d
+  #   short straddles lost), OPTW3-7m (8 h short straddle into the Friday settlement: IS -0.36 % CAP per Friday, contradicts),
+  #   SVIX (real prints cross the mark by ~0.1 bp median; a delta-hedged option carries the IV level move), MKOUT (passive
+  #   markouts lose after the 0.03 % fee), TCAL (quoted spreads ~2x the VOLX model; fills at the touch 9-41 %).
+  #
+  # PAYER AND PERSISTENCE (charter 2). Named payer: buyers of short-dated option convexity into the scheduled macro release -
+  #   hedgers of spot / basis / leveraged-perp inventory and directional event punters - who pay an event-variance premium to
+  #   the option sellers (market makers / vol sellers) for carrying the jump. Persistence: FOMC is scheduled 8x a year; the
+  #   event bump in the term structure is a structural feature (a known date with a known release time), not a regime. Payment
+  #   measured directly BEFORE any rule: (a) H-O6F-1 the premium in variance units; (b) H-O6F-3a the same premium in USD on the
+  #   tradeable instrument at mid; (c) H-O6F-2 who is on the buy side (aggressor-signed vega in the tick window).
+  #
+  # DATA (read-only; data/research/options* and deribit_ticks are IRREPLACEABLE and never written; data/lake never written).
+  #   OPTW2 per-expiry SVI fits (data/research/optw2/surface/<coin>/smiles_*.parquet) + SVIX tick-built extension
+  #   (data/research/svix/ext_<coin>_smiles.parquet), read through optw3.common.Ctx3 (PIT: a surface used at D 08:00 is the fit
+  #   on S(D, 07)); listed strikes (optw3 cache); own marks (hourly aggregates); tick prints with aggressor side
+  #   (data/research/deribit_ticks, 2024-11-21 .. 2026-12-26; block and combo prints excluded); perp hourly opens + funding +
+  #   maker fill flags (optw3 LeanCoin cache, Bybit / Binance splice, 2020-01-01 .. 2026-12-21 17:00); settlement proxy
+  #   data/research/svix/deliv_<coin>.parquet in the tick window, else the perp open at 08:00 (OPTW2 / OPTW3 convention); Book v1c
+  #   daily data/research/bookv1/book_daily_v1c.parquet. Coins: BTC (events 2020-04 ..), ETH (events 2024-12 ..).
+  #
+  # COMMON DEFINITIONS.
+  # - Event e: a scheduled FOMC statement date D (UTC calendar day of the statement). Decision time t0 = D 08:00 UTC (right after
+  #   the D 08:00 daily expiry; ~10-11 h before the statement). Event window W_e = [D 08:00, D+1 08:00) - contains the statement
+  #   and the press conference. The expiries straddling the meeting at t0 are e1 = D 08:00 (tau = 0, just settled) and e2 = D+1
+  #   08:00, so the forward variance between them is the D+1 ATM total implied variance w(D+1) = sigma_ATM^2 x tau (sigma_ATM =
+  #   the PIT SVI IV at log-moneyness 0 vs the surface forward; tau = 1/365). An event enters only if the PIT surface at t0 has
+  #   the D+1 expiry with n_strikes >= 3 and finite sigma (registered; BTC 2020-01-29 drops). Segments by D: llm_in_sample <
+  #   2026-07-01 <= clean_holdout. Event dates: IS 50 (BTC 50, ETH 13), HO 4 (2026-07-29, 09-16, 10-28, 12-09; BTC 4, ETH <= 4).
+  # - Realised variance RV(D) = sum of the 24 squared hourly perp log returns over [D 08:00, D+1 08:00) (log returns; raw
+  #   1-day variance units, same as w).
+  # - Matched no-event baseline M(e): the same weekday as D in weeks -4..-1 and +1..+4, excluding any day within 3 calendar days
+  #   of any FOMC statement (scheduled or unscheduled), each with its own D_m 08:00 PIT surface, D_m+1 expiry (same entry rule)
+  #   and RV(D_m). (Post-event weeks enter only statistics, never a trading decision.) PIT version M_pit(e): weeks -8..-1 only.
+  #   CPI / NFP days are NOT removed (only the FOMC schedule is admitted): any CPI / NFP inside M biases the event premium toward
+  #   zero (conservative).
+  # - Standardisation: w_bar = mean over M(e) of w(D_m) (a normal day's implied variance at the same weekday and regime).
+  #   Implied event variance IEV_e = w(D+1 at D) - w_bar; realised event variance REV_e = RV(D) - mean_M RV(D_m).
+  #   EVENT PREMIUM pi_e = (IEV_e - REV_e) / w_bar = [(w_e - RV_e) - mean_M (w_m - RV_m)] / w_bar: the event day's variance
+  #   premium in excess of a normal day's, in units of a normal day's implied variance. pi > 0: the event variance is overpriced.
+  # - Pooling: per event DATE, the mean of the available coins (BTC alone before 2024-12); the event date is the unit. Per-coin
+  #   results reported. Tests: mean with Newey-West HAC (lag 1) one-sided t; house-rule check: Student-t location MLE (df
+  #   estimated, floored at 2.1) must have the same sign for a supports verdict; winsorised (5 %) mean reported.
+  # - PRICING VERDICT RULE (H-O6F-1, 1a, 1c, 2, 3a, P1, P2): supports iff IS mean in the registered direction with one-sided
+  #   p < 0.05 AND the HO mean has the same sign (the HO has 4 event dates: MDE ~2.5 SD, so it is a sign check only - stated
+  #   here as the registration requires); contradicts iff the IS mean is in the opposite direction with p < 0.05 AND the HO
+  #   mean is not in the registered direction; else inconclusive.
+  # - MONETISATION RULE (H-O6F-M1, M1b, M3; OPTW2 / OPTW3 block rule): supports iff IS mean > 0 with p < 0.05 AND HO mean > 0
+  #   with one-sided p < 0.05; 3a flag iff IS p < 0.15 AND HO mean > 0; contradicts iff IS mean < 0 with p_neg < 0.05 AND HO mean
+  #   <= 0; else inconclusive. Supports / 3a also need the ALL-MODEL sensitivity to keep the IS sign. M1x uses the pricing rule.
+  # - EXECUTION (OPTW3 hierarchy, unchanged): every option leg at the first print of that instrument at OUR aggressor side with
+  #   ts in [t + 5 s, t + 60 min) in the tick window (>= 2024-11-21) - PRINT FILL, delta-adjusted to t; else MODEL FILL = mid
+  #   (own Deribit mark of the previous hour if traded, else the PIT smile) -/+ the OPTW2 calibrated quoted half-spread, tick
+  #   rounded against us. Sensitivities: ALL-MODEL, model x 1.4, print window 240 min. Fees min(0.03 % S, 12.5 % premium) per
+  #   leg per side; delivery fee min(0.015 % S, 12.5 % value) on ITM settlement. Hedge: perp, hourly, BAND10 (|Delta - h| > 10 %
+  #   of the largest leg quantity), MCHASE maker execution (maker 2 bp if the Binance 1m path trades 1 bp through within the
+  #   hour, else taker 7.5 bp next hour), Black-76 deltas at the entry IVs, funding paid / received (optw2.books.hedge_arrays /
+  #   funding_hourly). Capital CAP = USD 250k per coin book; fixed notional 1x CAP (q = CAP / S0 coins per leg).
+  # - COST BREAK-EVEN (charter 7). A 1-day ATM straddle costs P ~ 0.8 sigma sqrt(1/365) S: BTC sigma 50 % -> P ~ 2.1 % of S;
+  #   ETH 65 % -> ~2.7 %. Costs per straddle round trip (% of S): fees 2 x 0.03 = 0.06, delivery ~0.015, crossing ~0.002 (prints,
+  #   ~0.1 bp median per leg) to ~0.10 (model half-spreads ~5 bp per leg), hedge ~0.01-0.03 -> C ~ 0.09-0.20 % of S. The delta-
+  #   hedged short straddle earns ~ P (1 - RV/IV) / 2, so M1 breaks even when the event day's variance premium 1 - RV_e/w_e >=
+  #   2C/P ~ 9-19 % (BTC) / 7-15 % (ETH), i.e. implied vol >= realised by ~4.5-10 %. M1x (paired event - matched) has no cost
+  #   hurdle (costs cancel) but is not tradeable alone. M3 (calendar, 4 legs, far legs exited before expiry) pays ~2.2x C.
+  # - DSR: N = 1,140 earlier options trials (OPTX, OPTW1, TCAL, OPTW2, SVIX, MKOUT, OPTW3; OPTW3 report) + every O6FOMC variant
+  #   (count stated in the report; planned ~40: 4 monetisations x 4 execution modes x 2 hedge modes + neighbourhood cells).
+  # - BH: q 0.10 over the 11 confirmatory non-primary ids (1a, 1c, 2, 3a, M1, M1x, M1b, M3, P1, P2, BK) on their IS one-sided
+  #   p-values; the primary is tested alone at 5 %.
+  # - SECTION 3a BOOK TEST: optw3.common.book_test unchanged (stream = daily net P&L / CAP at 1x notional, book day
+  #   [D 08:00, D+1 08:00) -> D, added to v1c; half-yearly walk-forward gate on the stream's own weekly NW test before the
+  #   half-year: >= 26 weeks, mean > 0, p < 0.15; paired stationary bootstrap; correlations overall / v1c drawdown days /
+  #   lower tail).
+  # - POWER. Primary: SD(pi) assumed 1.0-2.0 normal-day variances (event-day RV/IV is right-skewed) -> IS SE 0.14-0.28 with 50
+  #   event dates, MDE (80 %, one-sided 5 %) 0.35-0.70; the plausible effect (event bump priced ~1.3-1.5x, realised ~1.2-1.3x,
+  #   pi ~0.1-0.3) is BELOW the MDE: power ~15-40 %. M1: per-event SD ~P x 0.6 ~ 1.2-1.6 % of CAP -> IS MDE ~0.5 % of CAP per
+  #   event vs an expected net ~0-0.1 %: underpowered by design; the verdict for money is the 3a book test. Payer: 17 event dates
+  #   in the tick window (IS 13): SD of the imbalance excess ~0.15 assumed -> IS MDE ~0.10. The HO (4 dates) is a sign check.
+  #   The realised SDs and MDEs are reported.
+  #
+  # ======================= PRIMARY
+  H-O6F-1:
+    title: "O6FOMC primary: the implied FOMC event variance exceeds the realised event variance beyond a normal day's variance premium (pi > 0)"
+    statement: "Over scheduled FOMC dates with a PIT D+1 expiry (BTC 2020-04 .., ETH 2024-12 ..), the event premium pi_e = [(w_e - RV_e) - mean_M (w_m - RV_m)] / w_bar (common definitions; w = D+1 ATM total implied variance at D 08:00 from the PIT surface, RV = 24 hourly squared perp log returns over [D 08:00, D+1 08:00), M = same-weekday non-FOMC days in weeks -4..-1, +1..+4) has mean > 0, event-date unit, coins pooled per date."
+    rationale: "The named payer (buyers of short-dated convexity into a scheduled macro release) pays a premium for the jump if the term structure prices more event variance than is realised, beyond the ordinary daily variance premium. This is the payment itself, measured before any rule (charter 2)."
+    test: "NW HAC (lag 1) one-sided t of the mean of pi_e over IS event dates; Student-t location MLE sign check; winsorised 5 % mean, per-coin and per-sub-period means reported; HO sign."
+    success: "Pricing verdict rule (IS p < 0.05 and HO same sign; Student-t location same sign)."
+    prior: 0.10
+    family: O6FOMC
+    segment: "llm_in_sample 2020-04 .. 2026-06 (50 event dates); clean_holdout 2026-07 .. 2026-12 (4 event dates, sign check)"
+    status: proposed
+  #
+  # ======================= PRICING FAMILY
+  H-O6F-1a:
+    title: "The term structure prices an FOMC bump: w(D+1) at D 08:00 exceeds the matched normal-day implied variance (IEV > 0)"
+    statement: "Mean of IEV_e / w_bar = w_e / w_bar - 1 > 0 over IS event dates (event-date unit, coins pooled)."
+    rationale: "Necessary condition for an event premium: the market must price event variance at all. Also the size of the bump the payer buys."
+    test: "As the primary (NW lag 1, one-sided); median ratio w_e / w_bar reported."
+    success: "Pricing verdict rule."
+    prior: 0.50
+    family: O6FOMC
+    status: proposed
+  H-O6F-1c:
+    title: "Robust (log) form of the event premium: log(w_e / RV_e) - mean_M log(w_m / RV_m) > 0"
+    statement: "Mean over IS event dates of the log implied-to-realised variance ratio on the event day minus its matched-day mean > 0 (RV floored at 1 % of w to avoid log(0))."
+    rationale: "Less sensitive to the right tail of event-day RV than the variance-difference primary; a median-type premium."
+    test: "NW lag 1 one-sided; Student-t location check."
+    success: "Pricing verdict rule."
+    prior: 0.08
+    family: O6FOMC
+    status: proposed
+  D-O6F-1d:
+    title: "Persistence of the event premium: pi by sub-period and its event-level autocorrelation (descriptive)"
+    statement: "Mean pi (and IEV / REV) per IS sub-period 2020-21, 2022-23, 2024-26H1, per coin, per year; AR(1) of pi over successive events; share of events with pi > 0."
+    rationale: "Charter 2: name the persistence; a premium that lives in one sub-period is not persistent."
+    test: "Descriptive."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: O6FOMC
+    status: proposed
+  D-O6F-1e:
+    title: "Term-structure baseline: IEV_TS = w(D+1) - [w(D+2) - w(D+1)] at D 08:00 vs the matched-day IEV (descriptive)"
+    statement: "Event variance extracted from the same-day term structure alone (the D+1 -> D+2 forward variance as the no-event baseline, where a D+2 expiry exists), its realised counterpart RV(D) - RV(D+1), and its premium in w_bar units; compared with the matched-day construction."
+    rationale: "A second, fully point-in-time baseline (no other days); D+2 is often a Friday weekly with its own settlement-hour effect (OPTW3-7c), hence descriptive."
+    test: "Descriptive."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: O6FOMC
+    status: proposed
+  #
+  # ======================= THE PAYER
+  H-O6F-2:
+    title: "Who pays: aggressor-signed buying of short-dated option vega is higher before FOMC statements than on matched days"
+    statement: "Tick window (events 2024-12-18 ..): the aggressor-signed vega imbalance I = sum(side x amount x vega) / sum(amount x vega) of non-block, non-combo option prints with expiry <= D+9 days in [D-1 08:00, statement time) on event days, minus its mean over the same clock windows on the matched days M(e), has mean > 0 (event-date unit, BTC and ETH pooled per date). vega = Black-76 vega per coin at the print's IV, index, strike and tau."
+    rationale: "If hedgers / punters buy convexity into the release, taker buy flow in front-end vega rises; they are the payer of pi. Measured directly on the prints (charter 2)."
+    test: "NW lag 1 one-sided over IS event dates (13), HO sign (4)."
+    success: "Pricing verdict rule."
+    prior: 0.08
+    family: O6FOMC
+    segment: "llm_in_sample 2024-12 .. 2026-06 (13 event dates); clean_holdout 4"
+    status: proposed
+  D-O6F-2b:
+    title: "Payer decomposition: puts vs calls, large prints, by expiry bucket, and taker premium spent (descriptive)"
+    statement: "The H-O6F-2 excess split into puts / calls (put excess > call excess = protection buying), prints >= the day's 95th size percentile vs the rest, expiry D+1 vs D+2..D+9; net taker premium bought (USD) on event vs matched windows; the same imbalance in the 24 h AFTER the statement (vol supply / unwind)."
+    rationale: "Names the payer more precisely (protection vs lottery; institutional vs retail size)."
+    test: "Descriptive (NW t reported)."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: O6FOMC
+    status: proposed
+  H-O6F-3a:
+    title: "The payment in the instrument: the delta-hedged short event straddle earns more at mid on FOMC days than on matched days (gross)"
+    statement: "Per event date: gross P&L at mid (entry at the PIT mid, no option costs, hedge BAND10 at zero cost, no funding; settlement proxy) of a short 1x-CAP ATM straddle of expiry D+1 entered at D 08:00, minus the mean of the same gross P&L on the matched days M(e), in % of CAP; mean > 0."
+    rationale: "The premium pi converted into USD on the listed strike and the real hedge path, before any cost: the size of the payment a seller could collect (charter 2) and the upper bound for every monetisation."
+    test: "NW lag 1 one-sided; Student-t location check; also the level (event-day gross alone) reported."
+    success: "Pricing verdict rule."
+    prior: 0.08
+    family: O6FOMC
+    status: proposed
+  #
+  # ======================= MONETISATION (each its own hypothesis; charter 4)
+  H-O6F-M1:
+    title: "M1: selling the FOMC event straddle earns money net of real costs (real prints, delta-hedged)"
+    statement: "At D 08:00 of each scheduled FOMC date: sell the straddle (call + put) of expiry D+1 at the listed strike nearest the PIT forward, q = CAP / S0 coins per leg, OPTW3 execution hierarchy, BAND10 MCHASE perp hedge with funding, held to the D+1 08:00 settlement; net P&L per event (% of CAP, coins pooled per date) > 0."
+    rationale: "Collects the event-variance premium the payer pays, if pi plus the normal-day premium exceeds the ~9-19 % cost hurdle. OPTW1 B1 (generic 1 d short straddles) and OPTW3-7m lost: the claim is specific to the FOMC day."
+    test: "NW lag 1 one-sided over IS events; ALL-MODEL, model x 1.4, print 240 min sensitivities; unhedged variant reported; IS-model (to 2024-11-20) and IS-ticks sub-segments."
+    success: "Monetisation rule (OPTW2 block rule + ALL-MODEL IS sign)."
+    prior: 0.02
+    family: O6FOMC
+    status: proposed
+  H-O6F-M1x:
+    title: "M1x: FOMC days are better days to sell the 1-day straddle than matched days (paired net difference > 0)"
+    statement: "Per event date: M1 net P&L on D minus the mean M1 net P&L of the same trade on the matched days M(e) (each its own entry, fills and hedge), % of CAP; mean > 0."
+    rationale: "The timing value of the event: the incremental premium net of the (cancelling) costs. Not a tradeable stream alone (it needs the matched-day leg)."
+    test: "NW lag 1 one-sided; Student-t location check."
+    success: "Pricing verdict rule."
+    prior: 0.04
+    family: O6FOMC
+    status: proposed
+  H-O6F-M1b:
+    title: "M1b: buying the FOMC event straddle earns money net of real costs (the mirror, if the market under-prices FOMC)"
+    statement: "As H-O6F-M1 with the opposite side (buy both legs at our aggressor side +1 prints / model ask; the hedge mirrored); net P&L per event (% of CAP) > 0."
+    rationale: "The registered direction of pi could be wrong (event jumps under-priced); the long side is the other monetisation."
+    test: "As H-O6F-M1."
+    success: "Monetisation rule."
+    prior: 0.02
+    family: O6FOMC
+    status: proposed
+  H-O6F-M3:
+    title: "M3: the event calendar (short D+1 straddle, long vega-matched next-expiry straddle exited at D+1 08:00) earns money net of real costs"
+    statement: "At D 08:00: sell the D+1 straddle (q1 = CAP / S0 per leg) and buy the straddle of the next listed expiry e2 > D+1 at the same strike, q2 = q1 x Vega_straddle(D+1) / Vega_straddle(e2) (entry, PIT smile); BAND10 MCHASE hedge of the net delta (entry IVs); the D+1 legs settle at D+1 08:00, the e2 legs are sold at D+1 08:00 by the execution hierarchy (side -1 prints in [t + 5 s, t + 60 min), else model bid on the D+1 08:00 PIT surface); net P&L per event (% of CAP) > 0."
+    rationale: "Monetises the term-structure kink (event variance in D+1 vs the cheaper forward variance behind it) while neutralising the vega level at entry; pays ~2.2x the straddle costs."
+    test: "As H-O6F-M1."
+    success: "Monetisation rule."
+    prior: 0.02
+    family: O6FOMC
+    status: proposed
+  #
+  # ======================= PERP-SIDE CONTEXT (used only to judge whether the options premium is fair)
+  H-O6F-P1:
+    title: "Perp realised variance on FOMC days exceeds matched days (daily-window replication of H-GEO3)"
+    statement: "Mean over IS FOMC dates (BTC and ETH perps 2020-01 .., coin-pooled per date; all scheduled dates incl. 2020-01-29) of log(RV(D) / mean_M RV(D_m)) > 0."
+    rationale: "The fair value of the event bump: if FOMC days do not realise more variance, any priced bump is pure premium. H-GEO3 found the 5m spike; this is the 24 h window the options span (disclosed replication)."
+    test: "NW lag 1 one-sided; per coin; Student-t location check."
+    success: "Pricing verdict rule."
+    prior: 0.30
+    family: O6FOMC
+    status: proposed
+  H-O6F-P2:
+    title: "Pre-FOMC drift in crypto perps: the vol-standardised log return over the 24 h before the statement is positive"
+    statement: "Mean over IS FOMC dates of z_pre = ln(S(t_stmt) / S(t_stmt - 24 h)) / (sigma_1h x sqrt(24)), sigma_1h = SD of hourly perp log returns over the 30 days before t_stmt - 24 h (hourly opens; t_stmt rounded down to the hour), coin-pooled per date, > 0."
+    rationale: "Lucca-Moench pre-FOMC drift ported to crypto (academic port, direction target: prior <= 0.05 / 3). Context only: a positive pre-drift would be part of what option buyers pay for."
+    test: "NW lag 1 one-sided; Student-t location check."
+    success: "Pricing verdict rule."
+    prior: 0.02
+    family: O6FOMC
+    status: proposed
+  D-O6F-P3:
+    title: "Perp context: post-statement drift and the distribution of |z| on FOMC vs matched days; implied vs realised event variance on the full perp sample (descriptive)"
+    statement: "z_post = ln(S(D+1 08:00) / S(t_stmt)) / (sigma_1h x sqrt(hours)); |z| over W_e on event vs matched days (mean, p90, max); implied IEV (option dates) vs REV on all perp dates 2020-2026 in w_bar units: the 'fair' bump."
+    rationale: "Context for whether the option premium is fair (task item 3)."
+    test: "Descriptive."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: O6FOMC
+    status: proposed
+  #
+  # ======================= BOOK, EXECUTION, NEIGHBOURHOOD
+  H-O6F-BK:
+    title: "The M1 event-straddle stream earns a place in Book v1c (section 3a walk-forward)"
+    statement: "Walk-forward Delta Sharpe of v1c + gated M1 stream (1x notional, daily net / CAP) > 0 with paired-bootstrap p(Delta <= 0) < 0.15 IS and HO Delta > 0 (common 3a book test). If M1b or M3 reaches the 3a tier instead of M1, that stream is tested here in its place (stated in the result row)."
+    rationale: "Book-level judgement (section 3a); the per-event verdict is underpowered."
+    test: "optw3.common.book_test (walk-forward and static, IS / HO, correlations, vol-scaled 1/3 as information)."
+    success: "As statement."
+    prior: 0.02
+    family: O6FOMC
+    status: proposed
+  D-O6F-BKn:
+    title: "Every O6FOMC monetisation stream (M1, M1b, M3, hedged / unhedged) through the 3a book test (descriptive ranking)"
+    statement: "Walk-forward and static Delta Sharpe IS / HO, correlation with v1c overall / on drawdown days / in the lower tail."
+    rationale: "Program deliverable (section 3a ranking)."
+    test: "Common 3a book test per stream."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: O6FOMC
+    status: proposed
+  D-O6F-0:
+    title: "O6FOMC execution coverage (descriptive)"
+    statement: "Per monetisation and segment: share of legs filled at real prints vs model fills, median print lag, print crossing vs mark (bp of S), model half-spread at the same legs, total cost as % of S vs the registered break-even."
+    rationale: "SVIX lesson: real execution decides option results."
+    test: "Counts and medians."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: O6FOMC
+    status: proposed
+  D-O6F-N:
+    title: "O6FOMC neighbourhood and sensitivities (descriptive, BH within)"
+    statement: "pi and M1 under: (a) 25-delta short strangle instead of the ATM straddle; (b) unhedged; (c) 2-day window: entry D-1 08:00 into the D+1 expiry vs matched; (d) PIT matched set M_pit (weeks -8..-1); (e) the fomcbase-only six 2026 dates (IS 01-28, 03-18, 06-17; HO 07-29, 09-16, 10-28); (f) BTC-only and ETH-only; (g) EDT vs EST statement hour."
+    rationale: "Not an isolated cell; the desk's literal fomcbase subset reported."
+    test: "Descriptive (NW t and BH q within the neighbourhood)."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: O6FOMC
+    status: proposed
