@@ -1,0 +1,274 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SQZH (agent SQUEEZE-HEDGE, META2 queue item 2; registered 2026-12-27 BEFORE any SQZH statistic): find a stream
+  # that PAYS in Book v1c's bad weeks, measured before it is monetised. Stage 0 is descriptive (what v1c held in its worst
+  # weeks and drawdowns, and which conditions known at the START of a week distinguish them, with honest out-of-sample
+  # checks). Stage 1 registers six candidate hedges up front, each as a MEASURE id (does it pay in v1c's bad weeks?) and a
+  # separate MONETISE id (section 3a, walk-forward, Sharpe AND tail with a trade-off rule declared here). Research only: no
+  # orders, no downloads, nothing in the desk, risk engine, loops, PIPELINE.md or the frozen v1c spec changes.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed; none of it is SQZH evidence):
+  #   - OPTW3 O9 (research/reports/optw3_2026-12-27.md; data/research/optw3fix/results_o9.json): the weekly BTC put-spread
+  #     programme P1 (25/10 delta, 35 d, 2 bp a week) lowers v1c's mean/|ES5| by -0.0004 IS (p_le0 0.86), +0.0003 HO; hedge
+  #     corr with v1c +0.25; BTC weekly return in v1c's ten worst weeks +31, -6, -0.4, -2, -3, +7, +1, -20, +4, +17 %;
+  #     weekly corr BTC vs v1c -0.04 overall, 0.00 in v1c drawdown weeks. O9's report names a call-side programme as an
+  #     untested post hoc idea; SQZH-1/2 are that idea, registered here with the OPTW3 trial count counted in N (OPTIONS).
+  #   - CASCLONG (casclong_2026-12-27.md): the long-after-squeeze stream lost in v1c's IS bottom-decile weeks (-0.21 R/week,
+  #     24 weeks) and paid in BTC-rally weeks (+0.80, t 2.2); flush stream +0.13 in bad weeks (t 1.3); the cascade proxy lags
+  #     OI by 4-8 h (not used here).
+  #   - METALS (metals_2026-12-27.md): metals averaged -0.67 %/week (t -2.4) in v1c's worst-decile weeks (n 29); many of
+  #     v1c's bad weeks are futures-sleeve weeks.
+  #   - FUNDR (fundr_2026-12-27.md): H-FUNDR-4 (delay a coin's short entry while its latest funding is negative = the desk's
+  #     H-DESK-FG1) +0.057 IS / +0.044 HO on the L20 spec A book; H-FUNDR-6 (cut open trades in crowded funding) cut the
+  #     winners; H-FUNDR-7 (crowded-regime cluster scaling of v1c) contradicts (-0.094 IS, -0.20 HO).
+  #   - V1CH / V11U / META2: v1c officially 1.38-1.40, de-biased about 1.0.
+  #   - Data coverage and shapes only (no SQZH statistic, no return, no bad-week list computed by me): fundr trades_A0
+  #     (spec A L20 trades 2021-01-01 .. 2026-12-22, 1,900 rows), fundr feat/<SYM> (f24, last, pct_*, dloi24, ls_z at 4h
+  #     closes) and feat/<SYM>_funding (settled rates), fundr frames (close, sigma4), trendx daily_panel, lake alt_series
+  #     deribit dvol_close (BTC/ETH hourly from 2021-03-24, known_ts = event + 1 h) and deribit_svi iv_basis_ann_30 /
+  #     iv_rr25_30 / iv_atm_30 (daily 08:00, known_ts = event + 1 min), the optw3 / optw3fix O9 files and the bookv1 code
+  #     and book_daily_v1c.parquet (2021-01-01 .. 2026-12-22).
+  #
+  # COMMON DEFINITIONS (fixed before any statistic):
+  #   v1c: the frozen bookv1.spec.compose through metals.book.compose_book (base clusters SP.clusters('v1'), v1c = book -
+  #     contrib_CARRY), reconciled to data/research/bookv1/book_daily_v1c.parquet (max |diff| < 1e-10) before any number.
+  #     The spec is imported, never edited.
+  #   Segments: daily book comparisons IS 2021-01-01 .. 2026-06-30 (llm_in_sample), HO 2026-07-01 .. 2026-12-18
+  #     (clean_holdout; 12-18 is the last option expiry with perp data, optw3.common.LAST_EXPIRY, so every candidate shares
+  #     one window). Weeks are Monday 00:00 .. Sunday 24:00 UTC; weekly value = sum of the daily values; IS weeks end
+  #     <= 2026-06-28, HO weeks start >= 2026-07-06 and end <= 2026-12-13; the straddling week is excluded from weekly stats.
+  #   Bad weeks: weekly v1c <= the 10 % quantile of IS weekly v1c; the HO uses the IS threshold. Drawdown episodes: peak ->
+  #     trough -> recovery spans of the compounded v1c equity; the ten deepest IS episodes and every HO episode deeper than
+  #     2 %.
+  #   Sleeve side (point in time): at time t, the side (+1 long / -1 short / 0 flat) of each of the six v1c coins (BTC, ETH,
+  #     AVAX, SOL, ENA, SUI) from fundr trades_A0 (the spec A walk; position open iff entry_ms <= t < exit_ms);
+  #     net_side = sum of the six sides (-6 .. +6). TRB (1/7 of the crypto cluster) has no position file; it is not in the
+  #     side count (disclosed). D-SQZH-0 checks A0 against the official WS16 streams.
+  #   Ex-ante features at the week start t = Monday 00:00 UTC (every input with known_ts <= t; NaN where an input does not
+  #     exist yet): net_side; n_short; btc_r1w, btc_r4w (BTC log return over the 7 / 28 days to t, trendx daily closes);
+  #     alt_r1w (equal-weight mean 7-day log return of L20 ex BTC/ETH, fundr frames 00:00 closes); btc_f24, med6_f24
+  #     (fundr feat f24 at close t: BTC, and the median of the six coins); btc_pct_f24_365; btc_dloi24; btc_ls_z;
+  #     basis30 (deribit_svi BTC iv_basis_ann_30, latest known); dvol (BTC DVOL, latest known), dvol_chg1w (dvol minus its
+  #     value 7 days earlier); rr25 (BTC iv_rr25_30, latest known); disp1w (mean over the prior 7 days of the cross-sectional
+  #     std of L20 daily log returns); crypto_r4w, fut_r4w (sum of contrib_CRYPTO / contrib_FUT over the prior 28 days);
+  #     v1c_dd (v1c drawdown depth at t). 18 features.
+  #   Squeeze state S (declared, not learned): net_side <= -2 AND btc_f24 < 0.
+  #
+  # STAGE 1 CANDIDATES (fixed; any neighbourhood is reported, never selected unless stated):
+  #   C1 BTC call spread: every Friday 08:00 UTC from 2021-01-08 buy the listed call nearest +0.25 forward delta and sell
+  #     the call nearest +0.10 delta (optw2.books.strike_delta at the PIT smile), expiry nearest 35 d in [28, 49] d
+  #     (optw2.books.pick_expiry), held to expiry, unhedged, executed by the OPTW3 execution hierarchy 'hier' (real own-side
+  #     aggressor prints in the tick window, else the calibrated quoted-spread model; optw3.common.tranche, post OPTW3-FIX
+  #     code), marked daily at 00:00 UTC (mark_off 0, as O9). Budget: debit at mid + entry cost = 2 bp of book capital per
+  #     tranche (the O9 P1 mirror). Stream h = the summed tranche P&L as a fraction of book capital; candidate book =
+  #     v1c + h. Information: the 'model' execution mode; neighbourhood budget {1, 2, 4, 8} bp x structure {CS25_10,
+  #     CS20_05, C25 (naked long 25-delta call)} x tenor {35, 63} d (24 cells, BH).
+  #   C2 conditional call spread (PRIMARY): C1 entered only on Fridays when net_side at Friday 08:00 < 0.
+  #   C3 conditional long vol: on Fridays with net_side < 0 buy the listed call and put at the strike nearest the forward
+  #     (optw2.books.strike_atm), 35 d, held to expiry, unhedged, budget 2 bp per tranche, as C1 otherwise.
+  #   C4 net-short cap: a daily overlay g on the six WS16 coin streams through compose(g=...) (raw L_k, M, e_k; it can only
+  #     cut size): on day d, if S holds at d 00:00 UTC, every coin stream whose A0 side at d 00:00 is short gets g = 0.5;
+  #     otherwise g = 1. Candidate book = book_ov - contrib_CARRY_ov. Positions opened later on day d are not cut that day
+  #     (daily-stream approximation, disclosed). Distinct from H-FUNDR-4 / H-DESK-FG1 (per-coin entry delay on the coin's
+  #     own funding sign), H-FUNDR-6 (per-coin percentile extremes on open trades) and H-FUNDR-7 (whole-cluster scaling):
+  #     C4 is triggered by the sleeve's net short AND market-wide (BTC) negative funding and touches only short legs.
+  #     Information: g = 0; S with med6_f24 in place of btc_f24; S AND btc_dloi24 > 0.
+  #   C5 squeeze-candidate long sleeve: every Monday 00:00 UTC, among L20 coins with >= 90 days of frame history and
+  #     f24 < 0 at t, go long the (up to) 3 with the most negative f24, equal risk per leg (weight 1 / sigma4 at t), hold
+  #     to the next Monday 00:00; flat if none qualifies. Daily marks from fundr frames 00:00 closes; costs taker 5.5 bp +
+  #     slip 2.0 bp per side on each leg's notional; funding = actual settled rates (feat/<SYM>_funding, settlements in
+  #     (entry, exit]) times the long notional (negative funding is received). Daily stream in risk units (sum over legs of
+  #     P&L / (notional x sigma4 x sqrt(6)), divided by 3), vol-scaled by bookx.book.vol_scale and added as a fourth
+  #     cluster through compose (as CASCLONG / METALS). Perps are self-financed, so the stream is an excess return over
+  #     cash by construction (META2 rule 1); option premia are paid from cash and the forgone T-bill interest on 2 bp a
+  #     week (< 0.05 %/yr of capital) is ignored (disclosed).
+  #   C6 walk-forward learned bad-week cut: an L2 logistic regression (sklearn LogisticRegression, C = 0.1, lbfgs,
+  #     standardised with training moments, NaN -> training median) of the bad-week label on the 18 ex-ante features,
+  #     refitted every 1 January on weeks ending before that date minus one week (embargo); training labels use the
+  #     training window's own 10 % threshold (point in time). First test year 2023 (train 2021-2022). For the HO the model
+  #     is fitted on all IS weeks. In a week whose predicted p >= the 80th percentile of the training fitted p, the whole
+  #     v1c daily return is scaled by 0.5 (the rest in cash). No flags before 2023.
+  #
+  # SECTION 3a WALK-FORWARD GATE (C1-C5; C6 is walk-forward by construction): a candidate is active in calendar year Y
+  #   (Y >= 2022) iff over all days from its first live day through 31 Dec Y-1 (>= 365 days) the ALWAYS-ON candidate book
+  #   beat v1c by the trade-off rule's point estimates: delta Sharpe > 0, or (delta ES5 < 0 and delta Sharpe >= -0.05).
+  #   Inactive = the candidate contributes 0 (cluster or overlay off). The ALWAYS-ON (static) books are information; for C5
+  #   the standard metals.common.gate (past mean > 0, NW p < 0.15, >= 180 rows) is a sensitivity.
+  #
+  # TRADE-OFF RULE (every MONETISE id; declared here): on the walk-forward candidate book X vs v1c, daily returns, joint
+  #   paired stationary bootstrap per segment (one index matrix for every candidate pair; metals.common REPS 4,000, mean
+  #   block 20 days, SEED 20261227; metals.book.compare). dSR = Sharpe(X) - Sharpe(v1c); dES5 = ES5(X) - ES5(v1c) (ES5 =
+  #   mean of the worst 5 % daily returns as a positive loss; lower is better); dMDD on compounded returns.
+  #   SUPPORTS (Sharpe route): IS dSR > 0 with p(dSR <= 0) < 0.15 and HO dSR > 0.
+  #   SUPPORTS (tail route): IS dES5 < 0 with p(dES5 >= 0) < 0.15, HO dES5 < 0, IS dSR >= -0.05, AND in IS X has a lower
+  #     ES5 and a smaller max drawdown than the mean-matched size cut k x v1c, k = mean(X) / mean(v1c) (when k >= 1 the
+  #     comparison is against v1c itself). (The O9 lesson: a hedge that a plain size cut matches is not a hedge.)
+  #   CONTRADICTS: IS dSR < 0 with p(dSR >= 0) < 0.15 and HO dSR < 0, and the tail route fails.
+  #   Otherwise INCONCLUSIVE. tier3a = true iff a SUPPORTS route holds. Strict ('std') = the route's IS p < 0.05 and its HO
+  #   one-sided p < 0.05.
+  # MEASURE rule (every MEASURE id): weekly X-increment w (C1-C3 the overlay stream h; C4 and C6 the overlay book minus
+  #   v1c; C5 the vol-scaled stream) regressed on a bad-week dummy, OLS with Newey-West (lag 4) SE: b = mean in bad weeks -
+  #   mean in other weeks. Segment supports iff b > 0 with one-sided p < 0.05 AND the mean in bad weeks > 0; contradicts
+  #   iff b < 0 with p(b >= 0) < 0.05. Overall supports iff both segments support (the HO has about 3 bad weeks, so an
+  #   inconclusive HO is expected and is stated as such).
+  # MULTIPLE TESTING: BH at q 0.10 over the 12 H-SQZH ids (IS p of each id's own rule; MONETISE ids use the Sharpe-route p
+  #   and the tail-route p, smaller of the two times 2). DSR (deflated Sharpe of the daily increment X - v1c): options
+  #   candidates C1-C3 at N = ledger.n_trials('OPTIONS', 2026-12-27) + 6 SQZH options ids + 24 neighbourhood cells; C4-C6 at
+  #   N = ledger.n_trials('TREND_OVERLAY', 2026-12-27) + 6. PROGRAM N reported.
+  # PRIORS (META2 rule 10: min(analyst / 3, the target x stage cell rate), 0.05 or less for overlays and vol trades):
+  #   MEASURE ids are conditional direction measurements (cell direction-measure 0.047; conditional claims coded as
+  #   near-martingale); MONETISE ids are direction / vol overlays (0.041 / 0-0.04).
+  # REPRODUCE BEFORE REUSE (D-SQZH-0) runs before any Stage 1 number.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-SQZH-0:
+    title: "Reproductions before reuse: v1c, O9 P1, the tranche engine and the A0 sleeve sides (descriptive)"
+    statement: "(a) v1c through compose equals book_daily_v1c.parquet (max |diff| < 1e-10). (b) From the stored optw3fix o9_BTC tr/dl tables, my stream builder reproduces O9 P1's IS delta(mean/|ES5|) of -0.00044 (|diff| < 1e-6). (c) My call/put tranche builder re-creates three stored O9 P1 put tranches (net_hier, debit_mid, cost_hier) to |diff| < 1e-6. (d) A0 sides of the six coins agree with bookv1.spec.infer_side on the official WS16 streams on >= 90 % of the days where both are defined, and A0 positions use only entry_ms <= t."
+    rationale: "META2 rule 5: a program that imports another's simulator, context or selection first reproduces a published number."
+    test: "sqzh.common / sqzh.options."
+    success: "n/a (descriptive); any failure stops the dependent stage and is reported."
+    prior: 0.5
+    family: SQZH
+    status: proposed
+  D-SQZH-1:
+    title: "Anatomy of v1c's worst-decile weeks and drawdown episodes (descriptive)"
+    statement: "For IS bad weeks (n about 29), HO bad weeks (IS threshold) and the drawdown episodes: share of the loss from the crypto vs futures cluster; the crypto sleeve's side mix (net_side, n_short at week start and day-weighted within the week); BTC, ETH and alt-basket weekly log returns; BTC funding f24 and its change; BTC OI change; basis30; DVOL level and change; rr25; disp1w; compared with all other weeks (means, medians, Mann-Whitney p as information). Classification of each bad week as SQUEEZE (BTC weekly return > 0 and crypto contribution < 0), CRASH (BTC < 0 and crypto < 0), FUT (futures contribution < crypto contribution) or MIXED."
+    rationale: "OPTW3 O9 and CASCLONG say v1c's bad weeks are partly short squeezes; METALS says many are futures weeks. Measure the mix before choosing a hedge."
+    test: "sqzh.stage0."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: SQZH
+    status: proposed
+  D-SQZH-2:
+    title: "Which week-start conditions differ between bad and other weeks (univariate, IS and HO; descriptive)"
+    statement: "For each of the 18 ex-ante features: IS mean in bad vs other weeks, a logistic slope per sd with HAC (NW lag 4) p, AUC of the single feature; BH q 0.10 over the 18 IS p; the HO AUC with the IS-fixed sign. Plus the declared squeeze state S: P(bad | S) vs P(bad | not S), IS and HO."
+    rationale: "Ex ante, not ex post: only conditions known at the week start could drive a hedge."
+    test: "sqzh.stage0."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: SQZH
+    status: proposed
+  D-SQZH-3:
+    title: "Out-of-sample check: does the walk-forward logistic (the C6 model) rank bad weeks ex ante? (descriptive)"
+    statement: "Pooled out-of-sample AUC of the C6 model's predicted p over the test years 2023 .. 2026H1 (expanding annual refits, one-week embargo), with a week-block (4-week) bootstrap 90 % CI, per test year, and on the HO (fit on all IS). Evaluation labels are the registered bad-week labels (IS threshold); predictions use training-window information only. Baselines: the single best IS feature of D-SQZH-2 refitted the same walk-forward way, and S."
+    rationale: "An honest out-of-sample check of the Stage 0 description."
+    test: "sqzh.stage0."
+    success: "n/a (descriptive); classification DISTINGUISHES iff the pooled OOS AUC 90 % CI lower bound > 0.5, else DOES-NOT."
+    prior: 0.5
+    family: SQZH
+    status: proposed
+  H-SQZH-1M:
+    title: "C1 (weekly BTC call spread, 2 bp) pays in v1c's bad weeks"
+    statement: "Weekly C1 stream h: mean in bad weeks minus mean in other weeks > 0 and the mean in bad weeks > 0 (MEASURE rule)."
+    rationale: "If the bad weeks are BTC rallies with the sleeve short, a call spread pays exactly then."
+    test: "MEASURE rule (block header)."
+    success: "MEASURE rule."
+    prior: 0.047
+    family: SQZH
+    status: proposed
+  H-SQZH-1:
+    title: "Section 3a: v1c + the walk-forward-gated C1 call-spread programme beats v1c (trade-off rule)"
+    statement: "C1 under the section 3a walk-forward gate; candidate book v1c + h; the TRADE-OFF RULE."
+    rationale: "Monetisation of H-SQZH-1M at the book level; options cost may exceed the protection (O9, O8)."
+    test: "TRADE-OFF RULE (block header); information: always-on book, 'model' mode, the 24-cell neighbourhood (BH), DSR."
+    success: "TRADE-OFF RULE."
+    prior: 0.03
+    family: SQZH
+    status: proposed
+  H-SQZH-2M:
+    title: "C2 (call spread only when the crypto sleeve is net short) pays in v1c's bad weeks"
+    statement: "As H-SQZH-1M for the C2 stream."
+    rationale: "Buys protection only when the sleeve is exposed to a squeeze, so it should pay in bad weeks at a lower cost."
+    test: "MEASURE rule."
+    success: "MEASURE rule."
+    prior: 0.047
+    family: SQZH
+    status: proposed
+  H-SQZH-2:
+    title: "PRIMARY. Section 3a: v1c + the walk-forward-gated C2 conditional call spread beats v1c (trade-off rule)"
+    statement: "C2 under the section 3a walk-forward gate; candidate book v1c + h; the TRADE-OFF RULE."
+    rationale: "Aimed at v1c's identified weakness (OPTW3 O9: bad weeks are BTC rallies while the sleeve is short)."
+    test: "TRADE-OFF RULE; information: always-on book, 'model' mode, DSR."
+    success: "TRADE-OFF RULE."
+    prior: 0.03
+    family: SQZH
+    status: proposed
+  H-SQZH-3M:
+    title: "C3 (long ATM straddle when the sleeve is net short) pays in v1c's bad weeks"
+    statement: "As H-SQZH-1M for the C3 stream."
+    rationale: "Long vol pays on large moves; with the sleeve short the dangerous move is up."
+    test: "MEASURE rule."
+    success: "MEASURE rule."
+    prior: 0.04
+    family: SQZH
+    status: proposed
+  H-SQZH-3:
+    title: "Section 3a: v1c + the walk-forward-gated C3 conditional long straddle beats v1c (trade-off rule)"
+    statement: "C3 under the section 3a walk-forward gate; candidate book v1c + h; the TRADE-OFF RULE."
+    rationale: "Long vol pays the variance premium (PAYSCAN VRP, OPTW3); expected to cost more than it protects."
+    test: "TRADE-OFF RULE; information: always-on book, DSR."
+    success: "TRADE-OFF RULE."
+    prior: 0.01
+    family: SQZH
+    status: proposed
+  H-SQZH-4M:
+    title: "C4 (halve short legs in the squeeze state S) earns more than v1c in v1c's bad weeks"
+    statement: "Weekly (C4 book - v1c): mean in bad weeks minus mean in other weeks > 0 and the mean in bad weeks > 0 (MEASURE rule)."
+    rationale: "If squeezes hit when the sleeve is net short and BTC funding is negative, cutting those shorts cuts the bad-week loss."
+    test: "MEASURE rule."
+    success: "MEASURE rule."
+    prior: 0.047
+    family: SQZH
+    status: proposed
+  H-SQZH-4:
+    title: "Section 3a: the walk-forward-gated C4 net-short cap improves v1c (trade-off rule)"
+    statement: "C4 under the section 3a walk-forward gate; the TRADE-OFF RULE."
+    rationale: "A sleeve-level squeeze cap; FUNDR's size cuts (H-FUNDR-6/7) cut the winners or lost at book level, so the prior is low."
+    test: "TRADE-OFF RULE; information: always-on, g = 0, med6_f24 state, state AND btc_dloi24 > 0; winners check (share of top-quintile winning short-leg days cut); DSR."
+    success: "TRADE-OFF RULE."
+    prior: 0.02
+    family: SQZH
+    status: proposed
+  H-SQZH-5M:
+    title: "C5 (long the most negative-funding L20 coins) pays in v1c's bad weeks"
+    statement: "Weekly vol-scaled C5 stream: MEASURE rule."
+    rationale: "Coins with the crowd short and paying are the squeeze candidates; a long in them should pay when shorts are squeezed. CASCLONG's long-after-squeeze stream did not, which lowers the prior."
+    test: "MEASURE rule."
+    success: "MEASURE rule."
+    prior: 0.047
+    family: SQZH
+    status: proposed
+  H-SQZH-5:
+    title: "Section 3a: v1c + the walk-forward-gated C5 squeeze-candidate sleeve as a fourth cluster beats v1c (trade-off rule)"
+    statement: "C5 vol-scaled stream as a fourth cluster through compose, under the section 3a walk-forward gate; the TRADE-OFF RULE."
+    rationale: "A small long sleeve that pays in squeezes would offset the crypto sleeve's short tail."
+    test: "TRADE-OFF RULE; information: always-on, the metals.common.gate sensitivity, stand-alone stream stats (IS/HO mean, NW t, per year), DSR."
+    success: "TRADE-OFF RULE."
+    prior: 0.02
+    family: SQZH
+    status: proposed
+  H-SQZH-6M:
+    title: "C6 (walk-forward learned bad-week cut) earns more than v1c in v1c's bad weeks"
+    statement: "Weekly (C6 book - v1c): MEASURE rule (only test years 2023+ and the HO carry flags; earlier weeks have a 0 increment and are excluded)."
+    rationale: "If Stage 0's ex-ante features rank bad weeks out of sample, halving the book in flagged weeks cuts their loss."
+    test: "MEASURE rule over 2023-01-02 .. 2026-06-28 (IS) and the HO."
+    success: "MEASURE rule."
+    prior: 0.047
+    family: SQZH
+    status: proposed
+  H-SQZH-6:
+    title: "The C6 walk-forward bad-week cut improves v1c (trade-off rule)"
+    statement: "C6 book vs v1c over the common segments (no flags before 2023, so IS differences come from 2023-01 .. 2026-06); the TRADE-OFF RULE."
+    rationale: "A risk-timing overlay; vol-forecast risk uses are 0/21 (META2 E6), so the prior is low."
+    test: "TRADE-OFF RULE; information: flag rate, the IS window 2023-01-01 .. 2026-06-30 alone, DSR."
+    success: "TRADE-OFF RULE."
+    prior: 0.02
+    family: SQZH
+    status: proposed
+  D-SQZH-R:
+    title: "SQZH decision rule (declared before any number; recommendation only)"
+    statement: "(a) A candidate is recommended for a paper read only if its MONETISE id SUPPORTS by the trade-off rule AND its IS BH q <= 0.10 AND its MEASURE id's IS segment supports; that read is then registered as its own block (with its loop command) and nothing starts without the user. (b) If no candidate qualifies, I recommend no change and say which conditions, if any, distinguish v1c's bad weeks ex ante (D-SQZH-3) and which hedge comes closest. (c) Nothing changes in the desk, the risk engine, loops, the funding guard H-DESK-FG1 or the frozen v1c spec."
+    rationale: "Pre-commit the use of the result."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: SQZH
+    status: proposed
