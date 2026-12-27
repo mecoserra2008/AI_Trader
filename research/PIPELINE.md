@@ -10,24 +10,24 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 14:05 UTC.
+Last updated: 2026-12-27 14:00 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | FUNDR | 2026-12-27 | Funding regime as a persistent target, measured directly, monetised only as a size-cutting overlay or entry filter for the crypto trend book. Builds on FUNDX (12-19) and checks the VOLMON failure mode (cutting the winners). |
-| SVIX + MKOUT | 2026-12-27 | Tick-level Deribit options work: (a) check the OPTW2 SVI-residual lead (B6) on real executions with aggressor side, 2024-11..2026-12, and register a forward read on the deribit_rec quotes; (b) passive-side markouts over the full 25 months, by regime and tenor/delta, net of the 0.03 % fee. |
+| TRENDX | 2026-12-27 | Trend breadth (a broader, survivorship-safe crypto universe; futures per asset class) and how to fill the 3 trend slots (signal strength, correlation, liquidity, against a random placebo); 1 vs 2 vs 3 slots at equal total risk. |
+| ~~SVIX + MKOUT~~ | done | see below | Tick-level Deribit options work: (a) check the OPTW2 SVI-residual lead (B6) on real executions with aggressor side, 2024-11..2026-12, and register a forward read on the deribit_rec quotes; (b) passive-side markouts over the full 25 months, by regime and tenor/delta, net of the 0.03 % fee. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | TRENDX: trend breadth and the 3-slot cluster | Trend survives through breadth. More coins and futures, validated per asset class; how to choose the 3 trend slots (signal strength, vol, correlation) under the new family cap. | 0.18 |
-| 2 | OPTW3: options wave 2 remainder | O4 skew risk reversals; O6 event vol; O7 expiry microstructure (pin, with GEOM-7); O8 convex trend revisited; O9 tail-hedge overlay for the trend book; O10 structured income. O11 complex structures are deferred because no greek leg survived OPTW2. | 0.06 |
-| 3 | CASCADE: liquidation and crowding tail control | RELX-16 improved CVaR. Monetise it as a size-cutting overlay on Book v1c, registered as its own hypothesis. | 0.12 |
-| 4 | STRANGE-1: expiry and funding-time effects in perps | Order-of-work item 3, narrowed because INTAKE2's calendar family failed: only effects with a payer (funding settlement hours, quarterly and monthly expiry hedging flows). | 0.06 |
-| 5 | INTAKE3: external strategies, batch 3 | A continuous scan of public strategies. Only those claiming a measurable payer are tested; prior ≤ 0.05 each. | 0.04 |
+| 1 | OPTW3: options wave 2 remainder | O4 skew risk reversals; O6 event vol; O7 expiry microstructure (pin, with GEOM-7); O8 convex trend revisited; O9 tail-hedge overlay for the trend book; O10 structured income. O11 complex structures are deferred because no greek leg survived OPTW2. | 0.06 |
+| 2 | CASCADE: liquidation and crowding tail control | RELX-16 improved CVaR. Monetise it as a size-cutting overlay on Book v1c, registered as its own hypothesis. | 0.12 |
+| 3 | STRANGE-1: expiry and funding-time effects in perps | Order-of-work item 3, narrowed because INTAKE2's calendar family failed: only effects with a payer (funding settlement hours, quarterly and monthly expiry hedging flows). | 0.06 |
+| 4 | INTAKE3: external strategies, batch 3 | A continuous scan of public strategies. Only those claiming a measurable payer are tested; prior ≤ 0.05 each. | 0.04 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -42,6 +42,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | SVIX + MKOUT | The B6 SVI-residual lead fails on real executions (IS -8.5 bp/day; OPTW2 had hedged the surface for free and had a look-ahead in its selection). Passive option markouts are negative at every horizon and in every cell after the 0.03 % fee; break-even fee 0.005–0.016 %. Forward paper read H-SVIX-F1 (svix_fwd) is running. |
 | 2026-12-27 | VOLMON | No use of vol forecasts for sizing, resizing, spike cuts or the v1c normaliser passes (primary contradicts: Sharpe 0.69 -> 0.46 IS). The cause: forecast vol rises during the winning trend trades, so constant-risk sizing shrinks the winners. Futures HAR forecasts better (QLIKE, DM t 2.5) but does not improve V11 sizing. Risk uses of vol forecasts now stand at 0 of 21. |
 | 2026-12-26 | CARRYX r0–r3 | Every carry family fails against cash out of sample; carry removed from the book (Book v1c). |
 | 2026-12-26 | META | Persistence of the target predicts survival, not complexity; research charter written. |
