@@ -10,20 +10,21 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 18:10 UTC.
+Last updated: 2026-12-27 18:27 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| FEEDFIX | 2026-12-27 | Repair the forward feeds LEDGER found broken: fpt_fwd (truncated parquet since 12-11, H-FPT-21 stuck at 4/90), biases (JSON error since 12-13), the forward_tests runner (stopped 11-27, 11 confirmations stalled), closed windows without result rows (SPREADMM-8, XT-1..8, XG-17..19, WMN-15), and the FUNDX feed. Atomic writes plus regression tests; the desk restarts the loops. |
+| META2 | 2026-12-27 | Refresh the meta-study with the about 250 December result rows: an out-of-sample test of the charter's predictors, exhausted directions, and the ranked remaining odds with their data needs. Proposes the next queue. |
 | CASC-LONG | 2026-12-27 | 24 h long after liquidation flushes and squeezes (PAYMENT-SCAN's post hoc lead). The confirmation rests on the clean holdout plus assets and definitions not used in PAYSCAN; random-long null; no tight stop; v1c contribution and correlation (a possible hedge for v1c's squeeze weeks). |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | META2: refresh the meta-study with the December programs | About 250 new result rows since META (12-26): TRENDX, FUNDR, CASCADE, OPTW3, V1CH, STRANGE-1, METALS, O6-FOMC, INTAKE3, PAYMENT-SCAN, XFUND. Do the charter's predictors still hold, which directions are exhausted (clock rules, carry vs cash, option monetisation, VIP0 MM), and where the remaining odds are. This steers the next queue. | - |
+| 1 | BIASES-REPLAY: rebuild the biases ledger 12-13..12-27 point in time | FEEDFIX left a 15-day hole in data/research/biases/history.jsonl, and 85 shadow graded-gate sessions were scored against the stale 12-12 ledger (stale, not look-ahead). Replay biases.update(as_of) hourly (about 3 h of compute via the governor), then `biases shadow --recompute --since 2026-12-13`. | - |
+| 2 | FUNDX-FEED: monthly snapshot of the scanner inputs | FUNDX-F1..5 have no feed; valuation snapshots and fundamentals vintages can't be rebuilt point in time later. Add `--out` to fundx_data extract and a month-end loop (about 276 MB per month), plus the scorer extension. Depends on the user's scanner running again (last run 11-16). | - |
 | deferred | VGATE: block spec A entries in BTC's top 30-day realised-vol tercile | The only main sub-row that clears (trend in low vol +0.68 R IS / +0.79 R HO), but 2 of 102 clears is consistent with chance, and VOLMON showed vol rules shrink winners. Wait for the Book v1c forward read (2027-06-26). | 0.05 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
@@ -40,6 +41,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | FEEDFIX | Both broken loops are fixed (the root cause: two copies of a loop ran at once on 12-11/12). New core/atomic.py adds atomic writes and run locks. fpt_fwd: one stray byte in a parquet; restored, H-FPT-21 gap filled point in time (now 20/90). biases: torn JSONL repaired (146 rows). The forward_tests runner was added to desk_start (daily 03:40, OF6/OF7 excluded until chunked). SPREADMM-8 and XT-1/2/3/4/8 scored (all inconclusive; XT is a data failure, not evidence). XT-5/6/7, XG-17..19 and WMN-15 are data-blocked (XT-7 recorded as data-blocked by desk decision). |
 | 2026-12-27 | XFUND | Neither relative-value payment clears its cost plus cash. Binance–Bybit funding-spread pair: gross 6.6 %/yr, cost 14 %/yr (the sign flips about every 11 days; half-life 1.6 days vs a 27-day break-even); −10.7 %/yr after cash IS, −20 HO; 0/20 coins positive. CME cash-and-carry BTC: +0.9 %/yr after cash IS (lower bound +0.04), −2.4 HO; beats cash only in crowded-funding years. Missing free data: Bybit pre-lake history (about 100 MB), USD/USDT (< 50 MB). |
 | 2026-12-27 | PAYMENT-SCAN | No payment clears its cost by a margin (0/17 main rows). Funding is real but fades with a 3.6-day half-life, against 25.6 days to pay back its cost; quarterly basis beats cash only in leverage manias; the weekly variance premium is real (gross Sharpe 1.09) but costs slightly more than it pays (0.46 % vs 0.40 %); Coinbase premium, cascade fade and VIP0 market making are negative. Trend (spec A) clears everything but year stability. 2 of 102 regime sub-rows clear (consistent with chance). Free small data that would unlock rows: US BTC ETF NAVs (2 MB), USDT/USD + Coinbase 1h (< 50 MB). |
 | 2026-12-27 | LEDGER | research/ledger/ built: 168 forward reads (109 live, 40 post hoc by registration, 33 picked after results), program-wide N 13,166 with per-family Ns (TREND 2,028, OPTIONS 1,244...), 15 N inconsistencies (largest: TRENDSR double-counted 189 trials, which is conservative). About 5.4 false "successes" are expected across the live reads; a Fc success has a likelihood ratio of 3.3 (P(edge given success) 0.23). Found broken feeds: now FEEDFIX. |
