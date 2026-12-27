@@ -10,13 +10,13 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 19:11 UTC.
+Last updated: 2026-12-27 19:24 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| EXEC-V1C | 2026-12-27 | Stage 1: measure maker fills, adverse selection and missed-trade cost for v1c-style entries (order-flow lake). Stage 2: v1c Sharpe/CVaR under taker, maker-then-taker and maker-or-skip execution, scored by the §3a marginal. Costs eat 17 % of the trend gross, so this is the one item that directly improves the surviving book. |
+| FUNDX-F3-RIDGE | 2026-12-27 | Freeze the F3 ridge baseline (deterministic refit, sha256-verified) before the first F3 outcome. |
 | BIASES-REPLAY | 2026-12-27 | Point-in-time replay of the biases ledger 12-13..12-27, then recompute of the 85 shadow sessions (old scores kept as .stale). |
 | SQUEEZE-HEDGE | 2026-12-27 | Stage 0: what distinguishes v1c's worst weeks ex ante. Stage 1: hedges that pay in squeeze/rally weeks (calls or call spreads on real prints, long vol when net short, a net-short cap when funding is negative, a small squeeze-candidate sleeve), each judged by the v1c Sharpe and tail trade-off. |
 
@@ -24,9 +24,8 @@ Last updated: 2026-12-27 19:11 UTC.
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | FUNDX-F3-RIDGE: freeze the F3 ridge baseline | Desk decision 12-27: refit Ridge(alpha 10) deterministically on the registered training rows and freeze it (sha256 in the manifest) before the first F3 outcome (late Jan 2027). Small. | - |
+| 1 | FSKEW-FIN: the financial-futures skew sort (filler) | Hit the §3a flag in INTAKE3 (+0.26, p 0.12) but cut v1c walk-forward. Filler only. | 0.03 |
 | 2 | ETF-FLOW: US spot-BTC ETF premium/discount and flows (measurement) | META2 item 3. Needs the user's approval of a ~2 MB free download (daily NAVs). | 0.05 |
-| 3 | FSKEW-FIN: the financial-futures skew sort (filler) | Hit the §3a flag in INTAKE3 (+0.26, p 0.12) but cut v1c walk-forward. Filler only. | 0.03 |
 | user | FUT-BREADTH: V11 on the missing futures markets (paid history) | The book-level prior is about 0.08 per META2; the paid data is the user's call. | 0.02–0.08 |
 | deferred | VGATE: block spec A entries in BTC's top 30-day realised-vol tercile | The only main sub-row that clears (trend in low vol +0.68 R IS / +0.79 R HO), but 2 of 102 clears is consistent with chance, and VOLMON showed vol rules shrink winners. Wait for the Book v1c forward read (2027-06-26). | 0.05 |
 
@@ -44,6 +43,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | EXEC-V1C | Execution moves v1c by at most ±0.02 Sharpe; the best-to-worst gap is about 0.008 R per trade (1.3 % of gross), because the "17 % cost" was mostly funding. The official v1c already books pegged entries (3.3 bp) and taker exits, and is nearly realisable (no re-costing). Touch fills: 90 % at 5 min, 98 % at 60 min; misses are price running away (+0.3σ) but missed entries are not the winners (−0.42 R vs +0.69 R). Recommendation: pegged entries with a taker chase after about 15 min, never maker-or-skip, taker exits. Program closed. |
 | 2026-12-27 | FUNDX-FEED | Month-end snapshots of the scanner (read-only copy, vintage manifests, staleness flags), and the FUNDX-F1..F5 forward scorer reading snapshots only. The dry run reproduces the registered panel exactly (2568/2568 names). The fundx_feed loop was added (daily 01:30, acts on days 1–7). Registration ambiguities were settled by the desk (diary ef4f036). The 12-31 snapshot will be stale unless the user reruns the scanner (prices end 12-11). |
 | 2026-12-27 | META2 | The charter's predictors did not hold out of sample as a model (frozen META model AUC 0.54 on 250 new ids; survival halved to 5.6 %), though none reversed. Priors are still about 2.6× too high after ÷3. New rule: prior = min(prior/3, cell rate), ≤ 0.05 for overlays and vol trades. Effectively exhausted: external strategies, clock/calendar rules, carry vs cash, option monetisation at our costs, VIP0 MM, gamma/flow option signals, vol-forecast risk uses. What survives: Book v1c (≈ 1.0 de-biased) and the trend premium. 10 process rules (cash benchmarks, a `tier3a` field, ledger.n_trials, reproduce before reusing code, feed liveness checks...). |
 | 2026-12-27 | CASC-LONG | Lead closed. On clean coins (Binance off-L20) the 24 h long after cascades is +0.09σ IS (p 0.057) / +0.14σ HO (p 0.25): inconclusive, nothing survives BH, DSR 0.003. The rebound is not proportional to the forced selling (no payer); squeeze continuation doesn't carry over off L20. It is not a v1c hedge (it loses in v1c's bad weeks). It found that the PAYSCAN/CASCADE "cascade bar" uses OI lagged 4–8 h: future cascade work must use the contemporaneous definition or recorded liquidations. |
