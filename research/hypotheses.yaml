@@ -24554,3 +24554,240 @@ hypotheses:
     prior: 0.5
     family: MKOUT
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FUNDR (agent FUNDR, registered 2026-12-27 BEFORE any FUNDR return statistic): the funding regime as a PERSISTENT
+  # target (META charter 1-2: name the payer, measure the payment directly), monetised ONLY as an entry filter or a
+  # size-cutting overlay on the crypto trend book (spec A zoo_ew / tsmom_30d / the Book v1c coin sleeves), never as a
+  # direction signal (charter 4: monetisation is its own hypothesis). Research only: no orders, no live / paper config,
+  # desk policy, risk-engine or Book v1c change; recommendations only.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed): data coverage (lake funding / OI 4h / ls_ratio 4h date ranges per coin)
+  # and feature-only counts computed on the deployed spec A walk WITHOUT any return: 1,712 spec A L20 entries from
+  # 2022-01-01 (1,588 IS / 124 HO; 814 long / 898 short); the primary gate flags 232 of them (113 long, 119 short; 32 in
+  # HO); the sign guard (GUARD) flags 270 shorts; the LS gate flags 53 entries (25 long / 28 short); the v1c market
+  # crowding state (H-FUNDR-7) binds on 13.8 % of book days since 2022 (14.2 % IS, 10.3 % HO). The zoo_ew signal of the new
+  # tsmom frames reconciles to the MODX stage-3b frames exactly (max |diff| 0 on all 20 coins).
+  #
+  # PRIOR FUNDING WORK (built on, not repeated; its trials are counted below). NOTE: FUNDX (fundx_2026-12-19 / correction
+  # 12-21) is US-stock FILINGS / fundamentals work, not perp funding; it is counted only in the conservative trial number
+  # because the program brief asked for it. The actual prior perp-funding-on-trend evidence:
+  #   - H-TR-16 supports both segments: spec A PAYS funding on balance (+0.038 / +0.019 R per trade-day unit, p 0.001).
+  #   - H-TR-20 (spec A, crowded-side funding at entry, ex-funding): slope -0.20 R per sd IS (p 0.034, Holm 0.24),
+  #     -0.76 HO (p 0.08): the right sign in both segments, not significant after Holm. H-TR-27 is its forward read.
+  #   - SAX gate G06 (H-CB-SX4 family, six coins, side x last settled rate > +1 bp): delta -0.70 R per flagged trade,
+  #     t -1.55, BH q 0.24, 69 IS trades; 1 HO trade. Not a discovery.
+  #   - H-CB-SX2 funding-timed entries / exits: supports both segments but immaterial (+0.0006 book Sharpe).
+  #   - H-RELX-16 supports: account long / short crowding predicts lower returns and a fatter left tail. Its monetisations
+  #     H-RELX-R3a-1 (crowding gate on TRB longs, 3 thresholds) and -3 (QR left-tail sizing) are inconclusive; the gate's
+  #     CVaR gain was proportional to the exposure cut.
+  #   - H-TF-7 (alt-data gates incl. funding z on the tf champion): inconclusive. H-WS08-2 (funding level predicts
+  #     returns): contradicts IS. H-IX-9 (crowded shorts squeezed): inconclusive.
+  #   - The desk already runs a funding guard (H-DESK-FG1, research/live/DESK_POLICY.md section 1): a short candidate is
+  #     skipped when the latest settled rate is negative; it is scored forward only. H-FUNDR-4 below is its first
+  #     HISTORICAL test on the spec A L20 trades. The live guard is not touched whatever the result.
+  #   - VOLMON lesson (charter 4): size changes keyed to vol shrank the winning trend legs (vol expansion = trend payoff).
+  #     Why this program should not repeat it: funding extremes are a crowd-positioning state, not a size of move; the
+  #     filters act only at entry (or cut once), and H-FUNDR-8 tests the failure mode explicitly. If the flagged entries
+  #     are enriched in top-quintile winners, every filter is rejected regardless of its Sharpe.
+  #
+  # DATA (point in time; lake read_asof at 2026-12-22, then every feature at the 4h close t uses rows with known_ts <= t;
+  # code src/ai_trader/research/fundr/data.py, outputs data/research/fundr/feat/<SYM>.parquet):
+  #   r8 = rate x 8 / settlement interval (h); f24 / f72 = mean r8 over settlements in (t - 24h / 72h, t]; last = r8 of the
+  #   latest known settlement (the settlement at t itself is NOT known at t: known_ts = event_ts + ~2 s);
+  #   pct_<sig>_<W> = trailing W-day percentile of <sig> sampled at 4h closes (before t; ties 1/2; NaN until W/2 days);
+  #   neg = latest known raw rate < 0 (the desk tape's 'funding negative'); dloi24 = 24h change of ln OI (Bybit 4h, known
+  #   at the bar end); ls_z = 4h account buy ratio z vs trailing 90 days (>= 45 days; RELX-16 convention). A NaN feature
+  #   never blocks (the trade is taken).
+  #
+  # TRADES AND BOOK (asset class: crypto perps only; per-asset-class validation, charter 6). Universe L20 (the VOLMON /
+  # MODX stage-3c set). Spec A = the deployed trend_sleeves.walk semantics (zoo_ew, theta 0.30, exit s x side <= 0, re-arm
+  # after a stop, stop 4 x robust_bc sigma4 on the 1h path; MODX stage-3b frames), walked from 2021-01-01. Daily R book
+  # summed over coins (volmon.sizing conventions): marked at 4h closes; entry maker 2.0 bp + peg slip 1.3 bp, exit taker
+  # 5.5 bp + slip 2.0 bp, resize 7.5 bp of resized notional; FUNDING INCLUDED (side-signed settlements over the hold x
+  # entry notional / den, stress.funding_paid convention) because the funding is the payment being measured. Funding R is
+  # reported separately (ex-funding decomposition as in H-TR-20).
+  # Segments (book days, UTC): llm_in_sample 2022-01-01 .. 2026-06-30; clean_holdout 2026-07-01 .. 2026-12-20.
+  # Entry semantics: DELAY = the walk skips a blocked entry and stays armed; the candidate is re-proposed at every later
+  # 4h close while the signal qualifies (the desk's guard semantics); DROP = the base trade is removed (m = 0, no
+  # re-arm; SAX approximation); CUT = the base trade at m = 0.5.
+  #
+  # PRIMARY GATE G1: block a long when pct_f24_90 >= 0.90 (the long pays a top-decile funding: crowd long) and a short
+  # when pct_f24_90 <= 0.10 (bottom decile: crowd short, the H-DESK-FG1 analogue). The 90-day window matches the desk
+  # tape's percentile convention; f24 smooths single prints. Fixed before any return statistic.
+  # NEIGHBOURHOOD (reported, not selected; D-FUNDR-N): signal {last, f24, f72} x window {90, 365} x q {0.05, 0.10, 0.20}
+  # (18 configs incl. G1), all DELAY; plus OI = G1 only when dloi24 > 0 (crowding still building).
+  #
+  # TESTS (all variants): paired stationary bootstrap of the daily L20 books (mean block 20 days, 4,000 reps, seed
+  # 20261227), one-sided Sharpe (x sqrt 365) difference vs A0 (the ungated incumbent); HAC (NW lag 10) t of the
+  # standardised daily difference; max DD (R), ES 5 % / CVaR 1 %, worst day / week, time under water (share of days
+  # and longest spell); per-coin binomial (coins with a positive Sharpe difference, one-sided vs 0.5); trades kept / cut
+  # and mean R of flagged vs unflagged entries by side; DSR of the gated book with N = 45 (funding / crowding gates on
+  # trend: FUNDR 26 variants + SAX gates 12 + H-TR-20 + H-TF-7 + RELX-R3a-1 x 3 + RELX-R3a-3 + H-CB-SX2) and N = 76
+  # (conservative, + FUNDX's 31 ids). Section-3a rule: supports iff IS p(diff <= 0) < 0.15 and HO diff > 0;
+  # contradicts iff IS diff < 0 with p(diff >= 0) < 0.15 and HO diff < 0; else inconclusive. Per-segment rows: each
+  # segment by its own one-sided p < 0.15.
+  # PLACEBOS (primary): P-shift = pct_f24_90 lagged 90 days (same distribution, wrong timing); P-shuffle = per coin, whole
+  # UTC days of pct_f24_90 permuted within (sign of the zoo signal at 00:00, tercile of trailing 30-day vol; full-sample
+  # cut points, a null construct), 200 permutations, DELAY walk each; placebo p = share with IS dSharpe >= the real one.
+  # The shuffle keeps the funding / trend-side association, so it tests whether the TIMING of funding extremes adds
+  # beyond the trend state.
+  #
+  # EXPECTED EFFECT AND POWER (stated before any return): G06 suggests about -0.7 R on flagged trades, H-TR-20 about
+  # -0.3 R at the flagged extreme. Removing 13.6 % of entries at that penalty implies an IS Sharpe gain of roughly
+  # +0.05 .. +0.15 on a base near 0.7; the paired-difference SE for a drop-type variant is about 0.08 - 0.10 (VOLMON),
+  # so power at the 0.15 level is about 0.25 (H-TR-20-sized effect) to 0.6 (G06-sized). The HO has 32 flagged entries:
+  # a sign check only. Cost / turnover: the filters REDUCE turnover (fewer or later entries; no cost break-even exists);
+  # the overlay pays 7.5 bp on half the notional once per cut trade (break-even reported); funding saved is part of the
+  # measured payoff. Charter 8: a verdict on a low-frequency premium needs years; the forward read is the real test.
+  #
+  # BOOK V1C (H-FUNDR-7 / -9): bookv1.v1c on the BOOKX streams via volmon.book.compose (reconciled to
+  # book_daily_v1c.parquet before any variant is read); v1c with TRB primary, v1cP reported. Book segments:
+  # llm_in_sample 2022-01-01 .. 2026-06-30, clean_holdout 2026-07-01 .. 2026-12-20. Paired stationary bootstrap as above.
+  #
+  # FORECAST (part B, H-FUNDR-F1 / F2): rows at 00 / 08 / 16 UTC closes, all L20 coins, from 2022-01-01. Target: pct_f24_90
+  # 24h ahead in the bottom (F1) / top (F2) decile. Model: pooled L2 logistic (C = 1) on [pct, in-decile flag, 24h change of
+  # pct, dloi24 (+ NA flag), ls_z (+ NA flag), 24h return z, zoo signal], refit every 1 January 2023 .. 2026 and at
+  # 2026-07-01 on rows whose target window ended before the refit (purged, expanding from 2022). Baseline: Markov
+  # persistence P(y | currently in decile) estimated on the same rows. Loss: Brier; DM test on the per-timestamp mean loss
+  # difference across coins, NW lag 6 (8h steps; 3-step target overlap). Out-of-sample IS = 2023-01-01 .. 2026-06-30.
+  # Persistence descriptives (D-FUNDR-P1): pooled AR(1) / half-life of f24, pct, dloi24, ls_z at 8h steps; ACF of f24 to
+  # 30 days; AR(1) by regime (trend side x vol tercile); decile stay / entry probabilities at 24h; how often trend-side
+  # entries meet crowded funding.
+  #
+  # FORWARD: none registered now. If H-FUNDR-1 passes the section-3a rule with the placebo gate and H-FUNDR-8 does not
+  # contradict, a paper forward read of G1 on the spec A paper candidates is registered separately (new id, new commit).
+  H-FUNDR-1:
+    title: "FUNDR primary: delaying spec A entries whose side pays a top / bottom-decile funding raises the L20 book Sharpe"
+    statement: "Spec A L20 daily net R book (funding included) with gate G1 under DELAY semantics (long blocked when pct_f24_90 >= 0.90, short when <= 0.10) has a higher Sharpe than the ungated A0 book: IS p(diff <= 0) < 0.15 and HO diff > 0 (section 3a), AND the placebo gate holds (P-shuffle p < 0.15 and the real IS diff > the P-shift diff)."
+    rationale: "The crowd paying an extreme funding is a persistent, measured positioning state (payer: the crowded side pays the funding; the squeeze risk sits with whoever joins it). H-TR-20 and SAX G06 had the right sign without significance; the desk guard H-DESK-FG1 is the live short-only analogue."
+    test: "Paired stationary bootstrap (block 20, 4,000), NW t, DSR (N 45 / 76), placebos, per-coin binomial, drawdown / CVaR / time under water."
+    success: "Section-3a rule plus the placebo gate; supported only if H-FUNDR-8 does not contradict."
+    prior: 0.10
+    family: FUNDR
+    status: proposed
+  H-FUNDR-2:
+    title: "FUNDR: the same gate as a DROP filter (base trades removed, no re-arm) raises the L20 book Sharpe"
+    statement: "As H-FUNDR-1 with DROP semantics; section-3a rule (no placebo gate)."
+    rationale: "Separates the information in the flagged entries from the re-entry path the delay creates."
+    test: "As H-FUNDR-1."
+    success: "Section-3a rule."
+    prior: 0.10
+    family: FUNDR
+    status: proposed
+  H-FUNDR-3:
+    title: "FUNDR: half-size (m = 0.5) on G1-flagged entries raises the L20 book Sharpe"
+    statement: "As H-FUNDR-1 with CUT semantics (flagged base trades at m = 0.5 for their whole life); section-3a rule."
+    rationale: "A size-cutting form that keeps some exposure if the flagged trades still trend."
+    test: "As H-FUNDR-1."
+    success: "Section-3a rule."
+    prior: 0.08
+    family: FUNDR
+    status: proposed
+  H-FUNDR-4:
+    title: "FUNDR: the desk's sign guard (skip shorts while the latest settled rate is negative) raises the L20 book Sharpe, historically"
+    statement: "Spec A L20 book with shorts blocked under DELAY semantics whenever the latest known raw funding rate < 0 has a higher Sharpe than A0; section-3a rule. GUARD-drop reported."
+    rationale: "The H-DESK-FG1 rule, tested on history for the first time; H-DESK-FG1 itself stays a forward-only test and the live guard is not changed by this result."
+    test: "As H-FUNDR-1; also the mean R of guarded vs taken shorts."
+    success: "Section-3a rule."
+    prior: 0.10
+    family: FUNDR
+    status: proposed
+  H-FUNDR-5:
+    title: "FUNDR: an account-crowding gate (long blocked at ls_z >= 1.5, short at <= -1.5) raises the L20 book Sharpe"
+    statement: "Spec A L20 book with the LS gate under DELAY semantics has a higher Sharpe than A0; section-3a rule. Binds on about 3 % of entries, so it is underpowered by construction (disclosed)."
+    rationale: "RELX-16 (supports): account crowding predicts lower returns and a fatter left tail; per-coin and both sides, unlike R3a-1."
+    test: "As H-FUNDR-1."
+    success: "Section-3a rule."
+    prior: 0.05
+    family: FUNDR
+    status: proposed
+  H-FUNDR-6:
+    title: "FUNDR: a one-way de-risk overlay (cut an open spec A trade to half size when its side starts paying a decile-extreme funding) raises the L20 book Sharpe"
+    statement: "Base spec A trades; at the first 4h close after entry where the position's side meets the G1 condition, m is cut to 0.5 for the rest of the trade (7.5 bp on the cut notional); daily L20 book Sharpe vs A0, section-3a rule. Winners cut, R lost on cut trades and the cost break-even reported."
+    rationale: "De-risk-only: a crowded extreme turning against an open trend leg. VOLMON's failure mode is the main risk (trend legs extend as the crowd piles in)."
+    test: "As H-FUNDR-1; winners_check on the cut trades."
+    success: "Section-3a rule."
+    prior: 0.05
+    family: FUNDR
+    status: proposed
+  H-FUNDR-7:
+    title: "FUNDR: Book v1c with the crypto-cluster normaliser scaled to 0.5 in market-wide crowded funding regimes beats v1c"
+    statement: "a_d = 0.5 when |mean over the six v1c coins of pct_f24_90 at day d 00:00 UTC - 0.5| >= 0.35 (>= 3 coins present), else 1; L_CRYPTO multiplied by a_d (volmon.book.compose l_mult); v1c Sharpe difference, section-3a rule; max DD and ES reported."
+    rationale: "Book-level size cut (<= 1) when leverage is crowded in either direction (when funding is extreme the trend book is mostly on the crowded side)."
+    test: "Paired stationary bootstrap of daily book returns."
+    success: "Section-3a rule."
+    prior: 0.06
+    family: FUNDR
+    status: proposed
+  H-FUNDR-8:
+    title: "FUNDR: the primary gate does not preferentially remove the winners (VOLMON failure-mode check)"
+    statement: "Among IS A0 spec A L20 trades (entries from 2022-01-01, closed), the share of G1-flagged trades that lie in the top quintile of A0 net R is below 0.20 with one-sided binomial p < 0.15 (supports); above 0.20 with p < 0.15 = contradicts (the gate is enriched in winners and every filter is rejected); HO share <= 0.20 required for the overall supports. Share of the top quintile's R carried by flagged trades, and the delay walk's kept-vs-moved winners, reported."
+    rationale: "VOLMON: forecast-vol rose during the winning trades, so sizing cut them. Funding also rises during strong trends; this checks it directly."
+    test: "Binomial on trade counts; R shares."
+    success: "As the statement."
+    prior: 0.30
+    family: FUNDR
+    status: proposed
+  H-FUNDR-9:
+    title: "FUNDR: section-3a marginal contribution: Book v1c with the six coin streams re-walked under G1 (delay) beats the re-walked A0 streams"
+    statement: "The six v1c coin streams (BTC ETH AVAX SOL ENA SUI) re-walked from 2021-01-01 under A0 and under G1 (both funding included) replace the WS16 streams in W; BOOKX vol_scale and v1c compose rebuilt for each; v1c Sharpe difference G1 - A0, section-3a rule; v1cP reported; the re-walk A0 vs official v1c offset reported."
+    rationale: "The book is the judge (section 3a); the filter must raise the book's Sharpe, not only the sleeve's."
+    test: "Paired stationary bootstrap of daily book returns."
+    success: "Section-3a rule."
+    prior: 0.08
+    family: FUNDR
+    status: proposed
+  H-FUNDR-10:
+    title: "FUNDR: the G1 gate also raises the Sharpe of the tsmom_30d sleeve (L20, same walk semantics)"
+    statement: "tsmom_30d L20 book (trend_sleeves tsmom_30d signal, same walk / stop / costs / funding) with G1 DELAY vs ungated; section-3a rule. Replication on a second trend sleeve."
+    rationale: "A real crowding effect should not be specific to the zoo ensemble."
+    test: "As H-FUNDR-1."
+    success: "Section-3a rule."
+    prior: 0.08
+    family: FUNDR
+    status: proposed
+  H-FUNDR-11:
+    title: "FUNDR: purged walk-forward selection over the gate neighbourhood beats A0 out of sample"
+    statement: "Each period (2023, 2024, 2025, 2026-H1, HO) the config with the highest IS Sharpe difference to A0 among {A0, the 18 neighbourhood configs} on book days [2022-01-01, period start - 30 days) is applied in the period; the stitched L20 stream vs A0 over 2023-01-01 .. 2026-06-30 (IS-WF) and HO; section-3a rule."
+    rationale: "Section 3a: the selection procedure itself is tested out of sample."
+    test: "Paired stationary bootstrap on the WF segment."
+    success: "Section-3a rule."
+    prior: 0.06
+    family: FUNDR
+    status: proposed
+  H-FUNDR-F1:
+    title: "FUNDR forecast: a linear logistic forecast of bottom-decile funding 24h ahead beats Markov persistence (Brier)"
+    statement: "Walk-forward pooled logistic (design in the block text) has lower Brier than the Markov persistence baseline on IS-OOS 2023-01-01 .. 2026-06-30 with one-sided DM p < 0.05 (NW lag 6 on the per-timestamp mean loss difference); HO supports iff lower with p < 0.05, same sign = inconclusive."
+    rationale: "Persistent target, simple linear increment over a strong persistence baseline (charter 3)."
+    test: "DM test; AUC and log loss reported."
+    success: "Standard rule (IS p < 0.05; HO one-sided p < 0.05)."
+    prior: 0.15
+    family: FUNDR
+    status: proposed
+  H-FUNDR-F2:
+    title: "FUNDR forecast: the same for top-decile funding 24h ahead"
+    statement: "As H-FUNDR-F1 with the top-decile target."
+    rationale: "As F1."
+    test: "As F1."
+    success: "As F1."
+    prior: 0.15
+    family: FUNDR
+    status: proposed
+  D-FUNDR-P1:
+    title: "FUNDR descriptive: persistence of funding, OI change and account crowding (AR(1) half-life, ACF, by regime; decile stay probabilities)"
+    statement: "Descriptive, no verdict: recorded as 'descriptive' with the numbers."
+    rationale: "Charter 2: measure the payer and its persistence directly before monetising."
+    test: "Pooled AR(1) on per-coin demeaned series at 8h steps; full-sample regime cut points (descriptive)."
+    success: "n/a"
+    prior: 0.5
+    family: FUNDR
+    status: proposed
+  D-FUNDR-N:
+    title: "FUNDR descriptive: the gate neighbourhood (18 delay configs + OI) and the placebo distribution"
+    statement: "Descriptive, no verdict: every neighbourhood Sharpe difference reported in both segments; the share of configs with a positive IS difference."
+    rationale: "Robustness and the trial count for the DSR."
+    test: "As H-FUNDR-1 per config."
+    success: "n/a"
+    prior: 0.5
+    family: FUNDR
+    status: proposed
