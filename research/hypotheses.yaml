@@ -24137,3 +24137,181 @@ hypotheses:
     prior: 0.08
     family: CARRYX
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block VOLMON (agent VOLMON, registered 2026-12-27 BEFORE any VOLMON statistic): monetising the validated volatility
+  # forecasts (RVX Binance-1m ridge M2, ACFR regime-rough V2_g2, per-asset log-HAR) as SIZING decisions, each use its own
+  # hypothesis (META charter 4: risk uses of vol forecasts went 0 / 12). Research only: no orders, no live / paper config,
+  # risk-engine or Book v1c change; recommendations only. Nothing below was computed before this block was written; only
+  # data coverage (date ranges, symbol lists, column conventions) was inspected.
+  #
+  # WHAT IS NOT RE-RUN (and why): candidate use 2, the stop distance from forecast vol, was already tested 9 times
+  # (H-RVX-3, H-ACFR-11, H-MODX-85..87, H-MODX-91..94: all inconclusive; the shadow 1.5467 sigma_M0 stop stops out 84 %
+  # of spec A trades). It is counted in the trial number below, not tested again (charter 9: no variant treadmill).
+  #
+  # FORECASTS (point in time; the stored monthly expanding walk-forward series of the validating studies, nothing refit):
+  #   F_ACFR = exp(h24_V2_g2) (data/research/acfr/p3/<SYM>.npz), the 24h Bybit-RV variance forecast at hourly origins;
+  #   F_HAR  = exp(h24_HAR_log) (same file, per-asset log-HAR, same target and rows: the HAR baseline);
+  #   F_M2   = exp(m_M2 + s2_M2 / 2) (data/research/rvx/pred_24.parquet, pooled Binance-1m ridge).
+  #   sigma_hat = sqrt(F). Origin ms = the 4h close ms (as MODX stage 3b / 3c). ACFR rows start 2023-02-01 (majors),
+  #   2024-07 SUI, 2025-06 ENA, 2026-06 HYPE; data edge 2026-12-18 21:00 UTC (RVX 2026-12-17 21:00).
+  #
+  # CRYPTO DESIGN (asset class 1). Universe L20 = universe L minus TRX, ATOM, ETC (no forecasts), the MODX stage-3c set.
+  #   Spec A incumbent trades: the deployed trend_sleeves.walk (zoo_ew, theta 0.30, exit s x side <= 0, re-arm, stop
+  #   4 x robust_bc sigma4 on the 1h path, frames data/research/modx/stage3b/use), walked from 2023-01-01. Entries, stops
+  #   and exits are IDENTICAL in every variant: a size multiplier m never moves the stop price or the signal, so only the
+  #   P&L weights change. Fixed R at entry (m = 1 at the entry close) unless the rule says otherwise.
+  #   Daily book: R marked at 4h closes and summed over symbols (XTA / MODX convention, stage3b_use.daily_book with
+  #   m_t): bar P&L = side x (p_b - p_{b-1}) / den x m_held; entry cost c_in x entry x m_entry / den; exit cost
+  #   c_out x exit x m_held / den; each resize costs |dm| x price x c_rs / den with c_rs = taker 5.5 bp + slip 2.0 bp
+  #   (maker 3.3 bp reported as a sensitivity); funding omitted in all variants (XTA convention, disclosed).
+  #   Resizing schedule: at 00:00 UTC 4h closes while in a position; buffer: resize only when |m_target / m_held - 1| >
+  #   0.20; missing forecast at a close = keep m_held; missing at entry = sigma_ref from the first later close with one.
+  #   Segments (book days, UTC): llm_in_sample 2023-02-01 .. 2026-06-30 (3.4 years); clean_holdout 2026-07-01 ..
+  #   2026-12-18. Book-v1c six coins (BTC ETH AVAX SOL ENA SUI) reported as a subset.
+  #   Variants:
+  #     A0  incumbent fixed R (no resize).
+  #     U1  within-trade constant risk: m_t = clip(sigma_ref / sigma_hat_t, 0.5, 2.0), sigma_ref = sigma_hat at the entry
+  #         close. U1-ACFR is the PRIMARY; U1-M2, U1-HAR reported (trials); U1-BC = the same rule with robust_bc sigma4.
+  #     U3  de-risk-only U1: m_t = clip(sigma_ref / sigma_hat_t, 0.5, 1.0) (live-compatible: can only shrink a trade).
+  #     U4  spike overlay: rho_t = sigma_hat_t / mean(sigma_hat over the hourly origins of the previous 30 days, >= 20
+  #         days present); g_t = min(1, theta / rho_t), theta = 1.5; applied at entry (m_entry = g) and at 00:00 UTC
+  #         closes with the 0.20 buffer. Neighbourhood theta in {1.25, 2.0} reported.
+  #   Neighbourhood of the primary (reported, not selected): caps [0.67, 1.5] and [0.33, 3.0]; buffer 0.10 and 0.40;
+  #   resizing at every 4h close.
+  #   Placebos of the primary: (P-lag) sigma_hat lagged 7 days (168 hourly origins) everywhere; (P-shuffle) per symbol,
+  #   regime = tercile of the 60-day trailing mean of sigma_hat (full-sample cut points: a null construct only), and the
+  #   daily 00:00 UTC sigma_hat values permuted within (symbol, regime), 200 permutations, seed 20261227; placebo p =
+  #   share of permutations with llm_in_sample dSharpe >= the real one.
+  #   Tests: paired stationary block bootstrap of the daily books (mean block 20 days, 4000 reps, seed 20261227):
+  #   Sharpe (x sqrt 365) difference, one-sided; also max DD (R), ES 5 % / sd, worst day / week, turnover (resized
+  #   notional per day in units of 1R / den), HAC (NW lag 10) t of the daily difference series, and DSR.
+  #
+  # BOOK V1C (section 3a marginal contribution). Book v1c = spec.compose on the BOOKX vol-scaled streams with the v1b
+  # cluster set minus the carry contribution (bookv1.v1c.books); recomputed here and reconciled to book_daily_v1c.parquet
+  # (max |diff| < 1e-10 required before any variant is read). v1c (with TRB) is primary; v1cP (no TRB) reported.
+  # Book segments: llm_in_sample 2023-02-01 .. 2026-06-30, clean_holdout 2026-07-01 .. 2026-12-18 (crypto forecast edge);
+  # futures-only book test H-VOLMON-9: 2021-01-01 .. 2026-06-30 and 2026-07-01 .. 2026-12-22.
+  #
+  # FUTURES DESIGN (asset class 2). TRENDSR frames ('cal' rolls, tiers F and S, 46 markets, R.futures_frames, cached
+  # yfinance raw, no download). Incumbent sigma: engine._blended_std (0.7 EWMA span 32 + 0.3 rolling 2560 std of dP).
+  # HAR baseline: per instrument dP = adj.diff() on its sessions; v_w = mean dP^2 over the last w sessions (w = 5, 22,
+  # 66; v5 floored at 1e-4 v66); target y_t = log mean dP^2 over sessions t+1 .. t+20; pooled OLS of y - log v66 on
+  # (log v5 - log v66, log v22 - log v66), refit every 1 January on rows whose target window ended before the refit
+  # (expanding, purge 20 sessions), first forecast 2008-01-01; sigma_hat = sqrt(v66 exp(y_hat + s^2 / 2)). The engine
+  # then runs with sigma = sigma_hat x mult x sqrt(ppy) x FX where available (blended elsewhere). Reconciliation: the
+  # incumbent re-run must match the BOOKX V11 stream (daily corr >= 0.999) before any variant is read.
+  # Futures segments: llm_in_sample 2008-01-01 .. 2026-06-30, clean_holdout 2026-07-01 .. data end.
+  #
+  # EXPECTED EFFECT AND POWER (stated before any statistic). If the Sharpe per unit of realised risk is constant, a book's
+  # Sharpe is s E[x] / sqrt(E[x^2]) with x the realised / targeted risk ratio: a forecast that cuts the coefficient of
+  # variation of x from 0.5 to 0.4 adds ~4 % of s (about +0.03 on s ~ 0.8). Prior evidence points the same way: H-RVX-3
+  # +0.01 .. +0.03, H-ACFR-11 -0.04, H-MODX-91 / 92 -0.03 / -0.10 in-sample. Expected dSharpe of the crypto uses: 0 to
+  # +0.05; of the book uses: 0 to +0.03. With a paired correlation of 0.95-0.98 between a variant and A0,
+  # SE(dSharpe) ~ sqrt(2 (1 - rho) / Y) ~ 0.11-0.17 over Y = 3.4 llm_in_sample years: power to detect +0.05 at one-sided
+  # alpha 0.15 is ~0.2-0.3, and a true effect must be >= +0.15 for power ~0.6. The 170-day holdout (SE ~0.3-0.45) has
+  # power ~alpha and serves only as a sign check. The tail claim H-VOLMON-7 is the one with power (ES / sd paired
+  # differences expected SE ~0.05-0.1). An inconclusive outcome is the most likely result even for a real small edge.
+  #
+  # COST BREAK-EVEN. A resize costs 7.5 bp of the resized notional; with stop distances of 4 sigma_4h ~ 4-8 % of price a
+  # full resize of a 1R position costs ~0.001-0.002 R. Reported per use: c* = gross dR / resized notional (bp); a use
+  # with c* < 15 bp (2x the assumed cost) is flagged cost-fragile. Futures: the engine's own cost model (1 tick + USD 2.50
+  # per side); the incumbent's 10 % buffer is unchanged.
+  #
+  # TRIALS (DSR N): crypto 3 forecasters x 3 uses (U1, U3, U4) + U1-BC + 5 primary-neighbourhood cells + 2 theta cells =
+  # 17; book uses 2; futures forecast + use 2; the prior risk-use family 12 => N = 33 (book and forecast rows counted
+  # conservatively). DSR uses the cross-variant variance of the crypto variant Sharpes.
+  #
+  # VERDICT RULE (section 3a tier unless stated): per segment, a row "supports" if its own criterion holds in that
+  # segment, "contradicts" if the difference has the wrong sign with one-sided p < 0.15, else inconclusive; the
+  # hypothesis verdict (in the metrics) is as stated in each success field.
+  H-VOLMON-1:
+    title: "PRIMARY. Spec A within-trade constant-risk resizing with the ACFR V2_g2 24h forecast beats fixed R (crypto L20)"
+    statement: "U1-ACFR daily R book Sharpe - A0 Sharpe > 0 on the 20-symbol universe-L spec A book, net of resize costs."
+    rationale: "Vol clusters for days (ACFR: log-RV rho1 0.57-0.83, long memory); a trend position held through a vol spike carries more than its entry risk. Holding risk constant through the trade should even out realised risk per position, which is the only channel through which a better scale forecast can add Sharpe to an already vol-normalised entry."
+    test: "Paired stationary bootstrap (block 20, 4000) of the daily book Sharpe difference; HAC t of the difference series; placebos P-lag and P-shuffle; neighbourhood; six-coin subset; DSR N 33."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0 AND P-shuffle placebo p < 0.15 AND the real llm_in_sample difference > the P-lag difference. Contradicts iff the llm_in_sample difference < 0 with one-sided p < 0.15 and the holdout difference < 0. Else inconclusive."
+    prior: 0.06
+    family: VOLMON-1
+    status: proposed
+  H-VOLMON-2:
+    title: "The forecast adds value inside the resizing use: U1-ACFR beats the same rule with the incumbent robust_bc sigma (U1-BC)"
+    statement: "Sharpe(U1-ACFR) - Sharpe(U1-BC) > 0 on the L20 spec A book."
+    rationale: "Separates the value of the use (resizing) from the value of the forecast; ACFR beats HAR-type trailing estimators on QLIKE at 24h (H-ACFR-8 HO t -3.5)."
+    test: "As H-VOLMON-1 (paired bootstrap)."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts iff llm_in_sample difference < 0 with p < 0.15 and holdout < 0; else inconclusive."
+    prior: 0.06
+    family: VOLMON-2
+    status: proposed
+  H-VOLMON-3:
+    title: "De-risk-only resizing (m <= 1) with the ACFR forecast beats fixed R (crypto L20; live-compatible form)"
+    statement: "U3-ACFR daily R book Sharpe - A0 Sharpe > 0 on L20."
+    rationale: "The risk engine may only shrink a trade (fixed risk per trade is a hard limit); the cut-only half of U1 is the deployable version."
+    test: "As H-VOLMON-1 without placebos."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts as H-VOLMON-2; else inconclusive."
+    prior: 0.06
+    family: VOLMON-3
+    status: proposed
+  H-VOLMON-4:
+    title: "Vol-spike de-risk overlay (theta 1.5 on the 30-day forecast ratio) beats fixed R (crypto L20)"
+    statement: "U4-ACFR (theta 1.5) daily R book Sharpe - A0 Sharpe > 0 on L20."
+    rationale: "If spikes in forecast vol mark periods where trend P&L per unit risk is worse (reversals, liquidation cascades), cutting size there helps. Counter-prior: trend books often earn in vol spikes (crisis alpha), and gates on strategies survive 6.7 % (META)."
+    test: "As H-VOLMON-1 without placebos; theta 1.25 / 2.0 reported."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts as H-VOLMON-2; else inconclusive."
+    prior: 0.05
+    family: VOLMON-4
+    status: proposed
+  H-VOLMON-5:
+    title: "Book v1c with a forecast-adjusted crypto cluster normaliser beats Book v1c"
+    statement: "Replacing L_CRYPTO = min(4, TGT / sd_60(c_CRYPTO)) by min(4, a_d x TGT / sd_60(c_CRYPTO)), a_d = clip(exp(mean_i 0.5 log(RVbar60_i / F_ACFR_i)), 0.5, 2.0) over the six coins with a forecast at the day's 00:00 UTC origin (RVbar60 = mean realised 24h RV, exp(h24_ly), at the 60 daily origins ending 24h before; a = 1 when no coin qualifies), and recomputing M, raises the v1c book Sharpe."
+    rationale: "The trailing 60-day cluster sd lags vol regime shifts; the ratio of forecast to trailing realised coin vol is a direct correction (Moreira-Muir style vol management at the cluster level)."
+    test: "Paired stationary bootstrap (block 20, 4000) of the v1c daily book returns, book segments; v1cP reported; realised-vol tracking (mean |log(30-day realised vol / 10 %)|) reported."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts iff llm_in_sample difference < 0 with p < 0.15 and holdout < 0; else inconclusive."
+    prior: 0.05
+    family: VOLMON-5
+    status: proposed
+  H-VOLMON-6:
+    title: "Section-3a marginal contribution: Book v1c with the six coin streams resized as H-VOLMON-1 beats v1c with fixed-R streams"
+    statement: "v1c composed with the six spec A coin streams re-walked under U1-ACFR (TRB, V11 unchanged) has a higher daily book Sharpe than v1c composed with the same coins re-walked under A0."
+    rationale: "Charter 4 and protocol 3a: a sizing use earns its place only through the book; the stream vol scaling (90-day) and cluster normaliser may undo or amplify the per-position resizing."
+    test: "Paired stationary bootstrap of the two books on book segments; reconciliation of the A0 re-walk streams with XTA|C (daily corr reported); v1cP reported."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts iff llm_in_sample difference < 0 with p < 0.15 and holdout < 0; else inconclusive."
+    prior: 0.05
+    family: VOLMON-6
+    status: proposed
+  H-VOLMON-7:
+    title: "Within-trade resizing with the ACFR forecast thins the spec A book's left tail per unit of volatility"
+    statement: "ES_5%(U1-ACFR) / sd(U1-ACFR) < ES_5%(A0) / sd(A0) for the L20 daily R book (ES as a positive loss)."
+    rationale: "Constant risk through the trade removes the days where a position entered in calm carries a spike at full notional; the effect is on the tail shape, which has far more power than Sharpe."
+    test: "Paired stationary bootstrap (block 20, 4000) of the ratio difference; max DD, worst day / week and the coefficient of variation of the rolling 30-day book vol reported."
+    success: "Supports iff llm_in_sample one-sided p < 0.05 AND clean_holdout difference in the same direction; contradicts iff the llm_in_sample ratio is higher with p < 0.05; else inconclusive."
+    prior: 0.25
+    family: VOLMON-7
+    status: proposed
+  H-VOLMON-F0:
+    title: "Futures: a pooled daily log-HAR forecasts 20-session variance better than the TRENDSR blended std"
+    statement: "QLIKE of the 20-session realised variance of dP is lower for sigma_hat_HAR^2 than for the engine's blended std^2 (46 TRENDSR markets)."
+    rationale: "The forecast must be validated in this asset class before its use is tested (charter 3, 6); the blended std anchors 30 % on a 10-year window, which is a strong shrinkage baseline."
+    test: "QLIKE averaged per date over instruments; DM t with NW lag 20 (overlapping targets); llm_in_sample 2008-01-01 .. 2026-06-30, clean_holdout from 2026-07-01 (complete target windows)."
+    success: "Supports iff llm_in_sample DM favours HAR with one-sided p < 0.05 AND the holdout mean difference has the same sign; contradicts iff llm_in_sample DM favours the blended std with p < 0.05; else inconclusive."
+    prior: 0.35
+    family: VOLMON-F0
+    status: proposed
+  H-VOLMON-8:
+    title: "Futures: TRENDSR V11 trend-only sized with the HAR sigma beats V11 with the blended std (section 3a)"
+    statement: "Net daily Sharpe (x sqrt 252) of V11 with sigma_hat_HAR - V11 incumbent > 0."
+    rationale: "Carver-style books already vol-target every position; a better variance forecast can only help through steadier realised risk (expected gain small)."
+    test: "Paired stationary bootstrap (block 20, 4000, ppy 252); NW t of the difference; reconciliation of the incumbent re-run with the BOOKX V11 stream."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts iff llm_in_sample difference < 0 with p < 0.15 and holdout < 0; else inconclusive. Recorded whatever H-VOLMON-F0 shows."
+    prior: 0.06
+    family: VOLMON-8
+    status: proposed
+  H-VOLMON-9:
+    title: "Section-3a marginal contribution: Book v1c with the HAR-sized V11 stream beats v1c"
+    statement: "v1c with the FUT stream replaced by the H-VOLMON-8 stream (vol-scaled as BOOKX) has a higher daily book Sharpe than v1c with the incumbent re-run stream."
+    rationale: "As H-VOLMON-6 for the futures class."
+    test: "Paired stationary bootstrap of the two books; segments 2021-01-01 .. 2026-06-30 and 2026-07-01 .. 2026-12-22."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts iff llm_in_sample difference < 0 with p < 0.15 and holdout < 0; else inconclusive."
+    prior: 0.05
+    family: VOLMON-9
+    status: proposed
