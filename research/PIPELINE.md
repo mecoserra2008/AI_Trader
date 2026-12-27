@@ -25,6 +25,8 @@ Last updated: 2026-12-27 14:55 UTC.
 |---|---|---|---|
 | 1 | STRANGE-1: expiry and funding-time effects in perps | Order-of-work item 3, narrowed because INTAKE2's calendar family failed: only effects with a payer (funding settlement hours, quarterly and monthly expiry hedging flows). | 0.06 |
 | 2 | INTAKE3: external strategies, batch 3 | A continuous scan of public strategies. Only those claiming a measurable payer are tested; prior ≤ 0.05 each. | 0.04 |
+| 3 | V1C-HONEST: Book v1c honest expectation | TRENDX found the v1c six coins at the 98th percentile of random point-in-time sixes. Re-estimate v1c with walk-forward coin selection, set the forward read's expectation and kill thresholds on that, and report how much of the 1.40 is hindsight. | descriptive |
+| 4 | METALS: futures metals trend as its own sleeve | The only futures class passing per class (TRENDX: 0.35, HAC p 0.045, HO 1.11). Test it as a v1c add-on or reweight under §3a, without re-fitting V11. | 0.10 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
