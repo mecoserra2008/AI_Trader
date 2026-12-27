@@ -77,8 +77,14 @@ def status_at(path: Path, as_of: datetime) -> dict[str, Any] | None:
     return best
 
 
+def _due(row: dict[str, Any], as_of: datetime) -> bool:
+    return not (is_final(row, as_of) or datetime.fromisoformat(row["origin_ts"]) + timedelta(hours=4) > as_of)
+
+
 def run(as_of: datetime | None = None, *, symbols: list[str] | None = None, out: Path | None = None, lake=None, emit_fn=None, resolve_fn=None,
-        log=print) -> dict[str, Any]:
+        log=print, cache: bool = True) -> dict[str, Any]:
+    """One pass (see the module docstring). cache=True (SRZ-PERF, 2026-12-27) serves the default resolver's lake reads from one
+    wide read per table for the whole pass (research.srz.lakecache: same rows, same order); cache=False is the per-row reader."""
     from ai_trader.core.time import now
 
     as_of = (as_of or now()).astimezone(UTC).replace(microsecond=0)
@@ -89,7 +95,7 @@ def run(as_of: datetime | None = None, *, symbols: list[str] | None = None, out:
     if lake is None and (emit_fn is None or resolve_fn is None):
         lake = F._lake()
     emit_fn = emit_fn or (lambda s, t: F.emit(s, t, lake=lake))
-    resolve_fn = resolve_fn or (lambda r, t: F.resolve(r, t, lake=lake))
+    default_resolve = resolve_fn is None
     syms = [s for s in (symbols or universe()) if s not in EXCLUDE]
 
     # 1) emit for the current origin (the open of the forming hour = the close of the last closed bar)
@@ -113,16 +119,26 @@ def run(as_of: datetime | None = None, *, symbols: list[str] | None = None, out:
         _atomic(rows_p, "".join(json.dumps(r) + "\n" for r in rows_today))
 
     # 2) resolve the rows that are not final (day files from GIVE_UP_DAYS + 1 days back)
-    n_res = n_final_new = 0
+    days = []
     for k in range(GIVE_UP_DAYS + 2):
         dd = (origin - timedelta(days=k)).date()
         p = d / "rows" / f"{dd.isoformat()}.jsonl"
-        if not p.exists():
-            continue
-        rows = _read_jsonl(p)
+        if p.exists():
+            days.append((dd, p, _read_jsonl(p)))
+    rlake = None
+    if default_resolve:
+        rlake = lake
+        due = [r for _, _, rows in days for r in rows if _due(r, as_of)]
+        if cache and due:
+            from ai_trader.research.srz.lakecache import WindowCache
+
+            rlake = WindowCache(lake, as_of, min(datetime.fromisoformat(r["origin_ts"]) for r in due), as_of, {r["symbol"] for r in due})
+        resolve_fn = lambda r, t: F.resolve(r, t, lake=rlake)
+    n_res = n_final_new = 0
+    for dd, p, rows in days:
         changed = False
         for i, r in enumerate(rows):
-            if is_final(r, as_of) or datetime.fromisoformat(r["origin_ts"]) + timedelta(hours=4) > as_of:
+            if not _due(r, as_of):
                 continue
             try:
                 nr = resolve_fn(r, as_of)
@@ -154,6 +170,8 @@ def run(as_of: datetime | None = None, *, symbols: list[str] | None = None, out:
            "rows_today": n_rows, "scored_rows": len(allc), "errors": errs[:10], "n_errors": len(errs),
            "tests": {t["hypothesis"]: {"n_days": t["n"], "n_obs": t["n_obs"], "est": t["est"], "t": t["t"]} for t in tests}}
     log(json.dumps(res, default=str))
+    if rlake is not None and hasattr(rlake, "stats"):
+        log(f"[srz] lake cache: {json.dumps(rlake.stats)}")
     return res
 
 
