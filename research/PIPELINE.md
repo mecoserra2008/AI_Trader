@@ -10,13 +10,13 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 20:50 UTC.
+Last updated: 2026-12-27 22:11 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| SRZ-PERF | 2026-12-27 | The hourly biases pass holds its lock 45–50 min per hour (SRZ step about 3,000 s). Profile it, make it incremental with bit-identical outputs (regression test), and add a liveness warning when a pass is skipped. |
+| LIVENESS | 2026-12-27 | META2 rule 7: a read-only health check of every desk loop (pid, exit codes, cadence, whether forward-read outputs advance, `### WARN` lines), shown as a Feeds section in every desk snapshot so silent failures surface within a cycle. |
 
 ## Queue (next first)
 
@@ -41,6 +41,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | SRZ-PERF | The hourly SRZ step went from 2,100–4,500 s to about 109 s (one wide lake read per table per pass instead of about 3,500 per-row reads), with byte-identical forward output (full-universe proof). Overruns had silently dropped SRZ origins (07, 09, 11, 13, 15 and 18 on 12-27; not recoverable). The hourly pass now logs its duration and `### WARN` for skips, gaps and overruns. Commit a2ab10f. |
 | 2026-12-27 | BIASES-REPLAY | 355 hourly ledger rows replayed point in time (no leak; live rows reproduce exactly apart from a timestamp tie). 85 shadow sessions (1,019 candidates) recomputed, with the old ones kept as .stale: 0 decisions changed, scorecard identical. It found the SRZ step takes about 50 min per hour (now SRZ-PERF). |
 | 2026-12-27 | FOMCW-FWD | H-FOMCW-1 registered (50c73bc): Fisher test on the 8 FOMC weeks of 2027 vs 44 others, on the official v1c forward marks. MDE P(bad given FOMC) ≈ 0.56, so the expected outcome is inconclusive. H-FOMCW-H1 (V11 sleeve 2005–2016) is registered as blocked: it needs the user's OK for a ~KB download of the old FOMC schedule. The dry run reproduces 20.5 % vs 8.3 % exactly. |
 | 2026-12-27 | FUT-TAIL | The futures sleeve's bad weeks are mature, profitable trends reversing together across about 5 of 7 classes (83 % late-trend reversals; equity indices take 31 % of the loss; Feb 2018, Jul 2007, Mar 2008, SVB...). They are predictable ex ante only through the sleeve's own volatility (AUC 0.71), and every structure feature is about 0.5 on the vol-standardised label. v1c already scales by trailing vol, so its bad weeks are not predictable (AUC 0.51). No Stage 1 cap passed the gate (each would be vol targeting under another name). Recommendation: no change; the tail is the price of the trend payoff. Lead: FOMC weeks (now FOMCW-FWD). |
