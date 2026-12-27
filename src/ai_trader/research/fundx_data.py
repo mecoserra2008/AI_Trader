@@ -2,12 +2,16 @@
 
     PYTHONIOENCODING=utf-8 uv run python -m ai_trader.research.fundx_data extract     # scanner -> data/research/fundx/raw
     PYTHONIOENCODING=utf-8 uv run python -m ai_trader.research.fundx_data french      # Ken French factors (public)
+    ... fundx_data extract --out DIR / macro --out DIR    # write the same tables into DIR instead of raw/ (FUNDX-FEED)
+    ... fundx_data snapshot --month-end D                 # month-end snapshot (ai_trader.research.fundx_feed)
 
 Registered in research/hypotheses_pending/FUNDX.yaml before any return was computed. The scanner folder is never
 written: every read goes through DuckDB `read_parquet` on its files (no serving DuckDB, no API, no .env); outputs land in
 data/research/fundx/ (git-ignored). Point-in-time keys kept for every table (knowledge_date = SEC filed date for
 filings / fundamentals, FINRA / SEC publication for short interest / FTD, as_of for scanner scores, release
 knowledge_date for macro vintages).
+Every table is written atomically (unique temp file in the target directory, row-count read-back, os.replace), so a
+reader never sees a partial parquet (FUNDX-FEED, 2026-12-27).
 """
 
 from __future__ import annotations
@@ -21,6 +25,8 @@ from pathlib import Path
 
 import duckdb
 import polars as pl
+
+from ai_trader.core.atomic import _tmp_for
 
 SCANNER = Path(os.environ.get("STOCK_SCANNER_DATA", str(Path.home() / "Documents" / "STOCK SCANNER" / "data")))
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,17 +58,33 @@ def con(mem: str = "1000MB") -> duckdb.DuckDBPyConnection:
     return c
 
 
-def copy(c: duckdb.DuckDBPyConnection, sql: str, name: str) -> int:
-    out = RAW / f"{name}.parquet"
+def copy(c: duckdb.DuckDBPyConnection, sql: str, name: str, out_dir: Path | None = None) -> int:
+    """COPY the query to <out_dir>/<name>.parquet atomically (temp file in the same directory, read back, os.replace)."""
+    out_dir = Path(out_dir) if out_dir is not None else RAW
+    out = out_dir / f"{name}.parquet"
     _assert_out(out)
-    RAW.mkdir(parents=True, exist_ok=True)
-    c.execute(f"COPY ({sql}) TO '{out.as_posix()}' (FORMAT parquet, COMPRESSION zstd)")
-    n = c.execute(f"SELECT count(*) FROM read_parquet('{out.as_posix()}')").fetchone()[0]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tmp = _tmp_for(out)
+    try:
+        c.execute(f"COPY ({sql}) TO '{tmp.as_posix()}' (FORMAT parquet, COMPRESSION zstd)")
+        n = c.execute(f"SELECT count(*) FROM read_parquet('{tmp.as_posix()}')").fetchone()[0]
+        os.replace(tmp, out)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
     print(f"{name}: {n} rows", flush=True)
     return n
 
 
-def extract() -> None:
+def extract(out_dir: Path | None = None) -> dict[str, int]:
+    """Scanner -> out_dir (default raw/). Returns {table: rows}."""
+    out_dir = Path(out_dir) if out_dir is not None else RAW
+    _assert_out(out_dir)
+    rows: dict[str, int] = {}
+
+    def copy(c_, sql, name):                                  # local wrapper: same call sites as before, writes to out_dir
+        rows[name] = _copy(c_, sql, name, out_dir)
+        return rows[name]
     c = con()
     mics = ",".join(f"'{m}'" for m in US_MICS)
     # securities: US primary listings, common + ETF (ETFs only for the portfolio block), incl. inactive (delisted)
@@ -76,7 +98,7 @@ def extract() -> None:
         WHERE l.exchange_country = 'US' AND l.mic IN ({mics}) AND s.security_type IN ('common', 'etf', 'adr')
         QUALIFY row_number() OVER (PARTITION BY s.security_id ORDER BY i.updated_at DESC NULLS LAST) = 1
     """, "secs")
-    secs = f"read_parquet('{(RAW / 'secs.parquet').as_posix()}')"
+    secs = f"read_parquet('{(out_dir / 'secs.parquet').as_posix()}')"
     copy(c, f"""
         SELECT p.security_id, p.date, CAST(p.close AS DOUBLE) AS close, CAST(p.close AS DOUBLE) * p.adj_factor AS adj_close,
                p.split_factor AS sf, p.volume
@@ -158,16 +180,23 @@ def extract() -> None:
     copy(c, f"""SELECT date, region_scope, regime_label, probabilities, state_labels, model_id
         FROM {src('scores/macro_regimes')} WHERE region_scope = 'US'""", "scanner_regimes")
     c.close()
+    return rows
 
 
-def extract_macro() -> None:
+def extract_macro(out_dir: Path | None = None) -> dict[str, int]:
+    out_dir = Path(out_dir) if out_dir is not None else RAW
+    _assert_out(out_dir)
     c = con()
-    copy(c, f"""
+    n = copy(c, f"""
         SELECT o.series_id, o.date, o.value, o.knowledge_date, o.knowledge_date_estimated, m.frequency, m.release_lag_days
         FROM {src('normalized/macro_observations')} o JOIN {src('normalized/macro_series')} m USING (series_id)
         WHERE m.country = 'US' AND o.date >= DATE '1955-01-01'
-    """, "macro_obs")
+    """, "macro_obs", out_dir)
     c.close()
+    return {"macro_obs": n}
+
+
+_copy = copy
 
 
 def _french_csv(name: str) -> pl.DataFrame:
@@ -203,14 +232,26 @@ def french() -> None:
     print(f"french: {df.height} months {df['yyyymm'].min()}..{df['yyyymm'].max()} cols {df.columns}")
 
 
+def _out_arg(a: list[str]) -> Path | None:
+    if "--out" in a:
+        i = a.index("--out")
+        if i + 1 >= len(a):
+            raise SystemExit("--out needs a directory")
+        return Path(a[i + 1]).resolve()
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     a = (argv or sys.argv[1:]) or ["extract"]
     if a[0] == "extract":
-        extract()
+        extract(_out_arg(a))
     elif a[0] == "macro":
-        extract_macro()
+        extract_macro(_out_arg(a))
     elif a[0] == "french":
         french()
+    elif a[0] in ("snapshot", "status", "auto"):
+        from ai_trader.research import fundx_feed
+        return fundx_feed.main(a)
     return 0
 
 

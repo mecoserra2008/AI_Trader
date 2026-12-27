@@ -124,7 +124,10 @@ def sue_events(fund: pl.DataFrame) -> pl.DataFrame:
     return j.select("issuer_id", "period_end", "knowledge_date", "sue")
 
 
-def build_panel() -> None:
+def build_panel(only: list[date] | None = None, open_end: date | None = None) -> None:
+    """Build the monthly panel. Defaults reproduce the registered run. FUNDX-FEED forward use (fundx_feed.cross_section):
+    `only` restricts the written month-ends; `open_end` = a month-end D that is the LAST day of the price data (snapshot
+    taken on D + 1): D is then treated as a month-end and its cross-section written with empty forward returns."""
     try:
         M = load_mats()
     except FileNotFoundError:
@@ -163,6 +166,8 @@ def build_panel() -> None:
     np.save(OUT / "sector_cum.npy", sec_cum)
     pl.DataFrame({"sector": sectors}).write_parquet(OUT / "sectors.parquet")
     me = month_ends(days)
+    if open_end is not None and days[-1] == np.datetime64(open_end, "D") and (not me or me[-1] != nd - 1):
+        me.append(nd - 1)
     me = [i for i in me if days[i] >= np.datetime64(D0)]
     # month-end slices of the daily-derived state, then free the big daily matrices
     alive_me = alive[me]
@@ -245,7 +250,9 @@ def build_panel() -> None:
         k0 = d_i + 1                                        # first trading day after D (return start)
         k1 = me[mi + 1] + 1 if mi + 1 < len(me) and me[mi + 1] + 1 < nd else None
         k3 = me[mi + 3] + 1 if mi + 3 < len(me) and me[mi + 3] + 1 < nd else None
-        if k0 >= nd:
+        if only is not None and D not in only:
+            continue
+        if k0 >= nd and not (open_end is not None and D == open_end):
             break
         elig = (alive_me[mi] & (cl[d_i] >= MIN_PX) & (nhist_me[mi] >= MIN_HIST) & is_common)
         dvm = dvm_me[mi]
