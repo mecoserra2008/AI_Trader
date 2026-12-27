@@ -10,7 +10,7 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 17:30 UTC.
+Last updated: 2026-12-27 18:00 UTC.
 
 ## Running
 
@@ -18,7 +18,6 @@ Last updated: 2026-12-27 17:30 UTC.
 |---|---|---|
 | LEDGER | 2026-12-27 | Forward-trial ledger (research/ledger/forward_reads.yaml, trials.yaml) with a validator against the registry and desk_start.sh, one consistent DSR N per family, expected false successes among the live forward reads, and the 2027 read calendar. |
 | PAYMENT-SCAN | 2026-12-27 | Descriptive scan: every payment measurable point in time (funding by regime, basis, option VRP by tenor, Coinbase/ETF premia, cascade overshoot, maker capture vs markouts, with the trend premium as benchmark), each against the cost of collecting it and its persistence. A pre-declared screen picks which become future strategy programs. |
-| V11-UNIVERSE | 2026-12-27 | Market-universe hindsight in the V11 futures sleeve: point-in-time market lists and random subsets, then the combined de-biased v1c/v1cP expectation and updated Fc/FcP odds. |
 
 ## Queue (next first)
 
@@ -40,6 +39,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | V11-UNIVERSE | Market-list hindsight in V11 is small: the list was fixed before any return (survivorship is the only residue). Point-in-time universes give −0.05 to +0.01 Sharpe; the official list sits at the 74th percentile of random lists. Combined with V1CH, the de-biased v1c/v1c' expectation is about 1.0 (80 % 0.44–1.55), against 1.38 official. Fc/FcP/Fb odds: P(success) 0.37, P(inconclusive) 0.58. Desk decision: no PIT-LIQ50 shadow (its trigger fires only because yfinance volume understates metals/FX). Paid history for the missing markets (bonds, STIRs, VX...) is the user's call. |
 | 2026-12-27 | P2-REREAD | H-P2RR-1/2 registered (c67950b): pooled z on the 8 FOMC dates of 2027, read on or after 2027-12-31. MDE about +0.87 z (3× the IS mean), so the expected result under decay is "inconclusive". The dry run reproduces H-O6F-P2 exactly. |
 | 2026-12-27 | INTAKE3 | 0/18 pass BH (min p 0.12). Dealer gamma from Deribit flow does not predict vol (wrong sign); the GEX and NBP straddle trades lose after costs; the commodity skew premium fails and its payer runs the other way (t −5.8); vol-control fund flows contradict in the holdout. FSKEW on financial futures hit the §3a flag (+0.26, p 0.12) but cuts v1c walk-forward. Basis-momentum, token unlocks and the kimchi premium are data-blocked (paid or KRW data). |
 | 2026-12-27 | OPTW3-FIX | The Ctx3 bug dropped 127 of 148 BTC expiry fits after 12-04, but only one entry Friday (12-11) was lost. 21 correction rows were appended; no verdict changes and no §3a tier opens (O10 slightly less negative, O4 4d HO t 2.10 -> 2.05). No other module had the pattern. Commit 64147f1. |
