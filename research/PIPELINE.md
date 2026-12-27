@@ -10,21 +10,21 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 17:00 UTC.
+Last updated: 2026-12-27 17:30 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | LEDGER | 2026-12-27 | Forward-trial ledger (research/ledger/forward_reads.yaml, trials.yaml) with a validator against the registry and desk_start.sh, one consistent DSR N per family, expected false successes among the live forward reads, and the 2027 read calendar. |
-| INTAKE3 | 2026-12-27 | External strategies, batch 3: at most about 8 candidates, each with a written payer and cost break-even; no calendar/clock rules; priors ≤ 0.05. |
+| P2-REREAD | 2026-12-27 | Register the re-read of the pre-FOMC 24 h perp drift on the 2027 dates (read 2027-12-31), with a refusing reader function. Registration only. |
 | V11-UNIVERSE | 2026-12-27 | Market-universe hindsight in the V11 futures sleeve: point-in-time market lists and random subsets, then the combined de-biased v1c/v1cP expectation and updated Fc/FcP odds. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | P2-REREAD: register the pre-FOMC drift re-read for 2027 | O6-FOMC's P2 (pre-statement 24 h drift) is supported but decaying (BTC z +0.74 -> +0.44 -> −0.02). Register a re-read of the same statistic on the 2027 dates, read at 2027-12-31. Perp data only, no loop. | 0.03 |
+| 1 | PAYMENT-SCAN: measure the payments before any strategy | INTAKE3's lesson: naming a payer is not enough. Of 4 payers, one was measured and went the wrong way, one moved prices but was never paid back, and two left no footprint. A descriptive scan of every candidate payment we can measure point in time, each against its cost break-even and its persistence: funding (by regime), spot-perp basis, option variance premium by tenor, Coinbase and ETF premia, liquidation-cascade overshoot, maker rebates vs adverse selection. Only payments that clear their cost by a margin become registered strategies. | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -39,6 +39,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | INTAKE3 | 0/18 pass BH (min p 0.12). Dealer gamma from Deribit flow does not predict vol (wrong sign); the GEX and NBP straddle trades lose after costs; the commodity skew premium fails and its payer runs the other way (t −5.8); vol-control fund flows contradict in the holdout. FSKEW on financial futures hit the §3a flag (+0.26, p 0.12) but cuts v1c walk-forward. Basis-momentum, token unlocks and the kimchi premium are data-blocked (paid or KRW data). |
 | 2026-12-27 | OPTW3-FIX | The Ctx3 bug dropped 127 of 148 BTC expiry fits after 12-04, but only one entry Friday (12-11) was lost. 21 correction rows were appended; no verdict changes and no §3a tier opens (O10 slightly less negative, O4 4d HO t 2.10 -> 2.05). No other module had the pattern. Commit 64147f1. |
 | 2026-12-27 | O6-FOMC | Options price FOMC days roughly fairly: event-day implied variance is 1.49× a normal day (supports), but there is no measurable premium (t 0.83) and no visible payer (takers don't buy vega beforehand). Selling, buying and calendars all lose after real costs (M1 −0.54 %, M1b −0.62 %, M3 −0.97 % per event); DSR 0 at N 1,203. The pre-FOMC perp drift (P2) supports but is decaying to 0 since 2024. It found the optw3 Ctx3 bug (now OPTW3-FIX). Dates come from the pre-published Fed schedule (events.parquet, 2017–2027), with the six fomcbase dates as a sensitivity. |
 | 2026-12-27 | METALS | No place in v1c: as a 4th cluster at equal risk the primary contradicts (Sharpe 1.40 -> 1.09 IS, Δ −0.31 [−0.68, +0.06]; ES5 worse), because metals earned about 0 in 2021–26 and loses in v1c's bad weeks (−0.67 %/wk). The stand-alone sleeve holds up (4/4 sub-periods positive but decaying; every leave-one-out positive). The payer is not visible (COT t 0.31, roll yield not it). Pre-declared rule: no change, no forward read. |
