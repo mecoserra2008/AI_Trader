@@ -1,0 +1,90 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block XFUND (agent XFUND, registered 2026-12-27 BEFORE any XFUND statistic): a DESCRIPTIVE extension of PAYMENT-SCAN
+  # (block PAYSCAN, d4483d2; report research/reports/payscan_2026-12-27.md) to the two relative-value payments that the
+  # PAYSCAN report listed as measurable from data on disk but not registered: (1) the Binance-vs-Bybit perp funding spread
+  # collected by a delta-neutral cross-venue pair, and (2) the CME BTC / ETH futures basis. Same machinery and cost model as
+  # PAYSCAN (ai_trader.research.payscan.common: segments, NW intervals, AR(1) half-lives, point-in-time regimes, TB3MS cash,
+  # Row / summarize / screen), same screen (D-XFUND-R = D-PAY-R verbatim, with its row list replaced). No strategy is
+  # tested; rows that clear become candidates for a FUTURE, separately registered program. Research only: no orders, no
+  # downloads, nothing written to the lake, no change to the desk, configs, risk engine, forward loops or Book v1c.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed): the PAYSCAN, CARRYX, FUNDR and STRANGE1 reports (PAYSCAN FUND-DN: L23
+  # funding 6.8 %/yr IS, 2.0 %/yr HO, -0.5 %/yr after cash IS; BASIS-Q-BTC +0.9 %/yr after cash IS, -2.1 HO; FUNDR funding
+  # half-life ~34 h; STRANGE1: CME roll by contract data-blocked, only the continuous BTC=F daily close on disk). Data
+  # coverage only for the new work: file lists, column names, row counts and date ranges of data/research/relx/
+  # binance_funding (180 names, 2021-01-01 .. 2026-11-30), relx/binance_klines_1m (USDM perp 1m, to 2026-12-19), the lake
+  # Bybit funding table (92 names, 2020-03-25 .. 2026-12-27), data/research/altwk/raw (778 Bybit perps, funding + 15m,
+  # from 2024-12-01; all 180 relx names present), cotx/raw/BTC_F (2017-12-18 .. 2026-12-22), trendsr/forward/raw/ETH_F
+  # (2021-02-05 .. 2026-12-26), xvenue/usdcusdt_1m (2026-08-03 .. 2026-11-13 only), Bybit spot 1h (2021-07-05 ..). The
+  # symbol intersection count (40) was computed. Printing file heads / tails showed four individual price rows (BTC=F and
+  # yfinance BTC-USD daily rows of 2026-12-21/22 at different times of day, ETH=F rows of 2026-12-24/26) and one BTC=F row
+  # whose close lies below its low (a data-quality flag). No funding spread, cross-venue basis, CME basis, cost, persistence
+  # or regime statistic was computed before this commit.
+  #
+  # COMMON DEFINITIONS: as block PAYSCAN (segments llm_in_sample < 2026-07-01 <= clean_holdout by observation day; 80 %
+  # two-sided Newey-West interval, lag max(lag_min, ceil(3 x half-life)) capped at 120, lag_min 7 daily; regimes (b) BTC 30-day
+  # RV tercile and (c) L-universe 7-day funding tercile from payscan.common.regime_at at the observation time, (a) v0 cell
+  # descriptive; T-bill TB3MS previous month; persistence AR(1) / half-life; classes C-cash and L as PAYSCAN). Dollar P&L legs
+  # in simple returns (labelled); spreads and bases as log ratios. Data ends: Binance funding 2026-11-30 (XF rows end
+  # 2026-11-29, HO about 152 days); Binance klines 2026-12-19; BTC=F 2026-12-22; ETH=F 2026-12-26; Bybit spot 2026-12-27.
+  #
+  # COST BREAK-EVEN (stated from the cost model before any data, META charter): XF-DN round trip c_rt = 2 x (c_BY + c_BN)
+  # = 2 x (7.5 + 7.0) = 29 bp for tier-1 names (up to 2 x (21.5 + 21.0) = 85 bp for tier-3); with capital 1.0 per unit
+  # notional and cash ~4 %/yr, a spread held 30 days must pay > 29 / 30 bp/day + cash ~ 3.5 + 4 = 7.5 %/yr of notional
+  # (at 90 days ~ 5.2 %/yr) just to clear. CME-BASIS-BTC: rolling cost ~ 12.17 x 4 bp + 2 x (10 + 1) bp x 365 / 90 ~ 1.4 %/yr,
+  # so the annualised front basis must exceed ~ cash + 1.4 ~ 5.4 %/yr (ETH ~ 5.5 %/yr) to clear.
+  #
+  D-XFUND-1:
+    title: "XFUND XF-DN: cross-venue funding-spread pair (short the perp on the venue paying more, long the other), Bybit vs Binance USDM, L40 universe, class C-cash"
+    statement: "Universe L40: the 40 names with Bybit linear funding in the lake (venue bybit) AND Binance USDM funding in data/research/relx/binance_funding (relx file = Bybit symbol, relx's mapping, e.g. SHIB1000USDT <-> 1000SHIBUSDT): 1000BONK AAVE ADA ALGO APT ASTER AVAX BCH BNB BTC CRV DOGE DOT ENA ETH FIL GALA GRAM HBAR HYPE ICP JUP LDO LINK LTC MON NEAR OP SEI SHIB1000 SOL STRK SUI TIA UNI VIRTUAL WIF WLFI XLM XRP (USDT). Prices at 01:00 UTC of day d: Bybit perp = close of the lake 1h last bar opening 00:00; Binance perp = close of the relx 1m kline opening 00:59. Coin-day valid iff both prices exist, each venue has >= 1 settlement in the window, and |ln(P_BY / P_BN)| <= 5 % (bad-print / mapping guard; exclusions counted). Funding spread s_d = F_BY,d - F_BN,d, each the sum of rates settled in (01:00 d, 01:00 d+1] (fractions per interval; positive = longs pay; mixed 1/4/8 h intervals summed). Direction (point in time): sign_d = sign(mean of s over days d-7 .. d-1, >= 5 valid days; else 0 = flat). Position per unit notional of one leg: short the perp where the trailing funding is higher, long the other, equal notional. Gross payment per coin-day (dollar P&L, simple returns) = sign_d x (s_d + r_BN,d - r_BY,d), r = P_d+1 / P_d - 1 at the 01:00 closes; reported split into the funding component sign x s and the cross-venue basis component sign x (r_BN - r_BY). Cost: per venue leg c = taker (Bybit 5.5 bp, Binance 5.0 bp VIP0 without BNB) + CARRYX liquidity tier by the coin's trailing 30-day median Bybit daily turnover (2 bp >= 100 M USD, 6 bp >= 20 M, 16 bp else), applied on both venues; trading cost = |sign_d - sign_d-1| x (c_BY + c_BN) (entry or exit = 1 unit per venue, flip = 2); rebalancing to equal notional = |r_BY - r_BN| / 2 x (c_BY + c_BN) per day; round trip c_rt = 2 x (c_BY + c_BN). Capital = 1.0 per unit notional (each leg margined at L = 2 on its own venue, no cross-venue netting); cash = TB3MS x 1.0 / 365 per day. Daily equal-weight cross-section over coins with sign != 0 (>= 3 names, else the day is dropped). Persistence (screen S3): AR(1) half-life of the daily cross-section mean of the captured spread sign x s; break-even hold = mean c_rt / mean IS gross per day. Information (not screened): pooled within-coin (coin-demeaned) AR(1) of s and of |s|, mean run length of a constant trailing sign per coin; sensitivities: PAYSCAN-style amortised cost c_rt / H (H = 30 / 90 / 180, flips ignored), maker legs (2.0 + 1.3 bp per venue leg), capital at L = 1 / 3 (2.0 / 0.667), a 30-day sign window (XF-DN-30), the same-day oracle sign (XF-ORACLE: not collectable, the upper bound of the gross), and margin by the day's cross-sectional tercile of |trailing mean spread| (point in time). Regime breakdowns (a)-(c) as PAYSCAN."
+    rationale: "Funding differs across venues because their premium-index formulas, clamps and crowds differ; a delta-neutral pair collects the difference without the spot leg and without directional exposure. PAYSCAN measured single-venue funding against cash; this row measures the cross-venue payment against both venues' costs, the basis and cash on two margin accounts."
+    test: "Descriptive; xfund.xvenue."
+    success: "n/a (descriptive; XF-DN enters the D-XFUND-R screen)"
+    prior: 0.5
+    family: carry
+    status: proposed
+  D-XFUND-2:
+    title: "XFUND XF per coin, the cross-venue price basis, and the wide W180 extension (descriptive)"
+    statement: "(i) Per coin of L40, the D-XFUND-1 series on its own (no cross-section): IS and HO mean margin after cash with its 80 % NW interval; the count of coins with IS > 0, HO > 0 (HO >= 60 days), both > 0 and both < 0 ('>= 2 coins of the same sign' is read from these counts); per-coin mean s, mean |s| and the share of days the trailing sign is Bybit-higher. Per-coin rows are descriptive, not screened. (ii) Cross-venue price basis b_t = ln(P_BY / P_BN) at every hourly close (Bybit 1h bar close vs the Binance 1m kline opening at minute 59): per coin mean b, mean |b| and sd (bp), pooled within-coin AR(1) and half-life in hours, the share of hours with |b| > c_BY + c_BN; IS and HO. (iii) W180 (information, not screened): the same rule on the 180 relx names with Bybit funding and 15m closes from data/research/altwk/raw (includes names later delisted; Bybit price = close of the 15m bar opening 00:45), 2024-12-01 .. 2026-11-29, pooled row plus the coin counts of (i)."
+    rationale: "A payment that exists only in the pooled mean, or only in a few names, or that the price basis eats, is not a collectable payment; the wide set checks the L40 result against a universe with less survivorship."
+    test: "Descriptive; xfund.xvenue."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: carry
+    status: proposed
+  D-XFUND-3:
+    title: "XFUND CME-BASIS: CME BTC and ETH front-month futures basis vs Bybit spot, rolling cash-and-carry, class L"
+    statement: "CME daily: BTC = data/research/cotx/raw/BTC_F.parquet (yfinance BTC=F continuous front month), ETH = data/research/trendsr/forward/raw/ETH_F.parquet (ETH=F; trendsr/raw as fallback). The daily close is taken as the CME daily settlement at 15:00 America/Chicago on the trade date (assumption, disclosed; sensitivity 16:00 CT). Spot S = Bybit spot BTCUSDT / ETHUSDT 1h close at that time (the bar closing at t; carryx.basis.load_spot; from 2021-07-05); USDT taken as USD (the USDT/USD basis is inside, disclosed; no USD/USDT history on disk before 2026-08). Front expiry E = the first CME last trading day (strange1.common.cme_last_trading_day) strictly after the trade date, final settlement 16:00 Europe/London on E; tau = (E 16:00 London - t) in days. Excluded: tau < 7 days (continuous-series roll ambiguity, 1 / tau blow-up), trade dates that are a last trading day, volume <= 0, a missing spot bar, |ln(F / S)| > 10 % (bad print); counts reported. Payment (annualised, per observation day) = ln(F / S) x 365 / tau (locked to expiry). Cost (annualised), spot held and the front future rolled at each expiry: 12.17 x c_roll + c_spot_rt x 365 / H, c_roll = future entry (fee + half spread) 3 bp BTC / 4 bp ETH + cash-settlement fee 1 bp, c_spot_rt = 2 x (Bybit spot 10 bp + CARRYX spot tier by 30-day median spot turnover), H = 90 days (30 / 180 information); optimistic institutional case (spot 2 bp per side, future 1.5 bp per roll) information. Capital tied for the cash condition = 1.0 per unit notional (spot fully paid; the CME initial margin, ~40 % of notional, posted in T-bills earns the cash rate); capital required (for % per unit capital) = 1.4. Excess over cash = margin - TB3MS x 1.0. Per unit risk: annualised after-cash margin / annualised sd of the daily mark-to-market d ln(S / F) between consecutive observation days on the same front contract. Persistence: AR(1) of the daily annualised basis (information; L rows pass S3 by construction). Regime breakdowns (a)-(c) at t; per-year table."
+    rationale: "The regulated-venue term premium paid by leveraged longs (and, since 2024, the ETF-vs-CME basis trade); compared with the Bybit inverse quarterly basis PAYSCAN measured (BASIS-Q), on the same cost and cash scale."
+    test: "Descriptive; xfund.cme."
+    success: "n/a (descriptive; CME-BASIS-BTC and CME-BASIS-ETH enter the D-XFUND-R screen)"
+    prior: 0.5
+    family: carry
+    status: proposed
+  D-XFUND-4:
+    title: "XFUND CME vs Bybit: CME front basis vs the Bybit inverse quarterly basis and vs the perp; CME-PERP pair (information)"
+    statement: "(i) On CME valid days: CME annualised basis minus the BASIS-Q annualised basis of the same coin (payscan.basis.series, nearest-90-day Bybit inverse quarterly, the observation at 01:00 UTC of the next calendar day): mean difference with its 80 % NW interval, correlation of levels and of 7-day changes, IS and HO. (ii) CME vs perp: ln(F / P) x 365 / tau with P = the Bybit linear perp 1h close at t (lake; from 2020-03-25). (iii) CME-PERP-{BTC,ETH} (information, not screened): entry at t on each valid day, long the Bybit perp and short the CME front to expiry; payment = ln(F_t / P_t) - sum of Bybit funding settled in (t, E] (realised, paid by the long), annualised x 365 / tau; cost = 12.17 x c_roll + 2 x 7.5 bp x 365 / 90; margin vs 0 and after cash on capital 0.5 (the perp margin at L = 2; the CME margin in T-bills)."
+    rationale: "Whether the regulated and offshore term premia are the same payment, and whether the perp is a cheaper spot leg once its funding is paid."
+    test: "Descriptive; xfund.cme."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: carry
+    status: proposed
+  D-XFUND-5:
+    title: "XFUND lead-lag: CME basis vs Bybit perp funding (HAC; context, no verdict)"
+    statement: "On CME valid days per coin (BTC primary, ETH second): x_t = CME annualised basis (D-XFUND-3), y_trail = Bybit perp funding annualised (mean of rate x 8760 / interval_h over settlements in (t - 7 d, t]), y_fwd = the same over (t, t + 7 d]. OLS with Newey-West (Bartlett) HAC, lag 14 observations: (a) y_fwd = a + b x_t + c y_trail + e (does the CME basis predict funding beyond funding's own level?); (b) x_{t+7 d} - x_t = a + b y_trail + c x_t + e (does funding predict the CME basis change?), x_{t+7 d} = the first valid observation at or after t + 7 d on the same front contract. IS and HO separately; standardised b (b x sd(regressor) / sd(dependent)) and HAC t reported; correlation of levels and of 7-day changes. Context only: no screen, no verdict."
+    rationale: "If one venue's carry leads the other, that is information for the funding and basis regimes the desk already watches; it is not a payment."
+    test: "Descriptive; xfund.cme."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: carry
+    status: proposed
+  D-XFUND-R:
+    title: "XFUND screen and use rule = D-PAY-R verbatim (declared before any number; recommendation only)"
+    statement: "The PAYSCAN rule D-PAY-R applies verbatim, with its list of screened rows replaced by XF-DN, CME-BASIS-BTC and CME-BASIS-ETH (each also as its six regime sub-rows); classes: XF-DN C-cash, CME-BASIS-* L. Verbatim text of D-PAY-R: 'A row CLEARS iff all of: (S1) IS: the lower end of the two-sided 80 % NW interval of its mean margin per period is > 0; for C-cash and L rows the margin is taken AFTER cash (margin - TB3MS x capital tied); (S2) HO: the point estimate of the same margin is > 0, with >= 10 HO events / trades / weeks, or >= 60 HO days for daily series; otherwise HO-THIN: the row cannot clear and is WATCH if S1 holds; (S3) persistence: C / C-cash rows need the AR(1) half-life of the payment rate >= the break-even hold (round-trip cost / mean gross payment per day); L rows pass by construction (contractual convergence); E rows need a positive mean margin in >= 2/3 of IS calendar years with >= 10 observations. Rows with no IS data are UNSCREENABLE. Screened rows: [replaced, above]; each also as six regime sub-rows (vol tercile low / mid / high, funding regime low / normal / crowded, by the regime at the observation's entry) whose S1 uses the Bonferroni bound over the six (two-sided 1 - 0.2 / 6 interval, i.e. the lower 3.33 % point) so a row's sub-rows together carry about one cell's false-clear rate. The number of screened cells and the expected number of false clears under a zero-margin null (cells x ~0.05) are reported beside the count. v0-cell breakdowns are descriptive only. Use: only CLEARS rows (or CLEARS sub-rows) are listed as candidates for a FUTURE registered strategy program, each with the program I would register; no strategy is tested here and nothing changes in the desk, Book v1c or any forward loop. Holding-period sensitivities (H 30 / 180) and the optimistic cost cases are information, not screens.' Implementation as PAYSCAN's (payscan.common.screen): the sub-row S1 uses the lower 1.67 % point (the two-sided 1 - 0.2 / 6 interval's lower end), the 3.33 % point reported as a sensitivity; the refined expected-false-clear count is reported beside the registered one. Information: for each screened row the deflated Sharpe of its daily after-cash margin stream, N = ai_trader.research.ledger.n_trials('CARRY', as_of 2026-12-27) + the number of XFUND screened cells, var_sr = 1 / (n - 1)."
+    rationale: "Same filter as PAYSCAN so the two scans form one table: a payment must clear its cost and cash by a margin, out of sample, and last long enough to be collected before a strategy is written around it."
+    test: "xfund.table (payscan.common.screen)."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: carry
+    status: proposed
