@@ -1,0 +1,370 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block STRANGE1 (agent STRANGE-1, registered 2026-12-27 BEFORE any STRANGE1 return / imbalance / OI-change statistic):
+  # "strange rules that work", family 1 = effects in crypto perps tied to a STRUCTURAL, SCHEDULED flow with a NAMED payer
+  # (research/programs/2026-12-24_robust_book_and_options_plan.md section 4; META charter research/reports/meta_2026-12-26.md:
+  # name the payer and measure the payment directly, monetisation is its own hypothesis, priors / 3, cost break-even stated).
+  # Research only: no orders, no live / paper config, desk, risk-engine or Book v1c change; recommendations only.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed): data coverage only, and FEATURE-ONLY funding counts (no price return,
+  # taker imbalance or OI change of any kind):
+  #   - Binance USD-M 1m klines with taker-buy quote volume (data/research/relx/binance_klines_1m, L20 2021-01-01 .. 2026-12-19;
+  #     SUI from 2023-05, ENA 2024-04, HYPE 2025-05); Binance funding (relx/binance_funding, 2021-01-01 .. 2026-11-30): every
+  #     L20 settlement is on the 00/08/16 UTC grid with interval_h 8, except ENA and HYPE (interval 4 h throughout) and 26 SOL
+  #     settlements (2 h / 4 h); the share of 00/08/16 settlements at exactly 1 bp is 0 % (BNB) .. 50 % (FIL). With the HIGH rule
+  #     below, 18 coins give 103,364 IS / 8,262 HO 8 h settlement-coin events, of which 14,433 IS / 1,016 HO are HIGH on the
+  #     previous settlement and 14,434 / 1,018 HIGH on the settling rate.
+  #   - Binance 5m metrics (relx/binance_metrics_5m: sum_open_interest from 2021-01); Bybit lake: funding 2020-03 .. 2026-12-27,
+  #     last-price bars 1h 2020-03 .. 2026-12-27 and 5m 2020-04 .. 2026-09-27, open_interest 4h from 2020 (1h only from 2026-10).
+  #   - Deribit hourly option aggregates (data/research/options BTC 2020-01 .., options_eth ETH 2024-11 ..; volume, no OI);
+  #     CME BTC=F daily closes and the CFTC TFF BTC panel (data/research/cotx: S_noi = leveraged-funds net / OI, release dates;
+  #     428 BTC reports to 2026-12-16); IVV daily (cotx raw / yfinance cache).
+  #
+  # PRIOR WORK THIS COMPLEMENTS (not repeated; trials counted in the DSR):
+  #   - INTAKE2 CAL (H-IN2-16/17, 42 cells, FAILED): UNCONDITIONAL clock cells incl. FUND_pre5 / FUND_post5 (5 minutes either
+  #     side of 00/08/16), EXP_pre4 / EXP_post4 (Friday 04-08 / 08-12 UTC), CME weekend, TOM_last / TOM_first. Not re-tested.
+  #     Every STRANGE1 cell is CONDITIONAL on the payer's position (the sign and size of the funding being paid, the expiring
+  #     option volume / max pain, the CME leveraged-funds short, the month-to-date BTC-vs-equity excess).
+  #   - OPTW3 O7 (H-OPTW3-7/7b/7c/7d/7m): no pin to the volume-heaviest strike over 00:00-08:00 on expiry Fridays, the 07-08
+  #     hour noisier on Fridays, no 08-09 hourly release, expiry straddles lose. H-GEOM-7 (real-OI max pain, 24 h, forward,
+  #     read 2027-06-24) is not read or duplicated. EX-D1 below is a 72 h volume-max-pain drift (different horizon and strike
+  #     rule); EX-D2 is a 12 h monthly-vs-weekly vol contrast (different windows and contrast).
+  #   - FUNDR (funding regimes persistent; the information is about the crowded EPISODE), CASCADE, COMPA-F1 / MEF (month-end
+  #     equity / bond rebalancing: the only public-source section-3a stream).
+  #
+  # COMMON DEFINITIONS
+  # - Segments by event time: llm_in_sample 2021-01-01 .. 2026-06-30 (HIGH needs 45 days of history), clean_holdout 2026-07-01
+  #   .. data end (Binance funding 2026-11-30, klines 2026-12-19; Bybit 1h 2026-12-27; v1c 2026-12-22).
+  # - FS events: funding settlements T at 00/08/16 UTC. Primary venue Binance USD-M (interval_h 8; L20 minus ENA / HYPE =
+  #   18 coins). Second venue Bybit linear (lake funding read_asof 2026-12-27, settlements at 00/08/16 with an 8 h gap to the
+  #   previous one; lake 1h last-price bars; 5m bars for the 15 m windows where they exist).
+  # - Payment f = rate x 8 / interval_h. Point in time: windows ending at or before T use f_prev = the rate of the previous
+  #   settlement (T - 8h; already settled and known); windows starting at T use f_T = the rate settled at T. Payer side
+  #   d = sign(f) (+1: longs pay); d = 0 dropped. HIGH: |f| > the coin's trailing-90-day 80th percentile of |f| over
+  #   settlements strictly before the conditioning settlement (>= 45 days of history), strict '>' (so default-rate events are
+  #   not HIGH when the percentile sits at 1 bp). q = that trailing percentile of |f| (0..1).
+  # - sigma: sd of the coin's 1h log returns over the 30 days ending at the hour before the window opens (Binance 1m -> hourly
+  #   closes; Bybit 1h bars on Bybit); sigma_W = sigma_1h x sqrt(W / 60 min).
+  # - Signed standardised return (dodge story: payers close before T to avoid paying, re-open after):
+  #     pre window [T - W, T):  s = -d_prev x ln(C(T - 1m) / O(T - W)) / sigma_W   (predicted > 0)
+  #     post window [T, T + W): s = +d_T   x ln(C(T + W - 1m) / O(T)) / sigma_W     (predicted > 0)
+  #   bp versions reported. On Bybit 1h bars the 60 / 240 m windows use bar opens / closes; 15 m windows use 5m bars.
+  # - Pooling: for each settlement time, the mean of s over the coins in the cell (cross-coin pooling = clustering by time);
+  #   inference on that time series: Newey-West HAC t, lag 3 (one day), one-sided in the registered direction (normal p).
+  #   Slopes: pooled OLS with Driscoll-Kraay (time-clustered NW, lag 3) SEs.
+  # - FS placebo: the same windows centred at T + 4h (04/12/20 UTC; not settlements for 8 h coins) with the same d / HIGH flag
+  #   of the event; placebo contrast = per-time mean of (event - placebo), NW lag 3.
+  # - Asset groups for the ">= 2 assets" check on Binance-only cells: G1 = BTC + ETH, G2 = the other 16 coins.
+  # - Costs (registered): taker 5.5 bp fee + 2.0 bp slippage per side = 15 bp round trip (FUNDR exit convention);
+  #   maker-both 2.0 + 1.3 bp per side = 6.6 bp round trip as information only (no fill model). Break-even cost per event =
+  #   the gross mean per event.
+  #
+  # FAMILY STRANGE1 (23 cells: C01-C17 mechanism, M1-M6 monetisation; BH q 0.10 and Romano-Wolf over all 23):
+  # FS price cells (HIGH events; Binance primary, Bybit second venue): C01 PRE15, C02 PRE60, C03 PRE240, C04 POST15,
+  #   C05 POST60, C06 POST240 (mean s > 0). C07 SLOPE-PRE60: slope of s_pre60 on q(|f_prev|), all events, > 0. C08
+  #   SLOPE-POST60: slope of s_post60 on q(|f_T|) > 0.
+  # FS order flow (Binance taker-buy volume; groups G1 / G2 as the second check): I = (2 buy_q - quote_vol) / quote_vol over
+  #   30 minutes. C09 OFI-PRE30: -d_prev x (I[T-30m, T) - I_placebo) > 0 in HIGH. C10 OFI-POST30: +d_T x (I[T, T+30m) -
+  #   I_placebo) > 0 in HIGH.
+  # FS payment measured directly (open interest; Binance 5m metrics primary): D = [ln OI(T-5m) - ln OI(T-65m)] - [ln OI(T+65m)
+  #   - ln OI(T+5m)] (positions closed before T and re-opened after make D < 0). C11 OI-DODGE: D_event - D_placebo(+4h) < 0 in
+  #   HIGH (HIGH on f_prev). C12 OI-SIZE: per-time mean D over HIGH events - over non-HIGH events < 0. Bybit second venue:
+  #   D4 = dln OI(4h bar ending T) - dln OI(4h bar starting T), HIGH minus non-HIGH, sign only.
+  # EX (expiries):
+  #   C13 EX-D1 (Deribit monthly / quarterly BTC expiries, last Friday of the month 08:00 UTC): MP = volume max pain
+  #     (optw3.expiry.max_pain on the expiring series' cumulative call / put volume by strike from listing to T - 72h, strikes
+  #     within +/- 30 % of S(T-72h)); x = sign(ln(MP / S(T-72h))) x ln(S_T / S(T-72h)) / sigma_72h, S = Binance 1m close, S_T =
+  #     mean 1m close over [07:30, 08:00) (settlement TWAP proxy); events with |ln(MP / S)| < 0.25 sigma_72h dropped. Placebo:
+  #     the same over [T - 10d, T - 7d) toward the MP measured at T - 10d. Statistic x_event - x_placebo > 0 (NW lag 1).
+  #     Second asset ETH (options from 2024-11).
+  #   C14 EX-D2 vol release: v = ln RV(Fri 08:00-20:00) - ln RV(Thu 20:00-Fri 08:00) (Binance 1m); OLS of v on a monthly-expiry
+  #     dummy over all Fridays (HAC lag 4); coefficient > 0. Second asset ETH perp. The slope on the expiring-volume share is
+  #     reported as information.
+  #   C15 EX-C1 CME BTC final settlement (CF BRR, trades 15:00-16:00 Europe/London on the last trading day = last Friday of the
+  #     contract month, the preceding business day if that Friday is Good Friday / Dec 25 / Jan 1): w = ln(C/O) / sigma_1h over
+  #     the London window (Binance BTC). LM-high = the latest TFF report RELEASED before the expiry day has S_noi below its
+  #     expanding median (leveraged funds more net short = the basis-trade short leg; payer = basis unwinds selling spot into
+  #     the fix). Statistic: mean w over LM-high expiry days - mean w over the same London window on all non-expiry Fridays
+  #     < 0 (Welch with the placebo days' NW variance). Second asset ETH perp (same window and conditioner, disclosed).
+  #   C16 EX-C2: ln RV(London window) - ln RV(the 14:00-15:00 London hour) on CME expiry days minus the same on non-expiry
+  #     Fridays > 0 (unconditional). Second asset ETH.
+  # RB (datable rebalance flow):
+  #   C17 RB-1 (US spot-ETF era, month-ends from 2024-01): D = last NYSE trading day of the month; g = -sign(MTD BTC log return
+  #     to D 15:00 ET - IVV log return from the previous month-end close to D-1 close) (multi-asset holders rebalance against
+  #     the month's BTC excess; payer = rebalancers / APs trading at the 16:00 ET NAV strike). s = g x ln(C/O) / sigma_1h over
+  #     [15:00, 16:00) America/New_York (Binance BTC). Statistic: mean s on D - mean s on all other NYSE days (g built the same
+  #     way) > 0. Second asset ETH from 2024-08.
+  # MONETISATION (1h-bar implementable, taker costs, 1 unit notional per event split equally over the event's coins):
+  #   M1 pre-leg: side -d_prev from the open of the T-1h bar to T, HIGH, Binance, no funding.
+  #   M2 post-leg: side +d_T from T to T+1h, HIGH.
+  #   M3 harvest: side -d_prev from T-1h to T+1h, HIGH, receives the funding at T (P&L -side x rate_T).
+  #   M4 CME: short BTC perp over the BRR London window on LM-high expiry days.
+  #   M5 Deribit: side sign(ln(MP/S)) from T-72h to T (08:00), funding over the hold (Binance) included.
+  #   M6 RB: side g over [15:00, 16:00) ET on D.
+  #   Each: mean net return per event, NW t (lag 3 for M1-M3, lag 1 otherwise); section-3a tier = IS one-sided p < 0.15 AND
+  #   HO mean > 0. Book v1c: optw3.common.book_test(daily net stream, volscale=True, wf=True): static and half-yearly
+  #   walk-forward-gated delta Sharpe, IS and HO, paired bootstrap p.
+  #
+  # DISCOVERY RULE (each of the 23 cells; IS = llm_in_sample):
+  #   discovery iff BH-adjusted q < 0.10 over the 23 one-sided IS p-values AND Romano-Wolf stepdown p < 0.10 (studentised,
+  #   stationary day-block bootstrap, mean block 10 days, B 2,000, seed 20261227) AND the second venue / asset has the same
+  #   sign AND walk-forward stability (the registered sign in >= 4 of the 6 IS periods 2021 .. 2025, 2026-H1 for FS cells;
+  #   in >= 60 % of the IS years with >= 5 events for EX / RB cells) AND, where a placebo is declared, the event - placebo
+  #   contrast has one-sided p < 0.10.
+  #   Cell IS verdict: supports iff discovery; contradicts iff the estimate has the opposite sign with one-sided p < 0.05;
+  #   else inconclusive. HO verdict: supports iff the registered sign with one-sided NW p < 0.05; contradicts iff the opposite
+  #   sign with one-sided p < 0.10; else inconclusive.
+  #
+  # POWER AND COST BREAK-EVEN (stated before results). FS HIGH cells: ~4,000-5,000 IS settlement times with >= 1 HIGH coin;
+  #   sd of the per-time mean s ~0.85 => SE ~0.013 sigma_W, MDE (80 %, one-sided 5 %) ~0.035 sigma_W IS; HO ~400 times =>
+  #   MDE ~0.11 sigma_W. Taker break-even for a 60 m leg: 15 bp / sigma_1h (BTC ~60 bp, L20 median ~90 bp) = 0.17-0.25 sigma;
+  #   maker 6.6 bp = 0.07-0.11 sigma. So the IS test can see effects far below the taker break-even; an effect must be
+  #   ~5-7x the IS MDE to pay taker. EX / RB: ~66 IS monthly events (30 for RB-1) => MDE ~0.35 sigma (0.5 for RB-1); HO 5-6
+  #   events: power ~0 (HO verdicts there are expected inconclusive).
+  # DSR (monetisation streams): N = 65 (INTAKE2 CAL 42 + STRANGE1 23); conservative N = 105 (+ INTAKE1 30 ids, TradFi
+  #   sessions H-TF1..5 + H-TP1 6, WKD 4).
+  # DATA-BLOCKED (D-STRANGE1-DB, stated now): crypto index rebalances (CF / Nasdaq Crypto Index, Bitwise 10, COIN50) have no
+  #   point-in-time constituent / weight / rebalance-date history in the lake; the CME roll by contract needs CME intraday and
+  #   OI by contract month (we hold only the continuous BTC=F daily close). No download is made.
+  H-STRANGE1-1:
+    title: "STRANGE1 PRIMARY: at least one scheduled-flow cell (funding settlement, expiry, rebalance) is a discovery that keeps its sign in the holdout"
+    statement: "Over the 23 STRANGE1 cells (C01-C17, M1-M6), at least one meets the registered DISCOVERY RULE in llm_in_sample AND has the registered sign in clean_holdout with an HO verdict that is not 'contradicts'."
+    rationale: "Plan section 4 guardrails (BH + Romano-Wolf, same sign in walk-forward, holdout and a second venue / asset, placebo). INTAKE2 found no unconditional calendar discovery; the claim here is that conditioning on a measurable payer is what was missing."
+    test: "As the block header."
+    success: "Supports iff >= 1 such cell; contradicts iff 0 cells are discoveries; else (discoveries that flip or contradict in HO) inconclusive."
+    prior: 0.08
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-2:
+    title: "STRANGE1 TRADEABLE: a monetisation stream passes section 3a net of taker costs and raises Book v1c walk-forward"
+    statement: "At least one of M1-M6 has IS mean net return > 0 with one-sided NW p < 0.15 AND HO mean net > 0 AND its walk-forward-gated v1c delta Sharpe is > 0 in IS with bootstrap p < 0.15 and > 0 in HO."
+    rationale: "Charter 4: monetisation is its own hypothesis; section 3a: the book is the judge."
+    test: "optw3.common.book_test, volscale, wf; DSR at N 65 / 105 reported."
+    success: "Supports iff >= 1 stream; contradicts iff no M stream has IS mean net > 0; else inconclusive. A forward paper read is registered (new id) only if this supports."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C01:
+    title: "FS PRE15: in HIGH-funding events price moves against the payer side in the 15 minutes before the settlement"
+    statement: "Mean over settlement times of the cross-coin mean s_pre(15m) over HIGH(f_prev) events > 0 (Binance 1m; Bybit 5m second venue)."
+    rationale: "Payers close just before T to avoid the payment (dodge); payer = the crowded side avoiding funding."
+    test: "NW lag 3, placebo at T + 4h, family rule."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C02:
+    title: "FS PRE60: in HIGH-funding events price moves against the payer side in the hour before the settlement"
+    statement: "As C01 with W = 60 m (Bybit 1h bar ending at T as second venue)."
+    rationale: "As C01; the 1h bar is the desk's resolution."
+    test: "As C01."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C03:
+    title: "FS PRE240: in HIGH-funding events price moves against the payer side in the 4 hours before the settlement"
+    statement: "As C01 with W = 240 m (Bybit 1h bars as second venue)."
+    rationale: "Dodgers may exit earlier than the last hour."
+    test: "As C01."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C04:
+    title: "FS POST15: in HIGH-funding events price moves toward the payer side in the 15 minutes after the settlement"
+    statement: "Mean over settlement times of the cross-coin mean s_post(15m) over HIGH(f_T) events > 0 (Binance 1m; Bybit 5m second venue)."
+    rationale: "Dodgers re-open after T."
+    test: "As C01."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C05:
+    title: "FS POST60: in HIGH-funding events price moves toward the payer side in the hour after the settlement"
+    statement: "As C04 with W = 60 m (Bybit 1h bar starting at T)."
+    rationale: "As C04."
+    test: "As C01."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C06:
+    title: "FS POST240: in HIGH-funding events price moves toward the payer side in the 4 hours after the settlement"
+    statement: "As C04 with W = 240 m."
+    rationale: "As C04."
+    test: "As C01."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C07:
+    title: "FS SLOPE-PRE60: the pre-settlement move against the payer grows with the size of the payment"
+    statement: "Pooled OLS over all events of s_pre(60m) on q(|f_prev|): slope > 0 (Driscoll-Kraay SE, lag 3); Bybit second venue."
+    rationale: "If dodging pays for the move, a larger payment means more dodging."
+    test: "As the block header."
+    success: "Discovery rule / HO rule of the block (no placebo)."
+    prior: 0.04
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C08:
+    title: "FS SLOPE-POST60: the post-settlement move toward the payer grows with the size of the payment"
+    statement: "Pooled OLS over all events of s_post(60m) on q(|f_T|): slope > 0; Bybit second venue."
+    rationale: "As C07."
+    test: "As C07."
+    success: "Discovery rule / HO rule of the block (no placebo)."
+    prior: 0.04
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C09:
+    title: "FS OFI-PRE30: payers sell (or buy back) as takers in the 30 minutes before a HIGH settlement"
+    statement: "Per-time mean over HIGH(f_prev) events of -d_prev x (I[T-30m, T) - I[T+4h-30m, T+4h)) > 0 (Binance taker-buy volume); G1 / G2 same sign."
+    rationale: "Measures the dodge flow directly, as order flow rather than price."
+    test: "As the block header (the contrast is the placebo)."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.05
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C10:
+    title: "FS OFI-POST30: payers re-enter as takers in the 30 minutes after a HIGH settlement"
+    statement: "Per-time mean over HIGH(f_T) events of +d_T x (I[T, T+30m) - I[T+4h, T+4h+30m)) > 0; G1 / G2 same sign."
+    rationale: "As C09."
+    test: "As C09."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.05
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C11:
+    title: "FS OI-DODGE: open interest dips into a HIGH settlement and recovers after it, more than around non-settlement hours"
+    statement: "Per-time mean over HIGH(f_prev) events of D_event - D_placebo(+4h) < 0, D = [ln OI(T-5m) - ln OI(T-65m)] - [ln OI(T+65m) - ln OI(T+5m)] (Binance 5m metrics). Bybit 4h: D4 HIGH minus non-HIGH, sign only."
+    rationale: "The payment measured directly (charter 2): positions closed to avoid paying funding and re-opened after."
+    test: "As the block header."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.06
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C12:
+    title: "FS OI-SIZE: the settlement OI dip is larger when the payment is HIGH"
+    statement: "Per-time mean D over HIGH(f_prev) events minus per-time mean D over non-HIGH events (times with both) < 0; Bybit D4 second venue."
+    rationale: "Dose-response of the dodge."
+    test: "NW lag 3."
+    success: "Discovery rule / HO rule of the block (no placebo)."
+    prior: 0.05
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C13:
+    title: "EX-D1: over the 72 h before a Deribit monthly / quarterly expiry the perp drifts toward volume max pain"
+    statement: "Mean over BTC monthly expiries of x_event - x_placebo > 0 (block definitions); ETH second asset."
+    rationale: "Option sellers / dealers hedging toward the strike that minimises holders' payout (lore; OPTW3 found no 8 h pin, so prior low)."
+    test: "NW lag 1."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.02
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C14:
+    title: "EX-D2: realised vol rises after the 08:00 settlement more on monthly expiry Fridays than on other Fridays"
+    statement: "OLS over Fridays of v = ln RV(08-20) - ln RV(Thu 20 - Fri 08) on a monthly-expiry dummy: coefficient > 0 (HAC lag 4); ETH second asset."
+    rationale: "Dealer gamma from the largest expiries rolls off at 08:00; vol is a persistent target."
+    test: "As the statement."
+    success: "Discovery rule / HO rule of the block (the non-monthly Fridays are the placebo)."
+    prior: 0.04
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C15:
+    title: "EX-C1: with leveraged funds heavily net short CME BTC, the perp falls in the CF BRR window on CME expiry days"
+    statement: "Mean w over LM-high CME expiry days minus mean w over the same London window on non-expiry Fridays < 0; ETH second asset."
+    rationale: "Basis traders (long spot / ETF, short CME) unwind spot into the 15:00-16:00 London fixing rather than roll."
+    test: "Welch with the placebo days' NW variance."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.03
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C16:
+    title: "EX-C2: realised vol in the CF BRR window is elevated on CME expiry days"
+    statement: "Mean over CME expiry days of [ln RV(15-16 London) - ln RV(14-15 London)] minus the same over non-expiry Fridays > 0; ETH second asset."
+    rationale: "TWAP-style settlement execution concentrates flow in the window."
+    test: "Welch / NW."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.05
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-C17:
+    title: "RB-1: at month-end in the spot-ETF era BTC moves against its month-to-date excess over equities in the 15:00-16:00 ET NAV window"
+    statement: "Mean s on the last NYSE day of the month minus mean s on other NYSE days > 0 (block definitions); ETH second asset from 2024-08."
+    rationale: "Multi-asset holders of spot ETFs rebalance at the close; APs trade BTC around the NAV strike. Small, low power (30 IS events)."
+    test: "Welch with the placebo days' NW variance."
+    success: "Discovery rule / HO rule of the block."
+    prior: 0.02
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-M1:
+    title: "M1: trading the pre-settlement dodge (against the payer, T-1h to T, HIGH) earns net of taker costs"
+    statement: "Mean net return per event > 0 (15 bp round trip); section-3a tier and v1c test as the block."
+    rationale: "Monetisation of C02."
+    test: "NW lag 3; book_test."
+    success: "Family rule; section-3a tier iff IS one-sided p < 0.15 and HO mean > 0."
+    prior: 0.01
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-M2:
+    title: "M2: trading the post-settlement re-entry (with the payer, T to T+1h, HIGH) earns net of taker costs"
+    statement: "As M1 for the post leg."
+    rationale: "Monetisation of C05."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.01
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-M3:
+    title: "M3: holding against the payer across a HIGH settlement (T-1h to T+1h) earns the funding plus the dodge, net of taker costs"
+    statement: "As M1 for the harvest leg, funding at T included."
+    rationale: "The funding itself is the payment; the price risk around it is the cost."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.02
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-M4:
+    title: "M4: shorting the BTC perp over the BRR window on LM-high CME expiry days earns net of taker costs"
+    statement: "As M1 for the C15 trade (NW lag 1)."
+    rationale: "Monetisation of C15."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.01
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-M5:
+    title: "M5: positioning toward volume max pain for the 72 h before a Deribit monthly expiry earns net of taker costs and funding"
+    statement: "As M1 for the C13 trade."
+    rationale: "Monetisation of C13."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.01
+    family: STRANGE1
+    status: proposed
+  H-STRANGE1-M6:
+    title: "M6: the month-end ETF-rebalance trade over the 15:00-16:00 ET window earns net of taker costs"
+    statement: "As M1 for the C17 trade."
+    rationale: "Monetisation of C17."
+    test: "As M1."
+    success: "As M1."
+    prior: 0.01
+    family: STRANGE1
+    status: proposed
+  D-STRANGE1-P:
+    title: "STRANGE1 descriptive: event counts, per-cell effect sizes in sigma and bp, MDE achieved, break-even costs, per-year estimates, DSR"
+    statement: "Descriptive, no verdict."
+    rationale: "Power and cost honesty."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: STRANGE1
+    status: proposed
+  D-STRANGE1-DB:
+    title: "STRANGE1 data-blocked: crypto index rebalance flows and the CME roll by contract"
+    statement: "Descriptive: no point-in-time constituent / weight / rebalance-date history for crypto indices and no CME intraday / OI by contract in the lake; not tested, no download."
+    rationale: "Item 3 of the brief, stated rather than approximated."
+    test: "n/a"
+    success: "n/a"
+    prior: 0.5
+    family: STRANGE1
+    status: proposed
