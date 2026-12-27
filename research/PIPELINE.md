@@ -10,20 +10,21 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 18:30 UTC.
+Last updated: 2026-12-27 17:45 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | FEEDFIX | 2026-12-27 | Repair the forward feeds LEDGER found broken: fpt_fwd (truncated parquet since 12-11, H-FPT-21 stuck at 4/90), biases (JSON error since 12-13), the forward_tests runner (stopped 11-27, 11 confirmations stalled), closed windows without result rows (SPREADMM-8, XT-1..8, XG-17..19, WMN-15), and the FUNDX feed. Atomic writes plus regression tests; the desk restarts the loops. |
-| PAYMENT-SCAN | 2026-12-27 | Descriptive scan: every payment measurable point in time (funding by regime, basis, option VRP by tenor, Coinbase/ETF premia, cascade overshoot, maker capture vs markouts, with the trend premium as benchmark), each against the cost of collecting it and its persistence. A pre-declared screen picks which become future strategy programs. |
+| XFUND | 2026-12-27 | Two relative-value payments measurable on disk that PAYMENT-SCAN did not register: the Binance-vs-Bybit funding spread (delta-neutral pair, both venues' costs, capital on two venues vs cash) and the CME basis (vs Bybit quarterlies; lead-lag with funding). Same pre-declared D-PAY-R screen. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| - | (refilled from PAYMENT-SCAN's ranked list when it lands) | | |
+| 1 | CASC-LONG: 24 h long after liquidation flushes and squeezes | PAYMENT-SCAN's post hoc lead: +0.15σ IS / +0.13σ HO after long flushes, continuation after squeezes, against +0.004σ for a long at any 4h close. Needs a random-long null and no tight stop (the earlier stop-under-the-low rebound lost). Prior ≤ 0.05. | 0.03 |
+| deferred | VGATE: block spec A entries in BTC's top 30-day realised-vol tercile | The only main sub-row that clears (trend in low vol +0.68 R IS / +0.79 R HO), but 2 of 102 clears is consistent with chance, and VOLMON showed vol rules shrink winners. Wait for the Book v1c forward read (2027-06-26). | 0.05 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -39,6 +40,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | PAYMENT-SCAN | No payment clears its cost by a margin (0/17 main rows). Funding is real but fades with a 3.6-day half-life, against 25.6 days to pay back its cost; quarterly basis beats cash only in leverage manias; the weekly variance premium is real (gross Sharpe 1.09) but costs slightly more than it pays (0.46 % vs 0.40 %); Coinbase premium, cascade fade and VIP0 market making are negative. Trend (spec A) clears everything but year stability. 2 of 102 regime sub-rows clear (consistent with chance). Free small data that would unlock rows: US BTC ETF NAVs (2 MB), USDT/USD + Coinbase 1h (< 50 MB). |
 | 2026-12-27 | LEDGER | research/ledger/ built: 168 forward reads (109 live, 40 post hoc by registration, 33 picked after results), program-wide N 13,166 with per-family Ns (TREND 2,028, OPTIONS 1,244...), 15 N inconsistencies (largest: TRENDSR double-counted 189 trials, which is conservative). About 5.4 false "successes" are expected across the live reads; a Fc success has a likelihood ratio of 3.3 (P(edge given success) 0.23). Found broken feeds: now FEEDFIX. |
 | 2026-12-27 | V11-UNIVERSE | Market-list hindsight in V11 is small: the list was fixed before any return (survivorship is the only residue). Point-in-time universes give −0.05 to +0.01 Sharpe; the official list sits at the 74th percentile of random lists. Combined with V1CH, the de-biased v1c/v1c' expectation is about 1.0 (80 % 0.44–1.55), against 1.38 official. Fc/FcP/Fb odds: P(success) 0.37, P(inconclusive) 0.58. Desk decision: no PIT-LIQ50 shadow (its trigger fires only because yfinance volume understates metals/FX). Paid history for the missing markets (bonds, STIRs, VX...) is the user's call. |
 | 2026-12-27 | P2-REREAD | H-P2RR-1/2 registered (c67950b): pooled z on the 8 FOMC dates of 2027, read on or after 2027-12-31. MDE about +0.87 z (3× the IS mean), so the expected result under decay is "inconclusive". The dry run reproduces H-O6F-P2 exactly. |
