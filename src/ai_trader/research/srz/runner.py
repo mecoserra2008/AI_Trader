@@ -47,10 +47,9 @@ def _read_jsonl(p: Path) -> list[dict[str, Any]]:
 
 
 def _atomic(p: Path, text: str) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(p)
+    from ai_trader.core.atomic import atomic_write_text  # unique temp name per writer (FEEDFIX: a shared ".tmp" can tear)
+
+    atomic_write_text(p, text)
 
 
 def is_final(row: dict[str, Any], as_of: datetime) -> bool:

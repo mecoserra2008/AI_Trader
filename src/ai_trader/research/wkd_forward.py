@@ -176,14 +176,16 @@ def run(as_of: datetime | None = None, *, symbols: list[str] | None = None, trad
     if write:
         d = out or out_dir()
         d.mkdir(parents=True, exist_ok=True)
-        (d / "status.json").write_text(json.dumps(doc, indent=1, default=str), encoding="utf-8")
+        from ai_trader.core.atomic import atomic_write_parquet, atomic_write_text
+
+        atomic_write_text(d / "status.json", json.dumps(doc, indent=1, default=str))
         hp = d / "status_history.jsonl"
         rows = [json.loads(x) for x in hp.read_text(encoding="utf-8").splitlines() if x.strip()] if hp.exists() else []
         rows = [r for r in rows if r["as_of"] != doc["as_of"]] + [{k: doc[k] for k in ("as_of", "source", "tests")}]
         rows.sort(key=lambda r: r["as_of"])
-        hp.write_text("".join(json.dumps(r, default=str) + "\n" for r in rows), encoding="utf-8")
+        atomic_write_text(hp, "".join(json.dumps(r, default=str) + "\n" for r in rows))
         if t.height:
-            t.write_parquet(d / "trades.parquet")
+            atomic_write_parquet(t, d / "trades.parquet")
     log(json.dumps({"as_of": doc["as_of"], "trades": st["n_trades"], "weekend_trades": st["n_weekend"], "weekends": st["weekends"], "D": st["D"],
                     "t": st["t"], "descriptive": desc, "errors": errs[:5]}, default=str))
     return doc

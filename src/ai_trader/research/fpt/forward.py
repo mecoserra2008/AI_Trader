@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from ai_trader.core.atomic import atomic_write_parquet, atomic_write_text, run_lock
 from ai_trader.research.fpt import common as C
 
 SCHEMA = "fpt.forward.v1"
@@ -215,20 +216,26 @@ def p_tmix(model: dict) -> np.ndarray:
 # ====================================================================== emit / resolve
 
 
+def _read_one(f: Path) -> pl.DataFrame:
+    try:
+        return pl.read_parquet(f)
+    except Exception as e:  # noqa: BLE001 - name the file: a torn file is repaired by hand, never skipped silently
+        raise RuntimeError(f"fpt.forward: cannot read {f} ({type(e).__name__}: {e}); move it aside to <name>.corrupt-<date> "
+                           "and repair or regenerate it (missing origins are re-emitted late, from bars <= t-1)") from e
+
+
 def _read_all(prefix: str) -> pl.DataFrame:
     fs = sorted(out_dir().glob(f"{prefix}_*.parquet"))
-    return pl.concat([pl.read_parquet(f) for f in fs], how="diagonal_relaxed") if fs else pl.DataFrame()
+    return pl.concat([_read_one(f) for f in fs], how="diagonal_relaxed") if fs else pl.DataFrame()
 
 
 def _append(prefix: str, df: pl.DataFrame) -> None:
     for (day,), part in df.group_by(["day"], maintain_order=True):
         p = out_dir() / f"{prefix}_{day}.parquet"
-        old = pl.read_parquet(p) if p.is_file() else None
+        old = _read_one(p) if p.is_file() else None
         new = pl.concat([old, part], how="diagonal_relaxed") if old is not None else part
         new = new.unique(["origin_ts", "symbol"], keep="first", maintain_order=True).sort("origin_ts", "symbol")
-        tmp = p.with_suffix(".tmp")
-        new.write_parquet(tmp)
-        tmp.replace(p)
+        atomic_write_parquet(new, p)  # unique temp name + read-back + os.replace (a shared ".tmp" tore pred_2026-12-11)
 
 
 def emit(as_of: datetime, *, lake=None, model: dict | None = None, write: bool = True) -> pl.DataFrame:
@@ -374,10 +381,7 @@ def write_status(as_of: datetime) -> dict:
     pred = _read_all("pred")
     st = {"as_of": as_of.astimezone(UTC).isoformat(), "version": SCHEMA, "source": "fpt.forward",
           "tests": summarize(res, as_of, pred.height)}
-    p = out_dir() / "status.json"
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, indent=1, default=C._js), encoding="utf-8", newline="\n")
-    tmp.replace(p)
+    atomic_write_text(out_dir() / "status.json", json.dumps(st, indent=1, default=C._js))
     hist = out_dir() / "status_history.jsonl"  # one line per run: the ledger reads the newest line <= its as_of
     with hist.open("a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(st, default=C._js) + "\n")
@@ -385,6 +389,15 @@ def write_status(as_of: datetime) -> dict:
 
 
 def run(as_of: datetime | None = None) -> dict:
+    """One emit + resolve + status pass under an exclusive lock: a second concurrent run (a duplicated desk loop) skips."""
+    with run_lock(out_dir() / ".run.lock") as got:
+        if not got:
+            print("fpt.forward: another run holds data/research/fpt/forward/.run.lock; skipping this pass", flush=True)
+            return {"skipped": "locked"}
+        return _run(as_of)
+
+
+def _run(as_of: datetime | None = None) -> dict:
     from ai_trader.core.time import now
     from ai_trader.storage.lake import Lake
 

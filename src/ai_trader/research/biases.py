@@ -639,22 +639,54 @@ def _js(o: Any) -> Any:
     return str(o)
 
 
+def read_history(hist: Path) -> tuple[list[dict[str, Any]], int]:
+    """history.jsonl rows that parse and carry an as_of, and the number of torn lines skipped (a non-atomic in-place
+    rewrite raced by a duplicated loop left an orphan fragment at line 2 on 2026-12-12; it blocked every update until
+    FEEDFIX, 2026-12-27). Torn lines are dropped from the next rewrite; the torn original is kept by hand as *.corrupt-*."""
+    rows: list[dict[str, Any]] = []
+    bad = 0
+    if not hist.exists():
+        return rows, bad
+    for x in hist.read_text(encoding="utf-8").splitlines():
+        if not x.strip():
+            continue
+        try:
+            r = json.loads(x)
+        except json.JSONDecodeError:
+            bad += 1
+            continue
+        if isinstance(r, dict) and isinstance(r.get("as_of"), str):
+            rows.append(r)
+        else:
+            bad += 1
+    return rows, bad
+
+
 def _write(state: dict[str, Any], scored: list[dict[str, Any]]) -> None:
+    from ai_trader.core.atomic import atomic_write_parquet, atomic_write_text, run_lock
+
     d = out_dir()
     d.mkdir(parents=True, exist_ok=True)
-    (d / "state.json").write_text(json.dumps(state, indent=1, default=_js), encoding="utf-8")
-    hist = d / "history.jsonl"
-    rows = [json.loads(x) for x in hist.read_text(encoding="utf-8").splitlines() if x.strip()] if hist.exists() else []
-    rows = [r for r in rows if r.get("as_of") != state["as_of"]]
-    rows.append({"as_of": state["as_of"], "version": VERSION,
-                 "t": {k: [round(v["mu"], 4), round(v["p_claim"], 4), round(v["n_eff"], 3)] for k, v in state["targets"].items()}})
-    rows.sort(key=lambda r: r["as_of"])
-    hist.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-    if scored:
-        import polars as pl
+    with run_lock(d / ".write.lock") as got:
+        if not got:  # another update is writing right now (duplicated loop / an agent): its files win, ours are not written
+            print("[biases] another writer holds data/research/biases/.write.lock; outputs of this pass not written", flush=True)
+            return
+        atomic_write_text(d / "state.json", json.dumps(state, indent=1, default=_js))
+        hist = d / "history.jsonl"
+        rows, bad = read_history(hist)
+        if bad:
+            print(f"[biases] history.jsonl: skipped {bad} torn line(s); they are dropped from this rewrite", flush=True)
+        rows = [r for r in rows if r.get("as_of") != state["as_of"]]
+        rows.append({"as_of": state["as_of"], "version": VERSION,
+                     "t": {k: [round(v["mu"], 4), round(v["p_claim"], 4), round(v["n_eff"], 3)] for k, v in state["targets"].items()}})
+        rows.sort(key=lambda r: r["as_of"])
+        atomic_write_text(hist, "".join(json.dumps(r) + "\n" for r in rows))
+        if scored:
+            import polars as pl
 
-        pl.DataFrame([{**{k: v for k, v in x.items() if k != "rules"}, "rules": ",".join(x["rules"])} for x in scored]).write_parquet(d / "vetoes.parquet")
-    (root() / "research" / "live" / "BIASES.md").write_text(render_md(state), encoding="utf-8")
+            atomic_write_parquet(pl.DataFrame([{**{k: v for k, v in x.items() if k != "rules"}, "rules": ",".join(x["rules"])} for x in scored]),
+                                 d / "vetoes.parquet")
+        atomic_write_text(root() / "research" / "live" / "BIASES.md", render_md(state))
 
 
 # ====================================================================== views

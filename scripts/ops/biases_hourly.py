@@ -88,6 +88,17 @@ def extras_md(state: dict | None, srz: dict | None, wkd: dict | None, errs: list
 
 
 def main() -> int:
+    """One pass under data/research/biases/.hourly.lock: a duplicated loop (seen 2026-12-11 / 12-12) skips instead of racing."""
+    from ai_trader.core.atomic import run_lock
+
+    with run_lock(ROOT / "data" / "research" / "biases" / ".hourly.lock") as got:
+        if not got:
+            print("### biases hourly: another pass holds data/research/biases/.hourly.lock; skipping", flush=True)
+            return 0
+        return _main()
+
+
+def _main() -> int:
     from ai_trader.core.time import now
     from ai_trader.research import bias_shadow as BS
     from ai_trader.research import biases as B
@@ -117,7 +128,9 @@ def main() -> int:
     if due:
         wkd = step("wkd", lambda: WF.run(t0), errs)
     if state:
-        step("view", lambda: (ROOT / "research" / "live" / "BIASES.md").write_text(B.render_md(state) + extras_md(state, srz, wkd, errs), encoding="utf-8"),
+        from ai_trader.core.atomic import atomic_write_text
+
+        step("view", lambda: atomic_write_text(ROOT / "research" / "live" / "BIASES.md", B.render_md(state) + extras_md(state, srz, wkd, errs)),
              errs)
     print(f"### done {datetime.now(UTC).isoformat(timespec='seconds')} errors {len(errs)}", flush=True)
     return 1 if errs else 0
