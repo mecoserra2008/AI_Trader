@@ -1,0 +1,168 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block EXECV1C (agent EXEC-V1C, registered 2026-12-27 BEFORE any EXECV1C statistic): maker execution for Book v1c.
+  # META2 recommended queue item 1 (research/reports/meta2_2026-12-27.md section 5): C1a MAKER-MEASURE (measurement, rule
+  # prior 0.13) then C1b MAKER-V1C (monetisation inside the book, rule prior 0.058, capped at 0.05 by META2 process rule 10
+  # because it is a book overlay). Two stages, registered together here, committed alone before any number is computed.
+  #
+  # WHAT THE OFFICIAL v1c ALREADY ASSUMES (stated plainly; it changes the baseline the brief called "taker-cost"): the WS16
+  # spec A streams inside v1c (compare_build.spec_symbol -> trend_spec.walk(order='peg') -> stress.r_net) book every ENTRY
+  # as a pegged limit that ALWAYS fills at the decision 4h close at maker 2.0 + peg slip 1.3 = 3.3 bp, and every exit
+  # (signal or stop) as taker 5.5 + slip 2.0 = 7.5 bp. So the official v1c is not a taker-cost book: its entry assumption is
+  # the optimistic end (no misses, no adverse selection). The realisable baseline for "maker vs taker" is therefore TAKER
+  # (taker entries and signal exits, 7.5 bp each); OFFICIAL is reported beside it as the reference, never as a candidate.
+  # TRB (the 7th crypto stream, a rebalanced 4h book with its own cost model) and the FUT cluster are left exactly as
+  # published (their execution is not a 4h-close limit decision); only the six WS16|spec_a|coin streams are re-costed.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed; META2 rule 8: these are re-reads, not evidence):
+  #   - H-WS16-7 (2026-11-27, spec A pooled over universe L, 5m 1 bp trade-through within 15 min): fill rate 91.8 % IS /
+  #     92.4 % HO; order_taker minus peg -0.0117 R/trade IS (t -5.3) / -0.0128 HO; peg_skip minus peg +0.0024 IS / -0.0139
+  #     HO; peg_chase minus peg +0.0001 IS / -0.0026 HO; the "missed entries are the runners" difference was not positive
+  #     IS (-0.18 R, CI includes 0) and negative HO (-0.84 R, n 10 unfilled). So the per-trade effect at stake is ~0.01 R.
+  #   - PAYSCAN TREND-L20: costs 0.052 R of 0.315 R gross per trade, of which fees 0.019 R and funding 0.034 R. Execution
+  #     can only touch the fee/spread part (~0.02 R/trade), not funding.
+  #   - H-EXE1: a re-pegged touch limit filled 275 / 275 replayed entries within 37 s, 1.1-1.6 bp beyond the decision mid
+  #     (the paper book's pegged_limit model, crates/at-exec/src/paper.rs, always fills at open + 1.3 bp as maker).
+  #   - Paper peg checks (data/models/risk/trend_sleeves/peg_checks.json, rule "trade 1 bp through the decision close within
+  #     15 min" on flow_3s): 18 filled / 0 unfilled / 3 no_data across 23 perps at registration.
+  #   - Book v1c published Sharpe 1.396 IS / 1.427 HO (data/research/bookv1/v1c_backtest.json); spec A exits per coin
+  #     2022-01 .. 2026-06 / HO (counts only, no returns): BTC 81/10, ETH 84/6, AVAX 80/6, SOL 90/7, ENA 36/9, SUI 49/9.
+  #   - flow_3s on one day (2026-12-20) for the six coins: mean quoted spread BTC 0.02 bp, ETH 0.07, ENA 0.8, AVAX / SOL /
+  #     SUI ~1.7 bp (all essentially one tick), book coverage ~1.0. Tick sizes from the instruments table.
+  # DATA (point in time, on disk, no downloads): 5m OHLC = data/research/bos/bars/5m (2022-01-01 ..; ENA from 2024, SUI from
+  #   2023) + data/research/intraday_geometry/bars/*_ext (.. 2026-11-25) + 5m bars DERIVED from flow_3s trade highs / lows /
+  #   last prices for 2026-11-26 .. 2026-12-12 (same definition); flow_3s (3 s trade OHLC, mid, TWA spread, book coverage)
+  #   2026-11-07 .. 2026-12-27 (holdout only: there is NO touch-level data in-sample). trades_raw holds 3 days (unused).
+  #
+  # COMMON DEFINITIONS:
+  #   Coins: the v1c crypto streams BTCUSDT, ETHUSDT, AVAXUSDT, SOLUSDT, ENAUSDT, SUIUSDT (Bybit linear perps).
+  #   Trades: spec A exactly as compare_build.spec_symbol (stress.load_ctx at compare_build.AS_OF 2026-12-13, zoo_ew theta
+  #     0.30, 4-sigma stop, exit when s x side <= 0, gap-aware 1h stop fills, funding via stress.annotate). Decisions are
+  #     4h closes on the 00/04/../20 UTC grid. Segments: llm_in_sample = decision < 2026-07-01 <= clean_holdout; the 5m
+  #     model starts 2022-01-01, so every EXECV1C sample starts 2022-01-01 (ENA / SUI later) and ends 2026-12-12.
+  #   R: (side (x - e) - c_in e - c_out x - f e) / den, den = |e - stop| + e x (3.3 + 7.5) bp (the official peg sizing
+  #     budget for EVERY policy, so a policy changes only the numerator; stop = e exp(-side 4 sigma4h) from the actual entry).
+  #   Costs (config/risk.yaml VIP0, the official constants): maker fill 2.0 + 1.3 = 3.3 bp; taker 5.5 + 2.0 = 7.5 bp; stop
+  #     exits always taker 7.5 bp (exchange stop). Measured-spread sensitivity: taker slip = the coin's median flow_3s
+  #     half-spread (holdout median applied to all years; disclosed as an assumption), maker slip 0.
+  #   Fill model F5 (both segments): a limit at the decision close P0 (buy for a long entry or a short exit, sell otherwise)
+  #     placed o bp deeper (o in {0, 2, 5}) fills if a 5m bar inside [t, t + T) trades 1 bp THROUGH it (WS16's rule,
+  #     queue-safe) or, as the optimistic bound, touches it; T in {5, 15, 60} min (1 min is below the 5m resolution).
+  #   Fill model F3 (holdout only, flow_3s): a limit at the touch (best bid for a buy = mid x (1 - spread/2), rounded down
+  #     to the tick; best ask mirrored) at t, or k ticks deeper (k in {0, 1, 3}); filled if a 3 s candle in (t, t + T]
+  #     prints strictly through it (queue-safe) or at it (optimistic); T in {1, 5, 15, 60} min. REPEG (the paper book's
+  #     mechanism, descriptive): the limit re-pegs to the touch every 3 s; fill at the first strict trade-through, cost =
+  #     side x ln(fill / mid_t) in bp, plus time to fill. Taker reference: the touch on the other side at t.
+  #   Populations: E = spec A entry decisions; X = spec A signal exits; A = every 4h close with |s| >= 0.30 in the signal's
+  #     direction (all signal-side decisions, informational, the large-n version of E).
+  #   Markout: m_h = side x ln(P(t + h) / P0) / sigma4h_t for h in {1 h, 4 h, 24 h} (1h path closes; vol-standardised).
+  #   Execution policies (Stage 2; entries AND signal exits; stops always taker):
+  #     TAKER      taker at the decision close (7.5 bp).
+  #     OFFICIAL   the published assumption: entry always filled at the close at 3.3 bp; signal exit taker (reference only).
+  #     CHASE_T    limit at the close; F5 1 bp trade-through within T -> filled at the limit (3.3 bp); otherwise taker at
+  #                the 5m close at t + T (7.5 bp) and, for entries, the stop re-set from that price. Signal exits likewise;
+  #                while an exit limit rests the stop stays live (5m bars, stop first when both hit in one bar).
+  #     SKIP_T     entries: limit at the close, unfilled within T -> no trade, decide again at the next 4h close (WS16
+  #                peg_skip semantics); signal exits as CHASE_T (an exit cannot be skipped).
+  #     T in {5, 15, 60} min: 6 maker candidates + TAKER = 7 candidates. A decision whose 5m window is not covered falls
+  #     back to OFFICIAL for that decision (counted and reported).
+  #   Re-walk reproduction (META2 rule 5, before any policy number): the OFFICIAL re-walk must reproduce the cached
+  #     compare_cache/specs/<coin>.parquet spec_a daily R (max |diff| < 1e-9), and the composed book must reproduce
+  #     data/research/bookv1/book_daily_v1c.parquet column v1c (max |diff| < 1e-10) and the published Sharpe 1.396 / 1.427.
+  #   Book: the frozen bookv1.spec.compose of v1b (bookv1.v1c.books) with the six WS16|spec_a|coin columns of W replaced by
+  #     the policy's daily MTM R stream (port_study.mtm logic with the fixed den; costs and funding on the exit day), then
+  #     v1c = book - contrib_CARRY. bookv1 code is imported, never edited.
+  #   Statistics: paired stationary bootstrap of daily book returns (metals.common REPS 4000, BLOCK 20, SEED 20261227;
+  #     metals.book.compare): Sharpe difference, ES5 (CVaR 5 %, positive loss) difference, max-DD difference; NW t of the
+  #     daily difference. Trade-level: CR1 entry-day-clustered t (Student-t, df = clusters - 1). MDE = (z_alpha + 0.84) x
+  #     bootstrap SE (80 % power) at alpha 0.15 (section 3a) and 0.05. DSR N = ledger.n_trials('TREND') at run time + 7
+  #     (the policy grid); BH q 0.10 over H-EXECV1C-1, -2, -B (information).
+  #   Break-even missed-fill rates (declared here, filled in by the data): with saving s = (7.5 - 3.3) bp x e / den per
+  #     filled leg, CHASE breaks even vs TAKER at p_miss* = s / (s + d), d = mean adverse drift-plus-cost in R of the missed
+  #     legs (side x (P_T - P0) / den + 7.5 bp x (P_T - P0) / den); SKIP breaks even at p_miss* = s / (s + Rm), Rm = mean
+  #     net R of the missed entries traded with a taker at the close.
+  # EXPECTED SIZE (stated before testing): H-WS16-7 implies ~+0.01 R/trade for maker-then-chase over taker; ~70 v1c-coin
+  #   trades a year at ~0.3 R gross means a book Sharpe change of a few hundredths: Stage 2 is expected to be inconclusive
+  #   (the holdout has ~47 trades). The value of the program is the measurement (Stage 1) and the cost of the official
+  #   assumption (D-EXECV1C-K), not a book verdict.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-EXECV1C-1:
+    title: "Maker-then-taker-after-15-min entries beat taker entries per trade on the v1c coins (entry-leg gain > 0)"
+    statement: "For spec A entry decisions on the six v1c coins (population E), the entry-leg gain of CHASE_15 over TAKER, g = s on filled entries (F5, o = 0, 1 bp trade-through within 15 min) and g = -(side x (P_15 - P0) + 7.5 bp x (P_15 - P0)) / den on missed entries (chased at the 5m close at t + 15 min), has a positive mean in R per entry."
+    rationale: "A limit at the close saves 4.2 bp (~0.007 R at a 4-sigma 4h stop) when it fills; misses cost the drift until the chase. If fills are ~90 % and the drift on misses is tens of bp, the saving wins. H-WS16-7 found this pooled over universe L (already seen); this is the v1c-coin measurement with the decision-time denominator."
+    test: "Mean g per segment, CR1 entry-day-clustered t, one-sided (H1 mean > 0). Information: T 5 / 60, o 2 / 5 bp, the touch rule, per coin, per year, exits (population X) and all signal-side closes (population A)."
+    success: "Supports iff IS mean > 0 with one-sided p < 0.05 AND the HO mean > 0 with one-sided p < 0.05; contradicts iff the IS mean <= 0; else inconclusive."
+    prior: 0.13
+    family: EXECV1C
+    status: proposed
+  H-EXECV1C-2:
+    title: "Adverse selection: the entries a 15-min limit misses are the trend's runners (missed minus filled net R > 0)"
+    statement: "Among spec A entry decisions on the six v1c coins, the official-model net R (filled at the close, OFFICIAL costs) of entries whose F5 limit (o = 0, 1 bp trade-through) did NOT fill within 15 minutes exceeds that of the entries that filled."
+    rationale: "A long limit fills when price dips, i.e. when the trend pauses; runners leave it behind. If true, SKIP policies lose more than the fee saving. H-WS16-7(b) found the opposite sign pooled (already seen), so the prior is low."
+    test: "Difference of means (missed - filled) per segment; entry-day-clustered SE (Welch-type, Student-t); one-sided H1 > 0. Information: markouts m_1h / m_4h / m_24h filled vs missed (D-EXECV1C-M), T 5 / 60."
+    success: "Supports iff IS difference > 0 with one-sided p < 0.05 AND HO difference > 0 with one-sided p < 0.05; contradicts iff IS difference <= 0; else inconclusive."
+    prior: 0.05
+    family: EXECV1C
+    status: proposed
+  D-EXECV1C-FILL:
+    title: "Fill-probability table for v1c-style limits (descriptive)"
+    statement: "Fill probability of F5 limits (o in {0, 2, 5} bp; through / touch; T 5 / 15 / 60) for populations E, X and A per coin and segment; F3 limits at the touch / 1 / 3 ticks deeper (strict / at; T 1 / 5 / 15 / 60) and REPEG time-to-fill and cost for the holdout decisions covered by flow_3s; the F5-vs-F3 agreement on the overlap (calibration of the in-sample model); fallbacks (uncovered windows)."
+    rationale: "The measurement the monetisation rests on; the only touch-level data is in the holdout, so the in-sample fill model is calibrated against it."
+    test: "execv1c.measure; Wilson intervals; cluster by decision day."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: EXECV1C
+    status: proposed
+  D-EXECV1C-M:
+    title: "Markouts of filled vs missed limits (descriptive)"
+    statement: "m_1h, m_4h, m_24h (vol-standardised, signal direction) for decisions whose 15-min F5 limit filled vs missed, populations E and A, per segment; F3 strict-touch version in the holdout."
+    rationale: "Adverse selection of the passive leg measured on the signal's own subsequent move (SVIX / MKOUT markout logic on the 4h decision grid)."
+    test: "execv1c.measure; day-clustered SEs."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: EXECV1C
+    status: proposed
+  D-EXECV1C-C:
+    title: "Cost saving vs taker net of misses, and the break-even missed-fill rates (descriptive)"
+    statement: "Per entry and per signal exit, in bp and in R: saving on fills (official constants and measured spread), chase cost on misses (drift + taker) for T 5 / 15 / 60, the SKIP opportunity cost (net R of missed entries traded at the close), the net gain per policy and the break-even missed-fill rates p_miss* (formulas in the block header) against the measured miss rates."
+    rationale: "META2 asked for the break-even registered before testing; the formula is fixed above."
+    test: "execv1c.measure."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: EXECV1C
+    status: proposed
+  D-EXECV1C-P:
+    title: "The paper book's peg fills against the backtest fill model (descriptive)"
+    statement: "The paper peg checks (peg_checks.json at the run time: filled / unfilled / no_data, 15-min 1 bp rule on flow_3s) against the F5 15-min fill rate of population E (and A) with Clopper-Pearson intervals; and the paper's pegged_limit cost assumption (open + 1.3 bp, always filled) against the F3 REPEG cost."
+    rationale: "The paper record is tiny (n ~ 18); it can reject only a much lower fill rate."
+    test: "execv1c.measure."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: EXECV1C
+    status: proposed
+  H-EXECV1C-B:
+    title: "Book v1c with walk-forward-chosen maker execution has a higher Sharpe than Book v1c with taker execution"
+    statement: "Candidates TAKER, CHASE_5 / 15 / 60, SKIP_5 / 15 / 60. At each 1 January Y in 2023 .. 2026 the candidate with the highest mean net R per closed spec A trade (six coins pooled, trades exiting 2022-01-01 .. Y-1-12-31) is chosen and its daily streams are used for calendar year Y. The v1c book built with the walk-forward streams has a higher Sharpe than the v1c book built with TAKER streams. Segments: IS 2023-01-01 .. 2026-06-30, HO 2026-07-01 .. 2026-12-12."
+    rationale: "Section 3a judges an execution change by what it does to the book. The maker saving is small but nearly free of risk if misses are rare and not adversely selected; walk-forward choice of T keeps the selection out of sample."
+    test: "metals.book.compare (paired stationary bootstrap of daily book returns); volmon.sizing.verdict_3a. Information (D-EXECV1C-K): every fixed candidate and OFFICIAL, ES5 / max-DD differences, the measured-spread sensitivity, MDE, DSR."
+    success: "Section-3a rule: supports iff IS Sharpe difference > 0 with p(diff <= 0) < 0.15 AND HO difference > 0; contradicts iff IS difference < 0 with p(diff >= 0) < 0.15 AND HO difference < 0; else inconclusive."
+    prior: 0.05
+    family: EXECV1C
+    status: proposed
+  D-EXECV1C-K:
+    title: "v1c Sharpe, CVaR and drawdown by execution policy, and the cost of the official always-filled peg assumption (descriptive)"
+    statement: "For OFFICIAL, TAKER and the six maker candidates (fixed for all years, 2022-01-01 .. 2026-12-12 and the WS segments): v1c Sharpe, ES5 (CVaR 5 %), max DD, with paired bootstrap differences vs TAKER and vs OFFICIAL; trade counts, fill rates and fallbacks per policy; the measured-spread sensitivity."
+    rationale: "Tells the user whether the published v1c overstates (realisable policy below OFFICIAL) and by how much."
+    test: "execv1c.book."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: EXECV1C
+    status: proposed
+  D-EXECV1C-R:
+    title: "EXECV1C decision rule (declared before any number; recommendation only)"
+    statement: "(a) If H-EXECV1C-1 is supported or its IS condition holds with a positive HO, and SKIP loses to CHASE (or H-EXECV1C-2 is not contradicted), I recommend maker-first entries with a taker chase after the walk-forward T and never maker-or-skip; if H-EXECV1C-B supports, I name that T as the paper candidate. (b) If the realisable policy closest to the paper mechanism (CHASE_15) has a v1c Sharpe below OFFICIAL by more than 0.05 with IS p(diff >= 0) < 0.15, I recommend re-costing the v1c reference (the published number overstates). (c) A later shadow-fill measurement (maker-vs-taker fills logged on the paper book's decisions) is registered as its own block only if Stage 1 leaves the miss rate or the miss drift undetermined at the size that decides (a). (d) Nothing changes in live or paper execution, config/risk.yaml, the risk engine, forward loops or Book v1c: any change needs the user."
+    rationale: "Pre-commit the use of the result."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: EXECV1C
+    status: proposed
