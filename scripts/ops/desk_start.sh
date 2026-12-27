@@ -18,7 +18,7 @@ start xvenue       '.venv/Scripts/python.exe scripts/xvenue_tape.py --symbols KA
 start xs_v4        'uv run --extra ml python scripts/live_xs_v4.py --loop >> data/journal/live_xs_v4/loop.log 2>&1'
 # Plan time stops (intent context.time_stop_h): closes due BOT trades reduce-only, never opens anything. Runs from a copy
 # (bin/atx-live.exe) so builds don't hit a locked binary; refresh the copy after changing crates/atx/src/live.rs.
-start watchdog  'while true; do L=logs/watchdog_$(date -u +%Y%m%d).log; echo "### start $(date -u +%FT%TZ)" >> $L; AI_TRADER_ENVIRONMENT=mainnet AI_TRADER_ALLOW_MAINNET=1 ./bin/atx-live.exe live watchdog --interval 60 2>&1 | grep --line-buffered -v -iE "balance|equity|wallet|available" >> $L; echo "### exited; restart in 30s" >> $L; sleep 30; done'
+start watchdog  'while true; do L=logs/watchdog_$(date -u +%Y%m%d).log; echo "### start $(date -u +%FT%TZ)" >> $L; AI_TRADER_ENVIRONMENT=mainnet AI_TRADER_ALLOW_MAINNET=1 AI_TRADER_KEY_PROFILE=SUBACC ./bin/atx-live.exe live watchdog --interval 60 2>&1 | grep --line-buffered -v -iE "balance|equity|wallet|available" >> $L; echo "### exited; restart in 30s" >> $L; sleep 30; done'
 # D1 stop-sigma shadow (ai_trader.risk.sigma): hourly at hh:02:30, wall-clock polling every 30 s (suspend-safe); appends
 # data/journal/sigma_shadow/<date>.jsonl, refreshes the 5m RV store, then scores and takes the one-time switch gate.
 start sigma_shadow 'uv run python scripts/sigma_shadow.py --loop >> logs/sigma_shadow.log 2>&1'
