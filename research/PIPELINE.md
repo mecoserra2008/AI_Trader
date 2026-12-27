@@ -18,7 +18,6 @@ Last updated: 2026-12-27 14:00 UTC.
 |---|---|---|
 | FUNDR | 2026-12-27 | Funding regime as a persistent target, measured directly, monetised only as a size-cutting overlay or entry filter for the crypto trend book. Builds on FUNDX (12-19) and checks the VOLMON failure mode (cutting the winners). |
 | TRENDX | 2026-12-27 | Trend breadth (a broader, survivorship-safe crypto universe; futures per asset class) and how to fill the 3 trend slots (signal strength, correlation, liquidity, against a random placebo); 1 vs 2 vs 3 slots at equal total risk. |
-| ~~SVIX + MKOUT~~ | done | see below | Tick-level Deribit options work: (a) check the OPTW2 SVI-residual lead (B6) on real executions with aggressor side, 2024-11..2026-12, and register a forward read on the deribit_rec quotes; (b) passive-side markouts over the full 25 months, by regime and tenor/delta, net of the 0.03 % fee. |
 
 ## Queue (next first)
 
