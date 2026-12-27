@@ -10,21 +10,20 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 16:00 UTC.
+Last updated: 2026-12-27 16:30 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | O6-FOMC | 2026-12-27 | FOMC event vol in BTC/ETH options: the implied event variance from the term structure vs the realised move, the payer and the measured payment, and monetisation with real prints and costs. Moved ahead of INTAKE3 because vol targets have the highest base rate (18.5 %). |
-| METALS | 2026-12-27 | Futures metals trend as its own sleeve: the V11 rule unchanged, metals only, then as a v1c add-on (4th cluster at equal risk, or a reweight) under §3a. Moved ahead of INTAKE3 by the charter: a persistent target that already passed per class (prior 0.10), against external ideas with a base rate of 3–4 %. |
+| V11-UNIVERSE | 2026-12-27 | Market-universe hindsight in the V11 futures sleeve: point-in-time market lists and random subsets, then the combined de-biased v1c/v1cP expectation and updated Fc/FcP odds. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
 | 1 | INTAKE3: external strategies, batch 3 | A continuous scan of public strategies. Only those claiming a measurable payer are tested; prior ≤ 0.05 each. | 0.04 |
-| 2 | V11-UNIVERSE: market-universe hindsight in the futures sleeve | V1CH removed the variant-selection hindsight (0.00) but not the choice of futures markets. Apply point-in-time market lists (liquidity at the time) to V11 and see how much of the futures sleeve's Sharpe survives. A persistent target: it changes how every forward read of v1c is judged. | 0.15 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -39,6 +38,7 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | METALS | No place in v1c: as a 4th cluster at equal risk the primary contradicts (Sharpe 1.40 -> 1.09 IS, Δ −0.31 [−0.68, +0.06]; ES5 worse), because metals earned about 0 in 2021–26 and loses in v1c's bad weeks (−0.67 %/wk). The stand-alone sleeve holds up (4/4 sub-periods positive but decaying; every leave-one-out positive). The payer is not visible (COT t 0.31, roll yield not it). Pre-declared rule: no change, no forward read. |
 | 2026-12-27 | V1C-PRIME | H-BOOKV1-FcP is registered (v1c' = LIQ6-H coins BTC, ETH, SOL, ZEC, XRP, HYPE; kill/success drawdown 18.11 %, from the honest analog's p95). The forward runner was added to the bookv1_fwd loop. The ZEC slot is empty until the lake carries ZEC (user decision). |
 | 2026-12-27 | STRANGE-1 | 0/23 discoveries (min BH q 0.65). Every gross effect around funding settlements, Deribit/CME expiries and month-end is 0.5–1.5 bp against a 15 bp round trip. The payer exists but is small (median 2.3 bp per 8 h); the harvest trade nets −13.7 bp. Recommendation: stop clock/calendar rule mining in liquid perps until a measured payment covers the cost. Index rebalances and CME roll are data-blocked. |
 | 2026-12-27 | V1C-HONEST | About 20 % of v1c's Sharpe is coin hindsight: the de-biased expectation is about 1.10 (80 % interval 0.55–1.65) against the official 1.38. The futures selection haircut is 0 (walk-forward picks V11 every year). At the Fc read: P(success) 0.40, P(inconclusive) 0.56. The read cannot tell 1.1 from 1.4, and the kill rule has almost no bite. Recommendation D-V1CH-R: a v1c' forward read beside Fc, launched as V1C-PRIME. |
