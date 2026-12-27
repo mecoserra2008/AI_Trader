@@ -1030,12 +1030,13 @@ def render_md(status: dict) -> str:
 
 
 def write_outputs(status: dict) -> tuple[Path, Path]:
+    from ai_trader.core.atomic import atomic_write_text
     from ai_trader.core.config import load
 
-    p = out_dir() / "status.json"
-    p.write_text(json.dumps(status, indent=1, default=str), encoding="utf-8")
+    p = out_dir() / "status.json"  # read hourly by the bias ledger (biases.update): never leave it half written (FEEDFIX)
+    atomic_write_text(p, json.dumps(status, indent=1, default=str))
     md = load().root / "research" / "reports" / "forward_tests_status.md"
-    md.write_text(render_md(status), encoding="utf-8")
+    atomic_write_text(md, render_md(status))
     return p, md
 
 

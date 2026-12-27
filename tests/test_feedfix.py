@@ -187,3 +187,22 @@ def test_biases_concurrent_writes_keep_history_parseable(tmp_path, monkeypatch):
     rows, bad = B.read_history(d / "history.jsonl")
     assert bad == 0 and rows
     assert os.path.getsize(d / "history.jsonl") > 0
+
+
+def test_forward_tests_write_outputs_atomic(tmp_path, monkeypatch):
+    """data/research/forward_tests/status.json is read hourly by the bias ledger; write_outputs replaces it whole."""
+    import types
+
+    import ai_trader.core.config as cfg
+    from ai_trader.research import forward_tests as ft
+
+    (tmp_path / "ft").mkdir()
+    (tmp_path / "research" / "reports").mkdir(parents=True)
+    monkeypatch.setattr(ft, "out_dir", lambda: tmp_path / "ft")
+    monkeypatch.setattr(ft, "render_md", lambda st: "# status\n")
+    monkeypatch.setattr(cfg, "load", lambda *a, **k: types.SimpleNamespace(root=tmp_path))
+    (tmp_path / "ft" / "status.json").write_text("x" * 10000, encoding="utf-8")
+    p, md = ft.write_outputs({"as_of": "2026-12-27T18:00:00+00:00", "tests": []})
+    assert json.loads(p.read_text(encoding="utf-8"))["as_of"] == "2026-12-27T18:00:00+00:00"
+    assert md.read_text(encoding="utf-8") == "# status\n"
+    assert _no_tmp_left(tmp_path / "ft")
