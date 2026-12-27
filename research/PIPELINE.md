@@ -17,14 +17,14 @@ Last updated: 2026-12-27 17:30 UTC.
 | Item | Started | What |
 |---|---|---|
 | LEDGER | 2026-12-27 | Forward-trial ledger (research/ledger/forward_reads.yaml, trials.yaml) with a validator against the registry and desk_start.sh, one consistent DSR N per family, expected false successes among the live forward reads, and the 2027 read calendar. |
-| P2-REREAD | 2026-12-27 | Register the re-read of the pre-FOMC 24 h perp drift on the 2027 dates (read 2027-12-31), with a refusing reader function. Registration only. |
+| PAYMENT-SCAN | 2026-12-27 | Descriptive scan: every payment measurable point in time (funding by regime, basis, option VRP by tenor, Coinbase/ETF premia, cascade overshoot, maker capture vs markouts, with the trend premium as benchmark), each against the cost of collecting it and its persistence. A pre-declared screen picks which become future strategy programs. |
 | V11-UNIVERSE | 2026-12-27 | Market-universe hindsight in the V11 futures sleeve: point-in-time market lists and random subsets, then the combined de-biased v1c/v1cP expectation and updated Fc/FcP odds. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | PAYMENT-SCAN: measure the payments before any strategy | INTAKE3's lesson: naming a payer is not enough. Of 4 payers, one was measured and went the wrong way, one moved prices but was never paid back, and two left no footprint. A descriptive scan of every candidate payment we can measure point in time, each against its cost break-even and its persistence: funding (by regime), spot-perp basis, option variance premium by tenor, Coinbase and ETF premia, liquidation-cascade overshoot, maker rebates vs adverse selection. Only payments that clear their cost by a margin become registered strategies. | - |
+| - | (refilled from PAYMENT-SCAN's ranked list when it lands) | | |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -33,12 +33,14 @@ These are tracked in research/hypotheses.yaml; the forward loops are listed in s
 - **Books:** BOOKV1-Fb, Fc and FcP (v1c', from 2026-12-28; all to 2027-06-26), BOOKX-F1-P/F2, TRENDSR-F1.
 - **Strategies:** H-IN1F (MEF, VIX2, X6), H-COMPA-F1 (Treasury month-end), H-CB-F1 (Coinbase premium), H-CARRYX-11F (180 days).
 - **Risk and options inputs:** ACFR-F1..F4, RVX, OPTX, OPTW1-F7, H-GEOM-7 (max-pain).
+- **Re-reads:** P2REREAD (H-P2RR-1/2, pre-FOMC drift on the 2027 dates, read once on or after 2027-12-31; no loop).
 - **Desk rules:** H-DESK-FG1 (funding guard; weekly review, next 2027-01-02), H-GATEX-10/11 (weekend exemption), decision layer H-AI1/H-AI2 (harness v5).
 
 ## Done recently (see research/reports/)
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-27 | P2-REREAD | H-P2RR-1/2 registered (c67950b): pooled z on the 8 FOMC dates of 2027, read on or after 2027-12-31. MDE about +0.87 z (3× the IS mean), so the expected result under decay is "inconclusive". The dry run reproduces H-O6F-P2 exactly. |
 | 2026-12-27 | INTAKE3 | 0/18 pass BH (min p 0.12). Dealer gamma from Deribit flow does not predict vol (wrong sign); the GEX and NBP straddle trades lose after costs; the commodity skew premium fails and its payer runs the other way (t −5.8); vol-control fund flows contradict in the holdout. FSKEW on financial futures hit the §3a flag (+0.26, p 0.12) but cuts v1c walk-forward. Basis-momentum, token unlocks and the kimchi premium are data-blocked (paid or KRW data). |
 | 2026-12-27 | OPTW3-FIX | The Ctx3 bug dropped 127 of 148 BTC expiry fits after 12-04, but only one entry Friday (12-11) was lost. 21 correction rows were appended; no verdict changes and no §3a tier opens (O10 slightly less negative, O4 4d HO t 2.10 -> 2.05). No other module had the pattern. Commit 64147f1. |
 | 2026-12-27 | O6-FOMC | Options price FOMC days roughly fairly: event-day implied variance is 1.49× a normal day (supports), but there is no measurable premium (t 0.83) and no visible payer (takers don't buy vega beforehand). Selling, buying and calendars all lose after real costs (M1 −0.54 %, M1b −0.62 %, M3 −0.97 % per event); DSR 0 at N 1,203. The pre-FOMC perp drift (P2) supports but is decaying to 0 since 2024. It found the optw3 Ctx3 bug (now OPTW3-FIX). Dates come from the pre-published Fed schedule (events.parquet, 2017–2027), with the six fomcbase dates as a sensitivity. |
