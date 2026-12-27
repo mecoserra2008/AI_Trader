@@ -1,0 +1,3574 @@
+# Forward-read ledger (LEDGER, 2026-12-27). One entry per registered forward read in research/hypotheses.yaml.
+# Loaded and validated by src/ai_trader/research/ledger.py (tests/test_ledger.py runs the validator on the real files).
+# Bookkeeping only: nothing here changes a registration, a read date, a loop or a verdict. The registry stays the
+# authority; if this file and the registry disagree, the registry wins and this file is fixed.
+#
+# WHAT COUNTS AS A FORWARD READ: a registered id whose verdict is decided on data that accrue only after its registration
+# (paper, shadow, live or passively accruing lake data), with a frozen specification. Historical tests that only mention
+# "forward" (walk-forward, forward returns, a conditional next step) are listed under not_forward with the reason, so the
+# validator's text detector can tell "seen and excluded" from "missed".
+#
+# FIELDS
+#   program          block / program that registered it
+#   ledger_family    research family for trial counting (research/ledger/trials.yaml)
+#   registry_family  the `family` field of the registry entry (auto)
+#   kind             strategy | book | forecast | gate | execution | decision_layer | calibration | descriptive |
+#                    non_inferiority | equivalence | harm_test | null_polarity | information
+#   registered       commit that first added the id to research/hypotheses.yaml, and its date (auto, git history)
+#   start            first forward day / origin / decision (null when it never started)
+#   read_date        the verdict date. read_basis says where it comes from:
+#                      stated        the date is written in the registration (the validator checks the text)
+#                      derived       computed from a stated start + a stated length (e.g. 26 weeks, 180 days)
+#                      count         read when a sample size is reached (date null unless derivable)
+#                      at_other_read read together with another ledger read
+#                      conditional   "forward read of whatever passes": resolved or void, never counted itself
+#   feed             loop (a scripts/ops/desk_start.sh process, named in `loop`) | desk_sessions (the desk / agent
+#                    cycle) | weekend_mm_runner (weekend MM scripts, re-armed each Friday) | passive (data accrue in the
+#                    lake or in re-downloadable public sources; recomputed at the read) | none
+#   post_hoc         yes: the registration discloses the spec or the selection as post hoc (chosen after seeing results)
+#                    selection: spec fixed ex ante, but chosen for a forward read after its in-sample / holdout results
+#                    no: registered before any result of the tested object
+#   status           running | running_passive | stalled (feed stopped or failing before the read) | blocked |
+#                    window_closed_unread (window over, no result row) | not_started (no feed ever found) |
+#                    not_tracked (feed exists, no scorer / status found) | read | conditional_resolved | conditional_void
+#   p_success_null   P(the registered success rule fires | no effect): simulated where known (V1CH), else the nominal
+#                    one-sided level of the success rule (an upper bound when extra conditions are attached). Null for
+#                    calibration, descriptive, non-inferiority, equivalence, harm, null-polarity and information reads.
+#   result_rows      rows in research/hypotheses_results.jsonl on the as_of date (interim rows included)
+as_of: '2026-12-27'
+reads:
+- id: H-NN10
+  program: ML vol (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: ml_models
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: '2026-11-13'
+  read_date: '2027-01-11'
+  read_basis: derived
+  read_rule: '>= 60 forward days from 2026-11-13'
+  feed: loop
+  loop: vol_ml
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: forward_tests status frozen at n 14 on 2026-11-27; vol_ml keeps logging forecasts
+- id: H-XS4
+  program: XS v4
+  ledger_family: XS
+  registry_family: xs_network
+  kind: forecast
+  registered:
+    commit: 14d6138
+    date: '2026-11-16'
+  start: '2026-11-16'
+  read_date: '2027-01-15'
+  read_basis: derived
+  read_rule: once at 60 daily origins from the first live line (2026-11-16)
+  feed: loop
+  loop: xs_v4
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 2
+  note: rows of 2026-11-16 are a secondary walk-forward, not the verdict
+- id: H-WKMM-18
+  program: WKMM
+  ledger_family: MM
+  registry_family: WKMM
+  kind: strategy
+  registered:
+    commit: ffd7546
+    date: '2026-12-12'
+  start: '2026-12-11'
+  read_date: '2027-02-01'
+  read_basis: derived
+  read_rule: '>= 8 forward weekends'
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-WKMMQ-10
+  program: WKMMQ_fwd
+  ledger_family: MM
+  registry_family: WKMMQ_fwd
+  kind: strategy
+  registered:
+    commit: 90ea3ba
+    date: '2026-12-12'
+  start: '2026-12-11'
+  read_date: '2027-02-01'
+  read_basis: derived
+  read_rule: '>= 8 forward weekends from Fri 2026-12-11'
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 1
+  note: interim row 2026-12-13
+- id: H-WKMMQ-11
+  program: WKMMQ_fwd
+  ledger_family: MM
+  registry_family: WKMMQ_fwd
+  kind: strategy
+  registered:
+    commit: 90ea3ba
+    date: '2026-12-12'
+  start: '2026-12-11'
+  read_date: '2027-02-01'
+  read_basis: derived
+  read_rule: '>= 8 forward weekends from Fri 2026-12-11'
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 1
+  note: interim row 2026-12-13
+- id: H-WKMMR-F
+  program: WKMMR
+  ledger_family: MM
+  registry_family: WKMMR_F
+  kind: strategy
+  registered:
+    commit: 05b5a39
+    date: '2026-12-13'
+  start: '2026-12-11'
+  read_date: '2027-02-01'
+  read_basis: derived
+  read_rule: 8 complete weekends from Fri 2026-12-11
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: interim rows 2026-12-13 and 12-21 recorded as inconclusive (no verdict before 8 weekends)
+- id: H-WKMMX-19
+  program: WKMMX_F
+  ledger_family: MM
+  registry_family: WKMMX_F
+  kind: strategy
+  registered:
+    commit: 90ea3ba
+    date: '2026-12-12'
+  start: '2026-12-11'
+  read_date: '2027-02-01'
+  read_basis: derived
+  read_rule: '>= 8 forward weekends from 2026-12-11'
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-WKMMX-20
+  program: WKMMX_F
+  ledger_family: MM
+  registry_family: WKMMX_F
+  kind: strategy
+  registered:
+    commit: 90ea3ba
+    date: '2026-12-12'
+  start: '2026-12-11'
+  read_date: '2027-02-01'
+  read_basis: derived
+  read_rule: '>= 8 forward weekends from 2026-12-11'
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-MMATTR-F1
+  program: MMATTR_F
+  ledger_family: MM
+  registry_family: MMATTR_F
+  kind: strategy
+  registered:
+    commit: 06bc026
+    date: '2026-12-16'
+  start: '2026-12-18'
+  read_date: '2027-02-08'
+  read_basis: derived
+  read_rule: 8 weekends from Fri 2026-12-18
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-WKMMR-F0
+  program: WKMMR
+  ledger_family: MM
+  registry_family: WKMMR_F0
+  kind: strategy
+  registered:
+    commit: 70d16e4
+    date: '2026-12-13'
+  start: '2026-12-18'
+  read_date: '2027-02-08'
+  read_basis: derived
+  read_rule: 8 weekends from Fri 2026-12-18 (last Fri 2027-02-05)
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 1
+  note: interim row 2026-12-21
+- id: H-WKMMT-F
+  program: WKMMT_F
+  ledger_family: MM
+  registry_family: WKMMT_F
+  kind: strategy
+  registered:
+    commit: 4442fb1
+    date: '2026-12-16'
+  start: '2026-12-18'
+  read_date: '2027-02-08'
+  read_basis: derived
+  read_rule: 8 weekends from Fri 2026-12-18
+  feed: weekend_mm_runner
+  loop: null
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-RVX-F
+  program: RVX
+  ledger_family: FORECAST
+  registry_family: RVX
+  kind: forecast
+  registered:
+    commit: 10e631d
+    date: '2026-12-21'
+  start: '2026-12-21'
+  read_date: '2027-02-18'
+  read_basis: derived
+  read_rule: day-60 read (first logged origin 2026-12-21 12:00 UTC)
+  feed: loop
+  loop: rvx_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-ACFR-F4
+  program: ACFR forward leads
+  ledger_family: FORECAST
+  registry_family: ACFR-F4
+  kind: forecast
+  registered:
+    commit: 7c34037
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-02-21'
+  read_basis: stated
+  read_rule: once at day 60 (2027-02-21); if < 45 logged days, at day 90 (2027-03-23)
+  feed: loop
+  loop: acfr_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: risk-input 3a tier at 0.05 <= p < 0.15 (flag only)
+- id: H-ALTWK-F1
+  program: ALTWK_F
+  ledger_family: CALENDAR
+  registry_family: ALTWK_F
+  kind: strategy
+  registered:
+    commit: 67a32bc
+    date: '2026-12-19'
+  start: '2026-12-18'
+  read_date: '2027-03-08'
+  read_basis: derived
+  read_rule: after 12 weekends from 2026-12-18
+  feed: loop
+  loop: altwk_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-ALTWK-F2
+  program: ALTWK_F
+  ledger_family: CALENDAR
+  registry_family: ALTWK_F
+  kind: strategy
+  registered:
+    commit: 67a32bc
+    date: '2026-12-19'
+  start: '2026-12-18'
+  read_date: '2027-03-08'
+  read_basis: derived
+  read_rule: after 12 weekends from 2026-12-18
+  feed: loop
+  loop: altwk_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: altwk_forward code names only F1/F3/F5; F2/F4 must be scored from the logged KPI tables
+- id: H-ALTWK-F3
+  program: ALTWK_F
+  ledger_family: CALENDAR
+  registry_family: ALTWK_F
+  kind: forecast
+  registered:
+    commit: 67a32bc
+    date: '2026-12-19'
+  start: '2026-12-18'
+  read_date: '2027-03-08'
+  read_basis: derived
+  read_rule: after 12 weekends from 2026-12-18
+  feed: loop
+  loop: altwk_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-ALTWK-F4
+  program: ALTWK_F
+  ledger_family: CALENDAR
+  registry_family: ALTWK_F
+  kind: forecast
+  registered:
+    commit: 67a32bc
+    date: '2026-12-19'
+  start: '2026-12-18'
+  read_date: '2027-03-08'
+  read_basis: derived
+  read_rule: after 12 weekends from 2026-12-18
+  feed: loop
+  loop: altwk_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: altwk_forward code names only F1/F3/F5; F2/F4 must be scored from the logged KPI tables
+- id: H-DESK-FG1
+  program: DESK-FG
+  ledger_family: TREND_OVERLAY
+  registry_family: DESK-FG
+  kind: gate
+  registered:
+    commit: a5e5e39
+    date: '2026-12-26'
+  start: '2026-12-26'
+  read_date: '2027-03-31'
+  read_basis: stated
+  read_rule: at >= 30 resolved episodes per arm or the 2027-03-31 review; weekly review (next 2027-01-02)
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.025
+  p_source: 'nominal: a 95 % two-sided CI entirely on the claimed side (0.025 one-sided)'
+  result_rows: 0
+  note: the desk scorecard read of 2026-12-26 was seen before registration (disclosed)
+- id: H-GATEX-9
+  program: GATEX
+  ledger_family: TREND_OVERLAY
+  registry_family: GATEX
+  kind: gate
+  registered:
+    commit: 1e9274b
+    date: '2026-12-26'
+  start: '2026-12-26'
+  read_date: '2027-03-31'
+  read_basis: stated
+  read_rule: at >= 30 episodes per arm or the 2027-03-31 review
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-ALTWK-F5
+  program: ALTWK_F
+  ledger_family: CALENDAR
+  registry_family: ALTWK_F
+  kind: strategy
+  registered:
+    commit: 67a32bc
+    date: '2026-12-19'
+  start: '2026-12-18'
+  read_date: '2027-04-05'
+  read_basis: derived
+  read_rule: after 16 weekends from 2026-12-18
+  feed: loop
+  loop: altwk_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-GEOM-6F
+  program: GEOM-A2F
+  ledger_family: GEOMETRY
+  registry_family: GEOM-A2F
+  kind: forecast
+  registered:
+    commit: f5efb05
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-05-29'
+  read_basis: stated
+  read_rule: read once on the H-MODX-58 read date
+  feed: loop
+  loop: biases
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: SRZ forward rows
+- id: H-CARRY-1
+  program: CARRY
+  ledger_family: CARRY
+  registry_family: CARRY
+  kind: strategy
+  registered:
+    commit: 885a945
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: '2027-06-07'
+  read_basis: count
+  read_rule: 'forward runner: 180 daily observations from 2026-12-09 (n 18 on 2026-12-27)'
+  feed: loop
+  loop: carry_fwd
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: historical rows 2026-12-08 inconclusive; the forward run is the CARRY-F paper extension
+- id: H-CARRY-2
+  program: CARRY
+  ledger_family: CARRY
+  registry_family: CARRY
+  kind: forecast
+  registered:
+    commit: 885a945
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: '2027-06-07'
+  read_basis: count
+  read_rule: as H-CARRY-1
+  feed: loop
+  loop: carry_fwd
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: null
+- id: H-OPTW1-F7
+  program: OPTW1-F
+  ledger_family: OPTIONS
+  registry_family: OPTW1-F
+  kind: execution
+  registered:
+    commit: ce92cda
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-06-18'
+  read_basis: at_other_read
+  read_rule: read with H-OPTW1-F8 (>= 5 traded weeks)
+  feed: loop
+  loop: optw1_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.15
+  p_source: 'nominal: one-sided p < 0.15 / t >= 1.04 in the registered success rule'
+  result_rows: 0
+  note: null
+- id: H-OPTW1-F8
+  program: OPTW1-F
+  ledger_family: OPTIONS
+  registry_family: OPTW1-F
+  kind: strategy
+  registered:
+    commit: ce92cda
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-06-18'
+  read_basis: derived
+  read_rule: first 26 Friday decisions after the logger start (started 2026-12-24)
+  feed: loop
+  loop: optw1_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.15
+  p_source: 'nominal: one-sided p < 0.15 / t >= 1.04 in the registered success rule'
+  result_rows: 0
+  note: about 6 trades expected in 26 weeks
+- id: H-OPTX-F
+  program: OPTX
+  ledger_family: OPTIONS
+  registry_family: OPTX-F
+  kind: strategy
+  registered:
+    commit: 3c12936
+    date: '2026-12-21'
+  start: '2026-12-25'
+  read_date: '2027-06-18'
+  read_basis: derived
+  read_rule: week-26 read after the logger starts (first Friday decision 2026-12-25)
+  feed: loop
+  loop: optx_fwd
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.073
+  p_source: 'nominal: t >= 1.5 over 26 weekly values (t_25 tail about 0.073), plus a cost condition'
+  result_rows: 0
+  note: pre-registered selection rule (best book passing std, else H-OPTX-1)
+- id: H-BOOKX-F1
+  program: BOOKX
+  ledger_family: TREND
+  registry_family: BOOKX-F1
+  kind: book
+  registered:
+    commit: 509a68d
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-06-22'
+  read_basis: stated
+  read_rule: 'single read after 2027-06-22; F1 as registered (coverage >= 70 % cannot be met: 43.75 % producible) and F1-P (producible sub-book) both recorded'
+  feed: loop
+  loop: bookx_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.12
+  p_source: V1CH D-V1CH-5/6 simulation, zero-Sharpe scenario (research/reports/v1ch_2026-12-27.md section 6)
+  result_rows: 0
+  note: counted as ONE read (the F1-P reading); F1 as registered is inconclusive by construction
+- id: H-BOOKX-F2
+  program: BOOKX forward addendum
+  ledger_family: TREND
+  registry_family: BOOKX-F2
+  kind: book
+  registered:
+    commit: fd997be
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-06-22'
+  read_basis: stated
+  read_rule: single read after the 2027-06-22 session
+  feed: loop
+  loop: bookx_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.12
+  p_source: V1CH D-V1CH-5/6 simulation, zero-Sharpe scenario (research/reports/v1ch_2026-12-27.md section 6)
+  result_rows: 0
+  note: recipe (HRP, quarterly) chosen from 216 BOOKX configurations
+- id: H-TRENDSR-F1
+  program: TRENDSR-F1
+  ledger_family: TREND
+  registry_family: TRENDSR-F1
+  kind: book
+  registered:
+    commit: ec48832
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-06-22'
+  read_basis: stated
+  read_rule: single read after the 2027-06-22 session
+  feed: loop
+  loop: trendsr_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.067
+  p_source: 'nominal: t >= 1.5 over ~126 sessions (about 0.067), plus a cost condition'
+  result_rows: 1
+  note: V11 picked as the best of 13 TRENDSR variants in-sample
+- id: H-BOOKV1-F
+  program: BOOKV1
+  ledger_family: TREND
+  registry_family: BOOKV1-F
+  kind: book
+  registered:
+    commit: fa78461
+    date: '2026-12-24'
+  start: '2026-12-24'
+  read_date: '2027-06-23'
+  read_basis: stated
+  read_rule: single read after the 2027-06-23 book day
+  feed: loop
+  loop: bookv1_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.12
+  p_source: 'assumed equal to Fc''s 0.12: same success rule (Sharpe > 0, NW t >= 1.04, DD cap); not simulated'
+  result_rows: 0
+  note: v1 (with the carry cell); components chosen after the BOOKX/TRENDSR/WS16/XTA/TRB/CARRY results (disclosed)
+- id: H-BOOKV1-Fb
+  program: BOOKV1 addendum b
+  ledger_family: TREND
+  registry_family: BOOKV1-Fb
+  kind: book
+  registered:
+    commit: 421053d
+    date: '2026-12-24'
+  start: '2026-12-24'
+  read_date: '2027-06-23'
+  read_basis: stated
+  read_rule: single read after the 2027-06-23 book day
+  feed: loop
+  loop: bookv1_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.12
+  p_source: V1CH D-V1CH-5/6 simulation, zero-Sharpe scenario (research/reports/v1ch_2026-12-27.md section 6)
+  result_rows: 0
+  note: 'v1b; V1CH: Fb odds equal Fc''s within 0.1 point'
+- id: H-CB-F1
+  program: COMPB_F
+  ledger_family: EXTERNAL
+  registry_family: COMPB_F
+  kind: strategy
+  registered:
+    commit: 1e016c9
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-06-24'
+  read_basis: stated
+  read_rule: read once on / after 2027-06-24 over book days 2026-12-25 .. 2027-06-23
+  feed: loop
+  loop: compb_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.15
+  p_source: 'nominal: one-sided p < 0.15 / t >= 1.04 in the registered success rule'
+  result_rows: 0
+  note: Coinbase premium; the source's sample overlaps our holdout; success is the 3a tier (p < 0.15)
+- id: H-GEOM-7
+  program: GEOM-CE7
+  ledger_family: OPTIONS
+  registry_family: GEOM-CE7
+  kind: strategy
+  registered:
+    commit: f5efb05
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-06-24'
+  read_basis: stated
+  read_rule: at 26 weeks if >= 60 valid BTC expiries, else when reached (latest 2027-12-31)
+  feed: loop
+  loop: geom_maxpain
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: max-pain pin vs placebos; Holm over 2 cells
+- id: H-IN1F-01
+  program: INTAKE1F
+  ledger_family: EXTERNAL
+  registry_family: INTAKE1F
+  kind: strategy
+  registered:
+    commit: 33c0046
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-06-24'
+  read_basis: stated
+  read_rule: read once on or after 2027-06-24 (forward window 2026-12-25 .. 2027-06-24)
+  feed: loop
+  loop: intake1_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: MEF month-end flows; '3a book candidate (forward)' flag at p < 0.15
+- id: H-IN1F-02
+  program: INTAKE1F
+  ledger_family: EXTERNAL
+  registry_family: INTAKE1F
+  kind: strategy
+  registered:
+    commit: 33c0046
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-06-24'
+  read_basis: stated
+  read_rule: as H-IN1F-01 (block read rules)
+  feed: loop
+  loop: intake1_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: VIX2; 3a flag at p < 0.15
+- id: H-IN1F-03
+  program: INTAKE1F
+  ledger_family: EXTERNAL
+  registry_family: INTAKE1F
+  kind: strategy
+  registered:
+    commit: 33c0046
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-06-24'
+  read_basis: stated
+  read_rule: as H-IN1F-01 (block read rules)
+  feed: loop
+  loop: intake1_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: X6 swing breakout on yfinance proxies; spec chosen after the INTAKE1 hold curve (fully post hoc)
+- id: H-CARRYX-11F
+  program: CARRYX r2
+  ledger_family: CARRY
+  registry_family: CARRYX
+  kind: strategy
+  registered:
+    commit: c24fa04
+    date: '2026-12-26'
+  start: '2026-12-27'
+  read_date: '2027-06-25'
+  read_basis: derived
+  read_rule: single read at 180 forward days from 2026-12-27
+  feed: loop
+  loop: carryx_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: post hoc relative to CARRYX rounds 1-2; also needs worst day >= -0.5 %
+- id: H-BOOKV1-Fc
+  program: BOOKV1 addendum c
+  ledger_family: TREND
+  registry_family: BOOKV1-Fc
+  kind: book
+  registered:
+    commit: c24fa04
+    date: '2026-12-26'
+  start: '2026-12-27'
+  read_date: '2027-06-26'
+  read_basis: stated
+  read_rule: single read after the 2027-06-26 book day (182 book days)
+  feed: loop
+  loop: bookv1_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.12
+  p_source: V1CH D-V1CH-5/6 simulation, zero-Sharpe scenario (research/reports/v1ch_2026-12-27.md section 6)
+  result_rows: 0
+  note: v1c = v1b without carry; P(success) 0.40 predictive, 0.50 at the official 1.38 (V1CH)
+- id: H-BOOKV1-FcP
+  program: V1CPRIME
+  ledger_family: TREND
+  registry_family: BOOKV1-FcP
+  kind: book
+  registered:
+    commit: d1243f1
+    date: '2026-12-27'
+  start: '2026-12-28'
+  read_date: '2027-06-26'
+  read_basis: stated
+  read_rule: single read after the 2027-06-26 book day (181 book days)
+  feed: loop
+  loop: bookv1_fwd
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.12
+  p_source: 'assumed equal to Fc''s 0.12: same success rule (Sharpe > 0, NW t >= 1.04, DD cap); not simulated'
+  result_rows: 0
+  note: v1c' (LIQ6-H coins); DD cap 18.11 %; the ZEC slot is empty until the lake carries ZEC
+- id: H-V1C-FcP-vs-Fc
+  program: V1CPRIME
+  ledger_family: TREND
+  registry_family: V1CPRIME
+  kind: descriptive
+  registered:
+    commit: d1243f1
+    date: '2026-12-27'
+  start: '2026-12-28'
+  read_date: '2027-06-26'
+  read_basis: stated
+  read_rule: paired v1c' minus v1c at the Fc / FcP read
+  feed: loop
+  loop: bookv1_fwd
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: descriptive; excluded from the false-success count
+- id: H-V1CH-F1
+  program: V1CH
+  ledger_family: TREND
+  registry_family: V1CH-F
+  kind: calibration
+  registered:
+    commit: 7653dfc
+    date: '2026-12-27'
+  start: '2026-12-27'
+  read_date: '2027-06-26'
+  read_basis: stated
+  read_rule: scored at the H-BOOKV1-Fc read
+  feed: loop
+  loop: bookv1_fwd
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: calibration of the de-biased vs the official forecast; not an edge test (excluded from the false-success count)
+- id: D-SVIX-F2
+  program: SVIX
+  ledger_family: OPTIONS
+  registry_family: SVIX
+  kind: descriptive
+  registered:
+    commit: 19df2c8
+    date: '2026-12-27'
+  start: '2026-12-28'
+  read_date: '2027-06-30'
+  read_basis: at_other_read
+  read_rule: reported at every SVIX read
+  feed: loop
+  loop: svix_fwd
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: descriptive
+- id: H-GATEX-10
+  program: GATEX-F
+  ledger_family: TREND_OVERLAY
+  registry_family: GATEX-F
+  kind: non_inferiority
+  registered:
+    commit: d795f5c
+    date: '2026-12-26'
+  start: '2026-12-26'
+  read_date: '2027-06-30'
+  read_basis: stated
+  read_rule: at >= 30 resolved weekend episodes or 2027-06-30
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: non-inferiority of the weekend exemption; excluded from the false-success count
+- id: H-GATEX-11
+  program: GATEX-F
+  ledger_family: TREND_OVERLAY
+  registry_family: GATEX-F
+  kind: gate
+  registered:
+    commit: d795f5c
+    date: '2026-12-26'
+  start: '2026-12-26'
+  read_date: '2027-06-30'
+  read_basis: at_other_read
+  read_rule: shadow read with H-GATEX-10
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'yes'
+  status: running
+  p_success_null: 0.025
+  p_source: 'nominal: a 95 % two-sided CI entirely on the claimed side (0.025 one-sided)'
+  result_rows: 0
+  note: null
+- id: H-SVIX-F1
+  program: SVIX
+  ledger_family: OPTIONS
+  registry_family: SVIX
+  kind: strategy
+  registered:
+    commit: 19df2c8
+    date: '2026-12-27'
+  start: '2026-12-28'
+  read_date: '2027-06-30'
+  read_basis: stated
+  read_rule: read 2027-06-30 if >= 30 closed trades, else once at 2027-12-31
+  feed: loop
+  loop: svix_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no svix_fwd log exists yet on 2026-12-27 (the loop must be started by the desk); the rule failed IS on real executions
+- id: H-COMPA-F1
+  program: COMPA_F
+  ledger_family: EXTERNAL
+  registry_family: COMPA_F
+  kind: strategy
+  registered:
+    commit: 2f11574
+    date: '2026-12-24'
+  start: '2026-12-25'
+  read_date: '2027-07-01'
+  read_basis: stated
+  read_rule: read once on or after 2027-07-01 (Dec 2026 .. Jun 2027 month-ends, 7 episodes)
+  feed: loop
+  loop: compa_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: Treasury month-end; chosen despite a negative holdout; 3a flag at p < 0.15
+- id: H-AI1
+  program: agent (ffeccc0)
+  ledger_family: DECISION
+  registry_family: ai_decision
+  kind: decision_layer
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: '2026-11-15'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 60 closed AI trades'
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.023
+  p_source: 'nominal: two one-sided t > 2 conditions (<= 0.023)'
+  result_rows: 0
+  note: harness v5
+- id: H-AI2
+  program: agent (ffeccc0)
+  ledger_family: DECISION
+  registry_family: ai_decision
+  kind: decision_layer
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: '2026-11-15'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 100 resolved candidates'
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.025
+  p_source: 'nominal: a 95 % two-sided CI entirely on the claimed side (0.025 one-sided)'
+  result_rows: 0
+  note: null
+- id: H-CH3D-1
+  program: CHALLENGE3D
+  ledger_family: TREND_OVERLAY
+  registry_family: challenge3d
+  kind: forecast
+  registered:
+    commit: 01b6cad
+    date: '2026-12-11'
+  start: '2026-12-11'
+  read_date: null
+  read_basis: count
+  read_rule: checkpoint at 30, final at 90 distinct warning days
+  feed: loop
+  loop: challenge
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-DCX-F1
+  program: DCX_F
+  ledger_family: TREND
+  registry_family: DCX_F
+  kind: strategy
+  registered:
+    commit: eacebd3
+    date: '2026-12-19'
+  start: '2026-12-19'
+  read_date: null
+  read_basis: count
+  read_rule: confirmatory read at >= 60 closed paper trades (descriptive read 2026-12-21)
+  feed: loop
+  loop: dcx_paper
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-ED-5
+  program: ECMDTW
+  ledger_family: RV
+  registry_family: ECMDTW
+  kind: strategy
+  registered:
+    commit: 23ce94f
+    date: '2026-12-10'
+  start: '2026-12-10'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 days
+  feed: loop
+  loop: ecmdtw_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-LT1
+  program: live desk (ffeccc0)
+  ledger_family: DECISION
+  registry_family: live_desk
+  kind: decision_layer
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: '2026-11-15'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 100 closed live trades'
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.025
+  p_source: 'nominal: a 95 % two-sided CI entirely on the claimed side (0.025 one-sided)'
+  result_rows: 0
+  note: null
+- id: H-PAIRS-6
+  program: PAIRS
+  ledger_family: RV
+  registry_family: PAIRS
+  kind: strategy
+  registered:
+    commit: 4cb3869
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 days
+  feed: loop
+  loop: pairs
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-PAIRS-7
+  program: PAIRS
+  ledger_family: RV
+  registry_family: PAIRS
+  kind: strategy
+  registered:
+    commit: 4cb3869
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 days
+  feed: loop
+  loop: pairs
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-PAIRS-8
+  program: PAIRS
+  ledger_family: RV
+  registry_family: PAIRS
+  kind: strategy
+  registered:
+    commit: 4cb3869
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 days
+  feed: loop
+  loop: pairs
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-PAIRS-9
+  program: PAIRS
+  ledger_family: RV
+  registry_family: PAIRS
+  kind: strategy
+  registered:
+    commit: 4cb3869
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 days
+  feed: loop
+  loop: pairs
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-S2-6
+  program: SPREADS2
+  ledger_family: RV
+  registry_family: SPREADS2
+  kind: strategy
+  registered:
+    commit: e3ff887
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 days
+  feed: loop
+  loop: spreads2_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-SG-5
+  program: SPRGB
+  ledger_family: RV
+  registry_family: SPRGB
+  kind: strategy
+  registered:
+    commit: 09dff81
+    date: '2026-12-09'
+  start: '2026-12-10'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 days
+  feed: loop
+  loop: sprgb_fwd
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-SIGMA-1
+  program: D1 stop sigma
+  ledger_family: FORECAST
+  registry_family: vol_model
+  kind: gate
+  registered:
+    commit: 8f36a35
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: first scorer run on/after switch_on with >= 168 1h and >= 42 4h pooled bar starts
+  feed: loop
+  loop: sigma_shadow
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the switch gate (DM-HLN t < -2 at 1h plus 4h and VaR conditions)
+- id: H-SIGMA-2
+  program: D1 stop sigma
+  ledger_family: FORECAST
+  registry_family: vol_model
+  kind: forecast
+  registered:
+    commit: 8f36a35
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 336 pooled 1h bar starts'
+  feed: loop
+  loop: sigma_shadow
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: null
+- id: H-SIGMA-3
+  program: D1 stop sigma
+  ledger_family: FORECAST
+  registry_family: vol_model
+  kind: calibration
+  registered:
+    commit: 8f36a35
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 4 weekends'
+  feed: loop
+  loop: sigma_shadow
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: coverage check, not an edge claim
+- id: H-SRZ-1
+  program: SRZ
+  ledger_family: GEOMETRY
+  registry_family: SRZ
+  kind: forecast
+  registered:
+    commit: 5d5460b
+    date: '2026-12-06'
+  start: '2026-12-07'
+  read_date: null
+  read_basis: count
+  read_rule: 'forward runner: 60 days from 2026-12-07'
+  feed: loop
+  loop: biases
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: forward extension of a hypothesis with IS/HO rows (2026-12-06)
+- id: H-SRZ-2
+  program: SRZ
+  ledger_family: GEOMETRY
+  registry_family: SRZ
+  kind: forecast
+  registered:
+    commit: 5d5460b
+    date: '2026-12-06'
+  start: '2026-12-07'
+  read_date: null
+  read_basis: count
+  read_rule: 'forward runner: 60 days from 2026-12-07'
+  feed: loop
+  loop: biases
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: forward extension of a hypothesis with IS/HO rows (2026-12-06)
+- id: H-SRZ-3
+  program: SRZ
+  ledger_family: GEOMETRY
+  registry_family: SRZ
+  kind: forecast
+  registered:
+    commit: 5d5460b
+    date: '2026-12-06'
+  start: '2026-12-07'
+  read_date: null
+  read_basis: count
+  read_rule: 'forward runner: 60 days from 2026-12-07'
+  feed: loop
+  loop: biases
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: forward extension of a hypothesis with IS/HO rows (2026-12-06)
+- id: H-SRZ-4
+  program: SRZ
+  ledger_family: GEOMETRY
+  registry_family: SRZ
+  kind: forecast
+  registered:
+    commit: 5d5460b
+    date: '2026-12-06'
+  start: '2026-12-07'
+  read_date: null
+  read_basis: count
+  read_rule: 'forward runner: 60 days from 2026-12-07'
+  feed: loop
+  loop: biases
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: forward extension of a hypothesis with IS/HO rows (2026-12-06)
+- id: H-SRZ-F1
+  program: SRZ
+  ledger_family: GEOMETRY
+  registry_family: SRZ_fwd
+  kind: forecast
+  registered:
+    commit: 5d5460b
+    date: '2026-12-06'
+  start: '2026-12-07'
+  read_date: null
+  read_basis: count
+  read_rule: forward events only (no read date stated)
+  feed: loop
+  loop: biases
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: rows come from the SRZ forward pass in the biases loop; no scorer references the id; the biases loop exits 1 since 2026-12-13 (a JSON decode error in one sub-step) while SRZ rows keep being written
+- id: H-TSX-7
+  program: TSX
+  ledger_family: RV
+  registry_family: TSX
+  kind: strategy
+  registered:
+    commit: 293ecc8
+    date: '2026-12-08'
+  start: '2026-12-08'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 trading days
+  feed: loop
+  loop: tsx
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: SPCX/TSLA after the deal termination
+- id: H-TSX-8
+  program: TSX
+  ledger_family: RV
+  registry_family: TSX
+  kind: forecast
+  registered:
+    commit: 293ecc8
+    date: '2026-12-08'
+  start: '2026-12-08'
+  read_date: null
+  read_basis: count
+  read_rule: after 20 trading days
+  feed: loop
+  loop: tsx
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: SPCX/TSLA after the deal termination
+- id: H-TSX2-1
+  program: TSX2
+  ledger_family: RV
+  registry_family: TSX2
+  kind: strategy
+  registered:
+    commit: e721eaf
+    date: '2026-12-08'
+  start: '2026-12-08'
+  read_date: null
+  read_basis: count
+  read_rule: 'after 60 days (TSX2-5: 20 days)'
+  feed: loop
+  loop: tsx
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-TSX2-2
+  program: TSX2
+  ledger_family: RV
+  registry_family: TSX2
+  kind: strategy
+  registered:
+    commit: e721eaf
+    date: '2026-12-08'
+  start: '2026-12-08'
+  read_date: null
+  read_basis: count
+  read_rule: 'after 60 days (TSX2-5: 20 days)'
+  feed: loop
+  loop: tsx
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-TSX2-3
+  program: TSX2
+  ledger_family: RV
+  registry_family: TSX2
+  kind: strategy
+  registered:
+    commit: e721eaf
+    date: '2026-12-08'
+  start: '2026-12-08'
+  read_date: null
+  read_basis: count
+  read_rule: 'after 60 days (TSX2-5: 20 days)'
+  feed: loop
+  loop: tsx
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-TSX2-4
+  program: TSX2
+  ledger_family: RV
+  registry_family: TSX2
+  kind: forecast
+  registered:
+    commit: e721eaf
+    date: '2026-12-08'
+  start: '2026-12-08'
+  read_date: null
+  read_basis: count
+  read_rule: 'after 60 days (TSX2-5: 20 days)'
+  feed: loop
+  loop: tsx
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-TSX2-5
+  program: TSX2
+  ledger_family: RV
+  registry_family: TSX2
+  kind: forecast
+  registered:
+    commit: e721eaf
+    date: '2026-12-08'
+  start: '2026-12-08'
+  read_date: null
+  read_basis: count
+  read_rule: 'after 60 days (TSX2-5: 20 days)'
+  feed: loop
+  loop: tsx
+  post_hoc: selection
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-WKD-3
+  program: WKD
+  ledger_family: CALENDAR
+  registry_family: WKD
+  kind: non_inferiority
+  registered:
+    commit: eee218a
+    date: '2026-12-06'
+  start: '2026-12-07'
+  read_date: null
+  read_basis: count
+  read_rule: 'forward runner: 13 weekends from 2026-12-07 (n 0 on 2026-12-27)'
+  feed: loop
+  loop: biases
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 2
+  note: non-inferiority; excluded
+- id: H-WS16-15
+  program: WS16
+  ledger_family: TREND
+  registry_family: ws16_trend
+  kind: strategy
+  registered:
+    commit: 9d91445
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: checkpoints at 100 / 300 trades, verdict at 1,000 closed trades
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: desk paper books (spec A)
+- id: H-WS16-16
+  program: WS16
+  ledger_family: TREND
+  registry_family: ws16_trend
+  kind: null_polarity
+  registered:
+    commit: 9d91445
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: 150 trades
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: null-polarity claim (short side does not pay); excluded
+- id: H-WS16-17
+  program: WS16
+  ledger_family: TREND
+  registry_family: ws16_trend
+  kind: equivalence
+  registered:
+    commit: 9d91445
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: 300 closed trades
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: equivalence claim; excluded
+- id: H-NNX-10
+  program: NNX tier C
+  ledger_family: FORECAST
+  registry_family: nnx_of
+  kind: forecast
+  registered:
+    commit: 5dab578
+    date: '2026-12-04'
+  start: '2026-12-05'
+  read_date: '2027-02-01'
+  read_basis: stated
+  read_rule: evaluate 2027-02-01 (forward record 2026-12-05 .. 2027-01-31)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-VOLTF-F2
+  program: VOLTF-F
+  ledger_family: FORECAST
+  registry_family: VOLTF-F
+  kind: forecast
+  registered:
+    commit: '2663231'
+    date: '2026-12-14'
+  start: '2026-12-15'
+  read_date: '2027-02-13'
+  read_basis: derived
+  read_rule: after >= 60 forward days from 2026-12-15
+  feed: passive
+  loop: null
+  post_hoc: selection
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-RELX-36
+  program: RELX-X
+  ledger_family: RV
+  registry_family: RELX-X
+  kind: forecast
+  registered:
+    commit: 8d6bdf2
+    date: '2026-12-21'
+  start: '2026-12-21'
+  read_date: '2027-02-20'
+  read_basis: stated
+  read_rule: forward read after 60 days (2027-02-20), reported separately from the HO row
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: sub-read of a tested hypothesis (HO row 2026-12-21)
+- id: H-IX-23
+  program: IX
+  ledger_family: XS
+  registry_family: ix_fwd
+  kind: forecast
+  registered:
+    commit: '7680926'
+    date: '2026-12-05'
+  start: '2026-12-06'
+  read_date: '2027-02-28'
+  read_basis: stated
+  read_rule: forward read 2027-02-28
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-IX-24
+  program: IX
+  ledger_family: XS
+  registry_family: ix_fwd
+  kind: strategy
+  registered:
+    commit: '7680926'
+    date: '2026-12-05'
+  start: '2026-12-06'
+  read_date: '2027-02-28'
+  read_basis: at_other_read
+  read_rule: as H-IX-23 (Holm in ix_fwd)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-VOLTF-F1
+  program: VOLTF-F
+  ledger_family: FORECAST
+  registry_family: VOLTF-F
+  kind: forecast
+  registered:
+    commit: '2663231'
+    date: '2026-12-14'
+  start: '2026-12-15'
+  read_date: '2027-03-15'
+  read_basis: derived
+  read_rule: after >= 90 forward days from 2026-12-15
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-XSEW-F1
+  program: XSEW
+  ledger_family: TREND
+  registry_family: XSEW
+  kind: strategy
+  registered:
+    commit: 38e0eca
+    date: '2026-12-14'
+  start: '2026-12-15'
+  read_date: '2027-03-15'
+  read_basis: stated
+  read_rule: after >= 90 days
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-XSEW-F2
+  program: XSEW
+  ledger_family: TREND
+  registry_family: XSEW
+  kind: strategy
+  registered:
+    commit: 38e0eca
+    date: '2026-12-14'
+  start: '2026-12-15'
+  read_date: '2027-03-15'
+  read_basis: derived
+  read_rule: after >= 90 days from 2026-12-15
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-RGM-F2
+  program: RGM_F
+  ledger_family: RV
+  registry_family: RGM_F
+  kind: strategy
+  registered:
+    commit: b4fedfd
+    date: '2026-12-17'
+  start: '2026-12-18'
+  read_date: '2027-03-19'
+  read_basis: derived
+  read_rule: after 13 weeks
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: rgm_forward.py run by hand (last 2026-12-21); public data
+- id: H-TR-26
+  program: TR forward
+  ledger_family: TREND_OVERLAY
+  registry_family: tr_fwd
+  kind: gate
+  registered:
+    commit: 6820c4d
+    date: '2026-12-04'
+  start: '2026-12-05'
+  read_date: '2027-03-31'
+  read_basis: stated
+  read_rule: re-evaluate at 2027-03-31 (>= 40 R9 entries)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-TR-27
+  program: TR forward
+  ledger_family: TREND_OVERLAY
+  registry_family: tr_fwd
+  kind: gate
+  registered:
+    commit: 6820c4d
+    date: '2026-12-04'
+  start: '2026-12-05'
+  read_date: '2027-03-31'
+  read_basis: stated
+  read_rule: re-evaluate at 2027-03-31 (>= 60 trades)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-MODX-58
+  program: MODX stage 4
+  ledger_family: GEOMETRY
+  registry_family: MODX-58
+  kind: forecast
+  registered:
+    commit: 2ff1b80
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-05-29'
+  read_basis: stated
+  read_rule: read once on 2027-05-29 (fallback 2027-08-31)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-MODX-59
+  program: MODX stage 4
+  ledger_family: GEOMETRY
+  registry_family: MODX-59
+  kind: forecast
+  registered:
+    commit: 2ff1b80
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-05-29'
+  read_basis: at_other_read
+  read_rule: read with H-MODX-58
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-ACFR-F1
+  program: ACFR forward leads
+  ledger_family: FORECAST
+  registry_family: ACFR-F1
+  kind: forecast
+  registered:
+    commit: 7c34037
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-06-01'
+  read_basis: stated
+  read_rule: read once on the stated date (needs 120 valid days, latest 2027-09-30)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: lake flow_1m through the collector; no dedicated loop needed
+- id: H-ACFR-F2
+  program: ACFR forward leads
+  ledger_family: FORECAST
+  registry_family: ACFR-F2
+  kind: forecast
+  registered:
+    commit: 7c34037
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-06-01'
+  read_basis: stated
+  read_rule: read once on the stated date (needs 120 valid days, latest 2027-09-30)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: lake flow_1m through the collector; no dedicated loop needed
+- id: H-MODX-61
+  program: MODX-F2
+  ledger_family: FORECAST
+  registry_family: MODX-F2
+  kind: forecast
+  registered:
+    commit: a7e8232
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: '2027-06-14'
+  read_basis: derived
+  read_rule: when the forward sample reaches the clean-holdout sample size (about 174 days)
+  feed: passive
+  loop: null
+  post_hoc: selection
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: deterministic refit at the read (classifiers not pickled)
+- id: H-MODX-63
+  program: MODX-F2
+  ledger_family: FORECAST
+  registry_family: MODX-F2
+  kind: forecast
+  registered:
+    commit: a7e8232
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: '2027-06-14'
+  read_basis: derived
+  read_rule: when the forward sample reaches the clean-holdout sample size (about 174 days)
+  feed: passive
+  loop: null
+  post_hoc: selection
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: deterministic refit at the read (classifiers not pickled)
+- id: H-RGM-F1
+  program: RGM_F
+  ledger_family: RV
+  registry_family: RGM_F
+  kind: strategy
+  registered:
+    commit: b4fedfd
+    date: '2026-12-17'
+  start: '2026-12-18'
+  read_date: '2027-06-18'
+  read_basis: derived
+  read_rule: after 26 weeks
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: rgm_forward.py run by hand (last 2026-12-21); public data
+- id: H-PAPERX-F2
+  program: PAPERX
+  ledger_family: EXTERNAL
+  registry_family: PAPERX_F
+  kind: strategy
+  registered:
+    commit: c02f63f
+    date: '2026-12-17'
+  start: '2026-12-22'
+  read_date: '2027-06-22'
+  read_basis: derived
+  read_rule: after 26 weeks (168 days in the text; 26 weeks from 2026-12-22)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: BAB on Bybit crypto perps; recomputable from the lake
+- id: H-PAPERX-F3
+  program: PAPERX
+  ledger_family: EXTERNAL
+  registry_family: PAPERX_F
+  kind: strategy
+  registered:
+    commit: c02f63f
+    date: '2026-12-17'
+  start: '2026-12-31'
+  read_date: '2027-12-03'
+  read_basis: derived
+  read_rule: after 12 month turns (Dec 2026 .. Nov 2027)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: turn of the month on QQQ/IWM perps
+- id: H-RGM-F3
+  program: RGM_F
+  ledger_family: RV
+  registry_family: RGM_F
+  kind: strategy
+  registered:
+    commit: b4fedfd
+    date: '2026-12-17'
+  start: '2026-12-18'
+  read_date: '2027-12-17'
+  read_basis: derived
+  read_rule: over the first 52 Fridays from 2026-12-18
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: rgm_forward.py run by hand (last 2026-12-21); public data
+- id: H-COTX-F2a
+  program: COTX-F2
+  ledger_family: EXTERNAL
+  registry_family: COTX-F2
+  kind: strategy
+  registered:
+    commit: dac423f
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: '2027-12-21'
+  read_basis: derived
+  read_rule: read at 52 new weekly COT reports (about 2027-12-21)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: COT and futures data are re-downloadable; no runner needed
+- id: H-COTX-F2b
+  program: COTX-F2
+  ledger_family: EXTERNAL
+  registry_family: COTX-F2
+  kind: strategy
+  registered:
+    commit: dac423f
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: '2027-12-21'
+  read_basis: derived
+  read_rule: read at 52 new weekly COT reports (about 2027-12-21)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: COT and futures data are re-downloadable; no runner needed
+- id: H-COTX-F2c
+  program: COTX-F2
+  ledger_family: EXTERNAL
+  registry_family: COTX-F2
+  kind: strategy
+  registered:
+    commit: dac423f
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: '2027-12-21'
+  read_basis: derived
+  read_rule: read at 52 new weekly COT reports (about 2027-12-21)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: COT and futures data are re-downloadable; no runner needed
+- id: H-COTX-F2d
+  program: COTX-F2
+  ledger_family: EXTERNAL
+  registry_family: COTX-F2
+  kind: strategy
+  registered:
+    commit: dac423f
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: '2027-12-21'
+  read_basis: derived
+  read_rule: read at 52 new weekly COT reports (about 2027-12-21)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: COT and futures data are re-downloadable; no runner needed
+- id: D-P2RR-R
+  program: P2REREAD
+  ledger_family: OPTIONS
+  registry_family: P2REREAD
+  kind: descriptive
+  registered:
+    commit: c67950b
+    date: '2026-12-27'
+  start: '2027-01-27'
+  read_date: '2027-12-31'
+  read_basis: stated
+  read_rule: decision rule applied at the H-P2RR-1 read
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: descriptive decision rule (no trading or loop follows)
+- id: H-P2RR-1
+  program: P2REREAD
+  ledger_family: OPTIONS
+  registry_family: P2REREAD
+  kind: strategy
+  registered:
+    commit: c67950b
+    date: '2026-12-27'
+  start: '2027-01-27'
+  read_date: '2027-12-31'
+  read_basis: stated
+  read_rule: once, on or after 2027-12-31 00:00 UTC, with python -m ai_trader.research.o6fomc.p2_reread (8 frozen 2027 FOMC dates)
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: 're-read of H-O6F-P2 (seen in-sample in O6-FOMC); no loop: needs Bybit 1h BTC/ETH lake bars through 2027-11-18; first event 2027-01-27; power ~0.20 at the IS mean'
+- id: H-P2RR-2
+  program: P2REREAD
+  ledger_family: OPTIONS
+  registry_family: P2REREAD
+  kind: null_polarity
+  registered:
+    commit: c67950b
+    date: '2026-12-27'
+  start: '2027-01-27'
+  read_date: '2027-12-31'
+  read_basis: stated
+  read_rule: reported with H-P2RR-1
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: 'decay alternative (supports iff d <= 0): null-polarity, excluded from the false-success count'
+- id: H-PAPERX-F1
+  program: PAPERX
+  ledger_family: EXTERNAL
+  registry_family: PAPERX_F
+  kind: strategy
+  registered:
+    commit: c02f63f
+    date: '2026-12-17'
+  start: '2026-12-17'
+  read_date: '2027-12-31'
+  read_basis: stated
+  read_rule: after 12 months
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no forward runner; recomputable from public Bybit/yfinance bars at the read
+- id: H-ACFR-F3
+  program: ACFR forward leads
+  ledger_family: FORECAST
+  registry_family: ACFR-F3
+  kind: forecast
+  registered:
+    commit: 7c34037
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2028-01-05'
+  read_basis: stated
+  read_rule: read once on 2028-01-05
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: lake flow_1m through the collector; no dedicated loop needed
+- id: H-MODX-64
+  program: MODX-F2
+  ledger_family: FORECAST
+  registry_family: MODX-F2
+  kind: information
+  registered:
+    commit: a7e8232
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 100 forward trades; information only'
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: information only (p < 0.01 bar); excluded
+- id: H-XTA-F
+  program: XTA
+  ledger_family: TREND
+  registry_family: XTA-F
+  kind: strategy
+  registered:
+    commit: 29da586
+    date: '2026-12-21'
+  start: '2026-12-22'
+  read_date: null
+  read_basis: count
+  read_rule: read at 100 closed trades
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: running_passive
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: spec A on Bybit TradFi perps; no runner, recomputable from the lake
+- id: H-FPT-21
+  program: FPT stage 3
+  ledger_family: FORECAST
+  registry_family: fpt_s3
+  kind: forecast
+  registered:
+    commit: b109ac3
+    date: '2026-12-08'
+  start: '2026-12-07'
+  read_date: '2027-03-07'
+  read_basis: derived
+  read_rule: after 90 forward days from 2026-12-07
+  feed: loop
+  loop: fpt_fwd
+  post_hoc: 'no'
+  status: stalled
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: 'fpt_fwd exits 1 on every run since 2026-12-11 (polars: a parquet ''out of specification''); n stuck at 4 days; the scorer reads permanent lake 1h bars, so a fixed loop can catch up'
+- id: H-DS4
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: state_space_discrete
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 120 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-EV1
+  program: macro events
+  ledger_family: CALENDAR
+  registry_family: macro_event
+  kind: forecast
+  registered:
+    commit: a69a940
+    date: '2026-11-08'
+  start: '2026-11-10'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 12 CPI releases'
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: stalled
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 1
+  note: one forward observation recorded (2026-11-10), none since
+- id: H-LEV6
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: leverage
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 120 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-LEV7
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: leverage
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 120 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-MS5b
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: microstructure_dist
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 10 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-NN7
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: vol_model
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 120 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-OF6
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: order_flow
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 14 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop; status 'error'
+- id: H-OF7
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: order_flow
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 40 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop; status 'error'
+- id: H-PD5
+  program: forward confirmations (ffeccc0)
+  ledger_family: OTHER
+  registry_family: pnl_attribution
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 26 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-SP4
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: ml_sparsity
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 3 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-TP1b
+  program: forward confirmations (ffeccc0)
+  ledger_family: CALENDAR
+  registry_family: tradfi_session
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 150 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-VM6
+  program: forward confirmations (ffeccc0)
+  ledger_family: FORECAST
+  registry_family: vol_model
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: need 120 forward units (forward_tests runner)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: stalled
+  p_success_null: 0.023
+  p_source: 'nominal: one-sided t > 2 (about 0.023) in the registered success rule'
+  result_rows: 0
+  note: the forward_tests runner last wrote data/research/forward_tests/status.json on 2026-11-27; no desk_start loop
+- id: H-SENTLLM-1
+  program: SENTLLM
+  ledger_family: FORECAST
+  registry_family: SENTLLM
+  kind: forecast
+  registered:
+    commit: '7628816'
+    date: '2026-12-08'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: 60 forward days once the LLM key exists
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: blocked
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: waiting_for_key since 2026-12-08
+- id: H-SENTLLM-2
+  program: SENTLLM
+  ledger_family: FORECAST
+  registry_family: SENTLLM
+  kind: forecast
+  registered:
+    commit: '7628816'
+    date: '2026-12-08'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: as H-SENTLLM-1
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: blocked
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-SENTLLM-3
+  program: SENTLLM
+  ledger_family: FORECAST
+  registry_family: SENTLLM
+  kind: forecast
+  registered:
+    commit: '7628816'
+    date: '2026-12-08'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: as H-SENTLLM-1
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: blocked
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: null
+- id: H-XT-1
+  program: XT
+  ledger_family: RV
+  registry_family: xt_gap
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XT-2
+  program: XT
+  ledger_family: RV
+  registry_family: xt_leadlag
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XT-3
+  program: XT
+  ledger_family: RV
+  registry_family: xt_cross
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XT-4
+  program: XT
+  ledger_family: RV
+  registry_family: xt_cross
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XT-5
+  program: XT
+  ledger_family: RV
+  registry_family: xt_weekend
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XT-6
+  program: XT
+  ledger_family: RV
+  registry_family: xt_weekend
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XT-7
+  program: XT
+  ledger_family: RV
+  registry_family: xt_quality
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XT-8
+  program: XT
+  ledger_family: RV
+  registry_family: xt_cross
+  kind: forecast
+  registered:
+    commit: 2136a31
+    date: '2026-11-28'
+  start: '2026-11-29'
+  read_date: '2026-12-12'
+  read_basis: stated
+  read_rule: registered forward sample 2026-11-29 .. 2026-12-12
+  feed: loop
+  loop: xt_bybit
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: recorders ended (xt_ctrader 2026-12-14, xt_bybit 2026-12-19); no result row
+- id: H-XG-17
+  program: XG
+  ledger_family: RV
+  registry_family: xg_dated
+  kind: strategy
+  registered:
+    commit: 24a6d71
+    date: '2026-11-30'
+  start: '2026-11-30'
+  read_date: '2026-12-19'
+  read_basis: derived
+  read_rule: forward quotes to the xg_rec recorder end (2026-12-19, desk_start.sh)
+  feed: loop
+  loop: xg_rec
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: rows of 2026-11-30 are the early HO rows; no row after the recorder ended
+- id: H-XG-18
+  program: XG
+  ledger_family: RV
+  registry_family: xg_dated
+  kind: strategy
+  registered:
+    commit: 24a6d71
+    date: '2026-11-30'
+  start: '2026-11-30'
+  read_date: '2026-12-19'
+  read_basis: derived
+  read_rule: forward quotes to the xg_rec recorder end (2026-12-19, desk_start.sh)
+  feed: loop
+  loop: xg_rec
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: rows of 2026-11-30 are the early HO rows; no row after the recorder ended
+- id: H-XG-19
+  program: XG
+  ledger_family: RV
+  registry_family: xg_dated
+  kind: strategy
+  registered:
+    commit: 24a6d71
+    date: '2026-11-30'
+  start: '2026-11-30'
+  read_date: '2026-12-19'
+  read_basis: derived
+  read_rule: forward quotes to the xg_rec recorder end (2026-12-19, desk_start.sh)
+  feed: loop
+  loop: xg_rec
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: rows of 2026-11-30 are the early HO rows; no row after the recorder ended
+- id: H-WMN-15
+  program: WMN
+  ledger_family: MM
+  registry_family: wmn_gate
+  kind: forecast
+  registered:
+    commit: 5434f2d
+    date: '2026-11-28'
+  start: '2026-11-28'
+  read_date: '2026-12-21'
+  read_basis: derived
+  read_rule: first four forward weekends
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: window_closed_unread
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: wmn_record exists, no row recorded
+- id: H-SPREADMM-8
+  program: SPREADMM
+  ledger_family: MM
+  registry_family: SPREADMM
+  kind: strategy
+  registered:
+    commit: 04eb171
+    date: '2026-12-08'
+  start: '2026-12-09'
+  read_date: null
+  read_basis: count
+  read_rule: after 14 days
+  feed: loop
+  loop: spreadmm_fwd
+  post_hoc: selection
+  status: window_closed_unread
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: status file says complete (n 16 of 14, inconclusive) but no result row is recorded
+- id: H-FUNDX-F1
+  program: FUNDX_F
+  ledger_family: EXTERNAL
+  registry_family: FUNDX_F
+  kind: strategy
+  registered:
+    commit: d40914e
+    date: '2026-12-19'
+  start: '2026-12-19'
+  read_date: '2027-08-31'
+  read_basis: stated
+  read_rule: after the stated horizon (block FUNDX_F)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no forward runner found; point-in-time scanner snapshots must be archived monthly or the read cannot be rebuilt
+- id: H-FUNDX-F2
+  program: FUNDX_F
+  ledger_family: EXTERNAL
+  registry_family: FUNDX_F
+  kind: strategy
+  registered:
+    commit: d40914e
+    date: '2026-12-19'
+  start: '2026-12-19'
+  read_date: '2027-08-31'
+  read_basis: stated
+  read_rule: after the stated horizon (block FUNDX_F)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no forward runner found; point-in-time scanner snapshots must be archived monthly or the read cannot be rebuilt
+- id: H-FUNDX-F3
+  program: FUNDX_F
+  ledger_family: EXTERNAL
+  registry_family: FUNDX_F
+  kind: strategy
+  registered:
+    commit: d40914e
+    date: '2026-12-19'
+  start: '2026-12-19'
+  read_date: '2027-08-31'
+  read_basis: stated
+  read_rule: after the stated horizon (block FUNDX_F)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no forward runner found; point-in-time scanner snapshots must be archived monthly or the read cannot be rebuilt
+- id: H-FUNDX-F4
+  program: FUNDX_F
+  ledger_family: EXTERNAL
+  registry_family: FUNDX_F
+  kind: strategy
+  registered:
+    commit: d40914e
+    date: '2026-12-19'
+  start: '2026-12-19'
+  read_date: '2027-09-30'
+  read_basis: stated
+  read_rule: after the stated horizon (block FUNDX_F)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no forward runner found; point-in-time scanner snapshots must be archived monthly or the read cannot be rebuilt
+- id: H-FUNDX-F5
+  program: FUNDX_F
+  ledger_family: EXTERNAL
+  registry_family: FUNDX_F
+  kind: strategy
+  registered:
+    commit: d40914e
+    date: '2026-12-19'
+  start: '2026-12-19'
+  read_date: '2027-11-30'
+  read_basis: stated
+  read_rule: after the stated horizon (block FUNDX_F)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no forward runner found; point-in-time scanner snapshots must be archived monthly or the read cannot be rebuilt
+- id: H-BR1
+  program: early forward-only ids
+  ledger_family: FORECAST
+  registry_family: brain
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found; brain recorder scripts exist outside desk_start
+- id: H-FLD4
+  program: early forward-only ids
+  ledger_family: FORECAST
+  registry_family: btc_field
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-GX-10
+  program: GX
+  ledger_family: OPTIONS
+  registry_family: gx_hedge
+  kind: strategy
+  registered:
+    commit: 643254c
+    date: '2026-12-05'
+  start: '2026-12-06'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 40 forward days'
+  feed: none
+  loop: null
+  post_hoc: 'yes'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no runner found
+- id: H-ICE1
+  program: early forward-only ids
+  ledger_family: OTHER
+  registry_family: tape_footprints
+  kind: forecast
+  registered:
+    commit: 962ed39
+    date: '2026-11-16'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-MAC9
+  program: macro models
+  ledger_family: FORECAST
+  registry_family: macro_models
+  kind: forecast
+  registered:
+    commit: b83dcf7
+    date: '2026-11-25'
+  start: '2026-11-25'
+  read_date: null
+  read_basis: count
+  read_rule: '>= 12 events'
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.1
+  p_source: 'nominal: paired sign test p < 0.1'
+  result_rows: 0
+  note: null
+- id: H-MINE2a
+  program: early forward-only ids
+  ledger_family: FORECAST
+  registry_family: hypothesis_mining
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-MINE2b
+  program: early forward-only ids
+  ledger_family: FORECAST
+  registry_family: hypothesis_mining
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-OFX-9
+  program: early forward-only ids
+  ledger_family: FORECAST
+  registry_family: ofx_forward
+  kind: forecast
+  registered:
+    commit: 8641aab
+    date: '2026-11-29'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-OPT4
+  program: early forward-only ids
+  ledger_family: OPTIONS
+  registry_family: options
+  kind: forecast
+  registered:
+    commit: a69a940
+    date: '2026-11-08'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-PAN4
+  program: early forward-only ids
+  ledger_family: XS
+  registry_family: panel
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-PAN5
+  program: early forward-only ids
+  ledger_family: XS
+  registry_family: panel
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-PART9
+  program: early forward-only ids
+  ledger_family: FORECAST
+  registry_family: participants
+  kind: forecast
+  registered:
+    commit: 0f1f6f2
+    date: '2026-11-26'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: selection
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-RV4
+  program: early forward-only ids
+  ledger_family: RV
+  registry_family: relative_value
+  kind: forecast
+  registered:
+    commit: a69a940
+    date: '2026-11-08'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-SEC4
+  program: early forward-only ids
+  ledger_family: XS
+  registry_family: panel
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-SENT1
+  program: early forward-only ids
+  ledger_family: DECISION
+  registry_family: live_desk
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-VBOS5
+  program: early forward-only ids
+  ledger_family: TREND_OVERLAY
+  registry_family: vol_bos_trend
+  kind: forecast
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-XV1
+  program: early forward-only ids
+  ledger_family: RV
+  registry_family: cross_venue_flow
+  kind: forecast
+  registered:
+    commit: bd71225
+    date: '2026-11-16'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-XV2
+  program: early forward-only ids
+  ledger_family: RV
+  registry_family: cross_venue_flow
+  kind: forecast
+  registered:
+    commit: bd71225
+    date: '2026-11-16'
+  start: null
+  read_date: null
+  read_basis: count
+  read_rule: count-based (see registration)
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: not_started
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: no scheduled runner or status file found
+- id: H-IC4
+  program: decision budget
+  ledger_family: DECISION
+  registry_family: decision_budget
+  kind: decision_layer
+  registered:
+    commit: ffeccc0
+    date: '2026-11-15'
+  start: '2026-11-15'
+  read_date: null
+  read_basis: count
+  read_rule: paired Brier, no sample size stated
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: not_tracked
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: non-inferiority; no scorer found
+- id: H-WS01-11
+  program: WS01 audit
+  ledger_family: TREND
+  registry_family: audit_refine
+  kind: harm_test
+  registered:
+    commit: bf1ea90
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: looks up to 1,000 trades
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: not_tracked
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: harm test; excluded
+- id: H-WS01-9
+  program: WS01 audit
+  ledger_family: TREND
+  registry_family: audit_refine
+  kind: strategy
+  registered:
+    commit: bf1ea90
+    date: '2026-11-27'
+  start: '2026-11-27'
+  read_date: null
+  read_basis: count
+  read_rule: group-sequential looks up to 1,000 trades
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'no'
+  status: not_tracked
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 0
+  note: trend_4h sleeve; no scorer or status file found
+- id: H-SCALP1
+  program: SCALP
+  ledger_family: MM
+  registry_family: scalp_flow
+  kind: strategy
+  registered:
+    commit: '6496241'
+    date: '2026-11-15'
+  start: '2026-11-15'
+  read_date: '2026-11-17'
+  read_basis: count
+  read_rule: first 30 shadow trades, confirmatory 31-100
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: read
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: contradicts (2026-11-16, confirmed 2026-11-17)
+- id: H-MAC4
+  program: macro models
+  ledger_family: FORECAST
+  registry_family: macro_models
+  kind: forecast
+  registered:
+    commit: b83dcf7
+    date: '2026-11-25'
+  start: '2026-11-25'
+  read_date: '2026-11-25'
+  read_basis: stated
+  read_rule: scored on the 2026-11-25 release
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: read
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 2
+  note: rows recorded 2026-11-25 (inconclusive)
+- id: H-SB-8
+  program: SPREADSB
+  ledger_family: RV
+  registry_family: spreadsb
+  kind: forecast
+  registered:
+    commit: 23ce94f
+    date: '2026-12-10'
+  start: '2026-12-10'
+  read_date: '2026-12-10'
+  read_basis: stated
+  read_rule: forward quotes recorded after registration
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: read
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 1
+  note: row 2026-12-10 inconclusive
+- id: H-XG-27
+  program: XG
+  ledger_family: RV
+  registry_family: xg_event
+  kind: forecast
+  registered:
+    commit: 24a6d71
+    date: '2026-11-30'
+  start: '2026-11-30'
+  read_date: null
+  read_basis: count
+  read_rule: forward only
+  feed: loop
+  loop: xg_rec
+  post_hoc: 'no'
+  status: read
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule (an upper bound when other conditions are added)'
+  result_rows: 1
+  note: row 2026-11-30 inconclusive
+- id: H-MODX-57
+  program: MODX stage 4
+  ledger_family: GEOMETRY
+  registry_family: MODX-57
+  kind: forecast
+  registered:
+    commit: 0919430
+    date: '2026-12-22'
+  start: '2026-12-23'
+  read_date: '2027-05-29'
+  read_basis: conditional
+  read_rule: forward read of any supporting stage-4 cell
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: conditional_resolved
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: realised as H-MODX-58 / -59; not counted separately
+- id: H-COTX-F
+  program: COTX
+  ledger_family: EXTERNAL
+  registry_family: COTX-F
+  kind: strategy
+  registered:
+    commit: b31d335
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: null
+  read_basis: conditional
+  read_rule: whatever COTX relationship passes, defined at the result commit; read at 52 new weekly reports
+  feed: passive
+  loop: null
+  post_hoc: 'yes'
+  status: conditional_resolved
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: realised as H-COTX-F2a..d (block COTX-F2, dac423f); not counted separately
+- id: H-MODX-F
+  program: MODX stage 1
+  ledger_family: FORECAST
+  registry_family: MODX-F
+  kind: forecast
+  registered:
+    commit: 0a5f09c
+    date: '2026-12-22'
+  start: '2026-12-22'
+  read_date: null
+  read_basis: conditional
+  read_rule: forward read of any supporting stage-1 cell
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: conditional_resolved
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: realised as the MODX-F2 block (H-MODX-61..64); not counted separately
+- id: H-RELX-R3F
+  program: RELX-R3a
+  ledger_family: TREND_OVERLAY
+  registry_family: RELX-R3a
+  kind: strategy
+  registered:
+    commit: '3942952'
+    date: '2026-12-21'
+  start: '2026-12-21'
+  read_date: null
+  read_basis: conditional
+  read_rule: forward paper test of any R3a rule that passes std
+  feed: none
+  loop: null
+  post_hoc: 'no'
+  status: conditional_void
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: no R3a rule passed (R3a-1..4 inconclusive / contradicts)
+not_forward:
+- id: H-F1
+  reason: historical order-flow hypothesis (id pattern only)
+- id: H-F2
+  reason: historical (id pattern only)
+- id: H-F3
+  reason: historical (id pattern only)
+- id: H-F4
+  reason: historical (id pattern only)
+- id: H-F5
+  reason: historical (id pattern only)
+- id: H-WMQ-12
+  reason: historical test; forward weekends only appended as they come (row 2026-11-28)
+- id: H-HFFX-12
+  reason: historical; mentions the forward book only as a non-use
+- id: H-OPTW1-8Rp
+  reason: historical re-pricing of the pick that H-OPTW1-F8 trades forward
+- id: H-GATEX-2
+  reason: evaluated on desk sessions already elapsed (seen); H-GATEX-9 is the prospective continuation
+- id: H-GATEX-3
+  reason: as H-GATEX-2
+- id: H-GATEX-4
+  reason: as H-GATEX-2
+- id: H-GATEX-5
+  reason: as H-GATEX-2
+- id: H-GATEX-6
+  reason: as H-GATEX-2
+- id: H-GATEX-7
+  reason: historical replay 2022-2026
+- id: H-TRENDSR-2d
+  reason: quasi-forward replication of a published live window (historical)
+- id: H-VOLMON-F0
+  reason: historical futures forecast test (id pattern only)
+- id: H-FUNDR-F1
+  reason: historical forecast test (id pattern only)
+- id: H-FUNDR-F2
+  reason: historical forecast test (id pattern only)
+- id: H-TRENDX-7-FX
+  reason: historical (FX futures class; id pattern only)
+- id: D-V1CH-6
+  reason: descriptive odds of forward reads (historical simulation)
+- id: H-STRANGE1-2
+  reason: historical; a forward read would need a new id
+- id: D-METALS-R
+  reason: recommendation rule; no forward read was opened
+- id: D-V11U-R
+  reason: recommendation rule (pending)
+- id: D-IN3-R
+  reason: recommendation rule (pending)
+- id: H-O6F-M1
+  reason: historical ('PIT forward' = the forward price)
+- id: H-FUNDX-11
+  reason: forward preview rows only; the forward test is H-FUNDX-F2
+- id: H-GEO9
+  reason: historical ('forward return')
+- id: H-GEO16
+  reason: historical
+- id: H-WS14-8
+  reason: historical
+- id: H-WS05-9
+  reason: historical
+- id: H-FPT-1
+  reason: FPT stage A; the forward stage was only opened for H-FPT-21
+- id: H-FPT-2
+  reason: as H-FPT-1
+- id: H-FPT-4
+  reason: as H-FPT-1
+- id: H-FPT-9
+  reason: as H-FPT-1
+- id: H-FPT-11
+  reason: as H-FPT-1
+- id: H-FPT-14
+  reason: as H-FPT-1
+- id: H-SVIX-5
+  reason: historical book test
+- id: H-CB-M1
+  reason: historical marginal test
+- id: H-OPTW1-5
+  reason: historical walk-forward selection
+- id: H-OPTW1-8R
+  reason: historical walk-forward
+- id: H-CARRYX-6
+  reason: historical walk-forward selection
+- id: H-MODX-56
+  reason: historical stage-4 strategy
+- id: H-OPTX-1
+  reason: historical; the fallback spec of H-OPTX-F (named in desk_start.sh)
+- id: D-LEDGER-1
+  reason: LEDGER descriptive statistic about forward reads (not a read)
+- id: D-LEDGER-2
+  reason: LEDGER descriptive statistic (not a read)
+- id: D-LEDGER-3
+  reason: LEDGER descriptive statistic (not a read)
+- id: D-LEDGER-R
+  reason: LEDGER use rule (not a read)

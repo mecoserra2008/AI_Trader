@@ -1,0 +1,175 @@
+# Trial ledger (LEDGER, 2026-12-27): one consistent trial count N per research family and one program-wide N, for the
+# deflated Sharpe ratio (DSR) and any other multiple-testing correction. Loaded by src/ai_trader/research/ledger.py;
+# programs call ledger.n_trials(family, as_of). Bookkeeping only: no past N, registration or verdict is changed by this
+# file. Past programs keep the N they registered; from now on, a program cites n_trials() of its family (and may report
+# its own lineage N beside it).
+#
+# HOW N IS COUNTED (deterministic; ledger.n_trials):
+#   N_family(as_of) = sum of k over the family's components dated <= as_of
+#                   + the number of TESTED registry ids (>= 1 row in research/hypotheses_results.jsonl dated <= as_of)
+#                     whose registry `family` label matches the family regex and is not matched by the `covers` regex of
+#                     a counted component of that family (those ids are already inside the component's k).
+#   N_PROGRAM(as_of) = sum of N_family over all families + tested ids whose label matches no family (residual OTHER).
+#   One id = one trial unless a component declares more (grids, variants, cells). A component with k null (count not yet
+#   reported) contributes its tested ids only. Each declared count is placed in exactly one family, so the program-wide
+#   N counts it once; where two programs counted the same trials, the ledger keeps one copy (see inconsistencies).
+#   Forward reads need no special entry: a forward read becomes a tested id when its row is recorded.
+# Family regexes are anchored (re.fullmatch) on the registry `family` label and must be disjoint (validated).
+
+as_of: "2026-12-27"
+
+families:
+  TREND:
+    description: directional trend, momentum and breakout rules on any asset class, and the books built from them
+    regex: '(trend|trend_breakout|ws16_trend|tf_(audit|book|champ|geo|opt|pbo)|tr_(bias|fac|reg)|TRX-S\d|XTA-\d|XTA-F|TRENDSR-.+|TRENDX(-.+)?|XVB-\d+|BOOKX-.+|BOOKV1-.+|V1CH|V1CH-F|V1CPRIME|TRB-S\d|VOLTF|METALS|V11U|DCX|DCX_D|DCX_F|DCXT|DCXT_C|XSEW|ix_trend|audit_refine|HFFX-.+|regime_strategy)'
+    components:
+      - {program: WS16, k: 111, date: "2026-11-27", commit: bf1ea90, covers: 'ws16_trend', source: "TRENDSR block: WS16 111"}
+      - {program: TF re-test (stage 1), k: 30, date: "2026-12-04", commit: a5d9c51, covers: 'tf_geo', source: "H-TF-1..4: DSR N = 30"}
+      - {program: TF re-test (grid), k: 100, date: "2026-12-04", commit: a5d9c51, covers: 'tf_(audit|book|champ|opt|pbo)', source: "H-TF-5..: DSR N = 100 (lower bound; 1,000 sensitivity)"}
+      - {program: VOLTF, k: 840, date: "2026-12-13", commit: 70d16e4, covers: 'VOLTF', source: "VOLTF block: DSR of the in-sample best of S with N = 840 (TRENDX counted 210; grid 3,202 as a sensitivity)"}
+      - {program: TRX, k: 78, date: "2026-12-20", commit: 2bddfde, covers: 'TRX-S\d', source: "XTA block: WS16 111 + TRX 78 + XTA 18"}
+      - {program: TRB, k: 8, date: "2026-12-20", commit: 87ab719, covers: 'TRB-S\d', source: "TRB block: DSR N = 8"}
+      - {program: XTA, k: 20, date: "2026-12-21", commit: 29da586, covers: 'XTA-\d', source: "XTA block 18 + 2 post-hoc extra trials (cumulative 209 = 111 + 78 + 20)"}
+      - {program: XVB, k: 416, date: "2026-12-22", commit: 1124aba, covers: 'XVB-\d+', source: "XVB 400 -> 408 (addendum) + 8 (INTAKE1 block: XVB 408 + 8)"}
+      - {program: TRENDSR, k: 26, date: "2026-12-22", commit: d0475f6, covers: 'TRENDSR-[1-4]', source: "TRENDSR block: TRENDSR 26 (V0-V12, B1, B2, crypto, ETF, combinations, 2 spare)"}
+      - {program: BOOKX, k: 216, date: "2026-12-22", commit: 509a68d, covers: 'BOOKX-(\d|C)', source: "BOOKX: N_BOOKX 72 -> 144 -> 216"}
+      - {program: TRENDX, k: 37, date: "2026-12-27", commit: 4f75458, covers: 'TRENDX(-.+)?', source: "TRENDX report: TRENDX ran 37 trials"}
+      - {program: METALS, k: 16, date: "2026-12-27", commit: 2c6351b, covers: 'METALS', source: "METALS block: 876 + 16 = 892"}
+      - {program: V11U, k: 11, date: "2026-12-27", commit: ae39979, covers: 'V11U', source: "V11U block: N = 903 = 892 + 11"}
+  TREND_OVERLAY:
+    description: gates, filters, sizing and risk overlays applied to trend books (funding / crowding, cascades, vol sizing, desk gates)
+    regex: '(FUNDR|CASCADE|post_cascade|VOLMON-\d|GATEX|GATEX-F|DESK-FG|RELX-R3a|challenge3d|tr_fwd|vol_bos_trend|TRISK)'
+    components:
+      - {program: post_cascade, k: 6, date: "2026-11-15", commit: ffeccc0, covers: 'post_cascade', source: "COMPB block: RB 6 (CASCADE counted H-RB1..3 as 3)"}
+      - {program: SAX gates, k: 16, date: "2026-12-24", commit: 01b3d12, covers: null, source: "COMPB block: SAX 16 declared cells (FUNDR counted SAX gates 12); the ids carry the COMPB label"}
+      - {program: FUNDR, k: 26, date: "2026-12-27", commit: 0caa404, covers: 'FUNDR', source: "FUNDR block: FUNDR 26 variants"}
+      - {program: VOLMON, k: 33, date: "2026-12-27", commit: 8ccdc7b, covers: 'VOLMON-\d', source: "VOLMON report: DSR N = 33 (CASCADE counted 21 risk uses)"}
+      - {program: CASCADE, k: 38, date: "2026-12-27", commit: 3941682, covers: 'CASCADE', source: "CASCADE block: CASCADE 38 monetisation trials"}
+  OPTIONS:
+    description: option strategies, option-cost calibration, option-market structure (pins, dealer gamma), vol trading and the FOMC-event line (O6FOMC, P2REREAD)
+    regex: '(OPTX-.+|OPTW1-.+|OPTW2-.+|OPTW3(-.+)?|O6FOMC|P2REREAD|TCAL|SVIX|MKOUT|VOLX-S\d|ACFR-12|options|options_compression|opx_.+|gx_(fill|hedge|mm|settle|vrp)|VVX|VOLS|GEOM-CE7)'
+    components:
+      - {program: VOLS (AUDIT2), k: 20, date: "2026-12-08", commit: ea87820, covers: 'VOLS', source: "VOLS block: DSR (N = 20, 100); not in the options chain"}
+      - {program: VOLX, k: 18, date: "2026-12-20", commit: d399297, covers: 'VOLX-S\d', source: "OPTW1 block: VOLX 18 (VOLX's own nominal 24)"}
+      - {program: OPTX, k: 14, date: "2026-12-21", commit: 3c12936, covers: 'OPTX-[TV]', source: "OPTW1 block: OPTX 14"}
+      - {program: ACFR-12, k: 7, date: "2026-12-22", commit: 99335a1, covers: 'ACFR-12', source: "OPTW1 block: ACFR-12 7"}
+      - {program: OPTW1, k: 310, date: "2026-12-24", commit: 421053d, covers: 'OPTW1-O\d', source: "OPTW1 report: 310 OPTW1 variants + 39 prior = 349"}
+      - {program: OPTW1 ETH re-test, k: 94, date: "2026-12-24", commit: 865e771, covers: 'OPTW1-R', source: "DSR N = 349 + 94 = 443"}
+      - {program: TCAL, k: 12, date: "2026-12-24", commit: 048d031, covers: 'TCAL', source: "DSR N = 443 + 12 = 455"}
+      - {program: OPTW2, k: 546, date: "2026-12-25", commit: 44f16a4, covers: 'OPTW2-.+', source: "OPTW2 report: N = 1,001 (455 prior + 182 variants x 3 streams)"}
+      - {program: SVIX, k: 19, date: "2026-12-27", commit: 19df2c8, covers: 'SVIX', source: "SVIX report: 1,001 + 19 = 1,020"}
+      - {program: MKOUT, k: 39, date: "2026-12-27", commit: 19df2c8, covers: 'MKOUT', source: "OPTW3 block: 1,020 + 39 MKOUT = 1,059"}
+      - {program: OPTW3, k: 81, date: "2026-12-27", commit: d1ce55f, covers: 'OPTW3(-.+)?', source: "OPTW3 report: 1,059 + 81 = 1,140"}
+      - {program: O6FOMC, k: 63, date: "2026-12-27", commit: c0b4a9c, covers: 'O6FOMC', source: "O6FOMC report: 1,140 + 63 = 1,203"}
+  CARRY:
+    description: funding / basis carry (spot-hedged, cross-venue, dated futures)
+    regex: '(CARRY|CARRYX|carry|xg_carry|xt_carry)'
+    components:
+      - {program: CARRY-F grid, k: 8, date: "2026-12-08", commit: 885a945, covers: 'CARRY', source: "CARRYX round 1: CARRY-F grid 8"}
+      - {program: CARRY forecast grid, k: 3, date: "2026-12-08", commit: 885a945, covers: null, source: "CARRYX round 1: forecast grid 3"}
+      - {program: XVF, k: 24, date: "2026-12-24", commit: 01b3d12, covers: null, source: "CARRYX round 1: XVF 24 (also inside COMPB's 133; kept here once)"}
+      - {program: CARRYX round 1, k: 22, date: "2026-12-26", commit: 5724cfa, covers: 'CARRYX', source: "CARRYX round 1 cells 22 (total N 60 incl. H-C1 2 and H-WS08-17 1, counted as ids)"}
+      - {program: CARRYX round 1 addendum, k: 4, date: "2026-12-26", commit: 5724cfa, covers: null, source: "N = 64 (60 + 4)"}
+      - {program: CARRYX round 2, k: 6, date: "2026-12-26", commit: c24fa04, covers: null, source: "N = 70"}
+      - {program: CARRYX round 3, k: 4, date: "2026-12-26", commit: c24fa04, covers: null, source: "N = 74"}
+  EXTERNAL:
+    description: strategies taken from outside sources (papers, practitioners, the user's scanners) - INTAKE / COMP / PAPERX / FUNDX / COTX
+    regex: '(INTAKE1|INTAKE1F|INTAKE2|INTAKE3|COMPA|COMPA_F|COMPB|COMPB_F|PAPERX_.+|FUNDX_.+|COTX-.+|new_strategies)'
+    components:
+      - {program: COTX, k: 250, date: "2026-12-22", commit: b31d335, covers: 'COTX-\d', source: "COTX block: DSR (N = 250)"}
+      - {program: INTAKE1, k: 256, date: "2026-12-24", commit: 5f87e7b, covers: 'INTAKE1', source: "INTAKE1 block: 256 declared cells"}
+      - {program: INTAKE1F, k: 3, date: "2026-12-24", commit: 33c0046, covers: 'INTAKE1F', source: "INTAKE2 block: INTAKE1F 3"}
+      - {program: INTAKE2 (excl. CAL), k: 77, date: "2026-12-24", commit: 33c0046, covers: 'INTAKE2', source: "INTAKE2 119 minus CAL 42 (CAL is kept in CALENDAR)"}
+      - {program: COMPA, k: 100, date: "2026-12-24", commit: 7d2be92, covers: 'COMPA', source: "COMPA block: declared upper bound 100"}
+      - {program: COMPB (excl. SAX, XVF), k: 93, date: "2026-12-24", commit: 01b3d12, covers: 'COMPB', source: "COMPB 133 minus SAX 16 (TREND_OVERLAY) and XVF 24 (CARRY)"}
+      - {program: INTAKE3, k: 42, date: "2026-12-27", commit: 63d9193, covers: 'INTAKE3', source: "INTAKE3 report (D-IN3-3): N = 1,539 = INTAKE2's 1,497 + K_IN3 42"}
+  CALENDAR:
+    description: calendar, clock, session and weekend effects (incl. alt-coin weekend programs)
+    regex: '(calendar|STRANGE1|WKD|tradfi_session|eq_weekend|eq_track|macro_event|fomc_live|ALTWK_.+)'
+    components:
+      - {program: ALTWK CV, k: 92, date: "2026-12-19", commit: 67a32bc, covers: 'ALTWK_CV', source: "ALTWK_b block: N = 92"}
+      - {program: INTAKE2 CAL, k: 42, date: "2026-12-24", commit: 33c0046, covers: null, source: "STRANGE1 block: INTAKE2 CAL 42"}
+      - {program: STRANGE1, k: 23, date: "2026-12-27", commit: 74f1d9c, covers: 'STRANGE1', source: "STRANGE1 block: N = 65 = CAL 42 + STRANGE1 23"}
+  RV:
+    description: relative value - pairs, spreads, cross-venue gaps, dated-future basis, regime log ratios
+    regex: '(PAIRS|SPREADS2|SPRGB|ECMDTW|SPRFX|spreads3|spreadsb|spreadsc|px_pairs|px_leadlag|px_tilt|TSX|TSX2|xg_(closed|dated|drivers|event|level|mr|print|tick|usdc)|xt_(cross|depth|fix|gap|leadlag|quality|volume|weekend)|xvenue_arb|relative_value|RELX-[A-H]|RELX-X|RGM_.+|kalman_fair_value|cross_venue_flow)'
+    components:
+      - {program: TSX / TSX2, k: 64, date: "2026-12-08", commit: 293ecc8, covers: 'TSX|TSX2', source: "TRENDX block: TSX / TSX2 64 (TSX's own N 16); counted there as trend"}
+      - {program: SPREADS phase A (SP3), k: 1080, date: "2026-12-09", commit: e02ef1c, covers: 'spreads3', source: "H-SP3-3: DSR with N = 1,080"}
+      - {program: SPREADS phase B, k: 1017, date: "2026-12-10", commit: 23ce94f, covers: 'spreadsb', source: "INFERRED: SPREADSC block N = 2,097 (phases A + B) minus phase A 1,080"}
+      - {program: SPREADS phase C, k: null, date: "2026-12-10", commit: 669b7f6, covers: 'spreadsc', source: "N_C not found in a report; tested ids count"}
+  MM:
+    description: market making and quoting (weekend MM, grids, low-cap MM, spread MM, scalping)
+    regex: '(WKMM|WKMMF|WKMMF_C|WKMMQ|WKMMQ_calib|WKMMQ_fwd|WKMMR|WKMMR_F|WKMMR_F0|WKMMT|WKMMT_F|WKMMX|WKMMX_F|wmq_.+|wmn_.+|mm_replay|mm_weekend|SHMM-S\d|SHMMB-S\d|OILMM-[AB]|SPREADMM|MMATTR_F|adverse_selection|scalp_flow)'
+    components:
+      - {program: WMQ, k: 37, date: "2026-11-28", commit: 3ec8e34, covers: 'wmq_.+', source: "WMQ block: deflated Sharpe (N = 37 quoting variants)"}
+      - {program: SHMM, k: 403, date: "2026-12-20", commit: cb9849e, covers: 'SHMM-S\d', source: "SHMM block: N = 403 trials"}
+      - {program: SHMM-B, k: 4320, date: "2026-12-20", commit: 6ba7084, covers: 'SHMMB-S\d', source: "SHMM-B block: N = 400 + 4,320 = 4,720"}
+  FORECAST:
+    description: forecasts of persistent targets (vol, density, jumps, funding states, macro releases) and the model-family programs
+    regex: '(RVX|ACFR-(?!12$).+|fpt_.+|vol_model|vol|volatility|rough_vol|jumps|nnx_.+|nne_.+|ml_models|ml_sparsity|ml_interpretability|MODX-(?!4\d$|5\d$).+|ofx_.+|participants|tvtp|state_space|state_space_discrete|vol_signal|VOLTF-F|VOLMON-F0|leverage|btc_pnn|btc_field|brain|ws14_interp|INTX-S\d|JUMPX-S\d|order_flow|flow|macro_models|MACROSP_.+|hypothesis_mining|microstructure_dist|predict|SENTLLM|SENT|btc_news|regime|regime_specs|lq2_calibration|lq2_validation)'
+    components:
+      - {program: rough vol (VOLT), k: 10, date: "2026-11-15", commit: c53d2e8, covers: 'rough_vol', source: "H-VOLT1: DSR of the primary with N = 10"}
+      - {program: WS08 predict grid, k: 196, date: "2026-11-27", commit: bf1ea90, covers: 'predict', source: "COMPB block: WS08 196"}
+      - {program: MODX stage 1, k: 232, date: "2026-12-22", commit: 0a5f09c, covers: 'MODX-\d', source: "MODX stage 1: DSR (N = 232)"}
+      - {program: MODX stage 2, k: 344, date: "2026-12-22", commit: 4170c90, covers: 'MODX-[23]\d', source: "MODX-F2 block: 344 (classifier grid) + 10; stage 2 also quotes N 235 for one test"}
+      - {program: MODX-F2, k: 10, date: "2026-12-22", commit: a7e8232, covers: 'MODX-F2', source: "MODX-F2 block: + 10 (this block)"}
+  GEOMETRY:
+    description: levels, zones and intraday geometry (SRZ, GEOM, MODX stage 4, auction / break-of-structure)
+    regex: '(SRZ|SRZ_fwd|GEOM-(A2|A2F|A4|A5|C1|D1|D3)|intraday_geometry|levels|MODX-(4\d|5\d)|auction|bos_regime)'
+    components:
+      - {program: MODX stage 4, k: 63, date: "2026-12-22", commit: 0919430, covers: 'MODX-(4\d|5\d)', source: "MODX stage 4: DSR N = 63 (the INTAKE chain counted it as trend)"}
+  DECISION:
+    description: the LLM decision layer, the live desk and decision-budget experiments
+    regex: '(ai_decision|live_desk|decision_budget|btc_live)'
+    components: []
+  XS:
+    description: cross-sectional ranking and panel claims (XS network, sector / panel, junk-decile squeezes)
+    regex: '(XSEQ-S\d|XSX-S\d|XSD|xsect|xs_network|panel|ix_(grid|impact|quality|fwd))'
+    components:
+      - {program: XSD, k: 20, date: "2026-12-08", commit: e3d9d2a, covers: 'XSD', source: "XSD block: DSR (N = 12), then N = 20 (12 + 8)"}
+
+# N each program actually used (its own lineage). Kept for the record; the ledger N above replaces them going forward.
+lineages:
+  - {program: PORT, n: 1000, note: "order-of-magnitude program-wide count (2026-12-07)"}
+  - {program: XTA, n: 209, note: "WS16 111 + TRX 78 + XTA 18 (207), + 2 post hoc"}
+  - {program: TRENDSR, n: 424, note: "WS16 111 + TRX 78 + XTA 209 + TRENDSR 26 (see I1)"}
+  - {program: BOOKX, n: 216}
+  - {program: INTAKE1, n: 1375, note: "1,119 prior trend (TRENDSR 424, XVB 416, MODX-4 63, BOOKX 216) + 256"}
+  - {program: INTAKE2, n: 1497, note: "1,375 + INTAKE1F 3 + INTAKE2 119"}
+  - {program: COMPA, n: 1597, note: "1,497 + 100 (all-registry row count 3,100 as conservative)"}
+  - {program: COMPB, n: 1932, note: "1,497 + CARRY 8 + WS08 196 + ALTWK CV 92 + RB 6 + COMPB 133"}
+  - {program: INTAKE3, n: 1539, note: "1,497 + K_IN3 42 (see I3)"}
+  - {program: TRENDX, n: 876, note: "839 (TRENDSR 424 + VOLTF 210 + TF 100 + TSX/TSX2 64 + TRB 8 + VOLMON 33) + 37"}
+  - {program: METALS, n: 892}
+  - {program: V11U, n: 903}
+  - {program: VOLTF, n: 840}
+  - {program: VOLMON, n: 33}
+  - {program: FUNDR, n: "45 / 76", note: "FUNDR 26 + SAX 12 + H-TR-20 + H-TF-7 + RELX-R3a-1 x 3 + RELX-R3a-3 + H-CB-SX2; 76 adds FUNDX 31"}
+  - {program: CASCADE, n: "107 / 138", note: "CASCADE 38 + FUNDR 45 + VOLMON 21 + post_cascade 3; 138 adds FUNDX 31"}
+  - {program: STRANGE1, n: "65 / 105", note: "CAL 42 + STRANGE1 23; 105 adds INTAKE1 30 ids, TradFi sessions 6, WKD 4"}
+  - {program: CARRYX, n: "60 / 64 / 70 / 74"}
+  - {program: OPTX, n: 32}
+  - {program: OPTW1, n: "349 / 443 / 455"}
+  - {program: OPTW2, n: 1001}
+  - {program: SVIX, n: 1020}
+  - {program: OPTW3, n: 1140}
+  - {program: O6FOMC, n: 1203}
+  - {program: V1CH, n: "13 / 424", note: "V11 within-variant DSR vs TRENDSR's N (sensitivity)"}
+
+inconsistencies:
+  - {id: I1, what: "XTA's 209 is cumulative (WS16 111 + TRX 78 + XTA 20), but TRENDSR's 424 adds it to WS16 111 and TRX 78 again: +189 double count. It propagates into every downstream trend / intake N (1,119, 1,375, 1,497, 1,597, 1,932, INTAKE3; 839, 876, 892, 903) and into H-TRENDSR-F1's IS DSR (0.24 at N 424). Direction: conservative (N too high, DSR too low)."}
+  - {id: I2, what: "Two disjoint trend chains: the INTAKE chain counts XVB 416, MODX stage 4 63 and BOOKX 216 but not VOLTF, TF, TSX, TRB or VOLMON; the TRENDX chain counts the reverse. On 2026-12-27 a trend program could cite 876 or 1,119 for the same family."}
+  - {id: I3, what: "INTAKE3 deflated at 1,497 + K_IN3 42 = 1,539 though COMPA (+100) and COMPB (+435) were added to the same chain after INTAKE2 (1,932 + 42 = 1,974 by the chain's own rule). Its option monetisations (H-IN3-04 / -06 straddles) belong to the options count (1,203 + ...)."}
+  - {id: I4, what: "VOLMON is 33 trials in its own report and in TRENDX, 21 in CASCADE."}
+  - {id: I5, what: "Same trials in two chains: XVF 24 (CARRY 60 and COMPB 133), CARRY 8 (CARRY chain and COMPB 1,932), SAX gates (FUNDR 12, COMPB 16), INTAKE2 CAL 42 (INTAKE2 119 and STRANGE1 65), post_cascade (CASCADE 3, COMPB 6), VOLMON (TRENDX trend and CASCADE overlay). The ledger keeps one copy each."}
+  - {id: I6, what: "VOLTF's own DSR N is 840; TRENDX counts 210 ('registered rule set') with the 3,202-config grid as a sensitivity."}
+  - {id: I7, what: "TF re-test: H-TF-1..4 used N 30 and H-TF-5.. N 100 (1,000 sensitivity); TRENDX counts 100 only."}
+  - {id: I8, what: "TSX / TSX2 (SPCX / TSLA log-ratio spread trades) are counted as trend trials by TRENDX; the ledger puts them in RV. TSX's own N was 16."}
+  - {id: I9, what: "VOLX: OPTW1 counts 18 (variants available); VOLX's own registration used 24 (nominal)."}
+  - {id: I10, what: "The options chain (39 -> 1,203) starts at OPTX / VOLX / ACFR-12 and omits earlier option tests (VOLS 20 configs, OPX, GX, VVX, the H-OPT ids, options_compression); the ledger adds them."}
+  - {id: I11, what: "Forward reads are in no chain except INTAKE1F's 3 (inside INTAKE2's 1,497); V1CPRIME calls FcP 'one more post hoc forward trial' without a count. The ledger counts each forward read once, as a tested id, when its row is recorded; research/ledger/forward_reads.yaml lists them before that."}
+  - {id: I12, what: "Program-wide counts were never consistent: PORT used 1,000 ('order of magnitude', 2026-12-07); COMPA reported an all-registry row count (3,100) as conservative; nothing used the number of tested ids plus declared grids."}
+  - {id: I13, what: "MODX stage 4 (63, levels / zones) is counted as trend in the INTAKE chain; the ledger puts it in GEOMETRY."}
+  - {id: I14, what: "FUNDR's and CASCADE's conservative Ns (76, 138) add FUNDX's 31 stock-fundamental ids, which are not trend gates (they sit in EXTERNAL)."}
+  - {id: I15, what: "SPREADS phase B (1,017) is inferred as 2,097 - 1,080; phase C's N_C was not found in a report."}
