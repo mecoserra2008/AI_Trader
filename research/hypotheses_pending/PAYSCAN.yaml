@@ -1,0 +1,136 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block PAYSCAN (agent PAYMENT-SCAN, registered 2026-12-27 BEFORE any PAYSCAN statistic): a DESCRIPTIVE scan of every
+  # payment we can measure point in time from data already on disk, each against its realistic cost to collect, its
+  # persistence and its stability. No strategy is tested here; the only output that can lead anywhere is a pre-declared
+  # screen (D-PAY-R) whose passing rows become candidates for a FUTURE, separately registered strategy program.
+  # Motivation: INTAKE3 (naming a payer is not enough, measure the payment first), STRANGE1 (payments of 1-2 bp against a
+  # 15 bp round trip), META charter (persistent targets survive; monetisation is its own hypothesis; priors / 3).
+  # Research only: no orders, no downloads, no change to the desk, configs, risk engine, forward loops or Book v1c.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed): the published reports that already measured pieces of these payments
+  # (FUNDR: funding AR(1) 0.85 / half-life ~34 h; STRANGE1: median HIGH payment 2.3 bp / 8 h, harvest nets -13.7 bp;
+  # CARRYX: basis 6.6 % / 5.8 % IS, 4.0 % / 2.7 % HO annualised, cash-and-carry +2.8 %/yr over T-bill IS and -1.0 %/yr HO,
+  # funding baseline 10.95 %/yr, hedged alt sleeve below cash; CASCADE: post-cascade left tail thinner in sigma units;
+  # OPTW1 / TCAL / O6FOMC / INTAKE3 / SVIX + MKOUT: 1-day straddles about fair at mid, quoted half-spreads 2x the model,
+  # weekly short vol cost-dominated, passive option markouts -1.4..-1.9 bp after the 0.03 % fee; COMPB: Coinbase-premium
+  # rules Sharpe 0.50 IS). Data coverage only for the new work (file lists, date ranges, column names, row counts): no
+  # PAYSCAN-specific payment, cost, persistence or regime statistic was computed before this commit.
+  #
+  # COMMON DEFINITIONS (all rows)
+  # - Segments by observation (entry) time: llm_in_sample < 2026-07-01 <= clean_holdout. Data ends: lake 1h bars / funding
+  #   2026-12-26; Bybit spot cache 2026-12-25; inverse futures 2026-12-25; OPTW1 trades 2026-12-11 (B1 2026-12-04); TCAL
+  #   first-of-month 2026-10-01; COMPB daily 2026-12-24; flow_3s 2026-11-07 .. 2026-12-26 (HOLDOUT ONLY).
+  # - Payment = what the counterparty pays the collector, gross of OUR execution cost, measured at mid / close.
+  #   Cost = our realistic cost to collect it: venue fees (config/risk.yaml Bybit linear VIP0: taker 5.5 bp + slippage 2.0 bp
+  #   per market leg, maker 2.0 bp + peg slip 1.3 bp; Bybit spot 10 bp + CARRYX liquidity tier 1 / 3 / 8 bp; inverse
+  #   futures 5.5 bp + tier 2 / 6 / 16 bp + delivery 5 bp; Deribit options 0.03 % of the underlying per leg, spread and
+  #   hedge as below), hedge costs, funding drag. Margin = payment - cost. For capital-intensive income rows (class C-cash
+  #   and L, below) the excess over cash is also computed: margin - TB3MS (previous month, lake alt_series FRED, as
+  #   carryx.basis.tbill) x capital tied per unit notional.
+  # - Units, every row: (i) per unit capital (% per period and %/yr; capital per unit notional stated per row) and (ii) per
+  #   unit risk (mean / sd of the per-period position P&L, annualised by sqrt(periods per year); event rows also per event
+  #   in sigma units where a sigma exists).
+  # - Interval: two-sided 80 % Newey-West (Bartlett) interval of the mean margin per period, lag L = max(lag_min,
+  #   ceil(3 x half-life in steps)) capped at 120 steps, lag_min 7 for daily series, 4 weekly, 2 monthly, 5 for event
+  #   series aggregated per day. Panels are first averaged cross-sectionally per period (equal weight over available names).
+  # - Regimes (descriptive breakdowns, point in time): (a) v0 cell of BTCUSDT from the causal 4h labeller
+  #   (ai_trader.research.regimes.label, bar_hours 4) at the latest 4h close <= observation time; (b) vol tercile: BTC
+  #   30-day realised vol (daily log returns, 01:00 UTC closes) vs its own trailing-365-day 1/3 and 2/3 quantiles (values
+  #   strictly before; >= 180 days of history); (c) funding regime: the L-universe equal-weight mean of each coin's 7-day
+  #   funding sum vs its own trailing-365-day terciles (low / normal / crowded; same history rule).
+  # - Persistence: AR(1) phi of the row's payment-rate series at its natural step and half-life = ln 0.5 / ln phi (inf if
+  #   phi >= 1, 0 if phi <= 0); mean duration of runs of "gross payment > cost per period"; per-calendar-year mean margin.
+  # - Classes: C = carry (a rate accrued while held; cost amortised over a declared reference hold); C-cash = C row whose
+  #   capital is the full notional held continuously (excess over cash required by the screen); L = locked (contractual
+  #   convergence, held to expiry); E = episode (payment realised over a fixed horizon from a dated entry).
+  #
+  D-PAY-1:
+    title: "PAYSCAN FUND-DN: delta-neutral perp funding (long Bybit spot, short Bybit linear perp), L23 universe, class C-cash"
+    statement: "Universe: the 23 CARRY-F names with Bybit spot (data/research/carry/raw/spot_1h + forward cache; perp from the CARRYX L daily panel xs_daily_L, 01:00 UTC closes). Per coin-day d (both legs priced at 01:00): payment = F_d (funding settled in (01:00 d, 01:00 d+1], received by the short) + basis P&L ln(S_d+1 / S_d) - ln(P_d+1 / P_d); decomposition into the funding and the spot-perp basis components reported. Cost: round trip c_rt = 2 x (spot 10 bp + tier + perp 5.5 + 2.0 bp) amortised over a reference hold H = 90 days (sensitivity 30, 180); break-even hold = c_rt / mean gross daily payment. Capital = 1.5 x notional (spot + perp margin at L = 2). Daily equal-weight cross-section. Persistence on the daily cross-section mean funding (and pooled per-coin AR(1) of F_d). Regime breakdowns (a)-(c)."
+    rationale: "The cleanest funding payment: the payer is the crowded long; FUNDR measured its persistence, CARRYX its level against cash. One comparable row."
+    test: "Descriptive; payscan.funding."
+    success: "n/a (descriptive; enters the D-PAY-R screen)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-2:
+    title: "PAYSCAN FUND-N: naked short perp (the funding payer's counterparty without a hedge), L23, class C"
+    statement: "Same names and days as D-PAY-1, perp leg only: payment = F_d (funding received) and total = F_d - ln(P_d+1 / P_d) (the short's price P&L included in the margin); funding per unit of price risk = mean F_d / sd of the short's daily return. Cost: perp round trip 15 bp amortised over H = 90 days (30, 180). Margin vs 0 (directional row: no cash condition). Persistence as D-PAY-1."
+    rationale: "Shows whether the payer (the crowded long) is also compensated by price drift, i.e. whether funding is fair pay (CARRYX's xs finding) or a premium."
+    test: "Descriptive; payscan.funding."
+    success: "n/a (descriptive; enters the D-PAY-R screen)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-3:
+    title: "PAYSCAN BASIS-Q: inverse quarterly cash-and-carry basis, BTC and ETH, class L"
+    statement: "Daily at 01:00 UTC: the Bybit inverse quarterly (data/research/carryx/futures_1h) with 14 <= tau <= 200 days nearest 90 days (D-CARRYX-2 rule, fresh bar with volume); payment = ln(F / S) x 365 / tau (locked if held to expiry; the coins are the collateral); cost = c_rt x 365 / tau with c_rt = 2 x (spot 10 bp + tier) + future 5.5 bp + tier + delivery 5 bp (carryx.basis); capital = notional; excess over cash = margin - TB3MS. Per unit risk: annualised margin / annualised sd of the daily mark-to-market return d ln(S / F). Persistence: AR(1) of the daily annualised basis (information; the L class needs none for the screen)."
+    rationale: "The dated-futures term premium paid by leveraged longs; CARRYX found it beat cash IS but not HO. One comparable row."
+    test: "Descriptive; payscan.basis."
+    success: "n/a (descriptive; enters the D-PAY-R screen)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-4:
+    title: "PAYSCAN VRP: option variance risk premium by tenor and moneyness, short side, delta-hedged, after real costs, class E"
+    statement: "Rows (one per trade, % of the CAP notional q x S0 ~ USD 250k): VRP-1D-ATM-BTC = OPTW1 B1 (next-day ATM straddle, print-priced); VRP-7D-ATM-BTC = B7 (Friday weekly ATM straddle, prints); VRP-7D-25D-BTC = B7s (vega-matched 25-delta strangle); VRP-7D-ATM-ETH = E7 and VRP-7D-25D-ETH = E7s (SVI-priced; ETH has no traded prices: model risk flagged); VRP-28D-ATM / 25D BTC / ETH = TCAL first-of-month 28-day straddle / strangle on Tardis quotes. Gross payment (short, at mid, D24 taker perp hedge P&L included) = dec_prem + half_usd + dec_pay + dec_hedge_pnl (OPTW1 o12 decomposition). Cost: proxy = gross - short_D24_TAKER_b (o12, VOLX half-spread model); quoted = gross - short_D24_TAKER_b of the TCAL calibrated rebuild (tcal b1_cal / b7_cal / e7_cal, matched on cell and entry); REALISTIC cost = the mean of the two (TCAL: the truth for our size lies between prints and quotes); for E7s / B7s without a calibrated file, quoted = proxy x the TCAL quote/model ratio of its coin's ATM cell (mean ratio of quoted to proxy spread cost in that cell, IS). For the 28-day rows the payment is net of option fees and hedge cost at mid (ST_mid / SG_mid) and the cost is the quoted spread (mid - bid), so the gross there is a lower bound. Also the VRP in vol points: implied (iv_sig) minus realised (RV_real) to expiry. Per unit risk: mean / sd per trade x sqrt(trades per year). Persistence (E): per-year stability; AR(1) of the per-trade payment as information."
+    rationale: "Persistent vol targets survive (META) but vol trades rarely monetise (2 / 42); this row puts the gross premium and the measured real-print costs side by side by tenor and wing."
+    test: "Descriptive; payscan.options (reads OPTW1 / TCAL outputs only; irreplaceable option files are not opened for writing)."
+    success: "n/a (descriptive; enters the D-PAY-R screen)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-5:
+    title: "PAYSCAN CBP: Coinbase premium convergence (pre-positioned two-venue spot arbitrage), class E; KIMCHI descriptive only"
+    statement: "c_t = (Coinbase BTC-USD - Binance BTCUSDT) / Binance at the daily close (COMPB cbp_inputs; USDT taken as USD: the USDT basis is inside c_t, disclosed). Descriptive: mean |c_t|, AR(1) / half-life of c_t. Row CBP-Z2-7D: on days with |z_t| > 2 (z vs trailing-365-day mean and sd, >= 180 days, as COMPB) the collector sells the rich venue and buys the cheap one from pre-positioned inventory; payment = sign(c_t - mu_t) x (c_t - c_t+7) (convergence over 7 days, fraction). Cost: realistic round trip 2 x (Coinbase Advanced taker 40 bp + Binance spot taker 10 bp) = 100 bp; optimistic maker case 2 x (15 + 7.5) = 45 bp as information. Capital: both legs (2 x notional). KIMCHI (Upbit KRW / USD-KRW vs Binance, COMPB kimp_premium): mean, AR(1), half-life only; not collectable by us (KRW capital controls), not screened."
+    rationale: "A cross-venue premium with a named payer (US spot buyers); COMPB used it as a direction signal; here it is measured as a payment."
+    test: "Descriptive; payscan.venue."
+    success: "n/a (descriptive; CBP-Z2-7D enters the D-PAY-R screen)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-6:
+    title: "PAYSCAN ETFP: US spot-bitcoin ETF premium / discount to NAV, DATA-BLOCKED"
+    statement: "No ETF NAV history is on disk (PAIRSTRESS / STRESS 2026-12-09: no NAV history). Missing: daily NAV and market close per fund for the 11 US spot BTC ETFs 2024-01-11 .. (issuer CSVs, free, ~0.2 MB per fund, ~2 MB total) and, for an intraday collector, iNAV (exchange feeds, paid). Not downloaded (program rule)."
+    rationale: "Stated so the table is complete and the gap is visible."
+    test: "n/a (data-blocked)."
+    success: "n/a"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-7:
+    title: "PAYSCAN CASC: post-liquidation-cascade overshoot (fade) and its continuation, L20 4h, class E"
+    statement: "CASCADE features (data/research/cascade/feat, 4h closes): cascade bar = pct_doi_90 <= 0.10 and |z_bar| >= 2 (CASCADE's proxy, validated weakly). Entry at the cascade bar's close t; FADE payment = -sign(z_bar) x ln(C_t+h / C_t), h = 24 h (6 bars; primary) and 4 h (sensitivity), in bp and in sigma4_t units; CONT = the sign-flipped payment (continuation). Cost: taker round trip 15 bp (primary), maker-in / taker-out 10.8 bp as information; funding over the hold = side x the latest settled rate at t x settlements in the hold (fundr feat 'last'). Events at the same close are averaged, then per day; NW lag 5. Persistence (E): per-year stability."
+    rationale: "Forced flow is the clearest involuntary payer; CASCADE found the tail already priced in sigma; this row measures whether an overshoot is paid back."
+    test: "Descriptive; payscan.cascade."
+    success: "n/a (descriptive; FADE-24H and CONT-24H enter the D-PAY-R screen)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-8:
+    title: "PAYSCAN MAKER: perp maker spread capture vs adverse selection from flow_3s, class E, HOLDOUT ONLY"
+    statement: "Bybit linear perps of the L23 universe present in flow_3s, full UTC days 2026-11-07 .. 2026-12-26. Per 3 s candle t with taker notional V_t = buy + sell and signed D_t = buy - sell: a maker that took the other side of every print at the touch earns V_t x s_t / 2 - D_t x r_t,h, with s_t the candle's time-weighted spread (bp), r_t,h = mid_t+h / mid_t-1 - 1 (mid at the previous candle's close as the reference), h = 1 min (primary), 10 s, 5 min, 30 min. Payment per unit maker volume (bp) = sum / sum V per symbol-day; cost = maker fee 2.0 bp (VIP0); break-even fee reported. An upper bound on capture (no queue position or fill selection). Per unit risk: mean / sd of the symbol-day margin. Persistence: AR(1) of the daily payment."
+    rationale: "The maker payment on our own venue; MKOUT measured it for options only. All data is holdout, so the row cannot clear the screen (UNSCREENABLE) and is a forward-only description."
+    test: "Descriptive; payscan.maker (DuckDB reads of the lake, read only)."
+    success: "n/a (descriptive; UNSCREENABLE by D-PAY-R)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-9:
+    title: "PAYSCAN TREND: the trend premium as the benchmark row (spec A L20 trades and Book v1c), class E"
+    statement: "Trade level: FUNDR trades_A0 (spec A L20, the walk behind the v1c coin streams), net R per trade r (costs and funding included); funding R = fund_r; cost R = (c_in + c_out) / (d + c_in + c_out) with c_in = 3.3 bp (maker 2.0 + peg slip 1.3), c_out = 7.5 bp (taker + slippage), d = stop distance 1 - exp(-4 sigma4) (long) or exp(4 sigma4) - 1 (short), sigma4 from the FUNDR frames at entry; gross price payment = r - fund_r + cost R. Interval cluster-robust by entry ISO week. Book level: v1c daily net (data/research/bookv1/book_daily_v1c.parquet): payment per unit risk = Sharpe; per unit capital = annual return. Persistence (E): per-year stability."
+    rationale: "Everything else is compared with what the book already earns per unit of risk and what it pays to earn it."
+    test: "Descriptive; payscan.trend."
+    success: "n/a (descriptive; TREND-L20 enters the D-PAY-R screen as the reference)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
+  D-PAY-R:
+    title: "PAYSCAN screen and use rule (declared before any number; recommendation only)"
+    statement: "A row CLEARS iff all of: (S1) IS: the lower end of the two-sided 80 % NW interval of its mean margin per period is > 0; for C-cash and L rows the margin is taken AFTER cash (margin - TB3MS x capital tied); (S2) HO: the point estimate of the same margin is > 0, with >= 10 HO events / trades / weeks, or >= 60 HO days for daily series; otherwise HO-THIN: the row cannot clear and is WATCH if S1 holds; (S3) persistence: C / C-cash rows need the AR(1) half-life of the payment rate >= the break-even hold (round-trip cost / mean gross payment per day); L rows pass by construction (contractual convergence); E rows need a positive mean margin in >= 2/3 of IS calendar years with >= 10 observations. Rows with no IS data are UNSCREENABLE. Screened rows: FUND-DN, FUND-N, BASIS-Q-BTC, BASIS-Q-ETH, the nine VRP rows, CBP-Z2-7D, CASC-FADE-24H, CASC-CONT-24H, TREND-L20; each also as six regime sub-rows (vol tercile low / mid / high, funding regime low / normal / crowded, by the regime at the observation's entry) whose S1 uses the Bonferroni bound over the six (two-sided 1 - 0.2 / 6 interval, i.e. the lower 3.33 % point) so a row's sub-rows together carry about one cell's false-clear rate. The number of screened cells and the expected number of false clears under a zero-margin null (cells x ~0.05) are reported beside the count. v0-cell breakdowns are descriptive only. Use: only CLEARS rows (or CLEARS sub-rows) are listed as candidates for a FUTURE registered strategy program, each with the program I would register; no strategy is tested here and nothing changes in the desk, Book v1c or any forward loop. Holding-period sensitivities (H 30 / 180) and the optimistic cost cases are information, not screens."
+    rationale: "Turns the scan into a pre-declared filter: a payment must clear its cost by a margin, out of sample, and last long enough to be collected before anyone writes a strategy around it."
+    test: "payscan.table."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: PAYSCAN
+    status: proposed
