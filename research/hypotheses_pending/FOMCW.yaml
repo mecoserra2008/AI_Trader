@@ -1,0 +1,120 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FOMCW (agent FOMCW-FWD, registered 2026-12-27, BEFORE any 2027 FOMC week and before the first v1c forward book day
+  # is finalised): forward re-read of the FUT-TAIL FOMC-week lead on Book v1c. RESEARCH ONLY: no orders, no paper loop, no
+  # desk rule, no overlay, no change to v1c / V11 / the risk engine. Nothing trades from this block.
+  #
+  # THE LEAD (post hoc, disclosed). Block FUTTAIL (registered 11dea6d; results d6d11c9, research/reports/futtail_2026-12-27.md
+  # D-FUTTAIL-3) reported, as an exploratory, uncorrected aside: Book v1c's P(bad week | FOMC week) = 9/44 = 20.5 % vs
+  # 20/242 = 8.3 % in other weeks (llm_in_sample weeks 2021-01-04 .. 2026-06-22, "2017+" filter, v1c only exists from
+  # 2021), odds ratio 2.85, two-sided Fisher p 0.026. It was one of FOUR Fisher tests run outside any BH family (v1c FOMC
+  # 2017+; v1c CPI/NFP/FOMC 2020+ p 0.17; sleeve FOMC 2017+ 15 % vs 9 % p 0.14; sleeve any event 2020+ p 0.17), so it was
+  # picked as the smallest of four (Bonferroni ~0.10). Calendar rules are LOW-YIELD in META2 (E1: 1/48).
+  #
+  # SAME STATISTIC, FROZEN FROM FUT-TAIL (no redefinition, nothing re-estimated):
+  #   week        Monday 00:00 .. Sunday UTC calendar week (index = Monday); week value = sum of the 7 daily book returns;
+  #               only complete 7-day weeks count (ai_trader.research.sqzh.common.weekly, the FUT-TAIL / SQZH v1c week).
+  #   bad week    week value <= THR = -0.012793194730999841 (-1.28 %), the llm_in_sample bottom decile of weekly v1c over
+  #               the 286 IS weeks 2021-01-04 .. 2026-06-22 (sqzh.common.bad_weeks; FUT-TAIL label L-V1C). Frozen here;
+  #               never re-estimated on 2027 data.
+  #   FOMC week   a week whose [Monday, Monday + 7 d) contains a scheduled FOMC statement (futtail.stage0.event_counts
+  #               rule, FOMC only). Unscheduled / intermeeting actions never count.
+  #   test        one-sided Fisher exact, H1: P(bad | FOMC week) > P(bad | other week); scipy.stats.fisher_exact on
+  #               [[bad_F, notbad_F], [bad_O, notbad_O]], alternative = "greater". The FUT-TAIL number was two-sided; the
+  #               registered direction is the one the lead points to.
+  #
+  # FORWARD SERIES (which and why). data/research/bookv1/forward/book_marks_v1c.jsonl, field v1c_raw: the official
+  #   H-BOOKV1-Fc forward series (raw v1c, no overlays; daily calendar returns), derived by ai_trader.research.bookv1.v1c.cycle
+  #   from the first-seen v1b marks in the bookv1_fwd loop (scripts/ops/desk_start.sh), append-only; the first row per day
+  #   is used. Why this one: it is the same object as the lead (v1c = v1b raw - contrib_CARRY, the column 'v1c' of
+  #   book_daily_v1c.parquet on which FUT-TAIL's threshold and labels were computed), it is the series the frozen
+  #   H-BOOKV1-Fc read uses, and it is produced point in time by a running loop. Not used: v1c-prime (H-BOOKV1-FcP,
+  #   forward_prime.py), which changes the crypto coins (LIQ6-H) and so is a different book from the one the lead was found
+  #   on; the overlaid column v1c_ov (the lead is on raw v1c). At registration the file does not exist yet (0 v1c book days
+  #   finalised; status_v1c.json days 0; forward start 2026-12-27). Days finalised with a stream missing (at 0, flagged in
+  #   'missing') are used as they are (the official series); the number of FOMC / other weeks containing a day with the FUT
+  #   stream (TRENDSR|FUT|V11_trendonly) missing is reported, and the test without those weeks is information only.
+  #   DEPENDENCY: the read needs v1c rows through 2027-12-26. The H-BOOKV1-Fc read (2027-06-26) does not stop v1c.cycle (it
+  #   appends every day >= 2026-12-27), but if the bookv1_fwd loop is retired before 2027-12-26 the coverage rule below
+  #   decides; the read is NEVER replaced by a backtest recomputation.
+  #
+  # 2027 WEEKS AND EVENT DATES (frozen). Weeks with Monday 2026-12-28 .. 2027-12-20 inclusive (52 weeks; the last ends Sunday
+  #   2027-12-26). The 2027 scheduled FOMC statements in data/research/news/events/events.parquet (kind 'fomc'; built
+  #   2026-11-28 by ai_trader.news.events from federalreserve.gov fomccalendars.htm; sha256 6133404f...5d7f; the same 8 dates
+  #   frozen by P2REREAD c67950b): 2027-01-27, 03-17, 04-28, 06-09, 07-28, 09-15, 10-27, 11-17 (all Wednesdays), i.e. FOMC
+  #   weeks = the weeks of Monday 2027-01-25, 03-15, 04-26, 06-07, 07-26, 09-13, 10-25, 11-15 (8 weeks); other weeks = the
+  #   remaining 44. If the Fed moves a registered meeting to another week or cancels it, that week is dropped from BOTH
+  #   groups (not replaced) and disclosed; an added unscheduled meeting never counts as an FOMC week.
+  #
+  # READ: once, on or after 2027-12-31 00:00 UTC (the reader src/ai_trader/research/futtail/fomcw_reread.py reread(as_of)
+  #   refuses earlier real runs). reread(as_of, dry_run=True) may run at any time: it checks the pipeline on the
+  #   llm_in_sample weeks only (it must reproduce FUT-TAIL's 9/44 vs 20/242 table and THR exactly) and never computes or
+  #   prints a 2027 statistic. Recorded once, segment clean_holdout.
+  #
+  # POWER AND MDE (stated honestly: the read is almost powerless). Exact enumeration over independent binomial weeks
+  #   (scratchpad/fomcw/power.py), n_F = 8, n_O = 44, one-sided Fisher at 0.05:
+  #   - true size of the test under no effect: 0.015 / 0.017 / 0.019 at a base bad-week rate of 8 / 10 / 13 % (Fisher is
+  #     conservative);
+  #   - what significance takes: with 3-6 bad weeks in the whole year, at least 3 of them must fall in the 8 FOMC weeks; with
+  #     7-9, at least 4;
+  #   - power if the IS effect is true (20.5 % vs 8.3 %): 0.14 (0.11 at an other-week rate of 10 %);
+  #   - MDE at 80 % power: P(bad | FOMC week) ~ 0.55 against 8.3 % (OR ~ 14), ~ 0.58 against 10 % (OR ~ 12), i.e. about
+  #     2.7x the IS FOMC rate. With 6 usable FOMC weeks: ~ 0.61-0.64.
+  #   A "supports" would need an effect several times larger than the one that produced the lead. The expected outcome is
+  #   INCONCLUSIVE whatever the truth; the read mainly guards against a large live effect going unnoticed, and it cannot
+  #   show the effect is zero.
+  #
+  # TRIALS: one new tested id with a forward read (H-FOMCW-1) and a decision rule (D-FOMCW-R); H-FOMCW-H1 below is a
+  #   separate, BLOCKED historical option that counts as a trial only if it is ever run. No variants, no other thresholds,
+  #   no other event kinds, no per-class or sleeve claims on the 2027 data. Ledger family CALENDAR (registry family
+  #   macro_event); the discovery set is FUT-TAIL's four Fisher tests (disclosed above).
+  #
+  # SEEN BEFORE WRITING (disclosed; no 2027 outcome exists): the FUT-TAIL report and data/research/futtail/stage0.json (the
+  #   labels and the D-FUTTAIL-3 Fisher tables quoted above, already reported); the 2027 rows of events.parquet and its
+  #   sha256; that book_marks_v1c.jsonl does not exist yet; the P2REREAD and BOOKV1 addendum c blocks; the META2 prior table;
+  #   the power numbers above (computed from counts only, no data). No v1c value after 2026-12-22 was looked at.
+  #
+  # PRIOR (META2 rule): calendar rules are LOW-YIELD (E1 1/48 = 2 %); the "vol / risk, measure" cell rate (19.9 %) x 0.5
+  #   for a LOW-YIELD direction gives 0.10, shaded further because the lead is the smallest p of four unadjusted tests
+  #   (post hoc lead) -> 0.04 (<= 0.05 as required).
+  H-FOMCW-1:
+    title: "Forward re-read of the FUT-TAIL lead: Book v1c's bad weeks are more frequent in 2027 FOMC weeks than in other 2027 weeks (primary)"
+    statement: "Over the 52 frozen 2027 weeks (Mondays 2026-12-28 .. 2027-12-20), with the official H-BOOKV1-Fc forward series (book_marks_v1c.jsonl, v1c_raw), FUT-TAIL's week definition (complete Monday-Sunday UTC weeks, sum of daily returns) and its frozen bad-week threshold THR = -0.012793194730999841 (-1.28 %), P(bad | FOMC week) > P(bad | other week), where the FOMC weeks are the 8 weeks containing the frozen 2027 scheduled statements (2027-01-27, 03-17, 04-28, 06-09, 07-28, 09-15, 10-27, 11-17). Read once on/after 2027-12-31 with ai_trader.research.futtail.fomcw_reread.reread(as_of)."
+    rationale: "FUT-TAIL found v1c's bad-week rate 20.5 % in FOMC weeks vs 8.3 % otherwise (IS 2021-2026H1, OR 2.85, two-sided Fisher p 0.026) as an uncorrected aside, the smallest of four Fisher tests outside any BH family. The only clean test of a post hoc lead is new weeks after registration; it costs nothing (the v1c forward marks accrue anyway)."
+    test: "One-sided Fisher exact test (alternative 'greater') on the 2x2 table [[bad_F, notbad_F], [bad_O, notbad_O]] of the complete 2027 weeks. Coverage: a week counts only if all 7 days have a v1c row; the read needs >= 6 complete FOMC weeks and >= 30 complete other weeks. Reported with it: both rates, the odds ratio (Haldane +0.5 if a cell is 0), the 2027 base bad-week rate, the list of bad weeks with their values, the FUT-missing weeks and the test without them (information only), and the dry-run reproduction of the IS table."
+    success: "clean_holdout supports iff coverage holds AND P(bad | FOMC) > P(bad | other) AND one-sided Fisher p < 0.05; contradicts iff coverage holds AND P(bad | FOMC) < P(bad | other) AND one-sided Fisher p (alternative 'less') < 0.05 (practically unreachable at these sizes; stated for completeness); inconclusive otherwise, including coverage failure and a year with no bad week. A rate in FOMC weeks <= the other-week rate that is not significant is reported as 'inconclusive, no sign of the lead', never as support. Post hoc (disclosed)."
+    prior: 0.04
+    family: macro_event
+    status: proposed
+  D-FOMCW-R:
+    title: "FOMCW consequences (declared before the numbers): nothing trades from the read"
+    statement: "Whatever H-FOMCW-1's verdict (read on/after 2027-12-31), it changes no desk rule, no v1c / V11 parameter, no risk limit, starts no paper or live loop and sizes nothing; it does not affect the H-BOOKV1-Fc / -FcP verdicts. If H-FOMCW-1 supports, the only permitted follow-up is a NEW registration (its own ids, disclosing this block, FUT-TAIL's four tests and N) of a cost-aware book-level test (e.g. an FOMC-week exposure cut on v1c judged by the section-3a walk-forward book rule) before any change. If it is inconclusive or contradicts, the lead is shelved as unconfirmed and no further calendar work is spent on it unless the user approves H-FOMCW-H1."
+    rationale: "Research only; an 8-week read cannot justify a book change (MDE ~0.55 vs a lead of 0.20), and META2 classes calendar rules as LOW-YIELD."
+    test: "n/a (decision rule)"
+    success: "n/a"
+    prior: 0.5
+    family: macro_event
+    status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # FOMCW option H1 (registered 2026-12-27 with the block above; BLOCKED, NOT RUN): the cheaper confirmatory path, on
+  # history the lead never touched. It needs the scheduled FOMC statement dates 2005-01 .. 2016-12 (96 meetings; a list of
+  # a few KB from federalreserve.gov's historical FOMC pages), which are NOT on disk (events.parquet starts 2017-02-01).
+  # Nothing is downloaded: the test is blocked until the user approves that download; if approved, the date list is frozen
+  # (with its source and sha256) in a dated addendum before the test runs, and this text is not changed.
+  # Object: the V11 futures sleeve, because Book v1c does not exist before 2021 (no crypto streams). Weeks: FUT-TAIL sleeve
+  # weeks (futtail.common.sleeve_weeks: Monday-indexed, >= 3 sessions, sum of daily V11 net) with Monday 2005-01-10 ..
+  # 2017-01-23, i.e. every sleeve week BEFORE the first week of FUT-TAIL's 2017+ FOMC test (no overlap with any week already
+  # used; about 620 weeks, about 96 FOMC weeks). Label: FUT-TAIL L-SLV, frozen threshold -0.01898541193422284 (-1.90 %, the
+  # IS bottom decile 2005-2026H1; a label quantile that used no event information). Seen: FUT-TAIL's sleeve FOMC 2017+ result
+  # (14.7 % vs 8.9 %, p 0.14) and that 2005-2016 sleeve weeks were never split by FOMC. Segment llm_in_sample (pre-cutoff):
+  # out of sample only with respect to the lead's discovery; Claude may know that FOMC weeks are eventful (contamination
+  # disclosed). Power (simulation, scratchpad/fomcw/power_h.py, n_F 96 / n_O 529): size 0.04; power 0.45 at the 2017+
+  # sleeve rates (14.7 % vs 8.9 %), 0.86 at 20 % vs 9 %; MDE80 P(bad | FOMC) ~ 0.20 at a 9.5 % base.
+  H-FOMCW-H1:
+    title: "BLOCKED (needs user approval for a ~KB download of the 2005-2016 FOMC schedule): the V11 sleeve's bad-week rate is higher in FOMC weeks, 2005-2016"
+    statement: "On the FUT-TAIL V11 sleeve weeks with Monday 2005-01-10 .. 2017-01-23, with the frozen L-SLV threshold -0.01898541193422284, P(bad | FOMC week) > P(bad | other week), an FOMC week being a week containing a scheduled FOMC statement (unscheduled / intermeeting actions excluded) from the 2005-2016 schedule frozen in an addendum once the user approves the download."
+    rationale: "The v1c lead is the smallest of four unadjusted tests on 2021-2026; the sleeve carries v1c's futures tail and has 12 earlier years never split by FOMC, enough weeks (about 96 FOMC) to detect an effect of the lead's size (power ~0.86 at 20 % vs 9 %), unlike the 8-week 2027 read."
+    test: "One-sided Fisher exact (alternative 'greater') on the 2x2 table of those weeks. Reported, no verdict: the same table on FUT-TAIL's vol-standardised label L-SLVZ (threshold -0.1840489260603751), which separates an FOMC tail from an FOMC vol effect (v1c vol-scales its futures stream)."
+    success: "llm_in_sample supports iff P(bad | FOMC) > P(bad | other) AND one-sided p < 0.05; contradicts iff P(bad | FOMC) < P(bad | other) AND one-sided p (alternative 'less') < 0.05; inconclusive otherwise. Not run (and not counted as a trial) unless the user approves the download; if never approved, no row is recorded."
+    prior: 0.05
+    family: macro_event
+    status: proposed
