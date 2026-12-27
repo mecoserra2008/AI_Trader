@@ -1,0 +1,92 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block V1CPRIME (agent V1C-PRIME, registered 2026-12-27 ~16 UTC BEFORE any v1c' forward statistic; none exists yet).
+  # Desk decision 2026-12-27 (via the coordinator) to follow the pre-declared recommendation D-V1CH-R (V1CH, 3c008ab):
+  # run a re-registered Book v1c' with point-in-time coin selection BESIDE H-BOOKV1-Fc. RESEARCH / PAPER ONLY: no orders,
+  # no keys, no downloads, no config / schema / ingestion change; H-BOOKV1-F / -Fb / -Fc, their frozen files
+  # (data/research/bookv1/frozen_spec*.json), their code (src/ai_trader/research/bookv1/{spec,backtest,forward,v1c}.py)
+  # and their forward marks are NOT touched (tests/test_v1c_prime.py checks the frozen code hashes).
+  #
+  # POST HOC, disclosed: this is ONE MORE post hoc forward trial, chosen after the V1CH results. No separate forward-trial
+  # ledger file exists in the repo; the count is kept in the registrations, as for Fb / Fc. Book v1 forward reads are now
+  # 4 (H-BOOKV1-F, -Fb, -Fc, -FcP), next to BOOKX H-BOOKX-F1 / F2 and the calibration read H-V1CH-F1.
+  # Naming: H-BOOKV1-FcP is "H-BOOKV1-Fc'" (v1c-prime); the apostrophe is written P in ids, file names and shell commands.
+  #
+  # SEEN BEFORE THIS BLOCK (disclosed): all of V1CH (research/reports/v1ch_2026-12-27.md), in particular the LIQ6-H daily
+  #   analog of v1c' (IS 2022-01 .. 2026-06 Sharpe 0.66, NW t 1.48, max DD -10.6 %; HO 2026-07-01 .. 12-17 1.81; p95 of
+  #   the 182-day window max DD 0.0906 with FUT = V11, 0.0912 with FUT = WF-13; the six-coin analog 0.0858; official
+  #   v1cP 0.0758), the LIQ6-H sets per half-year and the de-biased expectation S_d = 1.10 (80 % 0.55-1.65), which is by
+  #   construction the expectation for this LIQ6-H procedure. Also: lake coverage only (rows exist / last timestamp, no
+  #   returns): BTC, ETH, SOL, XRP, HYPE have Bybit 1h / 4h / 1d last bars and funding to 2026-12-27; ZECUSDT has NO bars,
+  #   funding or open interest in the lake and is not in config live.symbols (the updater universe). The BOOKX forward
+  #   producible list (WS16 spec A: BTC, ETH, SOL, AVAX, ENA, SUI, ADA). The 2027-H1 set re-derived (below). No v1c'
+  #   forward mark, 4h backtest or any other v1c' statistic has been computed.
+  #
+  # COIN SET (LIQ6-H, as registered in D-V1CH-1): the six eligible coins with the highest 30-day median daily turnover
+  #   (eligible = 30-day median >= USD 20m with >= 20 days present AND >= 271 daily bars), decided with data through the
+  #   day before the rebalance. Re-derived twice for 2027-H1 (V1CH coin_med.parquet via v1ch.select.liq_sets, and directly
+  #   from data/research/trendx/daily_panel.parquet), both with data through 2026-12-17, the panel edge (no later
+  #   survivorship-safe turnover panel exists without a download): BTC 5,708m, ETH 1,915m, SOL 411m, ZEC 302m, XRP 241m,
+  #   HYPE 184m (7th NEAR 113m, 8th DOGE 66m). SET = BTCUSDT, ETHUSDT, SOLUSDT, ZECUSDT, XRPUSDT, HYPEUSDT (confirmed;
+  #   differs from the six by 3: ZEC, XRP, HYPE replace AVAX, ENA, SUI). The 2026-07-01 LIQ6-H set is the same six coins,
+  #   so the window's first days (2026-12-28 .. 2026-12-31) hold the same coins under either reading.
+  #   Rebalance schedule: 00:00 UTC on 1 Jan and 1 Jul, data through the previous UTC day. The next one (2027-07-01 00:00
+  #   UTC) falls after this read; its data source (a survivorship-safe 30-day turnover panel for every Bybit USDT perp)
+  #   needs a decision before 2027-06-30 and is declared in the diary then. It does not affect H-BOOKV1-FcP.
+  #
+  # BOOK v1c' = the frozen v1c construction (bookv1.spec.compose, imported, not copied), crypto coins replaced:
+  #   CRYPTO cluster = sum over the six slots of (1/6) v_i, v_i = WS16|spec_a|<coin> vol-scaled exactly as BOOKX
+  #   (bookx.book.vol_scale, daily kind); FUT = TRENDSR|FUT|V11_trendonly (as Fc); a CARRY cluster held at 0 (K = 3,
+  #   e_k = M/3: v1c = v1b - contrib_CARRY with carry notional-sized outside M, so a zero carry gives v1c exactly);
+  #   L_k, M (60-day windows, cap 4), crypto cap 0.60, TGT 10 %. Scored book = RAW (no overlays; overlays not computed).
+  # PRODUCERS (point in time, first-seen, no network):
+  #   BTC, ETH, SOL, FUT: the BOOKX forward marks (bookx.forward.pit_returns), i.e. the very inputs of Fc.
+  #   XRP, HYPE: the WS16 spec A re-walk that bookx_fwd already runs daily for the 23 universe-L perps
+  #     (data/research/bookx/forward/work/specs_cache/specs/<sym>.parquet, read only); own first-seen ledger
+  #     data/research/bookv1_prime/forward/coin_marks.jsonl with the BOOKX record_marks semantics (cum of the latest
+  #     recomputed daily net R from the coin's ENTRY day; a day's point-in-time return = cum delta; revisions booked when
+  #     first known; missed cycles lump).
+  #   ZEC (not in universe L): the same compare_build.spec_symbol re-walk into the runner's own work dir; today it has no
+  #     lake data, so its slot is EMPTY (contributes 0, as a delisted coin's slot in the V1CH analog), flagged every day,
+  #     and it does not delay finalisation. If the lake later carries ZEC (a user decision: live.symbols + a historical
+  #     backfill), ZEC enters from its first complete producible day: entry day = FORWARD_START if it is producible at the
+  #     first cycle that can mark FORWARD_START, else the first complete day of its first producible cycle; NO back-dated
+  #     P&L.
+  #   History before a coin's entry (vol scaling, L_k, M windows only): the stored BOOKX streams (<= 2026-12-22; they exist
+  #     for all six except ZEC), then for BTC / ETH / SOL / FUT the BOOKX point-in-time marks (as Fc), for the ledger coins
+  #     the producer's series as first seen at their entry cycle (frozen once in forward/hist/<coin>.parquet).
+  #   Finalisation (as Fc / v1b): a book day d is final when every ACTIVE produced stream (BTC, ETH, SOL, FUT and each
+  #     ledger coin whose entry day <= d) has a mark dated >= d, or 3 days after d with the missing streams at 0 and
+  #     flagged; days finalise in order; written ONCE to data/research/bookv1_prime/forward/book_marks.jsonl.
+  # DRAWDOWN THRESHOLD (pre-declared choice, with the reason): p95 = 0.0905693566 = the V1CH LIQ6-H daily analog with
+  #   FUT = V11 (book.json dd_p95_182d_IS["LIQ6-H|V11"], 182-day window max DD over IS 2022-01-01 .. 2026-06-30).
+  #   Reason: it is the only backtest of the LIQ6-H procedure without coin hindsight over the full IS. The method that
+  #   produced Fc's 7.58 % (the 4h WS16 book on the stored BOOKX streams) cannot be applied honestly to v1c': WS16 4h
+  #   streams exist only for the 23 surviving universe-L perps, so the historical LIQ6-H sets (DOT, LTC, XTZ, APE, MATIC,
+  #   OP, BONK, PEPE, PEOPLE, FARTCOIN, ZEC ...) cannot be run on it; a 4h point-in-time run exists only from 2025-03
+  #   (DCX tiers), too short for a 182-day p95. FUT = V11 because the forward FUT stream IS V11 (and D-V1CH-3's
+  #   walk-forward chose V11 in every year); the WF-13 value 0.0912 differs by 0.06 pp. Information only (not a rule): the
+  #   4h-equivalent obtained by scaling Fc's p95 by the analog ratio, 0.0758 x 0.0906 / 0.0858 = 0.0801.
+  #   K2 / success threshold = 2 x p95 = 0.1811387 (18.11 %), the same multiple as Fc so the two reads share one rule
+  #   form. Caveat (V1CH D-V1CH-5): a 2 x p95 rule almost never fires at the backtest vol (P ~ 0.1 % for Fc at 15.2 %),
+  #   so K2 is a vol-regime alarm, not a stop. W1 (information only, no verdict role): a warning is logged when the
+  #   read-to-date max DD exceeds 1 x p95 (9.06 %).
+  # Frozen in data/research/bookv1_prime/frozen_spec_v1cprime.json at the first cycle (git HEAD, code sha256, set, p95,
+  #   dates), before the first v1c' book day is finalised.
+  H-BOOKV1-FcP:
+    title: "POST-HOC forward read: Book v1c' (v1c with the crypto coins chosen point in time by LIQ6-H: BTC ETH SOL ZEC XRP HYPE for 2027-H1) earns net Sharpe > 0 over 26 weeks"
+    statement: "From 2026-12-28 (the first book day after this registration) to 2027-06-26 (the H-BOOKV1-Fc read day; 181 book days), the v1c' book (raw, without overlays; block V1CPRIME construction and producers) has annualised net Sharpe (daily calendar returns, sqrt 365) > 0 with Newey-West t (lag 10) >= 1.04, and its max drawdown over the read is within 2 x the frozen LIQ6-H analog p95 (2 x 0.0905693566 = 18.11 %)."
+    rationale: "V1CH: about 20 % of v1c's backtest Sharpe is coin hindsight; Fc tests a hindsight-chosen list, v1c' tests the deployable procedure (coins enter and leave with liquidity) with a threshold that carries no coin hindsight. Its de-biased expectation is S_d = 1.10 (80 % 0.55-1.65); at that Sharpe the Fc-form rule succeeds about 40 % of the time and is most likely inconclusive (D-V1CH-5)."
+    test: "Single read after the 2027-06-26 book day is finalised: Sharpe, NW t (lag 10), CAGR, max DD (compounded), worst month, per-cluster contributions, coverage, the ZEC slot status (empty / entry day), K2 and W1 logs."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.04 AND max DD magnitude <= 0.1811387 AND streams holding >= 70 % of the forward risk budget have marks on >= 80 % of the days (budget over the two live clusters: each coin slot 1/12, FUT 1/2; an empty slot counts as unmarked); contradicts iff (Sharpe < 0 AND t <= -1.04) OR (max DD magnitude > 0.1811387 AND Sharpe < 0); else inconclusive. Read once; no interim verdicts. Kill rule K2 (report only, no trading action exists): max DD > 0.1811387 at any cycle. Post hoc (disclosed); counts as one more forward trial next to H-BOOKV1-F / -Fb / -Fc."
+    prior: 0.25
+    family: BOOKV1-FcP
+    status: proposed
+  H-V1C-FcP-vs-Fc:
+    title: "Descriptive (paired, at the read): v1c' minus v1c over the same book days, and the calibration it feeds"
+    statement: "Descriptive, no verdict. At the H-BOOKV1-Fc / -FcP read, over the common finalised book days 2026-12-28 .. 2027-06-26: d_t = v1c'_raw - v1c_raw (v1c from data/research/bookv1/forward/book_marks_v1c.jsonl, v1c' from data/research/bookv1_prime/forward/book_marks.jsonl). Reported: the Sharpe of each and their difference with a paired stationary bootstrap interval (mean block 5 days, 4000 reps, seed 20261227), the annualised mean of d_t with NW t (lag 10), correlation, tracking error, max DD of each, the crypto-cluster contributions side by side, and the number of days the ZEC slot was empty. Calibration information for H-V1CH-F1 (which is read on Fc only, as registered, and is not changed): the realised v1c' Sharpe's log predictive density under the frozen DE-BIASED and OFFICIAL distributions of data/research/v1ch/forward_expectation.json (same Gaussian KDE, Silverman bandwidth), and its percentile under each; S_d is by construction the expectation of the LIQ6-H procedure, so this is a second calibration observation for the de-biased distribution."
+    rationale: "The paired difference measures the forward value of the hand-picked coin list over the point-in-time rule, the open question V1CH left. No direction is registered: the IS analog favoured the six (gap 0.28) while the HO favoured the rule (1.81 vs 0.86), so the sign is not predicted."
+    test: "Descriptive."
+    success: "n/a"
+    prior: 0.5
+    family: V1CPRIME
+    status: proposed
