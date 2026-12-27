@@ -1,0 +1,345 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TRENDX (agent TRENDX, registered 2026-12-27 BEFORE any TRENDX statistic): (Q1) does the trend family survive
+  # through breadth: a broader, survivorship-safe, point-in-time crypto universe at equal risk, and per-asset-class
+  # validation of futures trend with the extra markets the local caches hold; (Q2) how the desk should fill the 3 trend
+  # slots (risk.yaml max_positions_per_cluster 3, cluster_risk_split, pending not counted) and 1 vs 2 vs 3 slots at equal
+  # total risk. Research only: no orders, no config / sleeve / desk-policy / risk-engine / Book v1c change; recommendations
+  # only. No downloads (existing caches only). Nothing below was computed before this block was written; only data
+  # coverage (symbol lists, date ranges, column conventions, warm-up lengths) and the harness's candidate order were read.
+  #
+  # PRIOR RESULTS SEEN (disclosed): WS16 (spec A per coin: 9/23 coins p < 0.15, IS +0.35 R / HO +0.46 R per trade),
+  # BOOK_V1 (the six coins BTC ETH AVAX SOL ENA SUI were chosen with hindsight on HO-consistency; v1b_wfgate 1.15 IS),
+  # XTA (spec A outside crypto fails), TRENDSR (V11 trend-only Sharpe 0.57, 13/46 instruments pass, DSR 0.24), VOLMON
+  # (constant-risk resizing shrinks the winners; L20 spec A fixed-R book 0.69 IS / 1.60 HO), TRX (universe C), DCX tiers.
+  # No breadth comparison of spec A across a survivorship-free universe and no slot-selection rule has been computed.
+  #
+  # COMMON SPEC (both questions; nothing is re-fitted).
+  #   Spec A: s = trend_zoo.ensemble(frame, bpd) (21 variants, equal weight); spec B: s = trend_zoo.zoo(bpd)["tsmom_30d"].
+  #   Trade layer (agent.trend_sleeves / xta.walk_next_open): decision at the close of bar t, entry when flat, armed and
+  #   |s_t| >= 0.30, side sign(s_t), fill at the open of bar t+1; stop 4.0 x sigma_risk_next (research.frame
+  #   add_robust_vol, the robust_bc stop sigma) from the fill, triggered on the bar's high / low (gap -> fill at the open);
+  #   exit (pending to the next open) at the first close with s x side <= 0; after a stop, re-armed only once
+  #   s x stopped_side <= 0. Fixed risk at entry: den = |entry - stop| + entry (c_in + c_out); R per trade and the daily
+  #   marked R path as xta.trade_rows (book day = UTC date of the close).
+  #   Costs = the paper / live cost model (risk.yaml): entry maker 2.0 bp + peg slip 1.3 bp; exit (signal, stop or forced)
+  #   taker 5.5 bp + max(2.0 bp, h) with h = the TRX C half-spread 0.5 exp(6.21 - 0.309 ln T24) bp, T24 = the previous
+  #   24 h turnover in USD; funding: side x the sum of funding rates settled while held (WMS / ALTWK / lake funding;
+  #   missing = 0, coverage reported). Stress (sensitivity): stop and forced exits pay the live_small stop-slip tier
+  #   (10 / 25 / 60 bp for T24 >= 100m / >= 20m / below) instead of max(2, h); and all costs x 1.5.
+  #   Signals are computed on each instrument's full history, then P&L is split by segment (protocol 3b).
+  #   Statistics: daily book returns on calendar book days (0 when flat); Sharpe = mean / sd x sqrt(365); paired
+  #   stationary bootstrap (mean block 20 days, 4000 reps, seed 20261227) of the Sharpe difference, one-sided
+  #   p = P(diff <= 0) (volmon.sizing conventions); Newey-West (lag 10) t of the daily difference series; max drawdown of
+  #   the cumulative book; DSR (Bailey / Lopez de Prado) with N and the cross-variant Sharpe variance stated below.
+  #   Segments (book days, UTC): llm_in_sample 2022-01-01 .. 2026-06-30; clean_holdout 2026-07-01 .. 2026-12-17 (the
+  #   ALTWK / TRX C edge is 2026-12-18 21:00 UTC). Exceptions stated per id.
+  #
+  # Q1 DATA, DAILY (the only survivorship-safe source with history before 2024-12; used for the primary):
+  #   * WMS daily klines (data/research/wms/daily.parquet: every Bybit USDT linear perp that was Trading OR Closed on
+  #     2026-11-26, symbolType '', from 2020-12-01; 617 perps, 220 delisted) for book days <= 2026-11-25; for
+  #     2026-11-26 .. 2026-12-17 complete UTC days (96 bars) aggregated from the ALTWK 15m klines. Overlap check on
+  #     2026-11-01 .. 11-25: if the median |log close difference| exceeds 1 bp, the daily holdout ends 2026-11-25 instead
+  #     (disclosed). BTCUSDT / ETHUSDT (not in WMS) from TRX C_1d (lake 1d). Excluded: ALTWK EXCL_SYMS (stablecoins, gold
+  #     tokens) and SPY*. Funding: data/research/wms/funding.parquet, ALTWK funding after 2026-11-25, C_1d fund for BTC/ETH.
+  #   * Frames: research.frame enrich_bars + add_robust_vol (the XTA E1 convention), bpd = 1. Daily spec A is spec A
+  #     carried unchanged to daily bars as XTA E1 did: the 18 day-defined variants keep their day lengths, the 3 cfg_*
+  #     variants (parameters in bars) are 6x slower than at 4h (disclosed; H-TRENDX-2 is the deployed-frequency check).
+  #   * Eligibility, point in time at the close of day d: median daily turnover over days d-29 .. d >= USD 20m (>= 20 days
+  #     present) AND >= lookback_bars(1) = 271 daily bars of history through d. Entries only while eligible; open trades
+  #     run to their rule exit. Delisted perps stay in the universe until their last bar; a position still open then is
+  #     closed at that bar's close ("forced delisting exit", exit cost).
+  #   * Equal-risk sleeve: each trade carries weight 1 / N_d (N_d = number of eligible coins on its decision day, fixed for
+  #     the trade); the daily book = sum of weight x marked daily R. Incumbents on the same engine and data: COINS6 = spec A
+  #     on BTC ETH AVAX SOL ENA SUI (Book v1c coin list), weight 1 / (number of the six that are warm); TSM8 = spec B on
+  #     BTC ETH SOL ADA AVAX LINK XRP DOGE (the session list), weight 1 / (number warm). Incumbents use no turnover floor
+  #     (deployed behaviour).
+  #   * Variants (reported, trials): B-ALL (floor 20m: primary); floors 5m and 50m; TOP-N, N in {6, 12, 30, 60}, by the
+  #     30-day median turnover among the eligible (membership re-ranked daily, PIT); WF-GATE (H-TRENDX-4); B-ALL with spec B
+  #     (H-TRENDX-1c); neighbourhood theta 0.25 / 0.35 and stop 3.5 / 4.5 sigma (B-ALL and COINS6, difference reported);
+  #     costs stress and x 1.5; funding off; long-only and short-only halves of B-ALL (decomposition, not verdicts).
+  #   * Placebos of the primary: P-SHIFT (200 draws, seed 20261227): each coin's signal circularly shifted by an
+  #     independent uniform offset in [90, n - 90] bars, B-ALL rebuilt; placebo p = share of draws with llm_in_sample
+  #     Sharpe >= the real B-ALL. P-RAND6 (200 draws): every 1 January six coins drawn uniformly from those eligible that
+  #     day and held for the year (equal risk, same engine); COINS6's and B-ALL's percentiles in that distribution.
+  #
+  # Q1 DATA, 4h (H-TRENDX-2, the deployed frequency): TRX C_4h bars (data/research/trx/bars/C_4h.parquet: lake 4h for
+  #   the 23 universe-L majors, ALTWK 15m elsewhere; member = DCX PIT tier codes 1-3 = BTC / ETH + the top 28 alts by
+  #   30-day median turnover from 2025-01-01, the 23 majors before), bpd = 6, frames as above. Reconciliation before any
+  #   statistic: zoo_ew from these frames vs the deployed s of the MODX stage-3b frames on the L20 majors (daily-close
+  #   correlation >= 0.99 required, else the 4h rows are reported as unreconciled). Entries only when member at the
+  #   decision bar; T24 = sum of the last 6 bars' turnover; funding from C_4h fund. Weight 1 / N_t (members at t).
+  #   Segments for the verdict: llm_in_sample 2025-03-01 .. 2026-06-30 (survivorship-free period with warm signals),
+  #   clean_holdout 2026-07-01 .. 2026-12-17. 2021-2024 (survivor majors) reported, flagged, never a verdict.
+  #
+  # Q2 DESIGN (the 3 slots). Candidate set DESK10 = what the paper sessions see: spec A (trend_zoo_ew and bookv1_specA,
+  #   the same signal) on BTC ETH SOL ADA AVAX LINK XRP DOGE ENA SUI and spec B (trend_tsmom30) on the first eight; 4h
+  #   frames from TRX C_4h (lake bars of these majors), bpd 6, funding from C_4h. One position per symbol. K slots,
+  #   weight 1 / K per trade (cluster_risk_split: equal total family risk). At each 4h close t: held positions whose rule
+  #   exit fires leave at the open of t+1 and their slots count as free (the harness sends the exit and the new entry in
+  #   the same pass); candidates = (sleeve, symbol) pairs with the symbol not held after those exits, the sleeve-symbol
+  #   armed, |s| >= 0.30; if candidates <= free slots all enter at the open of t+1, else the rule picks (greedy, one at a
+  #   time). Every entry fills (pending entries never block a slot; the fill-time cancel is equivalent here). A stop frees
+  #   its slot intrabar for the next close. A candidate not taken stays armed and may enter at a later close while
+  #   |s| >= 0.30 (late entry, as the desk). Gates (R-PX-9 weekend, funding guard, EV gate) are not simulated (disclosed).
+  #   Rules (pre-declared, no parameters searched):
+  #     FC   first-come = the harness order: symbols in session order BTC, ETH, SOL, ADA, AVAX, LINK, XRP, DOGE, ENA, SUI,
+  #          zoo_ew before tsmom30 within a symbol (decision.prepare -> paper book fill order); current behaviour.
+  #     SIG  largest |s| (ties: FC order).
+  #     CORR smallest mean correlation with the positions already held (including picks made at this close) of the
+  #          side-signed daily log returns over the 60 complete UTC days before the close; nothing held -> SIG order.
+  #     LIQ  largest 30-day median daily turnover (USD) through the previous day.
+  #     RND  uniform random order (placebo; 200 seeds from 20261227).
+  #   Metrics: daily book Sharpe (sum of R / K), max DD, mean net R per trade, R per slot-year (sum of trade R / (K x
+  #   years)), entries per year, idle share (share of slot x 4h-close pairs with no position), contention share (closes
+  #   with more candidates than free slots), and each rule's percentile in the RND distribution.
+  #   K in {1, 2, 3} at equal total risk for FC and SIG; all rules at K = 3. Neighbourhood (reported): CORR window 30 /
+  #   120 days; LIQ window 7 / 90 days. Information only: the same simulation on the L23 candidate set (spec A on universe
+  #   L, spec B on the session eight) and the unconstrained stream (every candidate, weight 1 / 10).
+  #   Reconciliation: the unconstrained per-coin spec A streams of this engine vs the BOOKX XTA|C / WS16 coin streams
+  #   (daily correlation reported; >= 0.9 expected; the 4h-bar stop path differs from the deployed 1h path).
+  #
+  # BOOK V1C (protocol 3a marginal walk-forward contribution). v1c = volmon.book.v1c (spec.compose on the BOOKX
+  #   vol-scaled streams, v1b cluster set minus carry), recomputed and reconciled to book_daily_v1c.parquet (max |diff|
+  #   < 1e-10) before any variant is read. A variant replaces ALL six WS16|spec_a coin columns by one composite daily
+  #   stream (so the coin block is that stream at weight 6/7 and TRB keeps 1/7), recomputes the BOOKX vol scaling and
+  #   composes v1c unchanged otherwise. Book segments: llm_in_sample 2022-01-01 .. 2026-06-30, clean_holdout 2026-07-01
+  #   .. 2026-12-17. v1cP (no TRB) reported. The official v1c is reported next to each variant.
+  #
+  # FUTURES (asset class 2; TRENDSR cached yfinance raw, 'cal' rolls, tiers F + S, base costs 1 tick + USD 2.50 per
+  #   side, no download). V11 = trendsr.engine.Cfg(sleeves=("trend",)) as in Book v1. Stand-alone class books (each its
+  #   own IDM, vol target and gates): FX (6A 6B 6C 6E 6J 6M 6N 6S + DX), RATES (ZT ZF ZN ZB UB + SR3), EQUITY (ES NQ EMD
+  #   RTY NIY + the 6 index proxies), ENERGY (CL BRN RB HO NG), METALS (GC SI HG PL PA), AGS (ZC ZS ZL ZM ZW CC KC SB CT
+  #   LE HE GF). Crypto (BTC, ETH futures) and VX reported, not counted. Segments: llm_in_sample 2005-01-01 .. 2026-06-30,
+  #   clean_holdout 2026-07-01 .. 2026-12-22; Sharpe x sqrt(252), HAC NW t (Andrews lag) as trendsr.run.nw_t.
+  #   More markets where data exist: the local caches add exactly one futures series, YM=F (a near-duplicate of ES, not
+  #   added), and none of the 17 missing TRENDSR markets (not served by yfinance: a paid-data, user-led decision; nothing
+  #   is downloaded). The extra markets available are 16 XTA ETFs with no futures counterpart in the 46: sectors XLK XLF
+  #   XLE XLV XLI XLY XLP XLU XLB, VNQ, EFA EEM EWZ, LQD HYG TIP (TRENDSR run_etf conventions: XTA cost tiers doubled
+  #   before 2010, longs pay the T-bill, shorts pay 0.5 %/yr).
+  #
+  # EXPECTED EFFECT AND POWER (stated before any statistic).
+  #   Q1: with per-stream Sharpe s and average pairwise correlation rho of the trend streams, an equal-risk book scales
+  #   as s sqrt(N / (1 + (N - 1) rho)); at rho ~0.3 (BOOK_V1 weekly coin correlations 0.16-0.66), going from N = 6 to
+  #   N = 30-80 adds ~10-15 % IF the added coins had the same per-stream Sharpe. They should not: the six were picked
+  #   with hindsight and alts carry larger costs and delisting risk. Expected B-ALL - COINS6: -0.25 to +0.15 Sharpe
+  #   (central ~0). With a paired correlation of ~0.6-0.8 over 4.5 IS years, SE(dSharpe) ~ sqrt(2 (1 - rho) / Y) ~ 0.3-0.4:
+  #   power to detect +0.15 at one-sided 0.15 is ~0.25; the 170-day holdout (SE ~0.7-0.9) is a sign check only. H-2 (16
+  #   IS months) has power ~alpha. Q2: rules differ only under contention; paired correlation ~0.85-0.95 gives SE ~0.15-
+  #   0.25; expected SIG - FC 0 to +0.1 (power ~0.2). K = 3 vs K = 1 at equal total risk: if positions are partly
+  #   independent the Sharpe gain is up to sqrt(3 / (1 + 2 rho)) - 1 ~ +25-35 % at rho 0.2-0.35, i.e. +0.15 to +0.3 on
+  #   s ~ 0.8; power ~0.4-0.6. Futures classes: V11 0.57 over 21 years spread over 6 classes -> class Sharpes ~0.2-0.5,
+  #   SE ~0.22 over 21 years: power per class ~0.4-0.8 at one-sided 0.15. An inconclusive outcome is the most likely
+  #   result for Q1 and Q2 even for a real small effect.
+  #
+  # COST BREAK-EVEN. Spec A round trip at the paper model ~ 2.0 + 1.3 + 5.5 + 2.0 = 10.8 bp (+ alt spread, + funding);
+  #   with 4 sigma stops (daily ~ 15-35 % for alts, 4h ~ 4-8 %) that is ~0.01-0.03 R per trade. Reported per variant:
+  #   k* = the cost multiplier at which the variant's llm_in_sample Sharpe difference to the incumbent reaches 0 and the
+  #   gross / net mean R per trade; a breadth or slot result with k* < 2 is flagged cost-fragile.
+  #
+  # TRIALS (DSR N). Prior trend-family trials: 424 (TRENDSR count: WS16 111 + TRX 78 + XTA 209 + TRENDSR 26) + VOLTF 210
+  #   (registered rule set) + TF re-test 100 + TSX / TSX2 64 + TRB 8 + VOLMON 33 = 839. TRENDX: Q1 daily 15 variants +
+  #   4h 1 + Q2 4 rules x K + K variants + 4 neighbourhood = 12 + futures 6 classes + ETF extension 1 + book 2 = 37.
+  #   N = 876 (DSR also reported at N = 3,868 with the VOLTF 3,202-config grid). DSR uses the cross-variant variance of
+  #   the TRENDX variant Sharpes within each question.
+  #
+  # VERDICT RULE (protocol 3a book-candidate tier unless stated): per segment, a row "supports" if its criterion holds
+  #   in that segment, "contradicts" if the difference has the wrong sign with one-sided p < 0.15, else inconclusive. The
+  #   hypothesis verdict (in the metrics) is: supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference
+  #   > 0 AND every extra gate stated in the id; contradicts iff the llm_in_sample difference < 0 with p(diff >= 0) <
+  #   0.15 AND the clean_holdout difference < 0; else inconclusive. The strict protocol verdict (IS p < 0.05 and HO
+  #   one-sided p < 0.05) is reported next to it.
+  #
+  # RECOMMENDATION RULE (pre-declared; recommendations only). Recommend a broader crypto trend universe only if
+  #   H-TRENDX-1 supports AND H-TRENDX-6 supports AND H-TRENDX-2 has a non-negative clean_holdout difference. Recommend a
+  #   slot rule other than FC only if its hypothesis supports (H-TRENDX-5 / -5b / -5c) and, for SIG, H-TRENDX-11 supports;
+  #   otherwise keep FC. Recommend fewer than 3 slots only if H-TRENDX-9 contradicts. Futures: name the classes that pass
+  #   as section-3a per-asset candidates; recommend the ETF extension only if H-TRENDX-8 supports.
+  H-TRENDX-1:
+    title: "PRIMARY Q1. A broad survivorship-safe equal-risk daily spec A sleeve (all perps with 30-day median turnover >= USD 20m) beats spec A on the six Book v1c coins"
+    statement: "Daily book Sharpe(B-ALL) - Sharpe(COINS6) > 0, both daily spec A on the same WMS / ALTWK / lake daily data and engine, net of the paper cost model and funding."
+    rationale: "Trend is documented as broad in crypto; breadth lowers the idiosyncratic noise of a one-bet cluster (cross-coin weekly correlation ~0.34) and removes the hindsight in the six-coin pick. Counter-prior: alts trend worse net of costs, delist after crashes, and the six coins were the best in WS16."
+    test: "Paired stationary bootstrap of the daily Sharpe difference; NW t of the difference; P-SHIFT and P-RAND6 placebos; neighbourhood; cost stress; DSR N 876; long / short decomposition."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0 AND P-SHIFT placebo p < 0.15. Contradicts iff the llm_in_sample difference < 0 with p(diff >= 0) < 0.15 AND the clean_holdout difference < 0. Else inconclusive."
+    prior: 0.20
+    family: TRENDX-1
+    status: proposed
+  H-TRENDX-1b:
+    title: "Q1. The broad daily spec A sleeve (B-ALL) beats spec B (tsmom_30d) on the eight session coins (TSM8)"
+    statement: "Daily book Sharpe(B-ALL) - Sharpe(TSM8) > 0 on the same daily engine."
+    rationale: "The desk's other trend benchmark is the 8-coin tsmom30 set; breadth plus the zoo ensemble should dominate a single-lookback 8-coin set if breadth carries information."
+    test: "As H-TRENDX-1 without placebos."
+    success: "Section-3a rule: supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0; contradicts as H-TRENDX-1; else inconclusive."
+    prior: 0.25
+    family: TRENDX-1
+    status: proposed
+  H-TRENDX-1c:
+    title: "Q1. Breadth for spec B: tsmom_30d on the broad eligible universe beats tsmom_30d on the eight session coins"
+    statement: "Daily book Sharpe(B-ALL spec B) - Sharpe(TSM8) > 0."
+    rationale: "Separates the breadth effect from the signal (zoo vs single lookback)."
+    test: "As H-TRENDX-1b."
+    success: "Section-3a rule as H-TRENDX-1b."
+    prior: 0.20
+    family: TRENDX-1
+    status: proposed
+  H-TRENDX-2:
+    title: "Q1 at the deployed frequency. 4h spec A on the DCX point-in-time tier 1-3 universe (survivorship-free, 2025-03 on) beats 4h spec A on the six coins"
+    statement: "Daily book Sharpe(C4H-MEMBERS) - Sharpe(C4H-COINS6) > 0, 4h spec A on TRX C_4h bars, llm_in_sample 2025-03-01 .. 2026-06-30, clean_holdout 2026-07-01 .. 2026-12-17."
+    rationale: "The deployed rule (4h, cfg variants at their deployed speed) on a PIT liquidity-ranked universe with delisted perps; checks that the daily result is not a frequency artefact."
+    test: "As H-TRENDX-1b; 2021-2024 survivor-majors period reported, not a verdict; reconciliation of zoo_ew to the MODX stage-3b deployed signal first."
+    success: "Section-3a rule as H-TRENDX-1b."
+    prior: 0.15
+    family: TRENDX-2
+    status: proposed
+  H-TRENDX-3:
+    title: "Q1. Per-coin breadth: more coins than chance have positive daily spec A net R (binomial over the eligible universe)"
+    statement: "Among coins with >= 10 closed llm_in_sample daily spec A trades while eligible (floor 20m), the share with one-sided p < 0.15 (t-test of mean net R per trade > 0) exceeds 0.15 at binomial p < 0.05."
+    rationale: "WS16 found 9/23 on the survivor majors (binomial p 0.004); a survivorship-safe universe tests whether that breadth is real or a survivor artefact."
+    test: "Binomial test vs 0.15; holdout: pooled per-trade mean net R of the IS-passing coins (one-sided t, trades clustered by entry week)."
+    success: "Supports iff the llm_in_sample binomial p < 0.05 AND the clean_holdout pooled mean R of the IS-passing coins > 0 with one-sided p < 0.15. Contradicts iff the IS share of coins with mean R > 0 is below 0.5 with binomial p < 0.05. Else inconclusive."
+    prior: 0.45
+    family: TRENDX-3
+    status: proposed
+  H-TRENDX-4:
+    title: "Q1. Walk-forward-selected breadth: coins enter the broad sleeve in year Y only if their own daily spec A trades before 1 January Y pass p < 0.15; this beats B-ALL"
+    statement: "Daily book Sharpe(WF-GATE) - Sharpe(B-ALL) > 0; WF-GATE = B-ALL restricted, for each calendar year Y, to coins with >= 10 closed trades before Y and a one-sided t-test p < 0.15 of mean net R; weight 1 / (number live and eligible)."
+    rationale: "Section 3a: the selection procedure itself is tested out of sample; BOOK_V1's v1b_wfgate (1.15) used a hindsight candidate list, this one does not."
+    test: "As H-TRENDX-1b; the share of days with an empty gated book is reported (empty days are 0)."
+    success: "Section-3a rule as H-TRENDX-1b."
+    prior: 0.15
+    family: TRENDX-4
+    status: proposed
+  H-TRENDX-6:
+    title: "Q1 section 3a. Book v1c with the coin block replaced by the B-ALL daily composite beats v1c with the COINS6 daily composite"
+    statement: "v1c daily book Sharpe with the six WS16 coin columns replaced by the B-ALL composite - the same with the COINS6 daily composite > 0 (TRB, V11 unchanged; vol scaling recomputed)."
+    rationale: "Protocol 3a: breadth earns its place only through the book (equal risk per cluster, crypto cap, normaliser)."
+    test: "Paired stationary bootstrap of the two books; v1cP and the official v1c reported."
+    success: "Section-3a rule as H-TRENDX-1b."
+    prior: 0.15
+    family: TRENDX-6
+    status: proposed
+  H-TRENDX-5:
+    title: "PRIMARY Q2. With 3 trend slots, choosing the strongest |signal| (SIG) beats first-come (FC) on the desk candidate set"
+    statement: "Daily book Sharpe(SIG, K = 3) - Sharpe(FC, K = 3) > 0 on DESK10 (4h spec A on 10 coins + spec B on 8), weight 1/3 per trade."
+    rationale: "A stronger trend z-score should carry a larger expected move per unit risk (the zoo is a vol-scaled t-stat); FC fills slots in an arbitrary symbol order."
+    test: "Paired stationary bootstrap; NW t; RND placebo distribution (200 seeds); contention share; R per slot-year, idle share, turnover, max DD; neighbourhood K = 1, 2."
+    success: "Supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout difference > 0 AND SIG's llm_in_sample Sharpe is above the 85th percentile of the RND runs. Contradicts iff the llm_in_sample difference < 0 with p(diff >= 0) < 0.15 AND the clean_holdout difference < 0. Else inconclusive."
+    prior: 0.15
+    family: TRENDX-5
+    status: proposed
+  H-TRENDX-5b:
+    title: "Q2. With 3 trend slots, choosing the candidate least correlated with the positions held (CORR) beats first-come"
+    statement: "Daily book Sharpe(CORR, K = 3) - Sharpe(FC, K = 3) > 0 on DESK10."
+    rationale: "The family is one bet; picking the least correlated candidate (side-signed 60-day correlation) should lower book variance for the same expected R."
+    test: "As H-TRENDX-5; CORR window 30 / 120 days reported."
+    success: "As H-TRENDX-5 with CORR in place of SIG (RND gate included)."
+    prior: 0.12
+    family: TRENDX-5
+    status: proposed
+  H-TRENDX-5c:
+    title: "Q2. With 3 trend slots, choosing the most liquid candidate (LIQ) beats first-come"
+    statement: "Daily book Sharpe(LIQ, K = 3) - Sharpe(FC, K = 3) > 0 on DESK10."
+    rationale: "Liquid coins have cleaner trends and lower costs; on DESK10 cost differences are small, so the prior is low."
+    test: "As H-TRENDX-5; LIQ window 7 / 90 days reported."
+    success: "As H-TRENDX-5 with LIQ in place of SIG (RND gate included)."
+    prior: 0.10
+    family: TRENDX-5
+    status: proposed
+  H-TRENDX-9:
+    title: "Q2. Three slots beat one slot at equal total family risk (FC rule)"
+    statement: "Daily book Sharpe(FC, K = 3, weight 1/3) - Sharpe(FC, K = 1, weight 1) > 0 on DESK10."
+    rationale: "Cross-coin trend streams are far from perfectly correlated (weekly 0.16-0.66; the 0.97 is between implementations of the same coin), so spreading the same family risk over up to 3 positions should diversify. Counter: the first candidate may be the best one."
+    test: "Paired stationary bootstrap; K = 2 vs 1 and 3 vs 2 reported; the same for SIG; max DD and idle share."
+    success: "Section-3a rule as H-TRENDX-1b (supports iff IS p < 0.15 and HO difference > 0; contradicts iff IS difference < 0 with p < 0.15 and HO < 0)."
+    prior: 0.50
+    family: TRENDX-9
+    status: proposed
+  H-TRENDX-11:
+    title: "Q2 section 3a. Book v1c with the coin block replaced by the 3-slot SIG desk book beats v1c with the 3-slot FC desk book"
+    statement: "v1c daily Sharpe (coin block = DESK10 SIG K = 3 stream) - v1c (coin block = DESK10 FC K = 3 stream) > 0."
+    rationale: "Protocol 3a for the slot rule: what matters is the book."
+    test: "As H-TRENDX-6."
+    success: "Section-3a rule as H-TRENDX-1b."
+    prior: 0.10
+    family: TRENDX-11
+    status: proposed
+  H-TRENDX-7:
+    title: "Q1 futures. V11 trend is validated per asset class: at least 4 of the 6 stand-alone class books pass"
+    statement: "Count of the classes FX, RATES, EQUITY, ENERGY, METALS, AGS whose stand-alone V11 book has llm_in_sample HAC one-sided p < 0.15 AND clean_holdout Sharpe > 0 is >= 4."
+    rationale: "META charter 5 (validate per asset class); trend premia are documented in every major futures class; TRENDSR found 13/46 instruments passing but did not test class books."
+    test: "Six stand-alone engine runs; per-instrument binomial inside each class from the full V11 book attribution (share with one-sided HAC p < 0.15 vs 0.15) reported."
+    success: "Supports iff >= 4 classes pass as stated. Contradicts iff >= 3 classes have llm_in_sample Sharpe < 0. Else inconclusive."
+    prior: 0.35
+    family: TRENDX-7
+    status: proposed
+  H-TRENDX-7-FX:
+    title: "Q1 futures per class: V11 stand-alone on FX (8 CME FX futures + DX) has a positive Sharpe"
+    statement: "Stand-alone V11 FX book Sharpe > 0."
+    rationale: "Currency trend is the oldest documented futures trend premium (central-bank smoothing, carry unwinds)."
+    test: "HAC one-sided t of daily net returns per segment (trendsr.run.nw_t); per-instrument binomial reported."
+    success: "Section-3a per-asset tier: supports iff llm_in_sample one-sided p < 0.15 AND clean_holdout Sharpe > 0; contradicts iff llm_in_sample Sharpe < 0 with p < 0.15 AND clean_holdout Sharpe < 0; else inconclusive."
+    prior: 0.40
+    family: TRENDX-7
+    status: proposed
+  H-TRENDX-7-RATES:
+    title: "Q1 futures per class: V11 stand-alone on RATES (ZT ZF ZN ZB UB + SR3) has a positive Sharpe"
+    statement: "Stand-alone V11 RATES book Sharpe > 0."
+    rationale: "Rate cycles are slow and persistent (policy paths); bond trend is among the strongest in the literature."
+    test: "As H-TRENDX-7-FX."
+    success: "As H-TRENDX-7-FX."
+    prior: 0.45
+    family: TRENDX-7
+    status: proposed
+  H-TRENDX-7-EQ:
+    title: "Q1 futures per class: V11 stand-alone on EQUITY (5 index futures + 6 cash-index proxies) has a positive Sharpe"
+    statement: "Stand-alone V11 EQUITY book Sharpe > 0."
+    rationale: "Equity trend pays mostly in sustained bear markets and long bull runs; weaker than rates / FX in most studies."
+    test: "As H-TRENDX-7-FX."
+    success: "As H-TRENDX-7-FX."
+    prior: 0.35
+    family: TRENDX-7
+    status: proposed
+  H-TRENDX-7-ENERGY:
+    title: "Q1 futures per class: V11 stand-alone on ENERGY (CL BRN RB HO NG) has a positive Sharpe"
+    statement: "Stand-alone V11 ENERGY book Sharpe > 0."
+    rationale: "Supply shocks and inventory cycles persist; hedging pressure (the payer) is documented."
+    test: "As H-TRENDX-7-FX."
+    success: "As H-TRENDX-7-FX."
+    prior: 0.35
+    family: TRENDX-7
+    status: proposed
+  H-TRENDX-7-METALS:
+    title: "Q1 futures per class: V11 stand-alone on METALS (GC SI HG PL PA) has a positive Sharpe"
+    statement: "Stand-alone V11 METALS book Sharpe > 0."
+    rationale: "Gold / industrial-metal cycles; fewer independent markets, so weaker diversification."
+    test: "As H-TRENDX-7-FX."
+    success: "As H-TRENDX-7-FX."
+    prior: 0.30
+    family: TRENDX-7
+    status: proposed
+  H-TRENDX-7-AGS:
+    title: "Q1 futures per class: V11 stand-alone on AGS (grains, softs, livestock: 12 markets) has a positive Sharpe"
+    statement: "Stand-alone V11 AGS book Sharpe > 0."
+    rationale: "Weather and stock-to-use shocks persist across a season; many weakly correlated markets."
+    test: "As H-TRENDX-7-FX."
+    success: "As H-TRENDX-7-FX."
+    prior: 0.30
+    family: TRENDX-7
+    status: proposed
+  H-TRENDX-8:
+    title: "Q1 futures breadth: adding V11 on the 16 ETF markets with no futures counterpart (sectors, REITs, EM, credit, TIPS) to V11-46 at equal vol raises the Sharpe"
+    statement: "Sharpe(0.5 x V11-46 + 0.5 x V11-E16, each scaled to 10 % vol by its trailing 90-session std lagged one session) - Sharpe(V11-46 scaled the same way) > 0."
+    rationale: "The only extra markets the caches hold; sector / credit / EM trends are partly independent of the index, bond and commodity futures. Counter: XTA found spec A on ETFs weak and TRENDSR-3c V0 on ETFs 0.36 IS."
+    test: "Paired stationary bootstrap (block 20, 4000) on the futures calendar (x sqrt 252); V11-E16 stand-alone reported; correlation with V11-46."
+    success: "Section-3a rule as H-TRENDX-1b."
+    prior: 0.20
+    family: TRENDX-8
+    status: proposed
+  D-TRENDX-N:
+    title: "TRENDX descriptive: every variant, neighbourhood cell, placebo distribution, cost break-even and decomposition (Q1, Q2, futures)"
+    statement: "Descriptive, no verdict: recorded as 'inconclusive' rows with the numbers (both segments)."
+    rationale: "Robustness, the trial count for the DSR and failures recorded."
+    test: "As the parent ids per variant."
+    success: "n/a"
+    prior: 0.5
+    family: TRENDX
+    status: proposed
