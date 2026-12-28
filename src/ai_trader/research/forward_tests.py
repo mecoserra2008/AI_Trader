@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import tempfile
 import time
 from collections.abc import Callable
@@ -49,7 +50,10 @@ import polars as pl
 
 VERSION = "0.1.0"
 WORKERS = 1          # single process by default (shared machine: keep RAM < ~1 GB); <= 4 if raised
-MIN_FREE_GB = 6.0
+# The runner is started under scripts/ops/governor.py, which already reserves its memory (--mb 2500 in the
+# forward_tests loop); the old 6 GB inner wait stalled every data load for up to 30 min on this machine
+# (about 2.5 GB free typically). Override with AI_TRADER_FT_MIN_FREE_GB. (desk 2026-12-28, after OF-CHUNK)
+MIN_FREE_GB = float(os.environ.get("AI_TRADER_FT_MIN_FREE_GB", "1.0"))
 
 
 @dataclass(frozen=True)

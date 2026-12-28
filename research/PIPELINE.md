@@ -10,7 +10,7 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-27 22:44 UTC.
+Last updated: 2026-12-28 01:45 UTC.
 
 ## Running
 
@@ -40,6 +40,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-28 | OF-CHUNK | H-OF6/H-OF7 flow_3s reads are now chunked by day partition and streamed (identical outputs; peak 0.95 GB instead of OOM). Both reached their sample size and were recorded: H-OF6 ratio 1.43 [1.30, 1.57] and H-OF7 +0.04σ (t 0.46), both inconclusive. Not added to the daily loop (already recorded). It found 14,299 ambiguous lake keys on 12-09..12-18, two revisions with equal known_ts, consistent with the duplicated collector of 12-11/12; liveness now flags duplicate loop copies. The desk lowered forward_tests' inner RAM wait from 6 GB to 1 GB (the governor already reserves memory). |
 | 2026-12-27 | SPREADMM-OVR | No live read depends on spreadmm_fwd (H-SPREADMM-8 already read). Its slots were missed because of governor RAM waits, not compute (each pass takes 357 s, rereading 15.8k recorder files 8 times). The desk retired the scorer loop; spreadmm_rec stays. |
 | 2026-12-27 | LIVENESS | ai_trader.ops.liveness checks all 48 desk loops (pid and duplicate copies, exit runs, missed slots, output staleness, WARN lines) in about 0.6 s; every desk snapshot now writes feeds.md/feeds.json. Backdated, it would have flagged fpt_fwd and biases RED within 2 h. Now: 0 RED, 5 AMBER (old biases overruns, spreadmm_fwd overrunning its hour, svix_fwd/forward_tests/fundx_feed awaiting first passes). The ledger now links forward_tests and FUNDX reads to their loops. |
 | 2026-12-27 | SRZ-PERF | The hourly SRZ step went from 2,100–4,500 s to about 109 s (one wide lake read per table per pass instead of about 3,500 per-row reads), with byte-identical forward output (full-universe proof). Overruns had silently dropped SRZ origins (07, 09, 11, 13, 15 and 18 on 12-27; not recoverable). The hourly pass now logs its duration and `### WARN` for skips, gaps and overruns. Commit a2ab10f. |
