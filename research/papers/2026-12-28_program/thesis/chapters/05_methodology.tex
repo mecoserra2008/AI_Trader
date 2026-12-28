@@ -1,0 +1,120 @@
+\chapter{Methodology}
+\label{ch:method}
+
+This chapter presents the measurement of returns and the sizing of positions, the transaction cost model, the inference procedures for single hypotheses and for families of hypotheses, the deflation of Sharpe ratios, the validation schemes, the test of a candidate's contribution to a book, the design of forward evaluations and the method of the programme-level meta-analysis.
+
+\section{Returns, signals and position sizing}
+\label{sec:method-returns}
+
+Positions are sized so that each trade risks a fixed fraction of capital, and outcomes are measured in risk units. For a trade entered at price $P_0$ with a protective stop at distance $d$ from the entry, the outcome in risk units is
+\begin{equation}
+R = \frac{s\,(P_1 - P_0) - c}{d},
+\label{eq:R}
+\end{equation}
+where $s \in \{-1, +1\}$ is the side of the trade, $P_1$ the exit price and $c$ the transaction costs and funding paid over the trade, all per unit of the instrument. A trade that reaches its stop therefore loses about one risk unit, and a trade that earns three times its initial risk scores $R = 3$. Strategies that hold continuous positions are instead measured by their daily returns on capital after scaling each stream to an annualised volatility target, with the scale computed from data up to the previous day:
+\begin{equation}
+v_{i,t} = \min\!\left(\lambda_{\max},\; \frac{\sigma^{\ast}}{\hat{\sigma}_{i,t-1}}\right) x_{i,t},
+\label{eq:volscale}
+\end{equation}
+where $x_{i,t}$ is the unscaled return of stream $i$ on day $t$, $\sigma^{\ast}$ the target, $\hat{\sigma}_{i,t-1}$ a trailing estimate of its volatility and $\lambda_{\max}$ a leverage cap.
+
+The cryptocurrency trend rule of hypothesis H1 combines several trend estimators computed on four-hour bars into an equally weighted ensemble signal $S_t \in [-1, 1]$. A position is opened at a four-hour close when the strategy is flat and $\lvert S_t \rvert \ge 0.30$, in the direction of $S_t$, with a stop at four times the forecast one-step volatility from the fill. The position is closed at the first four-hour close at which $S_t$ has the opposite sign to the position or is zero, and after a stop the rule re-arms only once the signal has crossed back. There is no profit target, trailing stop or pyramiding. The futures trend rule of hypothesis H2 combines, with equal weights, an exponentially weighted moving-average crossover at three horizon pairs and the cross-sectional standardised rank of the 256-day return, normalised and scaled to a volatility target, with orders decided at the close and filled at the next open.
+
+\section{Transaction costs}
+\label{sec:method-costs}
+
+All results are reported net of transaction costs, and the cost model is summarised in Table~\ref{tab:costs}. For cryptocurrency perpetual futures the model uses the fee schedule available to a small participant, a taker fee of 5.5 basis points and a maker fee of 2.0 basis points, plus a slippage allowance of 2.0 basis points for each market order. Entries of the trend rule are modelled as passive limit orders pegged to the best price, with an additional 1.3 basis points of slippage calibrated on the programme's own fills, and exits as market orders. Funding is charged or credited over the holding period at the realised rate. Futures trades pay one tick plus 2.50 United States dollars per contract and side, on both legs of every roll. Option strategies are costed with the exchange fee and with spreads measured on real trade prints, after a calibration on purchased order-book samples showed that quoted half-spreads were about twice the level assumed by the initial cost model. Carry, basis and premium strategies are required to report their return in excess of the Treasury bill rate on the capital they tie up.
+
+\begin{table}[htbp]
+\centering
+\small\singlespacing
+\caption{Transaction cost model}
+\label{tab:costs}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Instrument and action & Cost assumed \\
+\midrule
+Perpetual futures, market order & Taker fee 5.5 bp plus slippage 2.0 bp \\
+Perpetual futures, pegged limit entry & Maker fee 2.0 bp plus peg slippage 1.3 bp \\
+Perpetual futures, holding & Realised funding over the holding period \\
+Futures & One tick plus USD 2.50 per contract and side; both legs on rolls \\
+Spot leg of carry trades & 10 bp fee plus spread and impact tiers \\
+Options & Exchange fee of 0.03\,\% plus spread measured on real prints \\
+Carry, basis and premium claims & Reported in excess of the Treasury bill rate \\
+\bottomrule
+\end{tabularx}
+\begin{minipage}{\linewidth}\footnotesize\smallskip
+\textit{Notes.} bp denotes basis points of notional. Fees correspond to the lowest fee tier of the exchange. \textit{Source:} own compilation from the programme's cost configuration.
+\end{minipage}
+\end{table}
+
+\section{Inference for a single hypothesis}
+\label{sec:method-single}
+
+For a series of returns $\{r_t\}_{t=1}^{T}$ with mean $\bar{r}$, the annualised Sharpe ratio is $\widehat{\SR} = \sqrt{A}\,\bar{r}/\hat{\sigma}_r$, where $A$ is the number of periods per year ($A = 365$ for the daily calendar returns of cryptocurrency strategies). Because returns are serially dependent, in particular when holding periods overlap, the standard error of the mean uses the estimator of \textcite{newey1987},
+\begin{equation}
+\hat{\Omega} = \hat{\gamma}_0 + 2 \sum_{j=1}^{L} \left(1 - \frac{j}{L+1}\right) \hat{\gamma}_j,
+\qquad
+t = \frac{\bar{r}}{\sqrt{\hat{\Omega}/T}},
+\label{eq:nw}
+\end{equation}
+where $\hat{\gamma}_j$ is the sample autocovariance at lag $j$ and $L$ the lag, which is registered for each test (ten for daily book returns) or chosen by the rule of \textcite{andrews1991}. Panels pool across assets by averaging per timestamp, which is equivalent to clustering by time, or use standard errors clustered by date and asset. The sampling distribution of the Sharpe ratio under serial correlation follows \textcite{lo2002}, and differences between two Sharpe ratios are tested with the robust procedure of \textcite{ledoit2008}.
+
+Where the distribution of a statistic is not well approximated by its asymptotic law, the programme uses the stationary bootstrap of \textcite{politis1994}, which resamples blocks of random length with a geometric distribution and preserves the dependence of the series. Paired comparisons of two strategies or two books resample the same blocks for both series. The mean block length is registered: five days for book evaluations, twenty days for paired book comparisons, and at least the ninetieth percentile of holding periods for trade-level tests of trend rules, where long holding periods make short blocks inappropriate. Forecast comparisons use the statistic of \textcite{diebold1995} with Newey--West standard errors, applied to the quasi-likelihood loss for variance forecasts.
+
+Every test is accompanied by an explicit null model when the natural benchmark is not zero. Examples are matched random entries at the same hour of the day and volatility tercile for event studies, placebo event dates shifted away from the true dates, shuffled signals, and synthetic price paths generated by a block bootstrap or by a fitted volatility model without drift, against which the trend rule's mean return is compared.
+
+\section{Multiple testing}
+\label{sec:method-mt}
+
+Let $p_{(1)} \le p_{(2)} \le \dots \le p_{(m)}$ be the ordered $p$-values of a family of $m$ hypotheses. The procedure of \textcite{holm1979} rejects $H_{(1)}, \dots, H_{(k)}$, where $k$ is the largest index such that
+\begin{equation}
+p_{(i)} \le \frac{\alpha}{m - i + 1} \quad \text{for all } i \le k,
+\label{eq:holm}
+\end{equation}
+which controls the family-wise error rate at level $\alpha$. The procedure of \textcite{benjamini1995} rejects $H_{(1)}, \dots, H_{(k)}$ for
+\begin{equation}
+k = \max\left\{ i : p_{(i)} \le \frac{i}{m}\, q \right\},
+\label{eq:bh}
+\end{equation}
+which controls the false discovery rate at level $q$ under independence or positive dependence. Where a joint resampling distribution of the test statistics is available, the programme uses the stepwise procedure of \textcite{romano2005}, which accounts for the dependence among the statistics, and the choice of the best among several strategy variants is tested with the superior predictive ability test of \textcite{hansen2005}, a refinement of the reality check of \textcite{white2000}.
+
+\section{Deflated Sharpe ratio}
+\label{sec:method-dsr}
+
+When a reported strategy is the best of $N$ trials, its Sharpe ratio is deflated following \textcite{bailey2014deflated}. The expected maximum Sharpe ratio of $N$ independent trials with no skill is approximated by
+\begin{equation}
+\SR_0 = \sqrt{\mathbb{V}[\widehat{\SR}_n]}\left[(1 - \gamma)\,\Phi^{-1}\!\left(1 - \frac{1}{N}\right) + \gamma\,\Phi^{-1}\!\left(1 - \frac{1}{N e}\right)\right],
+\label{eq:sr0}
+\end{equation}
+where $\mathbb{V}[\widehat{\SR}_n]$ is the variance of the Sharpe ratios across trials, $\gamma \approx 0.5772$ is the Euler--Mascheroni constant, $e$ is Euler's number and $\Phi$ the standard normal distribution function. The deflated Sharpe ratio is the probability that the true Sharpe ratio exceeds $\SR_0$,
+\begin{equation}
+\mathit{DSR} = \Phi\!\left( \frac{(\widehat{\SR} - \SR_0)\sqrt{T - 1}}{\sqrt{1 - \hat{\gamma}_3\,\widehat{\SR} + \frac{\hat{\gamma}_4 - 1}{4}\,\widehat{\SR}^{2}}} \right),
+\label{eq:dsr}
+\end{equation}
+with $\hat{\gamma}_3$ and $\hat{\gamma}_4$ the skewness and kurtosis of the returns and $\widehat{\SR}$ measured at the frequency of the returns. The protocol requires deflation of any result chosen from more than five variants. Since 27~December 2026, $N$ is taken from the trial ledger for the relevant research family rather than from the count reported by the individual study, after an audit found fifteen inconsistencies between study-level counts. Deflated Sharpe ratios computed earlier with study-level counts are reported with the count used.
+
+\section{Validation schemes}
+\label{sec:method-validation}
+
+Every model is validated by walk-forward estimation, never by random cross-validation, because financial observations are ordered in time and labels often span several periods. When labels overlap, observations whose labels overlap the test fold are purged from the training set and an embargo period follows each test fold, as proposed by \textcite{lopezdeprado2018}. Where a study selects among a grid of configurations, it uses combinatorial purged cross-validation, which produces many out-of-sample paths from one history, and reports the probability of backtest overfitting of \textcite{bailey2017pbo}, the deflated Sharpe ratio of the selected configuration and the superior predictive ability test. These walk-forward procedures operate on the in-sample segment only. The holdout of Section~\ref{sec:design-split} is read once for each registered identifier.
+
+\section{Contribution of a candidate to the book}
+\label{sec:method-3a}
+
+A strategy that fails the strict verdict rule may still be valuable as a component of a diversified book. Under the second tier introduced in December 2026, a candidate qualifies for consideration if its one-sided $p$-value is below 0.15 after realistic costs, either on the pooled universe or on one asset class with a stated economic rationale, and if its sign is the same in the walk-forward or holdout segment. A qualifying candidate is then judged by its marginal contribution to the book. Let $b_t$ be the daily return of the reference book and $b_t^{+}$ the return of the book with the candidate added at equal total risk, with the inclusion decision itself made inside a walk-forward from past data only. The contribution is
+\begin{equation}
+\Delta\SR = \widehat{\SR}(b^{+}) - \widehat{\SR}(b),
+\label{eq:dsr_marg}
+\end{equation}
+and its distribution is obtained from a paired stationary bootstrap of $(b_t, b_t^{+})$ with blocks of twenty days. A candidate earns its place if $\Delta\SR > 0$ with a one-sided $p$-value below 0.15 in sample and a positive point estimate in the holdout, or if it reduces the daily expected shortfall at the 5\,\% level without a material loss of Sharpe ratio, a trade-off fixed in each registration. Because removing exposure in a losing week always appears to help in hindsight, tail-reducing candidates are compared with a proportional cut of the book's size and with triggers placed on random dates.
+
+\section{Forward evaluation}
+\label{sec:method-forward}
+
+Forward evaluations of books and strategies are registered with a frozen specification, a fixed window and a decision rule, and are read once at the end of the window. For the strategy book the rule declares success if, over 182 book days, the Sharpe ratio is positive, its Newey--West $t$-statistic with lag ten is at least 1.04, the maximum drawdown does not exceed twice the ninety-fifth percentile of the backtest's 182-day drawdowns, and the streams holding at least 70\,\% of the risk budget are marked on at least 80\,\% of days. The evaluation contradicts the hypothesis if the Sharpe ratio is negative with a $t$-statistic at or below $-1.04$, or if the drawdown limit is breached with a negative Sharpe ratio, and is inconclusive otherwise. The probability of each outcome under different values of the true Sharpe ratio is estimated by simulating 20{,}000 paths of 182 days from a stationary bootstrap of the standardised in-sample returns, rescaled to the target volatility and shifted to the assumed Sharpe ratio.
+
+\section{Programme-level meta-analysis}
+\label{sec:method-meta}
+
+The meta-analysis treats each tested effect claim as an observation. A claim is coded on its target (direction, volatility or risk, relative value, cost or execution), the persistence of the target (persistent, mixed, or close to a martingale), its source (internal, academic, external strategy, practitioner or social media), its stage (measurement, standalone monetisation, or monetisation as an overlay on a book), its complexity tier and its registered prior, using deterministic rules followed by a blind manual pass. A claim survives strictly if it is supported in both segments, or qualifies under the second tier with a non-contradicting holdout. Survival is modelled with a logistic regression with an $L_2$ penalty, and inference uses a bootstrap that resamples families of related hypotheses, since hypotheses within a block are dependent. Base rates are reported with Wilson confidence intervals. The model fitted on the claims available at 26~December 2026 was frozen and then scored on the claims tested afterwards, which provides an out-of-sample test of the meta-analysis itself.

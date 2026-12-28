@@ -1,0 +1,105 @@
+\chapter{Strategy Backtesting and the Surviving Book}
+\label{ch:backtests}
+
+The hypothesis tests of Chapter~\ref{ch:results} identify one directional effect that survives in tradeable form, the trend premium, present in cryptocurrency perpetual futures and in diversified futures. This chapter reports the strategy book built on it. It describes how the book was assembled from the tested streams, its exact construction, its backtested performance and structure, the honest walk-forward test of hypothesis H4, the tests of candidate additions under hypothesis H5 and the design of the forward evaluation that will decide H4.
+
+\section{From tested streams to a book}
+\label{sec:bt-lineage}
+
+The book was assembled in four registered steps. The first was a screen of every tested stream under the second-tier rule of Section~\ref{sec:method-3a}, together with an honest walk-forward book in which the selection of streams is itself made from past data at every rebalancing date. The second was a first book, registered before any book statistic was computed, that combined three clusters with equal risk: a cryptocurrency trend cluster (the rule of hypothesis H1 on six coins plus a multi-pair trend book), a futures trend cluster (the trend-only variant of hypothesis H2) and a spot-hedged funding carry cluster. This first book had a serious defect. The volatility scaling of each stream, applied to the carry stream with its extremely low and stable volatility, levered it about 37 times, so that a single day of carry losses, on 2~March 2025, cost 51\,\% of the book. The book's in-sample Sharpe ratio was 0.71 and its maximum drawdown $-55$\,\%.
+
+The third step corrected the defect by sizing the carry cluster by notional rather than by volatility, in a variant registered post hoc before any of its statistics was computed. The fourth step followed the carry results of Section~\ref{sec:res-carry}: since no carry design beat cash out of sample, the carry cluster was removed and its risk budget left in cash. The resulting book, labelled Book~v1c, was registered post hoc on 26~December 2026 together with a frozen forward evaluation, and its specification and code were frozen with cryptographic hashes. Because the streams of all three books were chosen after their in-sample and holdout results had been observed, every backtest number reported in this chapter is in-sample in the sense of Section~\ref{sec:design-split}, including the numbers for the holdout period, and the forward evaluation is the only clean test of the book.
+
+\section{Construction}
+\label{sec:bt-construction}
+
+The book has two clusters. The cryptocurrency cluster contains the trend rule of hypothesis H1 applied separately to Bitcoin, Ether, Avalanche, Solana, Ethena and Sui, each as one stream, together with a multi-pair trend book in the backtest only. The futures cluster contains the trend-only futures strategy on 46 markets. Each stream $i$ is first scaled to an annualised volatility target $\sigma^{\ast} = 10\,\%$ as in Equation~\eqref{eq:volscale}, using a trailing 90-day standard deviation lagged by one day. The cluster composite is the weighted sum $c_{k,t} = \sum_i w_{ik}\, v_{i,t}$, with equal weights within the cryptocurrency cluster and a single stream in the futures cluster. Each cluster is normalised to the same daily volatility target by
+\begin{equation}
+L_{k,t} = \min\!\left(4,\; \frac{\sigma^{\ast}_{d}}{\hat{\sigma}_{60}(c_{k})_{t-1}}\right),
+\label{eq:Lk}
+\end{equation}
+where $\hat{\sigma}_{60}$ is the 60-day trailing standard deviation and $\sigma^{\ast}_{d} = 0.10/\sqrt{365}$ the daily target. The pre-cap book is $b'_t = \frac{1}{3} L_{1,t} c_{1,t} + \frac{1}{3} L_{2,t} c_{2,t}$, in which the factor of one third keeps the slot of the removed carry cluster in cash, and the book's own volatility target is enforced by
+\begin{equation}
+M_t = \min\!\left(4,\; \frac{\sigma^{\ast}_{d}}{\hat{\sigma}_{60}(b')_{t-1}}\right).
+\label{eq:M}
+\end{equation}
+The exposure of each cluster is $e_{2,t} = M_t/3$ for futures and $e_{1,t} = \min(M_t/3,\, 0.60)$ for cryptocurrency, where the cap of 0.60 holds the stand-alone ex-ante volatility of the cryptocurrency cluster at 6\,\% of capital. The daily return of the book is
+\begin{equation}
+b_t = e_{1,t}\, L_{1,t}\, c_{1,t} + e_{2,t}\, L_{2,t}\, c_{2,t}.
+\label{eq:book}
+\end{equation}
+All multipliers are computed from data up to the previous day and applied at 00:00 UTC. No parameter of this arithmetic was searched: the targets, windows and caps were fixed before any book statistic was computed. Overlays that would cut exposure in crowded conditions are logged for information only and are not part of the scored book.
+
+\section{Backtested performance}
+\label{sec:bt-performance}
+
+Table~\ref{tab:book} reports the performance of the book and of its variants. Book~v1c has an annualised Sharpe ratio of 1.396 from January 2021 to June 2026, with a Newey--West $t$-statistic of 3.39 and a one-sided $p$-value of .00036, a compound annual return of 14.47\,\% at a volatility of 10.04\,\%, a maximum drawdown of $-9.00$\,\% and a worst month of $-3.40$\,\%. Over the holdout period, from July to 22~December 2026, the Sharpe ratio is 1.427 with $t = 0.81$, a compound annual return of 14.96\,\% and a maximum drawdown of $-5.54$\,\%. The daily expected shortfall at the 5\,\% level is 117.6 basis points in sample and 119.5 in the holdout. Every calendar year is positive, with annual returns between 10.89\,\% in 2025 and 17.60\,\% in 2022. Figure~\ref{fig:equity} shows the cumulative return, the contributions of the two clusters and the drawdown.
+
+\begin{table}[htbp]
+\centering
+\small\singlespacing
+\caption{Backtested performance of the strategy book and its variants}
+\label{tab:book}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Book & Segment & Sharpe & NW $t$ & CAGR (\%) & Vol.\ (\%) & Max.\ DD (\%) \\
+\midrule
+v1c & IS & 1.396 & 3.39 & 14.47 & 10.04 & $-9.00$ \\
+v1c & HO & 1.427 & 0.81 & 14.96 & 10.12 & $-5.54$ \\
+v1c, forward-producible & IS & 1.391 & 3.35 & 14.54 & 10.14 & $-9.07$ \\
+v1c, forward-producible & HO & 1.308 & 0.76 & 13.68 & 10.20 & $-5.87$ \\
+v1b (carry by notional) & IS & 1.467 & 3.56 & 15.30 & 10.05 & $-8.94$ \\
+v1 (as registered) & IS & 0.71 & 1.64 & 14.1 & 25.3 & $-55.0$ \\
+Honest walk-forward book & IS & 0.397 & 0.78 & 3.8 & -- & $-29$ \\
+Honest walk-forward book & HO & 0.382 & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\tabnotes{\textit{Notes.} Sharpe ratios are annualised from daily calendar returns with $\sqrt{365}$; NW $t$ is the Newey--West $t$-statistic with ten lags. IS is January 2021 to June 2026 (2,007 days) and HO is July to 22 December 2026 (175 days). The forward-producible variant excludes the multi-pair stream, which has no live producer. The v1b and v1c books coincide over the holdout because the carry cell was inactive. The components of all books were chosen after the holdout had been observed, so the holdout figures are not clean. \textit{Source:} own calculations from the frozen backtest of the book.}
+\end{table}
+
+\thesisfig{fig06_v1c_equity}{Cumulative return, cluster contributions and drawdown of Book v1c}{fig:equity}{\textit{Notes.} Cumulative logarithmic return of the book and the contributions of the cryptocurrency and futures clusters, January 2021 to December 2026, with the holdout shaded from 1 July 2026; the lower panel shows the drawdown. \textit{Source:} own calculations from the frozen daily book series.}
+
+The two clusters are complementary. The cryptocurrency cluster has an in-sample Sharpe ratio of 1.31 ($t = 2.88$) and the futures cluster of 0.58 ($t = 1.46$), and their correlation is $-0.01$ on daily returns, 0.01 on weekly returns and 0.06 in the worst decile of weeks. The individual coin streams have in-sample Sharpe ratios between 0.75 and 1.02, and their weekly pairwise correlations range from 0.16 to 0.66 with a mean of 0.34. The cryptocurrency cap binds on 65\,\% of in-sample days, and the futures cluster accounts for 56\,\% of the book's variance. The performance is uneven over time: the cryptocurrency cluster earned 18.9 percentage points of its 55.6 points of cumulative return in 2023 alone, a year in which the futures cluster lost 6.7 points.
+
+\section{The honest walk-forward book (H4)}
+\label{sec:bt-honest}
+
+The backtest of Book~v1c cannot decide hypothesis H4, because the streams it contains were chosen with knowledge of the whole sample. The registered in-sample test of H4 is therefore the honest walk-forward book of the screening step, in which the streams are selected at each rebalancing date from past data only, using the same second-tier rule. Its Sharpe ratio is 0.397 in sample with $t = 0.78$, a compound annual return of 3.8\,\% and a maximum drawdown of $-29$\,\%, and 0.382 in the holdout, and its deflated Sharpe ratio with the 216 trials of the screening block is 0.0057. The hypothesis is inconclusive in both segments. The gap between the Sharpe ratio of the honest book and that of Book~v1c, about one unit, measures the value of knowing in advance which streams would work. It is an upper bound on the hindsight in Book~v1c, because the honest book also had to discover from scratch that trend is the only robust source of return, which the programme now knows from many independent tests. Chapter~\ref{ch:robust} decomposes the hindsight that remains once the choice of trend as the book's source is taken as given.
+
+\section{Candidate additions to the book (H5)}
+\label{sec:bt-candidates}
+
+Every strategy that passed the second tier, and several that were motivated by the book's own weaknesses, was tested as an addition to Book~v1c with the marginal walk-forward test of Equation~\eqref{eq:dsr_marg}. Table~\ref{tab:candidates} and Figure~\ref{fig:marginal} report the results. Only one candidate passes. A gate that delays the book's short entries in the cryptocurrency cluster while funding is negative, the crowded-short condition in which a short squeeze is most likely, raises the Sharpe ratio by 0.039 in sample and 0.066 in the holdout, and the same gate applied as a filter on the trading desk's shorts raises the Sharpe ratio by 0.057 in sample and 0.044 in the holdout, with the right sign on 14 of 19 coins. It is followed in a weekly forward review of the desk's guard.
+
+\begin{table}[htbp]
+\centering
+\small\singlespacing
+\caption{Marginal contribution of candidate additions to Book v1c}
+\label{tab:candidates}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{2.6cm}@{}}
+\toprule
+Candidate & $\Delta\SR$, in-sample & $\Delta\SR$, holdout & Decision \\
+\midrule
+Funding-based delay of short entries & $+0.039$ & $+0.066$ & Second-tier pass \\
+Metals trend as an additional cluster &$-0.31$ [$-0.68$, $+0.06$] & $-0.03$ [$-1.24$, $+1.41$] & Contradicts \\
+Volatility-forecast sizing & $-0.235$ & $-0.305$ & Contradicts \\
+Liquidation-cascade control & $-0.021$ & -- & Contradicts \\
+Trend expressed with option spreads & $-0.065$ & $+0.078$ & Inconclusive \\
+Call spreads when net short & $+0.010$ [$-0.012$, $+0.035$] & $+0.026$ & Inconclusive \\
+Maker entries with chase after 15 min & $-0.004$ [$-0.020$, $+0.009$] & $+0.019$ & Inconclusive \\
+Month-end rebalancing flow & $+0.13$ ($p = .127$) & Negative & Not added \\
+Commodity skewness in financial futures & $-0.06$ & $-0.31$ & Not added \\
+Long after liquidation cascades & $-0.004$ & 0 & Gate never opened \\
+\bottomrule
+\end{tabularx}
+\tabnotes{\textit{Notes.} $\Delta\SR$ is the change in the annualised Sharpe ratio of the book when the candidate is added at equal total risk with its inclusion decided inside a walk-forward, as in Equation~\eqref{eq:dsr_marg}. Brackets give 90\,\% paired stationary bootstrap intervals where reported. The month-end rebalancing flow was tested in the earlier book with carry. \textit{Source:} own calculations; study reports for each candidate.}
+\end{table}
+
+\thesisfig{fig10_marginal}{Marginal walk-forward contribution of candidate additions to Book v1c}{fig:marginal}{\textit{Notes.} Change in the book's annualised Sharpe ratio in the in-sample and holdout segments, with 90\,\% intervals where available. \textit{Source:} own calculations; study reports.}
+
+The rejections are informative about the book. A metals trend cluster, the only futures class that passes the second tier on its own, reduces the Sharpe ratio by 0.31 in sample and worsens the expected shortfall, because at equal risk it takes budget from the two trend clusters while metals earned about zero over 2021 to 2026 and lost in the book's worst weeks. Volatility-forecast sizing fails for the reason given in Section~\ref{sec:res-vol}. Hedges that pay in short squeezes do not help, because, as Chapter~\ref{ch:robust} shows, the book's bad weeks are not squeezes in cryptocurrency markets but reversals of mature trends in the futures cluster. Maker execution changes the Sharpe ratio by at most two hundredths in either direction.
+
+\section{The forward evaluation (H4)}
+\label{sec:bt-forward}
+
+Hypothesis H4 is decided by a forward evaluation of the frozen book from 27~December 2026 to 26~June 2027, a window of 182 book days, under the rule of Section~\ref{sec:method-forward}. The drawdown limit is twice the ninety-fifth percentile of the backtest's 182-day drawdowns of the forward-producible book, 7.58\,\%, so the limit is 15.17\,\%. A companion evaluation of a variant whose coins are chosen by a point-in-time liquidity rule, rather than with hindsight, runs over the same window with its own drawdown limit of 18.11\,\%, and a calibration test will score the realised Sharpe ratio under the official and the hindsight-corrected predictive distributions. Forward marks are recorded when first observed and never back-dated. At the evidence date no book day of Book~v1c had been finalised. The probability that the evaluation succeeds is estimated in Chapter~\ref{ch:robust}.
