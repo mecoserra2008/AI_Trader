@@ -10,14 +10,13 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-28 03:15 UTC.
+Last updated: 2026-12-28 03:41 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 
-| LAKE-TIEBREAK | 2026-12-28 | LAKEDUP fix A: one deterministic per-key order (known_ts, then completeness, then values; never file names) in every point-in-time reader, Python and Rust alike (Rust kept the first file and Python the last). Plus a run lock for `flow maintain`. No lake writes; tests for point in time, stability and Python/Rust agreement. |
 
 ## Queue (next first)
 
@@ -42,6 +41,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-28 | LAKE-TIEBREAK | One per-key order (storage/pit_order.py, READER_VERSION asof-v2: known_ts, then completeness, then values) is used by every point-in-time reader, and the Rust lake_read matches Python on a shared fixture. Untied data is byte-identical on the real lake; tied keys now get the most complete copy. flow.maintain takes an OS run lock. pytest 2313 passed, cargo test 373 passed, clippy clean. Commit 0b27250. Left for the user: 4.04 GB of stale *.parquet.tmp files in flow_3s. |
 | 2026-12-28 | LAKE-DUP | 39,964 ambiguous flow_3s keys (all 240 symbols, 12-09 20:10 to 12-18 01:15) from 2–3 collector copies; daily compaction merged them into one file, so the pick became a coin flip. It stopped on 12-18 (0 since). One copy is systematically more complete (more trades and volume in 99.96 % of pairs). Impact: H-OF6/OF7 unchanged (ratio 1.4259 either way, H-OF7 identical); about 1.2 % of symbol-minutes in the window are affected for raw volume/delta research. Fix A (deterministic tie-break) is now LAKE-TIEBREAK. 4 GB of stale *.parquet.tmp files in flow_3s 12-10..13 (left for the user). |
 | 2026-12-28 | OF-CHUNK | H-OF6/H-OF7 flow_3s reads are now chunked by day partition and streamed (identical outputs; peak 0.95 GB instead of OOM). Both reached their sample size and were recorded: H-OF6 ratio 1.43 [1.30, 1.57] and H-OF7 +0.04σ (t 0.46), both inconclusive. Not added to the daily loop (already recorded). It found 14,299 ambiguous lake keys on 12-09..12-18, two revisions with equal known_ts, consistent with the duplicated collector of 12-11/12; liveness now flags duplicate loop copies. The desk lowered forward_tests' inner RAM wait from 6 GB to 1 GB (the governor already reserves memory). |
 | 2026-12-27 | SPREADMM-OVR | No live read depends on spreadmm_fwd (H-SPREADMM-8 already read). Its slots were missed because of governor RAM waits, not compute (each pass takes 357 s, rereading 15.8k recorder files 8 times). The desk retired the scorer loop; spreadmm_rec stays. |
