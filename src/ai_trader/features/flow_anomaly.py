@@ -55,11 +55,14 @@ MODEL_PATH = Path("data/models/flow_anomaly/mahalanobis_v1.json")
 
 # ------------------------------------------------------------------------------------------- rollup
 
-def rollup_1m(df3: pl.DataFrame, max_lag_s: float | None = MAX_LAG_S) -> pl.DataFrame:
+def rollup_1m(df3: pl.DataFrame, max_lag_s: float | None = MAX_LAG_S, grid: bool = True) -> pl.DataFrame:
     """flow_3s -> 1-minute bars on a complete per-symbol grid (first to last minute seen).
 
     Sums for taker flow and counts; book features averaged with book_cov weights (as storage.flow.rollup);
-    mid is the last non-null mid in the minute. Minutes without any 3 s candle (collector gaps) stay null."""
+    mid is the last non-null mid in the minute. Minutes without any 3 s candle (collector gaps) stay null.
+    grid=False returns only the minutes that have candles (sorted by symbol, event_ts); minute_grid() completes it.
+    A minute never straddles a UTC day, so rolling up day chunks with grid=False, concatenating them in time order and
+    applying minute_grid once gives the same frame as one rollup of the whole read (forward_tests._flow_1m)."""
     if df3.height == 0:
         return pl.DataFrame()
     if max_lag_s is not None:
@@ -84,6 +87,11 @@ def rollup_1m(df3: pl.DataFrame, max_lag_s: float | None = MAX_LAG_S) -> pl.Data
         )
         .with_columns(pl.col(["spread_bps", "depth_bid_25", "depth_ask_25"]).fill_nan(None))
     )
+    return minute_grid(m) if grid else m
+
+
+def minute_grid(m: pl.DataFrame) -> pl.DataFrame:
+    """Complete per-symbol 1-minute grid (first to last minute) of rolled-up minutes; missing minutes are all-null rows."""
     grids = []
     for (sym,), g in m.group_by("symbol", maintain_order=True):
         rng = pl.datetime_range(g["event_ts"].min(), g["event_ts"].max(), "1m", eager=True, time_zone="UTC")

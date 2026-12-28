@@ -474,58 +474,239 @@ OF6_Q = 0.99
 FLOW_KEEP = ["symbol", "event_ts", "z_imbalance", "fwd_5", "fwd_60", "sigma_1m", "liq_cluster", "liq_side"]
 
 
-def _flow_symbol(sym: str, as_of_iso: str, start_iso: str | None, score_from_iso: str | None, liq_start_iso: str | None, out: str) -> str:
-    """One symbol's minute panel as of `as_of` (point in time), scored from `score_from`; forward 5m / 60m mid returns."""
-    from ai_trader.features import flow_anomaly as fa
-    from ai_trader.storage.lake import Lake
+FLOW_FILTERS = {"category": "linear", "venue": "bybit"}
+FLOW_BATCH = 8       # symbols per (partition) day read in flow_reduce: ~230k 3 s rows per call (2026-12-27)
+FLOW_DUCK_MB = "192MB"   # flow_reduce's DuckDB memory_limit (one symbol-day read completes under 32 MB, 16 symbol-days under 64 MB)
 
-    as_of = datetime.fromisoformat(as_of_iso)
-    lake = Lake()
-    lake.con.execute("SET memory_limit = '512MB'")
-    lake.con.execute("SET threads = 2")
-    start = datetime.fromisoformat(start_iso) if start_iso else None
-    df3 = lake.read_asof("flow_3s", as_of, symbols=[sym], start=start, filters={"category": "linear", "venue": "bybit"}, columns=fa.FLOW_COLUMNS)
-    liq = lake.read_asof("liquidations", as_of, symbols=[sym], start=start, filters={"venue": "bybit"})
-    if df3.height == 0:
-        pl.DataFrame().write_parquet(out)
-        return out
+
+def _liq_first_event(lake, as_of: datetime) -> datetime | None:
+    """= fa.liquidation_start (first liquidation print known at as_of) as a streaming min instead of a read_asof of every
+    print (622k rows on 2026-12-27, ~0.5 GB): event_ts is part of the liquidations primary key, so the minimum over rows
+    known at as_of equals the minimum over their latest revisions."""
+    q = f"""SELECT min(event_ts) FROM read_parquet('{lake._glob('liquidations')}', hive_partitioning = true, union_by_name = true)
+            WHERE known_ts <= ?"""
+    if not lake.has_data("liquidations"):
+        return None
+    r = lake.con.execute(q, [as_of]).fetchall()
+    return r[0][0] if r and r[0][0] is not None else None
+
+
+def _flow_first_event(lake, syms: list[str], as_of: datetime) -> datetime | None:
+    """Earliest flow_3s event_ts of `syms` known at `as_of` (a streaming min: no per-key window, bounded memory). The set of
+    primary keys with a row known at as_of is the same before and after read_asof's latest-revision step, so this is the
+    first event_ts of the unbounded read."""
+    q = f"""SELECT min(event_ts) FROM read_parquet('{lake._glob('flow_3s')}', hive_partitioning = true, union_by_name = true)
+            WHERE known_ts <= ? AND symbol IN (SELECT unnest(?)) AND CAST(category AS VARCHAR) = ? AND CAST(venue AS VARCHAR) = ?"""
+    r = lake.con.execute(q, [as_of, list(syms), FLOW_FILTERS["category"], FLOW_FILTERS["venue"]]).fetchall()
+    return r[0][0] if r and r[0][0] is not None else None
+
+
+def _flow_1m_many(lake, syms: list[str], as_of: datetime, start: datetime | None, chunked: bool = True) -> dict[str, pl.DataFrame]:
+    """Point-in-time flow_3s of `syms` rolled up to each symbol's complete 1-minute grid (fa.rollup_1m); symbols without
+    rows are absent. (chunked: the grids of _flow_1m_parts.)
+
+    chunked=False is the original single read_asof of [start, as_of] (DuckDB keeps a row_number() window over every 3 s
+    row: ~940k rows / 47 days per symbol, ~0.5 GB at the 512 MB limit and growing by a day each day; 84 of 239 per-symbol
+    reads failed with 'Allocation failure' in a 900 MB job on 2026-12-27, as H-OF6 / H-OF7 did on 2026-11-27).
+    chunked=True (OF-CHUNK, 2026-12-27) reads one UTC day per read_asof call, [max(start, day), day + 1) with the last
+    day open-ended, from that day's partition directory (_DayPartition), rolls each day up without the grid and applies
+    the grid once per symbol. Same frames:
+      - the primary key (venue, category, symbol, event_ts) contains symbol and event_ts, so each key lies in exactly one
+        (symbol, day) cell, stored in that day's partition, and its latest revision known at as_of (read_asof) is the
+        same row as in the wide read;
+      - every row has event_ts <= known_ts <= as_of, so days after as_of's UTC date hold no rows (last chunk: end None);
+      - 1-minute buckets never straddle a UTC midnight and the MAX_LAG_S filter is row-local, so the per-day minutes are
+        exactly the wide rollup's (symbol, minute) groups over the same rows in the same order.
+    tests/test_of_chunk.py checks old vs new byte for byte on a synthetic lake with revisions, late rows and gap days."""
+    from ai_trader.features import flow_anomaly as fa
+
+    syms = list(syms)
+    if not chunked:
+        df3 = lake.read_asof("flow_3s", as_of, symbols=syms, start=start, filters=FLOW_FILTERS, columns=fa.FLOW_COLUMNS)
+        if df3.height == 0:
+            return {}
+        return {k[0]: g for k, g in fa.rollup_1m(df3, fa.MAX_LAG_S).partition_by("symbol", as_dict=True, maintain_order=True).items()}
+    return {s: _grid_parts(v) for s, v in _flow_1m_parts(lake, syms, as_of, start).items()}
+
+
+def _grid_parts(parts: list[pl.DataFrame]) -> pl.DataFrame:
+    """One symbol's day rollups (time order) -> its complete 1-minute grid."""
+    from ai_trader.features import flow_anomaly as fa
+
+    return fa.minute_grid(pl.concat(parts, how="vertical"))
+
+
+class _DayPartition:
+    """A Lake view whose flow_3s glob is one hive partition directory, venue=bybit/category=linear/date=<day>: read_asof
+    on it is Lake.read_asof (same point-in-time SQL, known_ts <= as_of, latest revision per key, same filters and event_ts
+    bounds) over that directory's files only. Every writer partitions flow_3s rows by the UTC date of event_ts (at-store
+    writer.rs partition_groups / Lake.write; flow.maintain compacts within a partition), so the rows with event_ts in
+    [day, day + 1) are all in that directory and the read equals the read over the whole glob. It opens one day's files
+    instead of all of them (2,636 on 2026-12-27, 1,974 of them the day's uncompacted flush files): 0.1-0.4 s instead of
+    2-3 s per call, and no per-file metadata for the whole lake (the bulk of the old reads' memory). Caveat shared with
+    the wide read: 14,299 keys (2026-12-09..18) have two rows with the same max known_ts, same file and different values;
+    read_asof's pick between them is arbitrary in either read (the wide read disagrees with itself across thread counts)."""
+
+    def __init__(self, lake, day: datetime):
+        self._lake = lake
+        self._dir = lake.root / "flow_3s" / f"venue={FLOW_FILTERS['venue']}" / f"category={FLOW_FILTERS['category']}" / f"date={day.date().isoformat()}"
+
+    def __getattr__(self, name: str):                 # con, spec, has_data, root, ... of the real lake
+        return getattr(self._lake, name)
+
+    def exists(self) -> bool:
+        return self._dir.is_dir() and any(self._dir.glob("*.parquet"))
+
+    def _glob(self, table: str) -> str:
+        assert table == "flow_3s", table
+        return self._dir.as_posix() + "/*.parquet"
+
+    def read_asof(self, table: str, as_of: datetime, **kw) -> pl.DataFrame:
+        from ai_trader.storage.lake import Lake
+
+        return Lake.read_asof(self, table, as_of, **kw)
+
+
+def _flow_1m_parts(lake, syms: list[str], as_of: datetime, start: datetime | None) -> dict[str, list[pl.DataFrame]]:
+    """Day-chunked reads of _flow_1m_many: per symbol, its rolled-up minutes (no grid) one frame per UTC day, in time order.
+    Each day is read from its own partition directory (_DayPartition); a day without a directory has no rows."""
+    from ai_trader.features import flow_anomaly as fa
+
+    syms = list(syms)
+    first = start if start is not None else _flow_first_event(lake, syms, as_of)
+    if first is None or first > as_of:
+        return {}
+    day = datetime.combine(first.astimezone(UTC).date(), datetime.min.time(), tzinfo=UTC)
+    last = datetime.combine(as_of.astimezone(UTC).date(), datetime.min.time(), tzinfo=UTC)
+    acc: dict[str, list[pl.DataFrame]] = {}
+    while day <= last:
+        lo = start if day <= first else day          # first chunk: the caller's start (None = unbounded, as the wide read)
+        hi = None if day >= last else day + timedelta(days=1)
+        part = _DayPartition(lake, day)
+        if part.exists():
+            df3 = part.read_asof("flow_3s", as_of, symbols=syms, start=lo, end=hi, filters=FLOW_FILTERS, columns=fa.FLOW_COLUMNS)
+            if df3.height:
+                m = fa.rollup_1m(df3, fa.MAX_LAG_S, grid=False)
+                for k, g in m.partition_by("symbol", as_dict=True, maintain_order=True).items():
+                    acc.setdefault(k[0], []).append(g)
+                del m
+            del df3
+        day += timedelta(days=1)
+    return acc
+
+
+def _flow_1m(lake, sym: str, as_of: datetime, start: datetime | None, chunked: bool = True) -> pl.DataFrame:
+    """One symbol's _flow_1m_many frame, or an empty frame."""
+    return _flow_1m_many(lake, [sym], as_of, start, chunked).get(sym, pl.DataFrame())
+
+
+def _panel_from_1m(m1: pl.DataFrame, liq: pl.DataFrame | None, as_of: datetime, sf: datetime | None,
+                   liq_start: datetime | None) -> pl.DataFrame:
+    """One symbol's minute panel (FLOW_KEEP columns) from its 1m grid: robust z of the imbalance, sigma_1m, liquidation
+    clusters, forward 5m / 60m mid returns; rows from `sf` (score_from) whose minute is complete at as_of."""
+    from ai_trader.features import flow_anomaly as fa
+
     # = fa.build_panel restricted to what H-OF6 / H-OF7 use (z_imbalance, sigma_1m, liquidation clusters): the same
     # functions in the same order, minus the other five robust z columns and z_liq (about 6x less compute)
-    sf = datetime.fromisoformat(score_from_iso) if score_from_iso else None
-    f = fa.add_robust_z(fa.add_features(fa.rollup_1m(df3, fa.MAX_LAG_S)), ("imbalance",), fa.WINDOW, fa.MIN_VALID, fa.REL_FLOOR, sf)
-    del df3
+    f = fa.add_robust_z(fa.add_features(m1), ("imbalance",), fa.WINDOW, fa.MIN_VALID, fa.REL_FLOOR, sf)
     lm = fa.liquidation_minutes(liq if liq is not None else pl.DataFrame())
     if lm.height:
         f = f.join(lm.with_columns(pl.col("event_ts").cast(f["event_ts"].dtype)), on=["symbol", "event_ts"], how="left")
     else:
         f = f.with_columns(pl.lit(None, pl.Float64).alias("liq_notional"), pl.lit(None, pl.Int64).alias("liq_n"),
                            pl.lit(None, pl.Float64).alias("liq_long"), pl.lit(None, pl.Float64).alias("liq_short"))
-    p = fa.liquidation_clusters(f, window=fa.WINDOW, min_valid=fa.MIN_VALID,
-                                liq_start=datetime.fromisoformat(liq_start_iso) if liq_start_iso else None, score_from=sf)
+    p = fa.liquidation_clusters(f, window=fa.WINDOW, min_valid=fa.MIN_VALID, liq_start=liq_start, score_from=sf)
     p = p.filter(pl.col("event_ts") + timedelta(minutes=1) <= as_of)
     lm = pl.col("mid").log()
     p = p.with_columns((lm.shift(-5) - lm).alias("fwd_5"), (lm.shift(-60) - lm).alias("fwd_60"))
-    if score_from_iso:
-        p = p.filter(pl.col("event_ts") >= datetime.fromisoformat(score_from_iso))
-    p.select([c for c in FLOW_KEEP if c in p.columns]).write_parquet(out)
+    if sf is not None:
+        p = p.filter(pl.col("event_ts") >= sf)
+    return p.select([c for c in FLOW_KEEP if c in p.columns])
+
+
+def _flow_lake(root: str | None, mem: str = "512MB"):
+    from ai_trader.storage.lake import Lake
+
+    lake = Lake(root=Path(root)) if root else Lake()
+    lake.con.execute(f"SET memory_limit = '{mem}'")
+    lake.con.execute("SET threads = 2")
+    return lake
+
+
+def _flow_symbol(sym: str, as_of_iso: str, start_iso: str | None, score_from_iso: str | None, liq_start_iso: str | None, out: str,
+                 chunked: bool = True, root: str | None = None) -> str:
+    """One symbol's minute panel as of `as_of` (point in time), scored from `score_from`; forward 5m / 60m mid returns.
+    `root`: lake root (tests); `chunked`: day-chunked flow_3s read (_flow_1m_many)."""
+    as_of = datetime.fromisoformat(as_of_iso)
+    lake = _flow_lake(root)
+    start = datetime.fromisoformat(start_iso) if start_iso else None
+    m1 = _flow_1m(lake, sym, as_of, start, chunked)
+    liq = lake.read_asof("liquidations", as_of, symbols=[sym], start=start, filters={"venue": "bybit"})
+    if m1.height == 0:
+        pl.DataFrame().write_parquet(out)
+        return out
+    sf = datetime.fromisoformat(score_from_iso) if score_from_iso else None
+    _panel_from_1m(m1, liq, as_of, sf, datetime.fromisoformat(liq_start_iso) if liq_start_iso else None).write_parquet(out)
     return out
 
 
-def flow_panel(as_of: datetime, start: datetime | None, score_from: datetime | None, workers: int = WORKERS) -> pl.DataFrame:
+def flow_panel(as_of: datetime, start: datetime | None, score_from: datetime | None, workers: int = WORKERS,
+               chunked: bool = True, root: str | None = None) -> pl.DataFrame:
+    """All symbols' minute panels concatenated (the H-OF6 freeze; reference for flow_reduce). Holds every panel in memory."""
     from ai_trader.features import flow_anomaly as fa
     from ai_trader.storage.lake import Lake
 
-    lake = Lake()
+    lake = Lake(root=Path(root)) if root else Lake()
     syms = fa.flow_symbols(lake, as_of, "linear")
     ls_ = fa.liquidation_start(lake, as_of)
     with tempfile.TemporaryDirectory(prefix="fwd_flow_") as td:
         outs = [str(Path(td) / f"{s}.parquet") for s in syms]
         k = len(syms)
         pmap(_flow_symbol, syms, [as_of.isoformat()] * k, [start.isoformat() if start else None] * k,
-             [score_from.isoformat() if score_from else None] * k, [ls_.isoformat() if ls_ else None] * k, outs, workers=workers)
+             [score_from.isoformat() if score_from else None] * k, [ls_.isoformat() if ls_ else None] * k, outs,
+             [chunked] * k, [root] * k, workers=workers)
         parts = [pl.read_parquet(o) for o in outs if Path(o).is_file()]
         parts = [p for p in parts if p.height]
         return pl.concat(parts, how="diagonal_relaxed") if parts else pl.DataFrame()
+
+
+def flow_reduce(as_of: datetime, start: datetime | None, score_from: datetime, of6_par: dict, chunked: bool = True,
+                root: str | None = None, batch: int = FLOW_BATCH) -> dict:
+    """flow_panel streamed (OF-CHUNK, 2026-12-27): symbols in batches of `batch`, flow_3s read one UTC day per call for the
+    whole batch (_flow_1m_many), and each symbol's panel reduced at once to what H-OF6 / H-OF7 use (of6_partial: day counts,
+    row / anomaly counts, anomaly events with their symbol-hour baseline; of7_rows: liquidation-cluster minutes) and
+    dropped. Memory holds one batch of day rollups and one symbol's grid / panel instead of all ~240 panels (~16M minute
+    rows by 2026-12-27), and there are days x batches DuckDB calls on one partition each. The liquidation start is a streaming min
+    (_liq_first_event, = fa.liquidation_start) and DuckDB runs under FLOW_DUCK_MB. Symbols are reduced in flow_panel's
+    order, so of6_combine / of7_stat see their rows in the same order as on the full panel. Single process, no per-symbol
+    wait_for_ram (the job runs under the governor's memory cap; Context.get still waits once)."""
+    from ai_trader.features import flow_anomaly as fa
+
+    lake = _flow_lake(root, FLOW_DUCK_MB if chunked else "512MB")   # DuckDB keeps its buffer pool up to the limit
+    syms = fa.flow_symbols(lake, as_of, "linear")
+    ls_ = _liq_first_event(lake, as_of)
+    step = max(int(batch), 1)
+    of6_parts, of7_parts = [], []
+    for i in range(0, len(syms), step):
+        b = syms[i:i + step]
+        got = _flow_1m_parts(lake, b, as_of, start) if chunked else _flow_1m_many(lake, b, as_of, start, False)
+        for sym in b:
+            v = got.pop(sym, None)
+            if v is None:
+                continue
+            m1 = _grid_parts(v) if chunked else v      # gridded one symbol at a time
+            del v
+            if m1.height == 0:
+                continue
+            liq = lake.read_asof("liquidations", as_of, symbols=[sym], start=start, filters={"venue": "bybit"})
+            p = _panel_from_1m(m1, liq, as_of, score_from, ls_)
+            del m1
+            if p.height:
+                of6_parts.append(of6_partial(p, score_from, of6_par))
+                of7_parts.append(of7_rows(p))
+    o7 = [r for r in of7_parts if r.height]
+    return {"symbols": len(syms), "of6": [r for r in of6_parts if r is not None],
+            "of7": pl.concat(o7, how="diagonal_relaxed") if o7 else pl.DataFrame()}
 
 
 def of6_freeze_from_panel(pre: pl.DataFrame) -> dict:
@@ -560,6 +741,48 @@ def of6_stat(fwd: pl.DataFrame, start: datetime, par: dict, seed: int = 20261112
     return {"n": n_days, "n_days_any_data": int(d["event_ts"].dt.date().n_unique()), "n_events": ev.height,
             "anomaly_share": float(d["anom"].mean()), "est": r["ratio"], "ci95": r["ci95"],
             "est_minus_1": r["ratio"] - 1, "met": bool(r["ratio"] >= 1.5 and r["ci95"][0] > 1), "wrong_side": bool(r["ci95"][1] < 1.5)}
+
+
+def of6_partial(p: pl.DataFrame, start: datetime, par: dict) -> dict | None:
+    """of6_stat's inputs from one symbol's panel (exact: the baseline is per symbol-hour, so it never mixes symbols)."""
+    thr = pl.DataFrame({"symbol": list(par["thr"]), "thr": list(par["thr"].values())})
+    d = forward_only(p, "event_ts", start).join(thr, on="symbol", how="inner")
+    d = d.filter(pl.col("z_imbalance").is_not_null() & pl.col("z_imbalance").is_finite() & pl.col("fwd_5").is_not_null())
+    if d.height == 0:
+        return None
+    days = d.group_by(pl.col("event_ts").dt.date().alias("day")).agg(pl.len().alias("n"))
+    d = d.with_columns((pl.col("z_imbalance").abs() > pl.col("thr")).alias("anom"), pl.col("fwd_5").abs().alias("y"),
+                       pl.col("event_ts").dt.hour().alias("hod"), pl.col("event_ts").dt.truncate("1h").alias("block"))
+    base = d.filter(~pl.col("anom")).group_by("symbol", "hod").agg(pl.col("y").mean().alias("base"))
+    ev = d.filter(pl.col("anom")).join(base, on=["symbol", "hod"], how="inner").filter(pl.col("base") > 0)
+    return {"days": days, "n_rows": d.height, "n_anom": int(d["anom"].sum()), "ev": ev.select("symbol", "event_ts", "y", "base", "block")}
+
+
+def of6_combine(parts: list[dict], par: dict, seed: int = 20261112) -> dict:
+    """of6_stat from per-symbol of6_partial results, in the same symbol order as the panel (same output)."""
+    from ai_trader.research.flow_anomaly_study import _block_ids, ratio_boot
+
+    parts = [q for q in parts if q is not None]
+    if not parts:
+        return {"n": 0, "est": float("nan"), "ci95": [float("nan")] * 2, "met": False, "wrong_side": False}
+    days = pl.concat([q["days"] for q in parts], how="vertical").group_by("day").agg(pl.col("n").sum())
+    n_days = int(days.filter(pl.col("n") >= 0.5 * 1440 * len(par["thr"])).height)
+    ev = pl.concat([q["ev"] for q in parts], how="vertical")
+    if ev.height < 2:
+        return {"n": n_days, "n_events": ev.height, "est": float("nan"), "ci95": [float("nan")] * 2, "met": False, "wrong_side": False}
+    inv, nb = _block_ids(ev["block"])
+    r = ratio_boot(ev["y"].to_numpy(), ev["base"].to_numpy(), inv, nb, np.random.default_rng(seed))
+    n_rows, n_anom = sum(q["n_rows"] for q in parts), sum(q["n_anom"] for q in parts)
+    return {"n": n_days, "n_days_any_data": int(days.height), "n_events": ev.height,
+            "anomaly_share": n_anom / n_rows, "est": r["ratio"], "ci95": r["ci95"],
+            "est_minus_1": r["ratio"] - 1, "met": bool(r["ratio"] >= 1.5 and r["ci95"][0] > 1), "wrong_side": bool(r["ci95"][1] < 1.5)}
+
+
+def of7_rows(p: pl.DataFrame) -> pl.DataFrame:
+    """The only panel rows of7_stat uses: liquidation-cluster minutes (of7_stat applies its own forward gate)."""
+    if p.height == 0 or "liq_cluster" not in p.columns:
+        return p.head(0)
+    return p.filter(pl.col("liq_cluster").fill_null(False))
 
 
 def of7_stat(fwd: pl.DataFrame, start: datetime) -> dict:
@@ -829,8 +1052,15 @@ class Context:
         return self.get("daily", lambda: load_daily(self.as_of))
 
     def flow_fwd(self) -> pl.DataFrame:
+        """The full forward minute panel (all symbols in memory: ~16M rows by 2026-12-27; reference / small as_of only)."""
         s = FORWARD["H-OF6"].start
         return self.get("flow_fwd", lambda: flow_panel(self.as_of, s - timedelta(days=1, hours=1), s, self.workers))
+
+    def flow_reduced(self) -> dict:
+        """What H-OF6 / H-OF7 use from the forward panel, streamed symbol by symbol (flow_reduce; day-chunked reads)."""
+        s = FORWARD["H-OF6"].start
+        par = of6_params(self.workers)
+        return self.get("flow_reduced", lambda: flow_reduce(self.as_of, s - timedelta(days=1, hours=1), s, par))
 
 
 def _base(spec: Spec, as_of: datetime) -> dict:
@@ -871,14 +1101,18 @@ def ev_ds4(ctx: Context) -> dict:
     return ds4_stat(ds4_rows(d, v0, sp.start, par))
 
 
+def of6_params(workers: int = WORKERS) -> dict:
+    return frozen("H-OF6", lambda: of6_freeze_from_panel(flow_panel(OF6_FREEZE_AT, None, None, workers)))
+
+
 def ev_of6(ctx: Context) -> dict:
-    sp = FORWARD["H-OF6"]
-    par = frozen(sp.hid, lambda: of6_freeze_from_panel(flow_panel(OF6_FREEZE_AT, None, None, ctx.workers)))
-    return of6_stat(ctx.flow_fwd(), sp.start, par)
+    # = of6_stat(ctx.flow_fwd(), start, par) without holding the whole panel (OF-CHUNK; tests/test_of_chunk.py)
+    return of6_combine(ctx.flow_reduced()["of6"], of6_params(ctx.workers))
 
 
 def ev_of7(ctx: Context) -> dict:
-    return of7_stat(ctx.flow_fwd(), FORWARD["H-OF7"].start)
+    # = of7_stat(ctx.flow_fwd(), start): of7_stat only uses the liquidation-cluster rows
+    return of7_stat(ctx.flow_reduced()["of7"], FORWARD["H-OF7"].start)
 
 
 def ev_tp1b(ctx: Context) -> dict:
