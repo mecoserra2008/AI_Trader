@@ -1,7 +1,8 @@
 """Point-in-time access to the Parquet lake (contract: config/schema.yaml).
 
 Every read is an **as-of read**: rows with `known_ts <= as_of` only, and per primary key the row
-with the greatest `known_ts` (the latest revision that was known at the time). There is no
+with the greatest `known_ts` (the latest revision that was known at the time). Rows that share the greatest
+`known_ts` are ordered by completeness, then content (storage.pit_order), never by file name. There is no
 "read everything" method on purpose.
 
 Writes from Python (snapshots, Python-side sources) follow the same layout as the Rust writer:
@@ -23,6 +24,7 @@ import pyarrow.parquet as pq
 
 from ai_trader.core.config import Config, load
 from ai_trader.core.time import LookAheadError, now, to_ms, utc
+from ai_trader.storage import pit_order
 
 DERIVED = ("year", "month", "date")
 
@@ -69,6 +71,10 @@ class Lake:
     def _glob(self, table: str) -> str:
         return (self.root / table).as_posix() + "/**/*.parquet"
 
+    def asof_order(self, table: str, available: Sequence[str] | None = None) -> str:
+        """ORDER BY of the per-key latest-revision pick (storage.pit_order): known_ts DESC, completeness, content."""
+        return pit_order.order_by(table, self.spec(table), available)
+
     # ------------------------------------------------------------------ reads
     def read_asof(
         self,
@@ -105,15 +111,20 @@ class Lake:
 
         pk = ", ".join(_ident(k) for k in spec["primary_key"])
         select = ", ".join(_ident(c) for c in (columns or out_cols))
-        sql = f"""
+        source = f"read_parquet('{self._glob(table)}', hive_partitioning = true, union_by_name = true)"
+        cond = " AND ".join(where)
+
+        def sql(order: str) -> str:  # per-key order: known_ts DESC, completeness, content (storage.pit_order; never file names)
+            return f"""
             SELECT {select} FROM (
-                SELECT *, row_number() OVER (PARTITION BY {pk} ORDER BY known_ts DESC, filename DESC) AS _rn
-                FROM read_parquet('{self._glob(table)}', hive_partitioning = true, union_by_name = true, filename = true)
-                WHERE {' AND '.join(where)}
+                SELECT *, row_number() OVER (PARTITION BY {pk} ORDER BY {order}) AS _rn
+                FROM {source}
+                WHERE {cond}
             ) WHERE _rn = 1
             ORDER BY {pk}
         """
-        df = pl.from_arrow(self.con.sql(sql, params=params).to_arrow_table())
+
+        df = pl.from_arrow(pit_order.query(self.con, table, source, sql, params, spec))
         if "known_ts" in df.columns and df.height and df["known_ts"].max() > as_of:
             raise LookAheadError(f"{table}: read returned known_ts > as_of (bug in the reader)")
         return df

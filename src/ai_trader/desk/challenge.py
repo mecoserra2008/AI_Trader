@@ -51,6 +51,8 @@ os.environ.setdefault("OMP_NUM_THREADS", "2")
 import numpy as np
 import polars as pl
 
+from ai_trader.storage import pit_order
+
 VERSION = "challenge3d.v1"
 HORIZON_H = 72
 BARS_72H = 18
@@ -564,21 +566,20 @@ class Data:
         symbol when syms is None (the file reads dominate the cost, so the day cache keeps all symbols)."""
         if not files:
             return pl.DataFrame()
-        if syms is None:
-            sql = f"""SELECT symbol, time_bucket(INTERVAL '1 minute', event_ts) AS event_ts, arg_max(close, event_ts) AS close, max(event_ts) AS lt,
-                      sum(buy_notional) AS b, sum(sell_notional) AS s, max(max_trade * close) AS big FROM (
-                      SELECT symbol, event_ts, close, buy_notional, sell_notional, max_trade,
-                             row_number() OVER (PARTITION BY symbol, event_ts ORDER BY known_ts DESC) AS _rn
-                      FROM read_parquet({sorted(files)!r}, union_by_name = true)
-                      WHERE known_ts <= ? AND event_ts >= ?) WHERE _rn = 1 GROUP BY 1, 2"""
-            return pl.from_arrow(self.lake.con.sql(sql, params=[as_of, start]).to_arrow_table())
-        sql = f"""SELECT symbol, time_bucket(INTERVAL '1 minute', event_ts) AS event_ts, arg_max(close, event_ts) AS close, max(event_ts) AS lt,
+        source = f"read_parquet({sorted(files)!r}, union_by_name = true)"
+        where, params = "known_ts <= ? AND event_ts >= ?", [as_of, start]
+        if syms is not None:
+            where, params = where + " AND symbol IN (SELECT unnest(?))", [*params, list(syms)]
+
+        def sql(order: str) -> str:  # latest revision per 3 s candle in the Lake.read_asof order (storage.pit_order)
+            return f"""SELECT symbol, time_bucket(INTERVAL '1 minute', event_ts) AS event_ts, arg_max(close, event_ts) AS close, max(event_ts) AS lt,
                   sum(buy_notional) AS b, sum(sell_notional) AS s, max(max_trade * close) AS big FROM (
                   SELECT symbol, event_ts, close, buy_notional, sell_notional, max_trade,
-                         row_number() OVER (PARTITION BY symbol, event_ts ORDER BY known_ts DESC) AS _rn
-                  FROM read_parquet({sorted(files)!r}, union_by_name = true)
-                  WHERE known_ts <= ? AND event_ts >= ? AND symbol IN (SELECT unnest(?))) WHERE _rn = 1 GROUP BY 1, 2"""
-        return pl.from_arrow(self.lake.con.sql(sql, params=[as_of, start, list(syms)]).to_arrow_table())
+                         row_number() OVER (PARTITION BY symbol, event_ts ORDER BY {order}) AS _rn
+                  FROM {source}
+                  WHERE {where}) WHERE _rn = 1 GROUP BY 1, 2"""
+
+        return pl.from_arrow(pit_order.query(self.lake.con, "flow_3s", source, sql, params))
 
     def _flow3s_day(self, day: date, p3: Path, syms: list[str], as_of: datetime, cache: Path | None) -> pl.DataFrame:
         """One uncompacted flow_3s day as 1 m partials, incrementally: a cache of the partials of the flush files already
@@ -639,11 +640,15 @@ class Data:
                     frames.append(x.drop("lt"))
             d += timedelta(days=1)
         if f1:
-            sql = f"""SELECT symbol, event_ts, close, buy_notional AS b, sell_notional AS s, max_trade * close AS big FROM (
-                      SELECT *, row_number() OVER (PARTITION BY symbol, event_ts ORDER BY known_ts DESC) AS _rn
-                      FROM read_parquet({sorted(f1)!r}, union_by_name = true)
+            source = f"read_parquet({sorted(f1)!r}, union_by_name = true)"
+
+            def sql(order: str) -> str:  # the Lake.read_asof per-key order (storage.pit_order)
+                return f"""SELECT symbol, event_ts, close, buy_notional AS b, sell_notional AS s, max_trade * close AS big FROM (
+                      SELECT *, row_number() OVER (PARTITION BY symbol, event_ts ORDER BY {order}) AS _rn
+                      FROM {source}
                       WHERE known_ts <= ? AND event_ts >= ? AND symbol IN (SELECT unnest(?))) WHERE _rn = 1"""
-            frames.append(pl.from_arrow(self.lake.con.sql(sql, params=[as_of, start, list(syms)]).to_arrow_table()))
+
+            frames.append(pl.from_arrow(pit_order.query(self.lake.con, "flow_1m", source, sql, [as_of, start, list(syms)])))
         frames = [f.select("symbol", pl.col("event_ts").cast(pl.Datetime("us", "UTC")), *(pl.col(c).cast(pl.Float64) for c in ("close", "b", "s", "big")))
                   for f in frames if f.height]
         if not frames:

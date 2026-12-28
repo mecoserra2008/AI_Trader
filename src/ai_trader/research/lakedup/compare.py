@@ -1,6 +1,7 @@
 """LAKE-DUP: characterise the copies of ambiguous keys, and a reference implementation of the proposed tie-break.
 
-Proposed read order per primary key (PROPOSAL, not wired into Lake.read_asof or crates/atx/src/lake_read.rs):
+Read order per primary key (proposed here; implemented 2026-12-28 in ai_trader.storage.pit_order, Lake.read_asof and
+crates/atx/src/lake_read.rs, LAKE-TIEBREAK):
   1. known_ts DESC                          (unchanged: latest revision known at as_of)
   2. table-specific completeness DESC        (TIEBREAK below: the copy that saw more, e.g. more trades)
   3. every stored value column DESC, NULLS LAST, in schema order (a total order on the row content: the pick does not
@@ -16,20 +17,11 @@ from typing import Any
 
 import polars as pl
 
-# completeness keys, all DESC NULLS LAST; expressions over the stored columns (same in SQL and Polars)
-TIEBREAK: dict[str, list[tuple[str, str]]] = {
-    "flow_3s": [("n_trades", "n_buy + n_sell"), ("volume", "buy_vol + sell_vol"), ("book_updates", "book_updates"), ("book_cov", "book_cov")],
-    "flow_1m": [("n_trades", "n_buy + n_sell"), ("volume", "buy_vol + sell_vol"), ("book_updates", "book_updates"), ("book_cov", "book_cov")],
-    "flow_bars": [("n_trades", "n_trades"), ("volume", "buy_volume + sell_volume")],
-    "bars": [("volume", "volume"), ("turnover", "turnover")],
-    "alt_series": [("vintage", "vintage")],          # latest ALFRED vintage among peers (ISO dates sort as strings)
-}
+from ai_trader.storage import pit_order
 
-_POLARS: dict[str, pl.Expr] = {
-    "n_buy + n_sell": pl.col("n_buy").cast(pl.Int64) + pl.col("n_sell").cast(pl.Int64),
-    "buy_vol + sell_vol": pl.col("buy_vol").cast(pl.Float64) + pl.col("sell_vol").cast(pl.Float64),
-    "buy_volume + sell_volume": pl.col("buy_volume").cast(pl.Float64) + pl.col("sell_volume").cast(pl.Float64),
-}
+# The tie-break is implemented in ai_trader.storage.pit_order (LAKE-TIEBREAK, 2026-12-28); these are its names, kept
+# so the audit and its tests keep one definition.
+TIEBREAK = pit_order.TIEBREAK
 
 TRADE_COLS = ["open", "high", "low", "close", "vwap", "buy_vol", "sell_vol", "buy_notional", "sell_notional", "n_buy", "n_sell", "max_trade"]
 BOOK_COLS = ["mid", "spread_bps", "micro_bps", "obi_l1", "obi_5", "obi_10", "obi_25", "obi_50", "obi_100", "depth_bid_25",
@@ -41,29 +33,14 @@ def value_columns(spec: dict[str, Any]) -> list[str]:
     return [c["name"] for c in spec["columns"] if c["name"] not in parts]
 
 
-def _expr(sql: str) -> pl.Expr:
-    return _POLARS.get(sql, pl.col(sql))
-
-
 def order_sql(table: str, spec: dict[str, Any]) -> str:
-    """The ORDER BY of the proposed row_number() OVER (PARTITION BY pk ...) in Lake.read_asof."""
-    keys = ["known_ts DESC"] + [f"({e}) DESC NULLS LAST" for _, e in TIEBREAK.get(table, [])]
-    keys += [f'"{c}" DESC NULLS LAST' for c in value_columns(spec) if c != "known_ts"]
-    return ", ".join(keys)
+    """The ORDER BY of row_number() OVER (PARTITION BY pk ...) in Lake.read_asof (= storage.pit_order.order_by)."""
+    return pit_order.order_by(table, spec)
 
 
 def resolve(df: pl.DataFrame, table: str, spec: dict[str, Any], as_of: Any | None = None) -> pl.DataFrame:
-    """Reference tie-break in Polars: rows known at as_of, one row per primary key by the proposed order."""
-    if as_of is not None:
-        df = df.filter(pl.col("known_ts") <= as_of)
-    pk = list(spec["primary_key"])
-    tb = TIEBREAK.get(table, [])
-    tmp = [f"__tb{i}" for i in range(len(tb))]
-    vals = [c for c in value_columns(spec) if c != "known_ts" and c in df.columns]
-    d = df.with_columns([_expr(e).alias(n) for n, (_, e) in zip(tmp, tb, strict=True)])
-    by = ["known_ts", *tmp, *vals]
-    d = d.sort(by, descending=True, nulls_last=True).with_row_index("__r")
-    return d.filter(pl.col("__r") == pl.col("__r").min().over(pk)).drop("__r", *tmp).sort(pk)
+    """Reference tie-break in Polars: rows known at as_of, one row per primary key (= storage.pit_order.latest)."""
+    return pit_order.latest(df, table, spec, as_of)
 
 
 def pairs(rows: pl.DataFrame, pk: Sequence[str]) -> pl.DataFrame:

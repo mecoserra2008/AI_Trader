@@ -43,6 +43,7 @@ from ai_trader.core.config import load
 from ai_trader.core.registry import tool
 from ai_trader.core.schemas import ToolResult
 from ai_trader.core.time import utc
+from ai_trader.storage import pit_order
 from ai_trader.storage.lake import Lake
 
 VERSION = "0.1.0"
@@ -275,11 +276,14 @@ class FlowLake(Lake):
             where.append("symbol IN (SELECT unnest(?))")
             params.append(list(symbols))
         sel = ", ".join(f'"{c}"' for c in cols)
-        sql = f"""SELECT {sel} FROM (
-                    SELECT *, row_number() OVER (PARTITION BY symbol, event_ts ORDER BY known_ts DESC, filename DESC) AS _rn
-                    FROM read_parquet({globs!r}, hive_partitioning = true, union_by_name = true, filename = true)
-                    WHERE {' AND '.join(where)}) WHERE _rn = 1 ORDER BY symbol, event_ts"""
-        return pl.from_arrow(self.con.sql(sql, params=params).to_arrow_table())
+        source, cond = f"read_parquet({globs!r}, hive_partitioning = true, union_by_name = true)", " AND ".join(where)
+
+        def sql(order: str) -> str:  # the Lake.read_asof per-key order (storage.pit_order)
+            return f"""SELECT {sel} FROM (
+                    SELECT *, row_number() OVER (PARTITION BY symbol, event_ts ORDER BY {order}) AS _rn
+                    FROM {source} WHERE {cond}) WHERE _rn = 1 ORDER BY symbol, event_ts"""
+
+        return pl.from_arrow(pit_order.query(self.con, table, source, sql, params, spec))
 
 
 def flow_anomalies(symbols: list[str], as_of: datetime, lookback_h: int = 24, *, lake: Lake | None = None,

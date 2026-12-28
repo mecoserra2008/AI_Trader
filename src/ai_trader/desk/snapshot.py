@@ -31,6 +31,7 @@ from ai_trader.desk import sentiment as S
 from ai_trader.desk import tape as T
 from ai_trader.desk import xs as X
 from ai_trader.desk.public import Bybit, Deribit, Http, pmap, resample
+from ai_trader.storage import pit_order
 
 N_XS, N_GEO, N_TAPE, MAX_GEO, MAX_TAPE = 60, 20, 10, 30, 25
 DIGEST_MAX = 60
@@ -71,26 +72,33 @@ def recent_files(table_dir: Path, since: datetime, margin: timedelta = timedelta
     return sorted(out)
 
 
-def read_recent(con, files: list[str], cols: str, pk: str, symbols: list[str], start: datetime, as_of: datetime) -> dict[str, pl.DataFrame]:
-    """Rows with event_ts >= start and known_ts <= as_of, latest revision per primary key (the Lake.read_asof rule)."""
+def read_recent(con, files: list[str], cols: str, pk: str, symbols: list[str], start: datetime, as_of: datetime,
+                table: str = "flow_3s") -> dict[str, pl.DataFrame]:
+    """Rows with event_ts >= start and known_ts <= as_of, latest revision per primary key (the Lake.read_asof rule and
+    per-key order, storage.pit_order)."""
     if not files:
         return {}
-    sql = f"""SELECT {cols} FROM (SELECT *, row_number() OVER (PARTITION BY {pk} ORDER BY known_ts DESC) AS _rn
-              FROM read_parquet({files!r}, union_by_name = true) WHERE known_ts <= ? AND event_ts >= ? AND symbol IN (SELECT unnest(?)))
+    source = f"read_parquet({files!r}, union_by_name = true)"
+
+    def sql(order: str) -> str:
+        return f"""SELECT {cols} FROM (SELECT *, row_number() OVER (PARTITION BY {pk} ORDER BY {order}) AS _rn
+              FROM {source} WHERE known_ts <= ? AND event_ts >= ? AND symbol IN (SELECT unnest(?)))
               WHERE _rn = 1 ORDER BY symbol, event_ts"""
-    d = pl.from_arrow(con.sql(sql, params=[as_of, start, list(symbols)]).to_arrow_table())
+
+    d = pl.from_arrow(pit_order.query(con, table, source, sql, [as_of, start, list(symbols)]))
     return {sym: g.drop("symbol") for (sym,), g in d.group_by(["symbol"])} if d.height else {}
 
 
 def read_flow_3s(root: Path, symbols: list[str], start: datetime, as_of: datetime, con) -> dict[str, pl.DataFrame]:
     cols = "symbol, event_ts, buy_notional, sell_notional, n_buy, n_sell, spread_bps, depth_bid_25, depth_ask_25, obi_5, known_ts"
     files = recent_files(root / "flow_3s" / "venue=bybit" / "category=linear", start)
-    return read_recent(con, files, cols, "symbol, event_ts", symbols, start, as_of)
+    return read_recent(con, files, cols, "symbol, event_ts", symbols, start, as_of, table="flow_3s")
 
 
 def read_liquidations(root: Path, symbols: list[str], start: datetime, as_of: datetime, con) -> dict[str, pl.DataFrame]:
     files = recent_files(root / "liquidations" / "venue=bybit", start)
-    return read_recent(con, files, "symbol, event_ts, side, price, size, known_ts", "symbol, event_ts, side, price, size", symbols, start, as_of)
+    return read_recent(con, files, "symbol, event_ts, side, price, size, known_ts", "symbol, event_ts, side, price, size", symbols, start,
+                       as_of, table="liquidations")
 
 
 def lake_funding(lake, symbols: list[str], as_of: datetime) -> dict[str, pl.DataFrame]:

@@ -19,8 +19,9 @@ from pathlib import Path
 
 import polars as pl
 
+from ai_trader.core.atomic import run_lock
 from ai_trader.core.config import load
-from ai_trader.storage import repair
+from ai_trader.storage import pit_order, repair
 from ai_trader.storage.lake import Lake
 
 SUM_COLS = ["buy_vol", "sell_vol", "buy_notional", "sell_notional", "n_buy", "n_sell", "book_updates"]
@@ -92,11 +93,15 @@ def rollup_day(lake: Lake, venue: str, category: str, day: str, con=None) -> int
     src = f"read_parquet({flist}, hive_partitioning = false, union_by_name = true)"
     symbols = [r[0] for r in con.sql(f"SELECT DISTINCT symbol FROM {src} ORDER BY 1").fetchall()]
     outs = []
+    spec = lake.spec("flow_3s")
     for sym in symbols:
-        # Filter first (row groups of a compacted, symbol-sorted file are pruned), then keep the latest revision per candle.
-        q = f"""SELECT * FROM (SELECT {sel} FROM {src} WHERE symbol = ?)
-                QUALIFY row_number() OVER (PARTITION BY event_ts ORDER BY known_ts DESC) = 1"""
-        df3 = pl.from_arrow(con.sql(q, params=[sym]).to_arrow_table())
+        # Filter first (row groups of a compacted, symbol-sorted file are pruned), then keep the latest revision per candle
+        # in the Lake.read_asof order (storage.pit_order: known_ts DESC, then the more complete copy, then content).
+        def q(order: str) -> str:
+            return f"""SELECT * FROM (SELECT {sel} FROM {src} WHERE symbol = ?)
+                       QUALIFY row_number() OVER (PARTITION BY event_ts ORDER BY {order}) = 1 ORDER BY event_ts"""
+
+        df3 = pl.from_arrow(pit_order.query(con, "flow_3s", src, q, [sym], spec))
         if df3.height == 0:
             continue
         df3 = df3.with_columns(pl.lit(venue).alias("venue"), pl.lit(category).alias("category"),
@@ -163,12 +168,31 @@ def status(lake: Lake | None = None) -> pl.DataFrame:
     return pl.DataFrame(rows).sort("gb", descending=True) if rows else pl.DataFrame()
 
 
+def lock_path(lake: Lake) -> Path:
+    """Run lock of `maintain` (data/run/locks/, next to the governor's locks; never inside data/lake)."""
+    return lake.root.parent / "run" / "locks" / "flow_maintain.lock"
+
+
 def maintain(lake: Lake | None = None, dry_run: bool = False, today: date | None = None, min_age_min: float = 120.0) -> list[str]:
     """Daily job: compact + roll up every COLD flow_3s day (before today UTC and no file written in the last
     `min_age_min` minutes, so a flush after a resume from standby is never raced), then prune the oldest rolled-up
     3 s days (never younger than flow_3s_min_days) until the lake fits storage.budget_gb. Compaction is reversible
-    (old files in data/lake_backup/<run>/, manifest.jsonl; `python -m ai_trader.storage.repair undo|purge --run R`)."""
+    (old files in data/lake_backup/<run>/, manifest.jsonl; `python -m ai_trader.storage.repair undo|purge --run R`).
+
+    One run at a time: a run takes an exclusive OS lock on lock_path() and a second copy returns at once without touching
+    the lake (on 12-11, 12-14 and 12-17 up to three daily_ops copies raced and left 4 GB of stale *.parquet.tmp). The OS
+    releases the lock when the holder exits or is killed, so there is no stale lock to clear. A dry run takes no lock."""
     lake = lake or Lake()
+    if dry_run:
+        return _maintain(lake, dry_run, today, min_age_min)
+    lk = lock_path(lake)
+    with run_lock(lk) as got:
+        if not got:
+            return [f"skip maintain: another run holds {lk} (exiting without touching the lake)"]
+        return _maintain(lake, dry_run, today, min_age_min)
+
+
+def _maintain(lake: Lake, dry_run: bool, today: date | None, min_age_min: float) -> list[str]:
     cfg = load().settings["storage"]
     today = today or datetime.now(UTC).date()
     log: list[str] = []

@@ -25,6 +25,8 @@ Every table has two timestamps:
 
 **Every read is an as-of read:** `known_ts <= as_of`. Within each primary key, only the row with the greatest `known_ts` is kept. Revisions (for example a new FRED vintage, or a corrected bar) are **new rows with a later `known_ts`**, so a read as of yesterday returns what was known yesterday.
 
+When several rows of a key share the greatest `known_ts` (duplicate writers, backfill chunk boundaries, CBO projections with one known_ts for every vintage), the pick is deterministic and the same in Python and Rust: the more complete row first (flow_3s / flow_1m: trades, volume, book updates, book_cov; flow_bars: n_trades, volume; bars: volume, turnover; alt_series: latest vintage), then every stored value column descending, NULLs last. File names never decide. Single definition: `src/ai_trader/storage/pit_order.py` (LAKE-TIEBREAK, 2026-12-28).
+
 Guards in code:
 - Writers reject rows with `known_ts < event_ts`.
 - `ToolResult` refuses `data_max_ts > as_of`.
