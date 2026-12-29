@@ -72,3 +72,63 @@ def test_day_bootstrap_and_helpers():
     assert abs(C.norm_cdf(0.0) - 0.5) < 1e-12 and C.norm_cdf(5) > 0.999
     assert D.norm_title("Bitcoin  Hits $100K!") == "bitcoin hits 100k"
     assert math.isclose(C.sidak(0.01, 1), 0.01)
+
+
+# ---------------------------------------------------------------------------- estimators (run.py) and the later reads
+def test_hour_matched_diff_by_hand_and_cr_se():
+    from ai_trader.research.sentaud import run as R
+
+    hit = np.array([1, 0, 1, 1, 0, 0, 1, 0], float)
+    is_r = np.array([1, 1, 0, 0, 1, 0, 0, 0], bool)
+    hour = np.array([1, 1, 1, 1, 2, 2, 2, 2])
+    d, sr, sf = R.hour_matched_diff(hit, is_r, hour)
+    assert math.isclose(sr, 1 / 3) and math.isclose(sf, 2 / 3 * 1 + 1 / 3 * 1 / 3) and math.isclose(d, sr - sf)
+    se, deff = R.cr_se_diff(hit, is_r, hour, np.array(["a", "a", "b", "b", "c", "c", "d", "d"]))
+    assert se > 0 and np.isfinite(deff)
+
+
+def test_tost_p_values():
+    from ai_trader.research.sentaud import run as R
+
+    assert R.tost_p_analytic(0.0, 0.0) is None
+    assert R.tost_p_analytic(0.0, 0.02) < 1e-4
+    assert R.tost_p_analytic(0.2, 0.02) > 0.99
+    assert R.tost_p_boot(np.zeros(100)) == 1 / 101
+    assert R.tost_p_boot(np.full(100, 0.5)) == 1.0
+
+
+def test_kappa_and_kappa_max():
+    from ai_trader.research.sentaud import run as R
+
+    assert math.isclose(R.kappa([1, -1, 1, -1], [1, -1, 1, -1])["kappa"], 1.0)
+    assert np.isnan(R.kappa([1, 1], [1, 1])["kappa"])
+    k = R.kappa([1, 1, -1, -1], [1, -1, 1, -1])
+    assert abs(k["kappa"]) < 1e-12 and k["se"] > 0
+    # lexicon mostly neutral, LLM never neutral: kappa is capped well below 1
+    a = [0] * 6 + [1, -1, 1, -1]
+    b = [1, -1] * 5
+    assert R.kappa_max(a, b) < 0.5
+
+
+def test_cells_gate_small_samples():
+    from ai_trader.research.sentaud import run as R
+
+    c = R.clock_cell([1, 0, 1], [True, False, False], [1, 1, 1], ["a", "a", "b"], B=10)
+    assert not c["gate"] and not c["pass"] and not c["fail"]
+    t = R.tone_cell([1, -1], [1, -1], ["a", "b"], B=10)
+    assert not t["gate"] and not t["pass"] and not t["fail"]
+
+
+def test_later_clock_refuses_before_read_date():
+    import pytest
+
+    from ai_trader.research.sentaud import later as L
+
+    with pytest.raises(SystemExit):
+        L.read_clock(now=datetime(2027, 3, 7, tzinfo=UTC))
+
+
+def test_cls3_bands():
+    from ai_trader.research.sentaud import events as EV
+
+    assert EV.cls3([0.05, 0.049, -0.05, -0.049, 0.0], 0.05).tolist() == [1, 0, -1, 0, 0]

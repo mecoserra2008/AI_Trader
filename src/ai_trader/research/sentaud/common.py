@@ -51,16 +51,22 @@ MIN_BASE_DAYS = 3                                     # covered baseline days ne
 GRACE = H                                             # an item counts in a window iff seen_ts <= window end + 1 h
 DEDUP_H = 6                                           # one event per ticker per 6 h per label group
 MARGIN = 0.10                                         # TOST margin on the difference in hit shares
-CLOCK_SPLIT = datetime(2026, 12, 7, tzinfo=UTC)       # Part A 11-15 .. 12-06, Part B 12-07 .. (by E)
+# Premise D-SENTAUD-P re-specified the split and the gate from counts only (no outcome): the ideation's Part A (11-15 ..
+# 12-06 from the archive) does not exist, and the replayed grid holds 92 known rising events (17 before 12-07). Part A =
+# E before the median known-rising-event day 2026-12-17 (43 events on 20 days), Part B = from 12-17 (49 on 10 days).
+CLOCK_SPLIT = datetime(2026, 12, 17, tzinfo=UTC)
 CLOCK_END = datetime(2026, 12, 28, 12, tzinfo=UTC)    # last E: E + 6 h + 1 h grace stays well inside the data cut
-MIN_EVENTS, MIN_DAYS = 100, 5                         # gate per part (rising events)
+MIN_EVENTS, MIN_DAYS = 40, 5                          # gate per part (known rising events); was 100 before the premise counts
 
 # ---- AUD-TONE-LLM
 TONE_NEUTRAL = 0.05                                   # desk/text.py: |tone| < 0.05 neutral
 POL_NEUTRAL = 0.05                                    # LLM polarity: |p| < 0.05 neutral (polarities are multiples of 0.1)
 KAPPA_H0, KAPPA_POINT = 0.40, 0.30
-MIN_MATCH = 300                                       # under 300 matched headlines: void
-MIN_PART_MATCH, MIN_PART_DAYS = 100, 4
+MIN_MATCH = 300                                       # under 300 matched headlines: void (ideation)
+# Premise: the lexicon is neutral on 156 / 301 matched headlines, the LLM on 11, so the 3-class kappa is capped by the
+# marginals at kappa_max 0.356 < 0.4 and the ideation's H1 (kappa < 0.4) would hold mechanically. The registered metric is
+# the 2-class sign kappa on headlines where both are non-neutral; the gate applies to that subset.
+MIN_PART_MATCH, MIN_PART_DAYS = 50, 4
 PARTS = ("A", "B")
 
 

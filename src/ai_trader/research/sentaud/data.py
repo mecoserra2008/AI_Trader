@@ -173,7 +173,7 @@ def parse_collect_log(path: Path = C.COLLECT_LOG) -> list[dict]:
     return out
 
 
-def evidence_hours(store: Store, snaps: list[dict], polls: list[dict]) -> set[datetime]:
+def evidence_hours(store: Store, snaps: list[dict], polls: list[dict], cut: datetime = C.AS_OF) -> set[datetime]:
     """Hours with evidence that the RSS collector polled: a desk_collect.log pass, an item seen, or an archived card's
     last_collect (the log is block-buffered and lossy, so none of the three alone is complete)."""
     hs = {C.floor_hour(p["ts"]) for p in polls}
@@ -182,7 +182,7 @@ def evidence_hours(store: Store, snaps: list[dict], polls: list[dict]) -> set[da
         lc = C.ts(s["sent"].get("last_collect"))
         if lc is not None:
             hs.add(C.floor_hour(lc))
-    return {h for h in hs if h < C.AS_OF}
+    return {h for h in hs if h < cut}
 
 
 # ============================================================================ SENT LLM tuples and challenge cards
