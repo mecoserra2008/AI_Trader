@@ -1,0 +1,151 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block IDEATION12-D (agent ideation12chk; registered 2026-12-30 BEFORE any of these checks was computed): IDEATION-12
+  # 2026-12-30a (70a90e9) section 7, the exact-check block section 8 orders first: D-V1C-RESCALE, D-V1C-FUNDMARK,
+  # D-V1C-SWEEP, D-SWEEP-RULE, D-LIQ-COV-PEG, D-XV-COINC, D-SPOTLEG-BE, D-XS-CTRFLAG, D-LATE-FEEDS, D-XSV4-PIN,
+  # D-DERIBIT-REC-RET (11). Five are premise steps for later programmes (D-SWEEP-RULE and D-LIQ-COV-PEG for SWEEP,
+  # D-XV-COINC for XVLEG, D-SPOTLEG-BE for SPOTCOST, D-LATE-FEEDS for LATEREAD2); D-V1C-RESCALE, D-V1C-FUNDMARK and
+  # D-V1C-SWEEP answer the book v1c' cost questions; D-XS-CTRFLAG, D-XSV4-PIN and D-DERIBIT-REC-RET serve queue 4, AUDIT3
+  # and data gap 3.
+  # Every id is a DESCRIPTIVE D-id: deterministic counts, replays, arithmetic and code facts; no prior (the 0.5 below is
+  # the schema placeholder, as in blocks IDEATION11-D / TFRISK-D), no trial count, no DSR, no Sidak / Holm set, no tier
+  # 3a. Nothing is fixed by this block. Read-only: data/lake (bars, funding, instruments, alt_series, flow_3s / flow_1m
+  # partition metadata) through Lake.read_asof or file metadata, data/archive (metadata), data/journal/{xvenue,
+  # live_xs_v4} (read), data/sessions (read), research/desk/<date>/<HHMM>/xs.json (read), data/research/{bookx, bookv1,
+  # bookv1_prime, pktaud, v1ccost, execcost, costaud, costrep, liqcost, liqgate, infraud, xvbasis, costsess} outputs,
+  # data/research/deribit_rec (directory listing and status.json only; never opened for writing, never pruned or moved),
+  # config/fees.yaml and settings.yaml (read), crates/ source (code facts). data/research/options* and deribit_ticks are
+  # not read. Outputs: data/research/ideation12/ (< 30 MB). Code: src/ai_trader/research/ideation12/ (common, dchecks,
+  # record_d). Every job runs under the governor (light slot, --mb 600, 1 thread, name ideation12chk). Nothing live is
+  # touched: no live file is written, no process is stopped / started / restarted, the exchange is never called.
+  # DATA CUT: lake rows with known_ts < 2026-12-30 00:00 UTC; journals, archives and live files as they are at the run.
+  # Seen before writing (disclosed): the IDEATION-12 light pilot counts (section 2 of the candidates file); the schemas of
+  #   v1ccost er_fund.parquet (F, F_R, F_R_entrypx per WS16 trade), execcost peg_flags / pegx, liqcost clusters, xvbasis
+  #   leg_events, costaud taker / peg rows, infraud masks.npz (packed minute bits); the code of bookv1.spec.compose,
+  #   bookv1.v1c.books, bookv1.forward_prime.compose_prime (1/6 per LIQ6-H slot, empty ZEC slot at 0), bookx.book.vol_scale,
+  #   stress.Costs / leg_costs / r_net / funding_paid (entry-priced side x sum of rates in (entry, exit]),
+  #   v1ccost.fund.funding_per_trade (F_R mark-priced, F_R_entrypx entry-priced on the same settlements), costaud.measure
+  #   (load_sym, arrays, peg_rows: fill on a print strictly through the limit), execcost.common (peg_sim, annotate,
+  #   within_parts), liqcost.data (covered_hours, covered_by_symbol: a minute is covered iff the symbol has a flow_1m row
+  #   and the hour holds a liquidation print), xvbasis.legs, microrep.premise.xs_files / basis_values, desk/xs.py
+  #   (R['basis_abs_bp'] = 25: the flat basis flag), one live_xs_v4 journal line (model.weights_sha256 v4_seed0 / 1 / 2,
+  #   spec_trained_at, code_sha256_ok, S, as_of, newest_close), crates/at-deribit/src/store.rs prune() (a date directory d
+  #   is deleted once d < (now - retention_days).date) and the deribit_rec dataset directory names. No outcome of any check
+  #   was computed before this commit.
+  # VERDICT SCHEME (as IDEATION11-D): one `pooled` row per id, verdict `inconclusive` as the D-id placeholder; the outcome is
+  #   metrics.result in {match, mismatch, gap, descriptive}, metrics.bug, metrics.premise (confirmed / moved / wrong) where
+  #   a programme rests on it, the rate (count / denominator) with rate_text, the impact and metrics.fix_class in
+  #   {safe-to-fix-now, needs-new-version, user-decision} or null.
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-ids enter no DSR and no Sidak / Holm set.
+  # SEGMENTS for the book checks: IS = book days 2021-01-01 .. 2026-06-30, HO = 2026-07-01 .. 2026-12-22 (bookv1.backtest
+  #   IS0 / CUT / END); trades by entry time against 2026-07-01 (er_trades seg).
+  #
+  D-V1C-RESCALE:
+    title: "Exact check: what the uncosted daily vol-scaling turnover of the WS16 legs costs book v1c and v1c'"
+    statement: "Side A: book v1c (bookv1.v1c.books('v1b'): spec.compose on the BOOKX streams, crypto cluster = WS16 spec A on BTC ETH AVAX SOL ENA SUI + TRB, FUT = TRENDSR V11, carry removed) and the v1c' backtest replica (bookv1.forward_prime.compose_prime on the same stored streams: 1/6 per LIQ6-H slot of WS16 spec A, BTC ETH SOL ZEC XRP HYPE, ZEC empty), as booked, with no cost for the daily change in stream exposure. Side B: the same books net of the cost of re-sizing every OPEN WS16 spec A leg at each UTC day boundary."
+    rationale: "BOOKX's own caveat (research/reports/bookx_2026-12-22.md: 'vol-scaling turnover is not costed'): the book multiplies each stream by a daily-changing exposure X_i(d) = e_k(d) L_k(d) w_ik lev_i(d), so an open position is resized every day although the stream books costs only at entry and exit. The Fc / FcP comparators may be optimistic."
+    test: "ideation12.dchecks.d_v1c_rescale (frozen). lev_i(d) = V_i / W_i re-derived exactly as bookx.book.vol_scale (TGT / max(s, 0.25 med, 0.5 all)); X_i(d) as above from the composed book's L_CRYPTO, e_CRYPTO (v1c' from compose_prime). WS16 legs: pktaud er_trades spec A on the book's coins; R unit notional per unit of stream R n = entry / den, den = |entry - stop| + entry x 10.8 bp (stress.base_budget for a peg entry: maker 2.0 + peg slip 1.3 + taker 5.5 + slip 2.0); a leg open across the boundary of day d (entry_ms < d 00:00 < exit_ms) is resized by |X_i(d) - X_i(d - 1)| x n of capital. Cost legs: (a) liquid taker 5.5 + 0.5 bp = 6.0 bp (the ideation's leg); (b) measured per symbol: taker 5.5 bp + COSTAUD's mean two-sided taker slip of that symbol (data/research/costaud/meas/full/taker, rows with a finite slip). Daily drag series; per segment the annual drag (mean daily x 365, in % of capital), the booked Sharpe (bookx.book.sharpe) and the Sharpe net of the drag. TRB and FUT have no stored gross notional: their relative exposure turnover sum |dX| / mean X per year is reported, not costed (disclosed gap). Check: the composed v1c column equals data/research/bookv1/book_daily_v1c.parquet (max |diff| < 1e-12) before any cost is computed."
+    success: "Result = descriptive. rate = WS16 legs resized at least once / WS16 legs in the book. Decision rule (the ideation's): a rebalance band is a user decision only if the HO or IS annual drag under leg (b) exceeds 0.5 % of capital a year for v1c or v1c' (fix_class user-decision), else null; the Sharpe change is reported with it."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-V1C-FUNDMARK:
+    title: "Exact check: how much funding the books' entry-priced convention leaves out of the v1c / v1c' WS16 legs"
+    statement: "Side A: the BOOKX WS16 spec A streams book funding as stress.funding_paid, side x the sum of rates settled in (entry, exit], priced at the entry (D-V1C-FWDFUND, 420b5c0). Side B: AUD-ER-FUND's convention (v1ccost.fund.funding_per_trade): each settlement priced at the mark (else last, fallback) 1h close at the settlement."
+    rationale: "V1CCOST found long-held winners' funding understated by the entry price (0.033 entry-priced vs 0.050 R mark-priced in sample); the books inherit the entry convention, so the Fc / FcP comparators may be optimistic by the difference."
+    test: "ideation12.dchecks.d_v1c_fundmark (frozen). Per WS16 spec A trade of the book's coins in data/research/v1ccost/er_fund.parquet (the TRENDCOST premise rebuilt F_R exactly, 8f1004c): dF_R = F_R - F_R_entrypx (same settlements, AUD-ER-FUND's window; only the price differs). Book change on the trade's exit day (the streams book funding on the exit day): d_book(d) = - sum over trades exiting on d of X_i(d) x dF_R, X_i as in D-V1C-RESCALE. Per segment: mean dF_R per trade (all / longs / shorts), the annual change in book return (% of capital) and the Sharpe net of the change, for v1c and the v1c' replica. Reported: the number of settlements where AUD-ER-FUND's window and the books' (entry, exit] differ (a settlement exactly at a stop exit's exit_ms)."
+    success: "Result = descriptive. rate = trades with |dF_R| > 0.005 R / trades. A disclosure for the Fc / FcP reads (frozen code stays unchanged; fix_class user-decision) iff the absolute annual change exceeds 0.25 % of capital in either segment for v1c or v1c', else null."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-V1C-SWEEP:
+    title: "Exact check: what EXECCOST's sweep cost and AUD-PEGT's posting-lag cost add to WS16 peg entries"
+    statement: "Side A: WS16 trades (pktaud er_trades, spec A and B, 4,941 trades) booked with the stress.Costs peg slip of 1.3 bp. Side B: the same entries with EXECCOST's per-tier per-average-fill sweep cost (share of adverse-candle fills x D: liquid 0.60 / 0.74, mid 0.44 / 1.09, illiquid 0.50 / 0.84 bp, Part A / Part B; section 4 of the candidates file) and AUD-PEGT's posting-lag peg cost at the recorded posting time (+0.43 / +0.46 bp, Part A / Part B) added to the entry leg."
+    rationale: "Whether any book number moves (PKTAUD's measured costs moved per-trade R by 0.005-0.010 R). Disclosed: COSTAUD's measured peg means already contain sweeps, so adding them on top of the 1.3 bp booked slip is an upper bound of the incremental cost, not a separate term."
+    test: "ideation12.dchecks.d_v1c_sweep (frozen). Per trade dR = -(sweep_bp(tier, part) + lag_bp(part)) / 1e4 x entry / den (den as D-V1C-RESCALE); er_trades tier names map liquid / mid / illiquid (other tiers: the illiquid value); primary = Part B (December) numbers, arm = Part A. Mean dR per trade by segment and spec, and as a share of the segment's mean net R (v1ccost er_fund.parquet R, the same 4,941 trades). Book effect for v1c / v1c': d_book(d) = sum over spec A trades entered on d of X_i(d) x dR; annual change in % of capital per segment."
+    success: "Result = descriptive. rate = trades whose |dR| exceeds 0.005 R / trades. No decision unless the mean |dR| exceeds 0.01 R in either segment (then a book disclosure, fix_class user-decision), else null."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-SWEEP-RULE:
+    title: "Exact check: how much of the sweep share and penalty survives an optimistic touch-fill rule"
+    statement: "Side A: COSTAUD's queue-safe peg fill (a print strictly through the limit; costaud.measure.peg_rows, ported with knobs as execcost.common.peg_sim) and EXECCOST's sweep reading on it: share of filled pegs with an adverse extreme candle in [f - 10, f] and D, the symbol-day fixed-effect difference of the 60 s post-fill markout between those fills and the others. Side B: the same decisions with a touch-fill rule (fill on the first window candle whose trade low (buy) / high (sell) is at or through the limit: x <= lim + eps for a buy, x >= lim - eps for a sell)."
+    rationale: "SWEEP premise (candidates section 0 point 2): under the queue-safe rule every simulated fill is a trade-through, so the 33-34 % sweep share and the -1.5 / -2.6 bp penalty may be partly a property of the simulator. A per-fill term may only be sized on numbers that survive an optimistic rule."
+    test: "ideation12.dchecks.d_sweep_rule (frozen). Symbol-days fixed here: on each of 2026-11-18, 2026-12-09 and 2026-12-16 (Wednesdays, two in Part B by EXECCOST's split 12-03, one in Part A) and for each class (crypto tier 0 liquid, 1 mid, 2 illiquid; TradFi stock / ETF), the symbol whose number of filled peg rows in execcost peg_flags that day is the median of the class (lower median; ties alphabetical): 12 symbol-days. Arrays: costaud.measure.load_sym on that day's and the next day's c3 files, offset to COSTAUD's DAY0 grid; tick from costaud.measure.sym_meta. Decisions = that symbol-day's peg_flags rows (i, side). Both rules run in one port of peg_sim (W = 300, skip 0) differing only in the hit comparison; mark60 = side x 1e4 ln(mid[f + 20] / lim) on a usable candle; adverse flag by execcost.common.annotate with that symbol's events_peg_symbols (g, sign). Reproduction: the queue-safe (filled, w) must equal peg_flags on every row (else result mismatch, nothing sized). Per rule and class: fills, fill rate, sweep share, D (execcost.common.within_parts on mark60, symbol-day clusters) and the per-average-fill cost share x D; touch-only fills (filled under touch, not queue-safe) are reported with their own sweep share and mean mark60."
+    success: "Result = descriptive (mismatch if the reproduction fails). premise for a SWEEP per-fill term = 'confirmed' iff under the touch rule the pooled per-average-fill cost (share x D) is at least half the queue-safe one (same sign), 'moved' otherwise (any per-fill term must then be bounded by the touch-rule number). rate = touch-only fills / touch fills."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-LIQ-COV-PEG:
+    title: "Exact check: what share of simulated peg fills falls in minutes the liquidation feed was not covered"
+    statement: "Side A: EXECCOST's filled peg rows (execcost peg_flags, filled true; fill candle f on COSTAUD's 3 s grid from 2026-11-07, fill minute = (DAY0 + 3 s x f) // 60 s). Side B: LIQCOST's coverage rule (liqcost.data.covered_hours over liq_prints and covered_by_symbol over LIQGATE's flow1m_slim: covered iff the symbol has a flow_1m row with a positive close in that minute and the hour holds at least one liquidation print), and INFRAUD's collector masks (masks.npz: liveness_ok and up_linear bits of the minute) as an arm."
+    rationale: "SWEEP premise for MEC-SWEEP-LIQ: a fill in an uncovered minute cannot be labelled forced flow or not; LIQGATE covered 49.5 % (November) / 86.3 % (December) of minutes."
+    test: "ideation12.dchecks.d_liq_cov_peg (frozen). Per filled peg row: covered (LIQCOST rule), outside the liquidation window (fill before 2026-11-08 00:00 UTC, LIQ_START, or at or after 2026-12-29), uncovered otherwise; INFRAUD arm: live and up_linear both set. Shares pooled, by EXECCOST part (peg_flags part) and by class (tier 0 / 1 / 2, TradFi)."
+    success: "Result = descriptive. rate = uncovered fills inside the window / fills inside the window. premise for MEC-SWEEP-LIQ = 'confirmed' iff at least 70 % of fills are covered in each part, 'moved' otherwise (MEC-SWEEP-LIQ restricted to covered minutes, with the coverage stated per part)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-XV-COINC:
+    title: "Exact check: how often our decisions start inside an adverse cross-venue spike window"
+    statement: "Side A: REP-RV4-XV7's frozen spikes as stored by XVBASIS (data/research/xvbasis/leg_events.parquet: venue, coin, spike minute ms, exc_bp; the six XV7 venues ok, cb, hl, db, bs, up; Binance bn descriptive). Side B: three decision sets on the 11 tape coins (BTC ETH SOL XRP DOGE SUI HYPE ZEC KAVA SOPH RARE): (a) COSTAUD's 15-minute taker decisions (costaud meas/full/taker <COIN>USDT t, both sides), (b) WS16 entries (pktaud er_trades entry_ms, side) inside the tape window, (c) AI session intents (data/sessions S2026*: every intent with a symbol and side, time = submitted.json decided_at)."
+    rationale: "XVLEG materiality (MEC-XV-ENTRY, MON-XV-NOCHASE): MEC-RV4-LEG measured the Bybit leg at spike times; whether our entries ever start inside an adverse spike has not been counted."
+    test: "ideation12.dchecks.d_xv_coinc (frozen). A decision (coin, side s, time t) is inside spike e (same coin) iff t in [ms_e + 60 s, ms_e + 60 min] (the spike minute is known at its end; the registered 60-minute leg); arm [ms_e + 60 s, ms_e + 5 min]. Adverse iff s x sign(exc_bp) < 0 (the Bybit perp moves toward the other venue in the direction of sign(exc_bp), MEC-RV4-LEG's convention, so a decision on the other side chases the gap). Per set and venue: decisions, inside any spike, inside an adverse spike, shares, and the mean C_by_rel_60 (bp) of the adverse spikes involved (descriptive cost per affected decision)."
+    success: "Result = descriptive. rate = decisions of set (a) inside an adverse 60-minute window of an XV7 spike / decisions of set (a) on the tape window. premise for XVLEG materiality = 'confirmed' iff that rate is >= 1 % (MEC-XV-ENTRY and MON-XV-NOCHASE have a measurable target), 'moved' otherwise."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-SPOTLEG-BE:
+    title: "Exact check: per long WS16 trade, does the funding paid exceed a spot leg's extra cost at the public VIP0 spot fee"
+    statement: "Side A: AUD-ER-FUND's mark-priced funding F_R of each long WS16 trade (data/research/v1ccost/er_fund.parquet, spec A and B). Side B: the extra round-trip cost in R of holding the long in Bybit spot instead of the perp: dC_bp = (spot maker + spot peg cost) - (perp maker + perp peg cost) + (spot taker + spot taker slip) - (perp taker + perp taker slip); dC_R = dC_bp / 1e4 x entry / den (den as D-V1C-RESCALE)."
+    rationale: "SPOTCOST premise (AUD-SPOTLEG): the candidates file's arithmetic gives a holdout margin of about 0.01 R per long trade at Bybit's public VIP0 spot fee. The account's spot fee is a USER INPUT not on record: this check uses the public VIP0 schedule (0.10 % maker, 0.10 % taker) and marks it as such; the exchange is not called."
+    test: "ideation12.dchecks.d_spotleg_be (frozen). Fees: perp maker 2.0 / taker 5.5 bp (config/fees.yaml classes.crypto, read at the run); spot maker 10.0 / taker 10.0 bp (public VIP0, user decision to confirm). Measured slips per symbol: perp peg cost = mean COSTAUD peg 'cost' (filled and chased rows) and perp taker slip = mean COSTAUD taker 'slip'; spot peg cost and taker slip = the same means on COSTREP's spot files (data/research/costrep/spot/{peg,taker}). Primary sample: long trades on Universe L coins with a recorded Bybit spot book; arm: the other coins at the pooled spot means. Per segment (IS / HO by entry): share of long trades with F_R > dC_R, mean F_R, mean dC_R, mean margin F_R - dC_R with a week-cluster bootstrap 90 % band (2,000, seed 20261230), and the break-even spot fee (bp per side) at which the mean margin is 0."
+    success: "Result = descriptive. rate = HO long trades (primary sample) with F_R > dC_R / HO long trades. premise for AUD-SPOTLEG = 'confirmed' iff the HO mean margin is > 0 on the primary sample, 'moved' otherwise; the spot-fee input is flagged user-decision either way."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-XS-CTRFLAG:
+    title: "Exact check: what the per-coin basis flag looks like centred on a trailing 7-day per-coin median"
+    statement: "Side A: the desk's flat basis flag (desk/xs.py: |basis_bp.mark_index| >= R['basis_abs_bp'] = 25 bp) on every first-seen xs.json snapshot. Side B: a per-coin flag |b - centre| >= k x scale, centre = the median and scale = the sd (TRT-BASISSD's scale) of the coin's own prints in the trailing 7 days before the snapshot (>= 50 prints, else not evaluable), k set so the pooled flag share equals the flat flag share on the same evaluable prints."
+    rationale: "Queue-4 implementation parameters (desk): TRT-BASISCTR supports a persistent per-coin centre (median about -7 bp); centring on 0 with a per-coin scale flags about two thirds of prints."
+    test: "ideation12.dchecks.d_xs_ctrflag (frozen). microrep.premise.xs_files over every archive snapshot up to 2026-12-29 20:00 UTC (first-seen) and basis_values per snapshot (crypto tokens only: asset_class 'crypto'). Per evaluable print: flat flag, centred z. k = the (1 - flat share) quantile of z. Arm: k = 2.01 (TRT-BASISSD's calibration). Reported per rule: flag share, coins flagged at least once, top-5 coin share of flags, median flags per snapshot, and the share of the flat flags that the centred rule also raises."
+    success: "Result = descriptive. rate = centred flags / evaluable prints (equal to the flat share by construction; the top-5 share and the overlap carry the content). Decides the queue-4 parameters (desk); fix_class null."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-LATE-FEEDS:
+    title: "Exact check: are the feeds the LATEREAD2 later reads need being written, and when would the disk floor stop each"
+    statement: "Side A: the LATEREAD2 reads and their data: MEC-RV4-LEG-L (xvenue journal, January 2027), TRT-BASISCTR-L (xs.json archive, December 2026 + January 2027), REP-AS1-SPOT-L (lake flow_3s spot, January), AUD-PEGT-L (lake flow_3s linear, January; session files), MEC-TFOPEN-SLIP-L (lake flow_3s linear, January-February, and a user MSTAPE extraction), SURF-POOL-L (lake alt_series deribit_svi and BTC / ETH 1h bars to 2027-07-01). Side B: each feed's last write, bytes per day (median of the last 7 days) and the free-disk projection (ideation11.dchecks' D-JAN-FEEDS method: lake bytes by file mtime day + xvenue + xs archive), the 20 GB floor, and the lake's flow_3s pruning (settings.yaml storage.flow_3s_min_days)."
+    rationale: "LATEREAD2 premise: a later read whose feed stops or is pruned before its data end becomes data-failed; D-JAN-FEEDS projected the floor at about 2027-01-14."
+    test: "ideation12.dchecks.d_late_feeds (frozen). Per feed: last write (file mtime or max known_ts), hours since, bytes per day med7; flow_3s linear / spot first and last date partitions in the lake and in data/archive/flow_3s; deribit_svi: max known_ts in the last 5 days; session files: newest S2026* directory and sessions per day (last 7 days). Disk: free, floor date at the measured growth. Per read: data end, feed, stale (> 24 h without a write), floor before data end, pruned before the read date (flow_3s older than flow_3s_min_days days is prunable once rolled up)."
+    success: "Result = descriptive. rate = feeds written in the last 24 hours / feeds. Flags each read at risk; data gap 1 (disk) and gap 4 (MSTAPE) stay user decisions (fix_class user-decision if any read is at risk)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-XSV4-PIN:
+    title: "Exact check: is every xs.v4 shadow line from the frozen 2026-11-16 weights, aligned to its forecast hour, and are hours missing"
+    statement: "Side A: the xs.v4 shadow registration (model trained 2026-11-16 00:35:52 UTC on data to 2026-11-16 00:00; weights v4_seed0.pt sha256[:16] 787be7ca6d62addf, seed1 f48f2e522071e6c3, seed2 ea6c25fcf6921131). Side B: every line of data/journal/live_xs_v4/<day>.jsonl."
+    rationale: "AUDIT3 premise (AUD-XSV4-Q90): the band audit needs every scored line to come from one frozen model at its own forecast hour."
+    test: "ideation12.dchecks.d_xsv4_pin (frozen). Per line: weights_sha256 equal to the three pinned values, spec_trained_at equal, every code_sha256_ok true, S on the hour, id == 'xs4-' + S as %Y%m%dT%H, newest_close == S, S <= as_of < S + 1 h; duplicates by id; hourly gap count between the first and last S (hours with no line), longest gap; lines per day."
+    success: "Result = match iff every line passes the pin and alignment checks (gaps reported, not a failure); mismatch otherwise. rate = failing lines / lines. premise for AUD-XSV4-Q90 = 'confirmed' iff match and at least 90 % of hours in the span have a line, else 'moved'."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-DERIBIT-REC-RET:
+    title: "Exact check: which deribit_rec days the 60-day retention prunes before D-TCAL-3 (about 2027-01-25) and AUD-SVIX-INPUT's read (2027-01-27)"
+    statement: "Side A: the recorder's prune rule (crates/at-deribit/src/store.rs prune: a date directory d of trades / tob / fwd is deleted once d < (now - retention_days).date, i.e. on day d + retention_days + 1) with retention_days from data/research/deribit_rec/status.json (else 60). Side B: the date directories present today and their bytes."
+    rationale: "Data gap 3 (the user's decision): recorder days pruned before the two later uses lose their quote history."
+    test: "ideation12.dchecks.d_deribit_rec_ret (frozen). Listing only (os.scandir and file sizes; nothing opened for writing). Per date: bytes per dataset, prune date. Days pruned before 2027-01-25 and before 2027-01-27, their bytes; the registry text of D-TCAL-3 and AUD-SVIX-INPUT is quoted for the windows they need (no inference beyond the text)."
+    success: "Result = descriptive. rate = days pruned before 2027-01-27 / days on disk. fix_class user-decision (archive before pruning) iff any day a read needs is pruned before its read, else null."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
