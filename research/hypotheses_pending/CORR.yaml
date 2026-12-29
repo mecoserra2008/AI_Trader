@@ -1,0 +1,187 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CORR (agent CORR; registered 2026-12-29 BEFORE any CORR statistic): forecasting realised correlation and
+  # dispersion among the liquid coins (measurement first), then ONE book-level use. Spec: research/ideation/
+  # 2026-12-29_candidates.md section 4.2 (CORR-1 primary; CORR-2, CORR-4, CORR-6 kept; CORR-3, CORR-5, CORR-7, CORR-8 are
+  # NOT registered here and stay in the ideation file). Research only: no orders, no downloads; the frozen v1c spec,
+  # V11 / TRENDSR output and the BOOKX streams are imported, never edited or re-fitted; nothing in the desk, risk engine,
+  # loops or PIPELINE.md changes. Code: src/ai_trader/research/corr/; outputs data/research/corr/ (git-ignored).
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed; none of it is CORR evidence):
+  #   - Reports: META2 (process rules 1-11; priors min(analyst / 3, cell rate), <= 0.05 for book overlays; vol-forecast
+  #     risk uses 0/21, E6 LOW-YIELD), FUTTAIL (sleeve bad weeks are cross-class co-reversals; the going-in cross-class
+  #     covariance share ranks them only through vol: xcc AUC 0.613 raw, 0.465 vol-standardised), SQZH (v1c tail is
+  #     futures-led), the IDEATION spec, and the COTRISK block (f54827f): COTR-4 / COTR-5 study the futures sleeve's bad
+  #     weeks and the V11 positions; COTR-5 runs alone (no joint run).
+  #   - Data coverage only (no return, correlation, dispersion or feature value computed): Bybit 1h bars of the 23
+  #     UNIVERSE_L coins after the market_frame burn-in start 2020-04-08 (BTC), 2020-11 .. 2021-12 (19 coins), 2023-06
+  #     (SUI), 2024-05 (ENA), 2025-01 (HYPE), all to 2026-12-28 22:00; funding and 4h OI from the same starts (BTC OI
+  #     2020-08); Deribit BTC dvol_close (alt_series) 2021-03-24+; FRED NFCI vintages in the lake first known 2011-05-26,
+  #     CPILFESL vintages first known 1996-12-13; data/research/macro/VIXCLS to 2026-12-03; trendsr daily_futures.parquet
+  #     columns (V0_cls_* for the 7 classes, 2002-07-31 .. 2026-12-22); trendx daily_panel.parquet columns (sym, ts, cts,
+  #     bday, o, h, l, c, turnover, fund, s_a, s_b, sigma; WMS-built, to 2026-12-17).
+  #   - Code read: frame.market_frame, storage.lake, ledger, hypotheses, diary, bookv1.spec / backtest, metals.book,
+  #     sqzh.common / monetise, futtail.common, trendx.data / breadth, agent.trend_sleeves.UNIVERSE_L.
+  #
+  # COMMON DEFINITIONS (fixed before any statistic):
+  #   Universe L: the 23 coins of agent.trend_sleeves.UNIVERSE_L. Point-in-time membership at origin d (00:00 UTC): the coin
+  #     has >= 720 hourly bars after the market_frame listing burn-in with close_ts <= d, AND its mean daily turnover over
+  #     the 30 days before d (1h turnover, bars closed by d) >= USD 10 million. Origins need >= 6 members. Disclosed bias:
+  #     the 23-coin list itself is today's liquid survivors (correlation targets are less exposed than returns).
+  #   Inputs: market_frame(symbol, '1h', as_of) (Lake.read_asof: bars, funding, open_interest 4h); z = ret / sigma_prev
+  #     (EWMA lambda 0.94 on 1h, ex ante), set missing where the previous bar is not exactly 1h earlier, winsorised at
+  #     +/-6. DVOL = alt_series deribit dvol_close BTC, last value with known_ts <= d. Every input has known_ts <= d.
+  #   rho(W, M): mean over pairs i < j in member set M of the Pearson correlation of z over window W; a pair needs >= 70 %
+  #     of the window's hours in common (else dropped). Target y_d = atanh(rho([d, d + 168h), M_d)) (Fisher-z of the mean).
+  #   Segments: llm_in_sample = origins 2022-01-01 .. 2026-06-24 (target window ends by 2026-07-01 00:00); clean_holdout =
+  #     origins 2026-07-01 .. the last origin whose 168h window is complete in the lake (about 2026-12-21). Origins
+  #     2026-06-25 .. 06-30 straddle the cutoff and are dropped. Training data before 2022-01-01 (from the first origin with
+  #     6 members, about 2021-05) is used only to fit.
+  #   MODELS (CORR-1 family; every forecast made at d from data with known_ts <= d):
+  #     EWMA: lambda 0.97 per hour on winsorised z, missing-aware (EWMA of products and of the joint-presence indicator,
+  #       ratio), correlation matrix at d, forecast = atanh(mean pairwise over M_d) (flat).
+  #     DCC: scalar DCC(1,1) with correlation targeting (Q-bar = pairwise-complete sample correlation of winsorised z
+  #       before the refit date; a pair without history gets the mean off-diagonal of Q-bar); shock products with a missing
+  #       member are replaced by Q-bar_ij (u_i^2 by 1); (a, b) by Gaussian composite (all-pairs) QML; refits on 1 January
+  #       2022 .. 2026 on data before the refit date (no 2026-H2 data ever enters a fit). Forecast: E[Q_t+h] = Q-bar +
+  #       (a + b)^(h-1) (Q_t+1 - Q-bar), normalised to R_h, averaged over h = 1 .. 168 and over pairs in M_d; atanh.
+  #       Declared approximation: EWMA-standardised shocks stand in for univariate GARCH residuals (as the target does).
+  #     HAR-z: OLS y_d = a + b1 atanh(rho_1d) + b2 atanh(rho_7d) + b3 atanh(rho_30d) + e, rho_k = rho([d - k, d), M_d);
+  #       refit at every origin on all earlier origins o with o + 7 days <= d (purged), >= 180 rows.
+  #     HAR-z+X: HAR-z plus four conditioners at d: lDVOL = log DVOL; FD = cross-sectional sd over M_d of the funding z
+  #       (each coin's hourly as-of funding rate at d minus its mean over the previous 30 days, over its sd there); OI72 =
+  #       median over M_d of log(OI_d / OI_d-72h); BABS = |BTC 24h log return| / sd of BTC's daily log returns over the
+  #       previous 30 days. Stationarity: ADF (constant, AIC lags) and KPSS (level) on the IS fitting sample; a conditioner
+  #       with ADF p >= 0.05 AND KPSS p < 0.05 is replaced (in every fit) by its deviation from its own trailing 90-origin
+  #       mean (the only allowed transform). The HAR lags of the target are exempt (standard for long-memory realised
+  #       measures). Huber HAR reported as robustness.
+  #   LOSSES: primary MSE on the Fisher-z scale, (y_d - f_d)^2. Reported: MAE on Fisher-z, MSE on the correlation scale.
+  #   DM TEST: loss differential d_t = L(model) - L(benchmark) over the common origins of the segment; Newey-West
+  #     (Bartlett) lag 7; one-sided normal p for mean d < 0. Against two benchmarks (EWMA and DCC) the test is an
+  #     intersection-union test: p_IUT = max of the two one-sided p. Robustness (reported, no verdict): NW lag 14;
+  #     Harvey-Leybourne-Newbold correction with t(n-1); non-overlapping Monday origins (NW lag 1); per-horizon (24h, 72h,
+  #     336h targets; HAR refit per horizon); per calendar year; a 90 % model confidence set (Hansen Tmax, stationary
+  #     bootstrap mean block 7, 2,000 reps) over {EWMA, DCC, HAR-z, HAR-z+X}.
+  #   VERDICT (std rule) for a model-vs-benchmark(s) claim: a segment supports iff every listed benchmark has mean d < 0
+  #     and p_IUT < 0.05; it contradicts iff for some listed benchmark mean d > 0 with one-sided p (mean d > 0) < 0.05;
+  #     else inconclusive. Overall supports iff IS and HO both support; contradicts iff both contradict; else inconclusive.
+  #   MULTIPLE TESTING: the CORR forecast claims tested here (H-CORR-1, -1b, -1c, -2, -4) form one family: BH q (0.10)
+  #     and Holm on the IS p are reported; the deflated p at N = ledger.n_trials('FORECAST', run date) (Sidak, 1 - (1 -
+  #     p)^N) is reported for each. The verdict uses the registered raw p; the report states whether the primary
+  #     survives BH, Holm and the ledger deflation.
+  #   PRIORS (META2 rule 10): min(analyst / 3, the target x stage cell); 'vol / risk, measure (forecasts)' cell 0.199 and
+  #     the spec's cap 0.165; claims that only conditioners add are conditional (shaded further); the book overlay <= 0.05.
+  #   MDE (one-sided 5 %, power 80 %, (1.645 + 0.842) / sqrt(N_eff) in sd units of d): CORR-1 IS ~233 non-overlapping weeks
+  #     d >= 0.16 sd_d; HO ~25 weeks d >= 0.50 sd_d. CORR-2 IS ~232 weeks 0.16; HO ~23 weeks 0.52. CORR-4 IS ~180 blocks
+  #     0.19; HO 5 blocks uninformative (the overall verdict cannot be supports unless the HO 5-block test passes; stated).
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-CORR-0:
+    title: "Reproductions and point-in-time checks before any CORR number (descriptive)"
+    statement: "(a) Book v1c rebuilt by sqzh.common.load_base reconciles to data/research/bookv1/book_daily_v1c.parquet (max |diff| < 1e-10) and reproduces SQZH's segment Sharpe 1.396 IS / 1.428 HO; (b) the TRENDX daily panel's BTCUSDT and ETHUSDT daily closes match the lake's 1h closes at the UTC day close (max relative diff reported; pass < 1e-6); (c) every CORR input row used at an origin d has known_ts <= d (asserted in code, counts reported); (d) the trendsr daily_futures V0_cls_* sleeves sum to V0 (max |diff| reported)."
+    rationale: "META2 rule 5 (reproduce before reuse): CORR imports the v1c compose, the TRENDX panel and the TRENDSR sleeves."
+    test: "Report each check; a failed check stops the claims that depend on it ((a) H-CORR-6; (b) H-CORR-2; (d) H-CORR-4)."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: CORR
+    status: proposed
+  # CORR-1 (PRIMARY). Spec rank 1, raw C04. Prior: analyst 0.55 / 3 = 0.183, cap 0.165 -> 0.165.
+  H-CORR-1:
+    title: "PRIMARY: the next-7-day mean pairwise correlation of the L-universe coins is forecast better (MSE on Fisher-z) by a HAR on Fisher-z with DVOL, funding dispersion, OI build-up and BTC |return| than by both EWMA (0.97) and DCC(1,1)"
+    statement: "Over the registered origins, mean L(HAR-z+X) < mean L(EWMA) AND mean L(HAR-z+X) < mean L(DCC), L = squared error on the Fisher-z of the realised next-168h mean pairwise correlation of vol-standardised 1h log returns among point-in-time L members (block CORR common definitions)."
+    rationale: "Average correlation is persistent and mean-reverting (a HAR captures its long memory, which a flat EWMA cannot and a scalar DCC captures only through one exponential decay), and its level should rise with implied vol, crowded funding and leverage build-up, the states in which coins trade as one risk factor."
+    test: "DM one-sided intersection-union test (NW lag 7) of HAR-z+X against EWMA and DCC (block CORR DM TEST); robustness and MCS as listed in the block header (reported, no verdict)."
+    success: "Block CORR VERDICT (std rule) with benchmarks {EWMA, DCC}: llm_in_sample supports iff both mean differentials < 0 and p_IUT < 0.05; clean_holdout the same; supports overall iff both segments support; contradicts iff both segments contradict; else inconclusive."
+    prior: 0.165
+    family: CORR
+    status: proposed
+  H-CORR-1b:
+    title: "Secondary: the plain HAR on Fisher-z (own lags only) forecasts the next-7-day mean pairwise L-universe correlation better than both EWMA (0.97) and DCC(1,1)"
+    statement: "As H-CORR-1 with HAR-z (1d / 7d / 30d lags of the realised Fisher-z, no conditioners) in place of HAR-z+X."
+    rationale: "Separates the long-memory gain (HAR vs one exponential decay) from the conditioner gain (H-CORR-1c)."
+    test: "As H-CORR-1."
+    success: "As H-CORR-1 (std rule, benchmarks {EWMA, DCC})."
+    prior: 0.15
+    family: CORR
+    status: proposed
+  H-CORR-1c:
+    title: "Secondary: DVOL, funding dispersion, OI build-up and BTC |return| lower the HAR's next-7-day Fisher-z MSE for the mean pairwise L-universe correlation (HAR-z+X beats HAR-z)"
+    statement: "Mean L(HAR-z+X) < mean L(HAR-z) over the registered origins (same losses, origins and purged expanding fits)."
+    rationale: "The spec's null lesson: if the conditioners add nothing, correlation is as forecastable from its own past as a HAR says, and allocator work can use the simpler model."
+    test: "DM one-sided (NW lag 7), single benchmark HAR-z; coefficient path and the conditioners' stationarity results reported."
+    success: "Block CORR VERDICT (std rule) with benchmark {HAR-z}."
+    prior: 0.10
+    family: CORR
+    status: proposed
+  # CORR-2 (dispersion analogue). Spec rank 4, raw C05. Prior: analyst 0.55 / 3 = 0.183, cap 0.165 -> 0.165.
+  #   Panel: data/research/trendx/daily_panel.parquet (WMS daily klines incl. closed perps; survivorship-safe), D-CORR-0 (b)
+  #   must pass. Member at origin d (00:00 UTC): 30-day rolling median daily turnover over days ending <= d - 1 >= USD 20
+  #   million (the TRENDX floor) and >= 30 earlier daily bars; >= 20 members. r = log(c / c_prev) between consecutive days.
+  #   CSV_t = cross-sectional variance (ddof 1) over M_d of day t's r, winsorised at that day's 2.5 % / 97.5 % cross-
+  #   sectional quantiles. Target D_d = mean of CSV over days d .. d + 6. HAR-disp: OLS of log D_d on log CSV(d - 1),
+  #   log mean CSV(d - 7 .. d - 1), log mean CSV(d - 30 .. d - 1); purged expanding refits as CORR-1; forecast exp(fit +
+  #   s^2 / 2) (s^2 = in-sample residual variance). HAR-disp+X adds lDVOL, FDp (cross-sectional sd over M_d of each perp's
+  #   daily funding z: its last daily funding minus its mean over the previous 30 days, over its sd there; >= 20 obs),
+  #   BABS and OI72 (both as CORR-1). Stationarity rule as CORR-1. Segments: IS origins 2022-01-01 .. 2026-06-24, HO
+  #   2026-07-01 .. 2026-12-10 (the panel ends 2026-12-17). Robustness (reported): MSE on log D; the same claim on the lake
+  #   L-universe (daily log returns from the 1h closes, members as CORR-1).
+  H-CORR-2:
+    title: "Secondary: next-7-day cross-sectional dispersion of perp returns (TRENDX point-in-time panel) is forecast better (QLIKE) with DVOL, funding dispersion, BTC |return| and OI build-up than by its own HAR"
+    statement: "Mean QLIKE(HAR-disp+X) < mean QLIKE(HAR-disp) over the registered origins, QLIKE(f, D) = D / f - log(D / f) - 1."
+    rationale: "Dispersion should rise with market-wide implied vol and with funding dispersion (crowding in some coins and not others); if not, dispersion is just market vol and needs no separate tool."
+    test: "DM one-sided (NW lag 7), single benchmark HAR-disp."
+    success: "Block CORR VERDICT (std rule) with benchmark {HAR-disp}."
+    prior: 0.165
+    family: CORR
+    status: proposed
+  # CORR-4 (correlation angle only). Spec rank 7, raw C01. Prior: analyst 0.40 / 3 = 0.133 -> 0.133.
+  #   COTRISK coordination: COTR-4 / COTR-5 own the futures sleeve's bad-week question (positioning -> bad weeks; the
+  #   crowding cap). CORR-4 claims only that the 21-session correlation MATRIX of the class sleeves is forecastable beyond
+  #   DCC / EWMA; no bad-week ranking and no futures book test are run here (the spec's CORR-6 x COTR-5 joint run is not
+  #   possible: COTR-5 runs alone and H-CORR-6 below touches only the crypto cluster). CORR-4 forecasts are written to
+  #   data/research/corr/corr4_forecasts.parquet for COTR-4's information-only control.
+  #   Data: trendsr daily_futures.parquet V0_cls_{Ags, Bond, Crypto, Equity, FX, Metals, OilGas} (frozen TRENDSR output, no
+  #   refit). Daily sleeve returns standardised by their own EWMA sigma (lambda 0.94, lagged one session). Origins: the
+  #   first session of consecutive non-overlapping 21-session blocks from 2005-01-03; target S = realised correlation matrix
+  #   of the standardised returns over the block's 21 sessions, on the sleeves with non-zero variance both in the block and
+  #   in the previous 252 sessions (the Crypto sleeve enters when active). Evaluation blocks: origins >= 2011-06-01 (the
+  #   first NFCI vintage is known 2011-05-26) with block end <= 2026-06-30 (IS) and origins >= 2026-07-01 (HO, 5 full
+  #   blocks to 2026-12-22). Models: EWMA (lambda 0.97 daily, flat); DCC(1,1) (full Gaussian QML, correlation targeting,
+  #   expanding fit on 2005+ data refitted each 1 January, 21-step average forecast); DCC+macro = DCC with every
+  #   off-diagonal shifted on the Fisher-z scale by g'x_t, x_t = [1, NFCI, INFL, VIX], g by pooled OLS (all pairs) of
+  #   atanh(S_ij) - atanh(R_DCC_ij) on x over earlier blocks whose end <= the origin (>= 36 blocks, else g = 0), then the
+  #   nearest correlation matrix (eigenvalues floored at 1e-6, unit diagonal). NFCI: the last observation of the newest
+  #   lake vintage known at the origin (Lake.read_asof alt_series fred NFCI); INFL = 1 iff core CPI YoY (CPILFESL, latest
+  #   observation vs 12 months earlier, in the newest vintage known at the origin) > 3 %; VIX: VIXCLS with effective_ts <=
+  #   the origin (data/research/macro). Loss: Stein, L = tr(R^-1 S) - log det(R^-1 S) - n. DM one-sided IUT against {DCC,
+  #   EWMA} on non-overlapping blocks, NW lag 2. Robustness (reported): Frobenius loss; the six non-crypto sleeves only; no
+  #   intercept in g.
+  H-CORR-4:
+    title: "Secondary: DCC plus a macro shift (NFCI, inflation regime, VIX) forecasts the next-21-session correlation matrix of the seven V0 class sleeves better (Stein loss) than both DCC and EWMA"
+    statement: "Over the registered non-overlapping 21-session blocks, mean Stein(DCC+macro) < mean Stein(DCC) AND mean Stein(DCC+macro) < mean Stein(EWMA)."
+    rationale: "FUTTAIL found bad weeks are cross-class co-reversals; if the cross-class correlation level moves with financial conditions and the inflation regime (stock-bond and commodity-equity links), a macro shift should improve on a purely statistical correlation model."
+    test: "DM one-sided intersection-union test (NW lag 2) against DCC and EWMA."
+    success: "Block CORR VERDICT (std rule) with benchmarks {DCC, EWMA}; the HO segment has 5 blocks, so the overall verdict is at most inconclusive unless the HO test passes (stated in the report)."
+    prior: 0.133
+    family: CORR
+    status: proposed
+  # CORR-6 (book use; family CORR-B -> TREND_OVERLAY). Spec rank 23, raw C10. Prior: analyst 0.15 / 3 = 0.05, overlay cap
+  #   0.045 -> 0.045 (conditional on being tested). The spec's '3a allocator (shrunk mean-variance)' wording is replaced,
+  #   at the coordinator's instruction, by a correlation-forecast-informed cap inside v1c's own crypto cluster (v1c has no
+  #   mean-variance allocator; its cluster normaliser L_CRYPTO already prices the trailing 60-day covariance).
+  D-CORR-G:
+    title: "Book-test gate (declared before any number): H-CORR-6 is tested only if the llm_in_sample segment of H-CORR-1 supports"
+    statement: "H-CORR-6 uses the HAR-z+X forecast of H-CORR-1, so it is tested iff H-CORR-1's llm_in_sample segment supports by its registered rule. Otherwise H-CORR-6 is recorded inconclusive with tested = false and tier3a = false, and no book number is computed. (H-CORR-4 passing alone does not open it: the futures-sleeve book use belongs to COTRISK's COTR-5 run.)"
+    rationale: "Only a forecast with in-sample skill earns a monetisation test (spec order; META2 E6 / E8: vol-forecast risk uses 0/21, trend overlays 0/32 after audit)."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: CORR
+    status: proposed
+  H-CORR-6:
+    title: "Book use (section 3a): capping v1c's crypto cluster by the ratio of trailing to HAR-forecast coin correlation raises the walk-forward v1c Sharpe, or lowers its tail without the Sharpe cost, net of costs"
+    statement: "X = v1c with every crypto-cluster stream (the six WS16 coins and TRB) multiplied on book day d by g_d = clip(sqrt(D(rho_trail) / D(rho_hat)), 0.5, 1), through bookv1.spec.compose's overlay (raw L, M, e: it only cuts size), where D(rho) = 1/7 + (6/7) max(rho, 0); rho_hat = tanh(HAR-z+X forecast) of the next-7-day mean pairwise L-universe correlation made at origin d - 1 (00:00 UTC of the previous day, so no book day can see its own forecast under either day convention); rho_trail = rho([d - 1 - 60 days, d - 1), M_d-1), the window L_CRYPTO's sd uses. g = 1 before the first HAR-z+X forecast. Cost on each change: |g_d - g_d-1| x e_CRYPTO x L_CRYPTO x (1/7) sum_i (0.10 / sigma_i) x 0.00075, sigma_i = the coin's annualised sd of daily log returns over the previous 60 days (TRB: the mean of the six), i.e. always-in-position at the 10 % stream vol target and 7.5 bp per unit notional (an upper bound). Base = v1c (sqzh.common.load_base, D-CORR-0 (a)). Book segments: IS 2022-01-01 .. 2026-06-30 (the overlay exists only from the first evaluation origin), HO 2026-07-01 .. 2026-12-22."
+    rationale: "L_CRYPTO sizes the cluster on its trailing 60-day sd, which embeds the trailing correlation of its coins; if correlation is forecastable (H-CORR-1), cutting the cluster when forecast correlation exceeds the trailing level should trim the co-movement weeks before the trailing sd sees them. Null lesson: correlation-forecast risk uses close like the vol-forecast ones (E6)."
+    test: "TRADE-OFF RULE of block FUTTAIL as in futtail.common.tradeoff with: joint paired stationary bootstrap per segment (mean block 20 days, 4,000 reps, seed 20261229; Sharpe x sqrt(365); ES5 = mean of the worst 5 % days, positive loss; MDD compounded); P-RAND = g circularly shifted inside [2022-01-01, book end] by a uniform offset of at least 365 days, 1,000 draws, seed 20261229 (placebo p = share of draws with dSR >= actual, resp. dES5 <= actual); the plain mean-matched size cut (futtail.common.size_cut); P-UNI = the same daily g applied to the WHOLE v1c book (timing-matched, not crypto-targeted). The always-on rule has no free parameter (the HAR coefficients are expanding and purged), so no selection gate is applied; SQZH's yearly walk-forward gate (years 2023 .. 2026 on history from 2022) is reported as a sensitivity. Reported (no verdict): the EWMA-forecast arm (rho_hat from the EWMA model) and X vs that arm (does forecast quality matter); the break-even cost rate c* at which the IS net dSR = 0; DSR of the daily increment X - v1c at N = ledger.n_trials('TREND_OVERLAY', run date) + 1."
+    success: "TRADE-OFF RULE (futtail.common.tradeoff verbatim): SUPPORTS by the Sharpe route (IS dSR > 0 with p < 0.15, HO dSR > 0, IS dSR > P-UNI's, P-RAND p < 0.15) or the tail route (IS dES5 < 0 with p < 0.15, IS dMDD <= 0, HO dES5 < 0, IS dSR >= -0.05, lower IS ES5 and MDD than both P-UNI and the plain cut, P-RAND p < 0.15); CONTRADICTS iff IS dSR < 0 with p < 0.15 and HO dSR < 0 and the tail route fails; else inconclusive. tier3a = true iff a SUPPORTS route holds; strict = the route's IS p < 0.05 and its HO one-sided p < 0.05. Tested only if D-CORR-G opens. Break-even: the claim is net of the 7.5 bp cost; c* is registered as the reported break-even."
+    prior: 0.045
+    family: CORR-B
+    status: proposed
