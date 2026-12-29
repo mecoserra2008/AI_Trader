@@ -10,13 +10,12 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 04:33 UTC.
+Last updated: 2026-12-29 04:46 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| SCALE | 2026-12-29 | IDEATION-2 #2: depth within 100 bp vs turnover and vol (Nov/Dec split); gated SCALE-2 = v1c crypto sleeve Sharpe retained at USD 10k–1M per trade with an impact model from flow_3s (capacity for the server plan). Prior 0.087. |
 | TAILX+FCAP | 2026-12-29 | IDEATION-2 #3 and #5, run as two blocks: per-coin 4σ exceedance persistence beyond a pooled Student-t (informs per-coin stop caps), then extreme-funding onsets forecastable beyond the coin's own funding state (informs the desk funding guard). Measurement only. Priors 0.10. |
 | IDEATION-3 | 2026-12-29 | Third screen: today's leads as new-data designs (LEADS-2: R9 exits continue down, OFI sign crossover, age-conditioned priors, cross-venue delisting notices) plus 20–30 fresh candidates aimed at mechanical, rule-driven targets with many post-cutoff events, execution/cost measurements and forward calibration audits of the desk's own forecasts. Candidates only. |
 
@@ -41,6 +40,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | SCALE | Both inconclusive. Depth within 100 bp follows turnover and vol (Nov fit R² 0.85; Dec out of sample R² 0.79 [0.65, 0.86], slope 1.07; 0.88 on symbols in both months), just short of the registered bar; depth in stress hours is not below the model (H-SCALE-5 contradicts). Capacity: the v1c crypto sleeve keeps about 94–96 % of its Sharpe at USD 1M per trade under a square-root impact model calibrated on 8.9 M flow_3s candles (90 % kept up to ~USD 2.5M; 0.52M with the depth-free bound), whole v1c ~96–97 % at 1M; but every trade's depth is extrapolated from turnover. Recommendation for the server plan: cap near USD 0.5M per trade until real fills measure impact. Commits 57a6ed8, ac396b7. |
 | 2026-12-29 | OPTMS | Realised Deribit taker cost is far below the quote model against the mark (ratio 0.11 IS / 0.14 HO, H-OPTMS-1 supports), but its own registered flag fired: the mark is not the book mid, and against the real mid takers pay about the full half-spread (0.96–1.00×). The real gap is the TCAL quote model, which overstates 2024–26 spreads 1.6–2.2×. At honest costs a fixed-time straddle seller pays ~0.46 % vs 0.40 % gross: the META2 reopening condition is not met in substance; the gated re-costing (H-OPTMS-2) is inconclusive. Option monetisation stays closed; H-OPTMS-6 forward read from 12-30 (optms_f6 loop added, 95fe896). Commits a83abe9, 1b3fcab. |
 | 2026-12-29 | LIFE | No strict survivor. The richer delisting-hazard model does not beat turnover-only in sample (H-LIFE-1 IS t −1.02; the ridge penalty, tuned on only ~10 notices, was nearly flat), though it ranks the 28 holdout notices much better (AUC 0.87 vs 0.73, t 3.98). IS-only supports: OKX/KuCoin notices raise the Bybit delisting odds ×5.2; listing age improves the vol prior (QLIKE 0.517 -> 0.459) and the beta (SE 0.52 -> 0.38). Bybit delists about 2 days after the notice with normal volume, so survivorship cost is the price move, not illiquidity. Later read H-LIFE-1L on 2027-08-02 needs the notice scrape and closed-perp bars refreshed (the user's call). Commits ee63330, d6f045a. |
 | 2026-12-29 | UNTESTED-2 | Ledger: 22 missing forward reads added (70ff0cb); H-GX-1..6/11 and H-LIVE1/2, H-CONF1 are stalled (recorder / logging stopped). Results (459c98f): **H-AS1 supports** (3 s markouts after |OFI z| ≥ 2: +0.44 bp at 30 s in both halves, 1.1 M events, survives program-wide deflation; adverse selection well under one spread, not a signal); **H-RV4 supports** (perp-spot basis spikes revert ~85 % in 60 min, but the median spike is 4.9 bp: noise, untradable); H-FPT-8 and H-FPT-10 support IS only; H-F5 inconclusive (waiting for a supportive book is worse than posting at the touch, +3.6 bp slippage). H-WS01-11 not due (104 of 200 closed trades). |
