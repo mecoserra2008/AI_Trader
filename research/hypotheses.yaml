@@ -39976,3 +39976,104 @@ hypotheses:
     family: execution
     tier3a_eligible: false
     status: proposed
+  # Block COSTSESS (agent COSTSESS; registered 2026-12-29 BEFORE any statistic on a COSTSESS target): IDEATION-11 2026-12-29k
+  # programme 5 (research/ideation/2026-12-29k_candidates.md sections 6.7 and 6.13 and the launch table of section 8; both
+  # re-screened from round 6, research/ideation/2026-12-29f_candidates.md). Whether per-symbol taker-cost ranks hold across
+  # sessions (COST-SESS) and whether pegs posted at the real posting time cost more or fill less than pegs measured at the 4h
+  # close (AUD-PEGT). Premise D-COSTSESS-P committed alone in a43e5bd (research/reports/costsess_premise_2026-12-29.md). Code
+  # src/ai_trader/research/costsess/ (common, sess, pegt) frozen there; tests tests/test_costsess.py (offline).
+  #
+  # SOURCES (read-only): COSTAUD's per-decision files data/research/costaud/meas/full/{taker,peg4h,stop} (frozen at its read
+  #   2026-12-29 06:30 UTC; window 2026-11-07 .. 2026-12-29) and its 3 s cache data/research/costaud/c3 (outside the lake);
+  #   the session journal data/sessions/S2026*/{session,submitted}.json (timestamps only); MICRO's instruments history (tick
+  #   sizes). No flow_3s or lake read. Outputs: data/research/costsess/. Nothing downloaded.
+  # RB-1 (premise, all passed): COSTAUD's taker / peg / TradFi tables re-read exactly; H-TRT-PEG rho 0.845348; COSTTRT's unit
+  #   tables rebuilt (diff 0) and its 0.967324 / 0.985538; COSTAUD's 4h-close peg rows rebuilt from c3 with
+  #   costaud.measure.peg_rows for the 23 Universe L coins (9,956 rows, diff 0). Every run refuses to start unless
+  #   data/research/costsess/premise.json has all_pass (common.gate); pegt.sim re-checks the offset-0 rows coin by coin.
+  # SEEN BEFORE REGISTERING (counts, mechanics and pilots only; disclosed): D-PKT-2's 'slot times' are session counts per slot
+  #   hour; the posting lag over 179 usable AI sessions (as_of median 9.2 min, decided_at median 13.2, p90 23.6, max 222);
+  #   COST-SESS units 31 / 120 crypto (MIN 100), TradFi 0 / 36 at MIN 100 and 37 / 36 at MIN 30 (6 November cash days);
+  #   AUD-PEGT pairs at decided_at 814 / 3,082; offset-0 Universe L peg levels at those closes (fill 0.975 / 0.969, cost 2.87 /
+  #   2.10 bp); COSTAUD's per-symbol per-session TradFi means and COSTTRT's TradFi session arm (the TradFi rank answer is
+  #   largely known, the crypto Asia / US ranks were never computed).
+  #
+  # COST-SESS STATISTIC. Rows: COSTAUD's taker decisions (15-minute grid; slip = the two-sided taker slip beyond the decision
+  #   mid at the tier notional, USD 100 for TradFi). Crypto arm: cls crypto with a tier (COSTTRT's unit = symbol|tier); session
+  #   1 = Asia (decision time in UTC [00, 08)), session 2 = US (UTC [13, 21)); MIN = 100 decisions with a finite slip per unit,
+  #   session and part. TradFi arm: cls tradfi (unit = symbol); session 1 = us_cash, session 2 = off-hours (extended,
+  #   closed_weekday, weekend) by costaud.premise.session_of; MIN = 30 (premise rule: the round-6 100 leaves no perp in Part
+  #   A). Per part (A = decisions before 2026-12-01, B = 2026-12-01 .. 12-28) and arm: the unit means in each session over
+  #   units with MIN in both; Spearman of session-1 vs session-2 means; unit (symbol) bootstrap, 2,000 draws (seed 20261231 +
+  #   offsets in sess.arm): p10 / p95 of rho*, decisive part p = (1 + #rho* <= 0.3) / (B + 1); analytic companion (not
+  #   floored): Fisher z with the Fieller-Hartley-Pearson SE sqrt(1.06 / (n - 3)), one-sided p of rho > 0.3.
+  # AUD-PEGT STATISTIC. Pegs simulated with costaud.measure.peg_rows (COSTAUD's definition: REPEG at the touch, fill on a print
+  #   strictly through the limit, 300 3 s candles, coverage >= 80 %, an unfilled peg chased by a taker at the window end plus
+  #   the 3.5 bp fee gap; USD 100) on the c3 cache, for the 23 Universe L coins (agent/trend_sleeves.UNIVERSE_L), both sides.
+  #   Anchors per 4h close: close (offset 0, = COSTAUD's peg4h rows); post = the recorded AI session's submitted.json
+  #   decided_at at that slot (179 sessions: session.json book_run 'ai', not a pipeline test or dry run, decided_at present,
+  #   window ending before 2026-12-29; one per slot); decision candle = the last 3 s candle closing at or before the anchor.
+  #   Pair = (coin, close) with both anchors valid and both sides costed: y_fill = fill(close) - fill(post) (side means; > 0 =
+  #   fewer fills when posting late), y_cost = cost(post) - cost(close) (side means, bp, each against its own decision mid).
+  #   Per part (A = closes before 2026-12-01) and component: the pair mean; pigeonhole (coin x UTC day) bootstrap, 2,000
+  #   draws: p_gt = (1 + #draws <= bar) / (B + 1), p_lt = (1 + #draws >= bar) / (B + 1); analytic companion: the
+  #   Cameron-Gelbach-Miller two-way clustered SE (costaud.common.cluster2_mean), t(min(G) - 1). Bars: fill 0.03, cost 0.5 bp.
+  # BLOCK VERDICT RULE. COST-SESS is the primary (its arms Holm over two inside the id). AUD-PEGT is the only secondary (no
+  #   Holm across ids; its two components Holm over two inside the id). Reported: Holm over both ids on the decisive and the
+  #   analytic p.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of each id's ledger family (TRAIT -> FORECAST,
+  #   execution -> TREND_OVERLAY) and of PROGRAM from origin's ledger files on the test date, on the decisive and the analytic
+  #   p. No DSR (no Sharpe claim).
+  # SEGMENTS. Every sample is after research.knowledge_cutoff (2026-07-01): one regime (November-December 2026, Christmas
+  #   included); Part A / Part B are an internal split, not an LLM-cutoff holdout. Each id writes one clean_holdout row with the
+  #   parts in its metrics.
+  # IP-1. COST-SESS joint power 0.94 (crypto) / 0.93 (TradFi) at rho 0.7; AUD-PEGT (lag-4h pilot on offset-0 rows) fill
+  #   component 0.999 / 1.000 at twice the bar, cost component 0.49 / 1.00 (0.94 at three times the bar). No id below 0.5: no
+  #   extra read is registered.
+  # PRIORS: min(analyst / 3, charter v3 cap): persistent per-asset trait 0.15, mechanical measurement 0.10.
+  # TIER 3A: no id is a trading claim: tier3a_eligible false, tier3a false.
+  # DECISIONS (none applied by this block; user): COST-SESS: whether the per-symbol slippage override table (queue 5, COSTAUD's
+  #   recommendation) needs a session column, separately for crypto and TradFi; AUD-PEGT: re-anchor the stream peg check
+  #   (trend_sleeves.py:394-395) and the peg-slip budget at the real posting time, or post closer to the close. Cost-budget and
+  #   engine changes are the user's.
+  #
+  D-COSTSESS-0:
+    title: "Descriptive: COSTSESS reproductions (RB-1), comparators, posting times, session definitions, counts, metric sanity and pilots (premise step outputs)"
+    statement: "Every gating D-COSTSESS-P check passes: COSTAUD's taker, peg and TradFi tables re-read exactly; H-TRT-PEG's rho rebuilt; COSTTRT's unit tables and month-to-month rho rebuilt; COSTAUD's 4h-close peg rows rebuilt from c3 by the AUD-PEGT simulator at offset 0; session labels on known timestamps and equal to TFRISK's; synthetic-extreme checks; at least 100 posting anchors."
+    rationale: "Charter v3 PS-1 / RB-1."
+    test: "Pass / fail per item from data/research/costsess/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: OTHER
+    tier3a_eligible: false
+    status: proposed
+  # ---- COST-SESS (PRIMARY) ----------------------------------------------------------------------------------------------
+  COST-SESS:
+    title: "PRIMARY trait: per-symbol taker-cost ranks agree across sessions (crypto Asia vs US hours, TradFi cash vs off-hours), so a per-symbol override needs no session term"
+    h0: "in an arm, Spearman < 0.5 or its unit-bootstrap 10th percentile <= 0.3 in at least one part"
+    h1: "in both arms and both parts, Spearman >= 0.5 with a unit-bootstrap 10th percentile above 0.3 (Holm over the two arms)"
+    statement: "By the COST-SESS STATISTIC, per part (November, December 1-28), the Spearman correlation of per-unit mean taker slip in session 1 and session 2 is >= 0.5 with a 10th percentile above 0.3, for crypto symbol-tiers (Asia UTC 00-08 vs US UTC 13-21) and for the TradFi perps (us_cash vs extended + closed_weekday + weekend)."
+    rationale: "H-TRT-TAKSLIP (0.97) and H-TRT-TFSLIP (0.99) show per-symbol taker cost persists month to month, and COSTAUD recommends per-symbol slippage overrides (queue 5). fees.yaml symbols {} and fees.rs (class or symbol) have no session term. If ranks differ by session, one override per symbol misprices some sessions. Costs are half-spreads (COSTAUD: the walk at our notional is under 0.1 bp), which plausibly keep their order across hours; TFRISK's variance ratios (cash 2.05-2.50x) make the TradFi arm the sharper one."
+    test: "sess.run: per arm and part, C.trait_part on the eligible units (unit bootstrap 2,000); arm decisive p = the larger part p; Holm over the two arms. Reported arms (no verdict): within-tier ranks (crypto, unit minus its tier mean per session and part), symbol units (crypto), medians instead of means, a day bootstrap of rho, the level ratio s2 / s1 (median over units of ln(x2 / x1), unit bootstrap band; TradFi cash / off-hours is the arm IDEATION-11 named new), TradFi cash vs closed hours only, TradFi at MIN 100 (Part B only can run), the six pairwise Spearman of the four TradFi sessions, and the TradFi stop-leg p90 ratio cash / off-hours from COSTAUD's stop table (descriptive; its 3 s method is an upper bound)."
+    success: "An arm passes iff rho >= 0.5 in both parts and its Holm-adjusted decisive p < 0.10 (the 10th-percentile rule as a level); it contradicts iff a part's bootstrap 95th percentile is < 0.3. COST-SESS supports iff both arms pass; contradicts iff either arm contradicts; else inconclusive. Decisive p = the larger Holm-adjusted arm p; analytic = the same on the Fisher p."
+    mde: "Units (premise counts): crypto 31 / 120, TradFi 37 / 36. Power of the part rule (FHP SE): crypto 0.75 / 0.93 at rho 0.6, 0.94 / 1.00 at 0.7 (joint 0.94); TradFi 0.79 / 0.79 at 0.6, 0.96 / 0.96 at 0.7 (joint 0.93)."
+    decision: "Supports: one per-symbol override per symbol, no session column (user; queue 5). An arm fails: that class's override table gets a session column (symbol x session, or tier x session). Level ratios are reported for sizing either way."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- AUD-PEGT (secondary) ---------------------------------------------------------------------------------------------
+  AUD-PEGT:
+    title: "Mechanical audit: a peg posted at the real posting time (the session's decided_at, median 13 min after the 4h close) fills at least 3 points less often, or costs at least 0.5 bp more, than the same peg at the close"
+    h0: "fill-rate difference <= 3 points and cost difference <= 0.5 bp (in at least one part each)"
+    h1: "fill(close) - fill(post) > 0.03, or cost(post) - cost(close) > 0.5 bp, in Part A and in Part B (Holm over the two components)"
+    statement: "By the AUD-PEGT STATISTIC over the 23 Universe L coins and the 179 recorded AI session closes, paired by (coin, 4h close), the 15-minute peg fill rate at the session's decided_at is more than 3 points below the fill rate at the close, or the peg cost more than 0.5 bp above it, in each part."
+    rationale: "The stream peg check (trend_sleeves.py:394-395), H-TRT-PEG and COSTAUD's peg4h numbers measure the peg from the 4h close, but sessions prepare about 9 minutes later and hand intents over about 13 minutes later (premise; the ideation's '9-39 minutes' came from D-PKT-2's session counts). The first minutes after a 4h close carry close-driven flow; a peg posted later meets a different book. If the difference is material, the budgets and the stream check are anchored at the wrong time."
+    test: "pegt.sim then pegt.stats: per part and component, C.mean_vs_bar on the pairs; component decisive p = the larger part p_gt; Holm over the two components. Reported arms under the same rule (no verdict): the session's as_of; close + 9 min and close + 39 min at every 4h close (the ideation's synthetic offsets); close + 60 min (the paper book's fill at the next 1h open, descriptive); per-coin means; time to fill."
+    success: "Supports iff a component's Holm-adjusted decisive p < 0.05 (that component exceeds its bar in both parts); contradicts iff both components are below their bars in both parts (each component's larger part p_lt < 0.05); else inconclusive. Decisive p = the smaller Holm-adjusted component p; analytic = the same on the CGM t p."
+    mde: "Pairs 814 / 3,082 (36 / 134 closes). Lag-4h pilot of the same estimator on offset-0 rows: fill SE 0.0062 / 0.0019, cost SE 0.31 / 0.096 bp; power at twice the bar fill 0.999 / 1.000, cost 0.49 / 1.00 (0.94 at three times the bar)."
+    decision: "Supports: re-anchor the stream peg check and the peg-slip budget at the real posting time, or post the peg closer to the close (user; engine / harness change). Contradicts: the 13-minute lag does not matter for pegs; the close-anchored numbers stand."
+    prior: 0.100
+    family: execution
+    tier3a_eligible: false
+    status: proposed
