@@ -552,7 +552,8 @@ def test_proposal_validator():
     assert not C.validate_proposals(pfile(proposal(), extra=1), SNAP, rules)["ok"]                      # atx propose denies unknown top-level keys
     assert not C.validate_proposals(pfile(*[proposal(id=f"p{i}") for i in range(4)]), SNAP, rules)["ok"]
     w = C.validate_proposals(pfile(proposal(side="long", stop=98.0, take_profit=103.0, targets=[103.0], p_tp=0.9)), SNAP, rules)
-    assert any("driftless" in x for x in w["warnings"]) and any("R-RB-1" in x for x in w["warnings"])   # R9 long without R-RB-1
+    assert any("driftless" in x for x in w["warnings"])
+    assert not any("R-RB-1" in x or "R9" in x for x in w["warnings"])   # a plain 1h-R9 long is not warned (RULELIVE RL-RB1-1H contradicts it)
 
 
 def test_proposal_is_valid_atx_propose_input():

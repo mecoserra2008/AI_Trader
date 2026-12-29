@@ -349,9 +349,9 @@ def validate_proposals(d: dict, snap: dict | None = None, rules: set[str] | None
             row["entry_vs_last_pct"] = round(100 * math.log(e / last), 3)
             if abs(row["entry_vs_last_pct"]) > 0.5:
                 warnings.append(f"{w}: entry {row['entry_vs_last_pct']:+.2f}% from last: a touch peg fills near the touch, not at a distant price")
-        cell = ((universe.get(sym) or {}).get("regime") or {}).get("cell")
-        if side == "long" and cell == "R9" and "R-RB-1" not in cited:
-            warnings.append(f"{w}: {sym} is in R9 (liquidation): a long must address R-RB-1 (the flush low usually comes later)")
+        # No warning on a plain 1h-R9 long: RULELIVE RL-RB1-1H (commit bdf97e6) contradicts it on that definition (such longs
+        # beat same-coin-month controls). R-RB-1 is the 4h flush event (4h close, 48h return pct, 4h OI vs its 72h high); the
+        # snapshot carries only the 1h cell, so the contract cannot check the flush and does not warn.
         warnings += _gate_warnings(w, sym, cited, gates, tape)
         derived.append(row)
     return {"ok": not errors, "errors": errors, "warnings": warnings, "derived": derived}
