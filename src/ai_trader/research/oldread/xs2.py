@@ -100,7 +100,7 @@ def ic_stat(p: pl.DataFrame, col: str = "mom24", n_boot: int = C.N_BOOT, seed: i
     if len(x) < 30:
         return {"days": len(x), "empty": True}
     m, t, n = newey_west_t(x)
-    p_an = 1 - C.norm_sf(t)                      # H1: mean IC < 0
+    p_an = C.norm_sf(-t)                         # H1: mean IC < 0
     rng = np.random.default_rng(seed)
     nd = len(x)
     k = int(np.ceil(nd / 5))
