@@ -39180,3 +39180,152 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block D2GATE (agent D2GATE; registered 2026-12-29 BEFORE any statistic on a D2GATE target): IDEATION-10 2026-12-29j
+  # (411227f) section 12, programme D2GATE: primary AUD-D2-TAIL, secondaries AUD-D2-TAIL-FOMC, AUD-D2-TAIL-0830 and
+  # AUD-D2-TAIL-UNC, D-D2GATE-0 and the IP-1 later read AUD-D2-TAIL-L.
+  # Question: the live D2 release gate (gates-v1) asks for a >= 2 sigma stop on new entries from release - 5 min to
+  # release + 30 min around CPI / NFP / FOMC. Is the 5m jump rate still >= 1.5x a matched baseline in (+30, +90] min, so
+  # that the window closes too early? Charter v3 (META3): kind = audit of a number the desk uses (cap 0.30): a second-moment
+  # hazard after a scheduled event tested against a live constant (POST_MS); no direction is claimed, so it is not a
+  # 'near-martingale event / direction' claim (cap 0.03), and the conditioner is a scheduled release, which META3 names as
+  # information a target's own history cannot hold, so it is not 'X beyond Y's history' (0.02). prior = min(analyst / 3,
+  # 0.30). A reader who classes it as an event claim would use 0.03; no verdict rule depends on the prior. PS-1 premise
+  # D-D2GATE-P committed in 5998bab (research/reports/d2gate_premise_2026-12-29.md); TW-1 (nothing tuned: the window, 1.2 /
+  # 1.5, 8 baseline days, 6 / 48 valid bins, the 30-day warm-up and B are fixed a priori); SC-1 (tier3a false,
+  # tier3a_eligible false: no trading claim); IP-1 (HO power 0.07-0.10: AUD-D2-TAIL-L below); RB-1 (d2gate.run refuses
+  # unless every data/research/d2gate/premise_<step>.json exists with its checks passed); AC-1. Measurement only: no
+  # orders, no downloads, nothing started, stopped or restarted, no config / crate / lake / gates / engine / desk-loop
+  # writes; outputs go to data/research/d2gate/. Code: src/ai_trader/research/d2gate/ (common, data, stats, run, record,
+  # later), frozen at 5998bab; tests tests/test_d2gate.py. Any gate change (POST_MS) is the user's decision.
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): gates.py:68-70 RELEASE_KINDS cpi / nfp / fomc, PRE_MS 5 min,
+  #   POST_MS 30 min, MIN_STOP_SIGMA 2.0 (live.rs:318); atx gates an entry whose re-peg window touches [release - 5,
+  #   release + 30] (live.rs:446); D3's release term R1 covers +5 .. +30 only (gates.py:185-197). release_windows replayed
+  #   on the four flow-window releases (4 / 4), gates.json's window -5 / +30, 27 / 27 journaled live decisions' release
+  #   field rebuilt (none inside a window); DST: every CPI / NFP at 08:30 ET, every FOMC at 14:00 ET. A lean kline reader =
+  #   repl2.read_klines; full-series LM flags = the live 90-day-window replay (3 + 60 coin-days, 0 mismatches) = REPL-2's
+  #   day sums. Counts: IS 174 releases, 165 eligible (2,816 coin-release pairs), HO 16 (304). The FOMC press conference
+  #   (14:30 ET, about 1 h) lies inside the target window. Placebo pilot (release clocks moved 1-3 days earlier to
+  #   non-event days): SE(ln RR) 0.27 IS / 1.39 HO (the ideation assumed 0.1); placebo RR 0.63 IS, 2.49 HO (descriptive).
+  #   Not seen: any jump count in a release day's window, any release-day D3 state.
+  # COMMON DEFINITIONS (d2gate.data / d2gate.stats, frozen at 5998bab):
+  #   data: Binance USDT-M 1m klines (data/research/relx/binance_klines_1m, last minute 2026-12-19 23:59 UTC) after REPL-2's
+  #     registered filler rule; a minute is valid when its row survives and n_trades > 0; 5m grid = gates.five_minute
+  #     (five valid minutes), bin open = first minute.
+  #   jump flag y: ws05_tails.lm_detect on the coin's full 5m series with the live gate's convention (gates.self_series:
+  #     min_share 0.3, n_day 288): |r / f| / sigma_bv > 4.3046 (f trailing 90-day hour-of-day factor, past days only;
+  #     sigma_bv bipower over the previous day); ok bin = finite z and valid bin-open minute.
+  #   releases: events.parquet kinds cpi / nfp / fomc with schedule_known_ts <= scheduled_ts; segment by release time.
+  #   windows: target = the 12 bins opening at t + 30 .. t + 85 min, i.e. (+30, +90]; the release day (k = 0) and the 8
+  #     previous same-weekday days that hold no row of the event calendar (any kind), nearest first within 16 weeks, at
+  #     the release's UTC clock (k = weeks back).
+  #   eligible (coin, release) pair: 8 baseline days, the earliest >= the coin's first kline day + 30 d, >= 6 of 12
+  #     target bins ok on the release day and >= 48 of 96 on the baseline days; the same pairs are used for every arm.
+  #   verdict coins: the D3 pool (gates.POOL) with Binance klines, less BTC: ETH SOL XRP DOGE ADA LINK LTC BCH AVAX DOT
+  #     BNB NEAR FIL UNI AAVE XLM SUI ENA HYPE (19; TRX, ATOM, ETC have no klines). BTC is an arm (its IS is WS05's fit data).
+  #   RR = (sum J / sum N) / (sum B / sum M) over eligible pairs: J / N jumps and ok bins in the window on the release day,
+  #     B / M on the baseline days.
+  #   inference: release-cluster bootstrap (resample releases with all their coins, B 10,000, seed 20261229); lb95 / ub95
+  #     = the 5 / 95 % quantiles of RR* (a draw with no baseline jump counts as above every threshold); p = (1 + #{RR* <=
+  #     1.2}) / (B + 1). Analytic companion beside it: Poisson GLM of the counts (one row per coin, release and day type) on
+  #     a release-day indicator with coin fixed effects and offset ln(ok bins), release-clustered sandwich SEs; p_an = 1 -
+  #     Phi((beta - ln 1.2) / se).
+  #   segments: llm_in_sample releases 2021-01-01 .. 2026-06-30 (eligible 2021-04-13 .. 2026-06-17); clean_holdout
+  #     2026-07-01 .. 2026-12-19 (2026-07-02 .. 12-10).
+  # SEGMENT RULE (every id): a segment passes iff RR >= 1.5 and lb95 > 1.2; it fails iff ub95 < 1.2. llm_in_sample
+  #   supports iff it passes, contradicts iff it fails; clean_holdout supports iff IS supports and HO passes, contradicts iff
+  #   HO fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive.
+  # HARSH READINGS (reported, not the verdict): Holm over the three secondaries on the decisive p (the larger segment
+  #   bootstrap p) and on the analytic p; programme Holm over all four; Sidak at ledger.n_trials(FORECAST) and
+  #   n_trials('PROGRAM').
+  # ARMS (reported with their own labels, not the verdict): the gate's own window [t - 5, t + 30) as a positive control;
+  #   (+90, +150]; CPI and NFP separately; an RR profile over offset buckets -30 .. +180 min; BTC alone; per coin; D3
+  #   coverage of the target bins (share elevated by the coin's own replayed D3 state and by the BTC state of
+  #   data/research/d3x/btc_state.parquet, release vs baseline days; share of release-day target jumps in own-elevated bins).
+  # PRIORS (analyst -> min(analyst / 3, 0.30)): AUD-D2-TAIL 0.35 -> 0.117 (the ideation's); AUD-D2-TAIL-FOMC 0.45 ->
+  #   0.150 (press conference inside the window); AUD-D2-TAIL-0830 0.25 -> 0.083; AUD-D2-TAIL-UNC 0.25 -> 0.083 (needs the
+  #   primary's effect and D3 missing it); AUD-D2-TAIL-L 0.35 -> 0.117.
+  # FAMILIES: AUD-* DESKAUD (FORECAST); D-D2GATE-0 data_quality.
+  #
+  D-D2GATE-0:
+    title: "Descriptive: D2GATE premise outputs (comparator, LM flags, counts, metric sanity, power)"
+    statement: "Every D-D2GATE-P check passes: the gate's constants and windows reproduced from live code (replay, gates.json, journal, DST), the LM flags equal to the live window replay and REPL-2, both segments reachable, synthetic extremes behave, power computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparator and count the data before registering and running."
+    test: "Pass / fail per item from data/research/d2gate/premise_{comparator,lm,counts,sanity,power}.json; the run also reports the agreement of the full-series y with the window replay's y on every bin that has a replayed state."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  AUD-D2-TAIL:
+    title: "PRIMARY desk audit: the D2 release gate closes too early (the 5m jump rate in (+30, +90] min after CPI / NFP / FOMC is >= 1.5x a matched baseline)"
+    h0: "RR <= 1.2 in a segment"
+    h1: "RR >= 1.5 with lb95 > 1.2, in both segments"
+    statement: "On the 19 verdict coins, the pooled rate ratio of Lee-Mykland 5m jumps in the 12 bins of (+30, +90] min after a CPI, NFP or FOMC release, relative to the same clock window on the 8 previous same-weekday non-event days, is >= 1.5 with a release-cluster bootstrap one-sided lower bound above 1.2, in llm_in_sample and in clean_holdout."
+    rationale: "gates.py ends D2 (and D3's release term) at + 30 min, set from WS05's BTC release marks (76x in the release bin, 4.4x for the next 25 min). H-GEO3 / R-GEO-3 saw 5m variance still 2.9x (IS) / 1.7x (HO) at 30-60 min on BTC, and the FOMC press conference runs inside the window; if the jump hazard is still elevated after + 30, entries placed then with tight stops carry the release tail with no gate. D3's slow kernel (half-life 51 min) may already hold the state elevated: AUD-D2-TAIL-UNC asks that."
+    test: "d2gate.run build / stats (frozen at 5998bab): bins.parquet per coin and release (offsets -30 .. +180 min, release day and 8 baseline days), stats.pair_sums on the target, stats.eligible, stats.rule (pooled RR, release-cluster bootstrap B 10,000, seed 20261229, lb95 / ub95 / p; Poisson GLM companion with coin FE and release-clustered SEs). Arms as in the block header."
+    success: "Segment rule: passes iff RR >= 1.5 and lb95 > 1.2; fails iff ub95 < 1.2. llm_in_sample supports iff it passes, contradicts iff it fails; clean_holdout supports iff IS supports and HO passes, contradicts iff HO fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive. BLOCK VERDICT RULE: primary, raw test."
+    segments: "llm_in_sample releases 2021-04-13 .. 2026-06-17 (165: 62 CPI, 61 NFP, 42 FOMC; 2,816 coin-release pairs; 19 coins, SUI from 2023, ENA 2024, HYPE 2025); clean_holdout 2026-07-02 .. 12-10 (16: 6 / 6 / 4; 304 pairs)."
+    mde: "Placebo pilot (registered estimator, release clocks moved 1-3 days earlier to non-event days): SE(ln RR) 0.27 IS / 1.39 HO; power to pass at a true RR 1.5 / 1.75 / 2.0 / 2.5: IS 0.21 / 0.40 / 0.59 / 0.86, HO 0.07 / 0.08 / 0.10 / 0.13; MDE (80 %) RR 2.35 IS. The rule needs RR^ >= 1.5, so power at a true 1.5 is at most 0.5. -> IP-1 later read AUD-D2-TAIL-L."
+    decision: "Supports: lengthen D2's POST_MS (30 -> 60 or 90 min; a gates version, the user's call), unless AUD-D2-TAIL-UNC shows D3 already covers the tail. Contradicts: the release shock is absorbed within 30 minutes; D2's window is right. Inconclusive: keep the gate; the later read decides."
+    prior: 0.117
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-D2-TAIL-FOMC:
+    title: "Secondary: AUD-D2-TAIL on FOMC releases only (the press conference sits inside the (+30, +90] window)"
+    h0: "RR <= 1.2 in a segment (FOMC releases)"
+    h1: "RR >= 1.5 with lb95 > 1.2, in both segments"
+    statement: "AUD-D2-TAIL's statistic restricted to the FOMC decision releases (14:00 ET) of the same eligible pairs: RR >= 1.5 with lb95 > 1.2 in llm_in_sample and in clean_holdout."
+    rationale: "The press conference starts at 14:30 ET (+30 min) and lasts about an hour, so a slow FOMC tail is mechanical; a kind-specific window (FOMC 90 min, 08:30 releases 30 min) is a different decision from a longer window for all."
+    test: "d2gate.run.stats: stats.rule on the eligible target pairs with kind == fomc (same bootstrap, B 10,000; GLM companion)."
+    success: "As AUD-D2-TAIL's segment rule and segment logic. Holm over the three secondaries on the decisive p (reported)."
+    segments: "llm_in_sample 42 FOMC releases (2021-04 .. 2026-06); clean_holdout 4 (2026-07-29, 09-16, 10-28, 12-09)."
+    mde: "Not piloted separately; the pooled pilot's SE scaled by sqrt(165 / 42) gives about 0.54 IS; HO power is negligible (4 releases)."
+    decision: "Supports: a longer post window for FOMC only (the user's call). Contradicts: the press conference adds no 5m jump tail beyond baseline."
+    prior: 0.150
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-D2-TAIL-0830:
+    title: "Secondary: AUD-D2-TAIL on the 08:30 ET releases only (CPI and NFP)"
+    h0: "RR <= 1.2 in a segment (CPI + NFP)"
+    h1: "RR >= 1.5 with lb95 > 1.2, in both segments"
+    statement: "AUD-D2-TAIL's statistic restricted to the CPI and NFP releases (08:30 ET) of the same eligible pairs: RR >= 1.5 with lb95 > 1.2 in llm_in_sample and in clean_holdout."
+    rationale: "Without a press conference the 08:30 shock may be absorbed within 30 minutes; the target window includes the US equity open (09:30 ET = +60 min), but the baseline days share it (same weekday, same clock)."
+    test: "d2gate.run.stats: stats.rule on the eligible target pairs with kind in (cpi, nfp)."
+    success: "As AUD-D2-TAIL's segment rule and segment logic. Holm over the three secondaries on the decisive p (reported)."
+    segments: "llm_in_sample 123 releases (62 CPI, 61 NFP); clean_holdout 12 (6 / 6)."
+    mde: "The pooled pilot's SE scaled by sqrt(165 / 123) gives about 0.31 IS; HO power below 0.1."
+    decision: "Supports: lengthen POST_MS for CPI / NFP (the user's call). Contradicts: 30 minutes is enough for the 08:30 releases."
+    prior: 0.083
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-D2-TAIL-UNC:
+    title: "Secondary: AUD-D2-TAIL on the bins D3 does not cover (the coin's own replayed D3 state ok and not elevated)"
+    h0: "RR <= 1.2 in a segment (uncovered bins)"
+    h1: "RR >= 1.5 with lb95 > 1.2, in both segments"
+    statement: "AUD-D2-TAIL's statistic counting only bins whose coin's own replayed D3 state (repl2.d3bn.build on the live 90-day window, liquidation term 0) is ok and below gates.THRESHOLD, on the release day and on the baseline days alike: RR >= 1.5 with lb95 > 1.2 in llm_in_sample and in clean_holdout."
+    rationale: "The decision 'lengthen D2' only matters where D3 is not already asking for a 2 sigma stop. The liquidation term is 0 here (no Binance liquidation stream), so live elevation can only be higher and these bins are a superset of the live uncovered bins (conservative for 'D3 covers')."
+    test: "d2gate.run.stats: stats.rule on pair sums over bins with d3_ok and not d3_el (eligible pairs from the unrestricted target)."
+    success: "As AUD-D2-TAIL's segment rule and segment logic. Holm over the three secondaries on the decisive p (reported)."
+    segments: "As AUD-D2-TAIL (bins restricted by state)."
+    mde: "About the primary's (most target bins are not elevated on baseline days: the D3 elevated share is about 10 %)."
+    decision: "Supports: D3 does not cover the tail; lengthen D2 (the user's call). Contradicts or inconclusive while the primary supports: D3 already covers it; keep POST_MS."
+    prior: 0.083
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later read (AUD-D2-TAIL HO power 0.07-0.10) ------------------------------------------------------------------
+  AUD-D2-TAIL-L:
+    title: "Later read of AUD-D2-TAIL on 2027-H1 releases (blocked until the Binance 1m klines are refreshed)"
+    statement: "AUD-D2-TAIL's frozen statistic on the CPI / NFP / FOMC releases of 2027-01-01 .. 2027-06-30 (16 in the calendar: 6 CPI, 6 NFP, 4 FOMC) on the 19 verdict coins, with the Binance 1m klines refreshed through 2027-07-01."
+    rationale: "IP-1: AUD-D2-TAIL's holdout power is 0.07-0.10 at RR 1.5-2.0. Its baselines and windows need Binance 1m klines after 2026-12-19: a refresh is a download, the user's decision (IDEATION-10 section 9, item 8). Blocked until then. With 16 releases its power is about the holdout's; the pooled post-cutoff arm (32 releases) is reported."
+    test: "d2gate.later.run (frozen at 5998bab; refuses before 2027-07-15 and unless the klines reach 2027-07-01): data.coin_table, stats.pair_sums / eligible / rule on releases 2027-01-01 .. 06-30; arm: the same on 2026-07-01 .. 2027-06-30."
+    success: "Supports iff RR >= 1.5 and lb95 > 1.2; contradicts iff ub95 < 1.2; else inconclusive (also if the refresh never happens). Read on or after 2027-07-15. One id, no Holm."
+    prior: 0.117
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
