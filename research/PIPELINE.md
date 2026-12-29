@@ -12,14 +12,13 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 23:21 UTC.
+Last updated: 2026-12-29 23:33 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | IDEATION-12 | 2026-12-29 23:21 | Next candidate set (peg sweep prediction, cross-venue leg as an execution signal, v1c' audits, options vol/RV, unaudited cards); programmes to run before 12-30 20:30 or after 01-01 02:00. Candidates only. |
-| SESSIG | 2026-12-29 22:51 | AUD-TFSTOP-HIT (cash-hour TradFi stops hit more often?), AUD-TFSTOP-SESS, AUD-SIG-TF4H, TRT-TFSESS (+ later read registered before 01-01), MEC-TFWKND-GAP. Light, 800 MB. |
 | TRENDCOST | 2026-12-29 23:10 | AUD-LATCOST (is the 38-90 min trend entry lag free? TOST), OSA-ERFUND-FC (per-trade funding forecast vs a flat per-side term). Light, 1 GB. |
 
 ## Queue (next first)
@@ -61,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | SESSIG | AUD-TFSTOP-HIT contradicts: despite the 2-2.5x cash-hour variance, k=3 TradFi stops placed in cash hours are NOT hit more often within 4h (IS +1.0 pp, HO -0.7 pp; 24h lower). Post hoc: the risky stops are those placed before the open (06-09 ET: 10-20 % hit vs 0.2-2.4 %). AUD-SIG-TF4H supports: 4h bars with >= 2h of cash run 2.8x / 1.9x the house 4h variance (survives program-wide) -> fix the 4h trend sigma before the first TradFi trend position. AUD-TFSTOP-SESS inconclusive (an origin-class factor over-corrects; use a forward-window factor). Commodity Sunday 18:00 ET reopen bar 11-13x house variance. TRT-TFSESS-L registered before 01-01 (read 2027-03-02). Commits 5cf8190, 472be21, ec61129, b42c1c0. |
 | 2026-12-29 | EXECCOST | MEC-AS1-PEGFILL supports (peg fills in the 10 s after an adverse extreme OFI candle cost 1.5 / 2.6 bp more; survives program-wide) — but mostly it is the sweeping candle that fills the peg (strictly-before arm +0.07 / -0.79 bp), so a waiting rule cannot avoid it; 33-34 % of fills affected, ~0.5-0.9 bp per average fill, no reversion by 300 s. MEC-AS1-1M contradicts: AS1 cannot be measured on flow_1m (extract flow_3s before the ~02-10 prune or lose it). DECAY and DELAY inconclusive (30 s wait saves ~0.5 bp, not significant). Later reads 2027-02-03. Commits 678975a, 44ebb6e, 669b70f, f06b0b2. |
 | 2026-12-29 | COSTSESS | COST-SESS supports: per-symbol cost ranks hold across sessions (crypto Asia vs US rho 0.998 / 0.995; TradFi cash vs off-hours 0.975 / 0.993; levels equal) -> no session column in the slippage override table; TradFi cash-hour stop slip p90 1.5-2.3x off-hours (descriptive). AUD-PEGT inconclusive: at the real hand-over time (median 13.2 min after the close) pegs fill 1.5-2.3 points less and cost +0.4 bp more than close-anchored numbers (COSTAUD's peg costs are ~0.4-0.6 bp optimistic). Commits a43e5bd, ca3f366, 03564d0. |
 | 2026-12-29 | IDEATION-11 checks + JANREP | **D-LIVE-FILLDUP: 108k duplicate fill lines (29 real executions) came from the watchdog restart loop 12-13..12-19** (venue closed SOL/DOGE 12-11; on each start close() re-journaled the reconcile then failed 'no active bot trade' before saving state; the old binary crashed on 'time_stop'; 35,747 restarts) plus read-only `atx live status` journaling; nothing reached the venue, readers dedupe by exec_id; keep-awake stayed on 6 days. Can recur today every 60 s if the venue closes a trade before its time stop -> user: new atx version (close() saves state first; no journal writes in read-only reconciles). Other checks: AS1 cannot clear any paid path (0.84 vs 4.75 bp); a constant funding term would overstate the drag ~3x; v1c' forward book DOES book funding (premise wrong); exact TradFi 4h backfill from 1h possible; TradFi mark/index move on weekends; disk floor ~2027-01-14. JANREP registered before 2027 data: AUD-TFSIG-SESS-L (03-02, factors frozen sha 1378aa88), AUD-ER-FUND-L (08-01), TRT-BASISSD-L and TRT-RV4HL-L (02-03). Commits dd2d812, 420b5c0, f8bdf08, 5254573, 5fbab83. |
