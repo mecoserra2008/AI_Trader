@@ -1,0 +1,166 @@
+  # Block STOPTAPE (agent STOPTAPE; registered 2026-12-29 BEFORE any statistic on a STOPTAPE target): IDEATION-8 2026-12-29h
+  # programme 1 (research/ideation/2026-12-29h_candidates.md sections 4, 6.1, 6.6, 6.11-6.14, 7.3). The live stop-slip budgets
+  # (config/risk.yaml live_small.tiers stop_slip_bps: mid 25, illiquid 60) measured on the millisecond tape of COSTAUD's stop
+  # events (MSTAPE, data/research/mstape/events). It settles the pending user call on the mid budget (25 vs 35 bp; PIPELINE
+  # queue 5). The ideation's AUD-STOPB-TF is renamed AUD-STOPB-TRADFI (ids ending in F trip the ledger detector).
+  # Charter v3 (META3): kind caps (desk audit 0.30, mechanical 0.10; prior = min(analyst / 3, cap)); PS-1 premise step
+  # D-STOPTAPE-P committed BEFORE this block in e0a1cfb (research/reports/stoptape_premise_2026-12-29.md); TW-1 (nothing is
+  # tuned: the budget grid, thresholds, margins and windows are the ideation's); SC-1 (tier3a false, tier3a_eligible false);
+  # RB-1 (stoptape.run refuses unless data/research/stoptape/premise.json has all_pass true and the exclusion counts equal the
+  # premise's); AC-1. Measurement only: no orders, no downloads, no deletions, no edits to config/, the risk tiers, the engine,
+  # crates, desk code, desk loops or the lake. Applying any budget is the user's decision. Code:
+  # src/ai_trader/research/stoptape/ (common, data, premise frozen at e0a1cfb; run committed with this block; record written
+  # after it, verdict logic as stated here). Tests tests/test_stoptape.py. Derived data go to data/research/stoptape/.
+  #
+  # SOURCES (reproduced in the premise from their own code and files): config/risk.yaml mid 25 / illiquid 60 bp, caps USD
+  #   100 / 50, stop_trigger_by MarkPrice, max loss USD 2.00; at-risk live.rs max_loss_usd (port costaud.common.max_loss_usd)
+  #   equal to the journaled max_loss_usd of 3 mid live trades (LINK, DOGE, XRP) to < 1e-6 at the first peg price; COSTAUD's
+  #   3 s stop p99 liquid 69.2457 / mid 84.7814 / illiquid 83.6428 (n 55,724 / 156,098 / 402,025) exact; H-WS10-3's tape p99
+  #   (s300) BTC 15.71, ETH 16.72, SOL 17.90, XRP 10.36, DOGE 15.29 exact; MSTAPE's crypto events equal COSTAUD's triggered
+  #   crypto stop rows with a mid / illiquid decision tier key for key (symbol, i, side, k, j).
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): (D-ST-1) the ideation's 210,266 mid / 489,139 illiquid events
+  #   include 54,166 / 87,108 TradFi decisions (27 stock, ETF and commodity perps): MSTAPE's docstring says TradFi carries tier
+  #   -1, but COSTAUD's taker file gives TradFi decisions a tier. (c) Counts after all exclusions (no outcome read): crypto mid
+  #   155,901 (Part A 21,167 on 12 days, 34 symbols, one day = 33.6 % of the events; Part B 134,734 on 24 days, 57 symbols);
+  #   crypto illiquid 401,418 (36,608 / 364,810); found = false removed 199 mid / 613 illiquid; S never NaN. (D-ST-2) px_q NaN
+  #   for 2,219 mid / 19,118 illiquid events, worst_3000 present for all of them; beyond_0 / 300 / 1000 never NaN. Trigger
+  #   prints fall inside their 3 s candle for 99.29 % of mid events. Mark bracket: 17 markk crypto coins with mid events
+  #   (78,680 events; the 1m mark crosses in the trigger or next minute for 67,761: A 9,628, B 58,133); 14 coins with illiquid
+  #   events (71,983; 61,389 crossing); c3 covers all 36 days. TradFi off US cash hours: mid A 6,692 (11 symbols) / B 35,867
+  #   (16); illiquid A 12,695 (22) / B 58,507 (27). (e) Pilot: day-bootstrap SE of the 3 s p99 on the exact event set, / 2.8:
+  #   mid 6.2 (A) / 2.5 (B) bp, illiquid 4.6 / 3.0 bp; MDE = 2.49 x SE. (D-ST-3) not run (no network calls in this programme).
+  #   Consequence disclosed: the November part is thin, so its bound will likely decide AUD-STOPB-MID's budget rule; the rule
+  #   is kept as fixed in the ideation and the pooled 36-day bound is a reported sensitivity only.
+  #
+  # DATA. MSTAPE per-event rows (public.bybit.com trade dumps; 0.1 ms prints) joined to COSTAUD's meas/full/taker 'cls' and
+  #   'stype' on (symbol, i). SPYUSDT refused. Crypto sample: cls = crypto, found = true, S finite (counts above). TradFi
+  #   sample (AUD-STOPB-TRADFI only): cls = tradfi, found = true, S finite. 1m mark klines data/research/markk (25 coins,
+  #   2026-11-01 .. 12-29). COSTAUD's c3 3 s cache (data/research/costaud/c3, built from the flow_3s archive): 3 s trade low /
+  #   high and depth within 25 bp (db25 / da25). COSTAUD's meas/full/stop 'slip' (the 3 s method) for MEC-3SCAL.
+  # DEFINITIONS. Side +1 = long with a sell stop below the level; -1 = short with a buy stop above. slip(px) = 1e4 ln(level /
+  #   px) for +1 and 1e4 ln(px / level) for -1 (bp beyond the level, > 0 = worse). Per event S = max(slip(px_q), beyond_300)
+  #   where px_q (the exit-side VWAP from the first through-print until the tier notional, USD 100 mid / USD 50 illiquid, is
+  #   filled within the window) exists; else S = max(slip(worst_3000), beyond_300) (worst_3000 = the worst print of any side in
+  #   the 3 s after the trigger print). beyond_L = the last print at or before trigger + L ms, bp beyond the level (raw price).
+  #   Weighting: per event. Quantiles: numpy linear interpolation, pooled over the events of a part.
+  # SEGMENTS. Clean only (every event is after research.knowledge_cutoff): one clean_holdout row per id with an internal split
+  #   by the UTC day of the trigger candle: Part A = November (2026-11-09 .. 11-30, 12 days), Part B = December (2026-12-05 ..
+  #   12-28, 24 days). One regime, Christmas inside. Not an LLM-cutoff holdout of an IS result.
+  # INFERENCE. 36-day block bootstrap: trigger days resampled with replacement within each part (the day is the block; stop
+  #   events cluster within seconds and crash days), 2,000 draws, seeds 20261229 + offsets in stoptape.run. One-sided 95 %
+  #   bounds = the 5th / 95th percentiles of the draws. Bootstrap p of 'stat > thr' = (1 + #draws <= thr) / 2001 and of
+  #   'stat < thr' = (1 + #draws >= thr) / 2001 (floor 1 / 2001). Analytic companion (not floored): for a quantile against a
+  #   threshold b, q_p > b iff F(b) < p; t(G - 1) on the day-clustered (CR1) share F-hat(b) with its SE floored at the iid
+  #   binomial SE sqrt(p (1 - p) / n); analytic bounds by Woodruff's method on the same SE. For differences and ratios of
+  #   quantiles: a normal p with the delta-method SE from each quantile's Woodruff SE, treating the two quantiles as
+  #   independent (conservative when they are positively correlated).
+  # BLOCK VERDICT RULE. AUD-STOPB-MID is the primary (raw). AUD-STOPB-IL, AUD-STOPB-TRADFI, MEC-3SCAL, MEC-STOPK and MEC-STOPLAT
+  #   are Holm-adjusted over their decisive bootstrap p; a secondary supports only if it passes its own rule and its
+  #   Holm-adjusted decisive p < 0.05; it contradicts if its fail condition holds; else inconclusive. Analytic Holm reported.
+  #   A part supports iff its directional p < 0.05 and contradicts iff the opposite one-sided p < 0.05; an id's overall
+  #   verdict supports iff both parts support, contradicts iff either contradicts (unless the id states otherwise).
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') from origin's
+  #   ledger on the test date, on the decisive p and on the analytic companion. No DSR (no Sharpe claim).
+  # IP-1. No later read is registered. AUD-STOPB-MID's H1 test has power of about 0.2 (November), but its deliverable is the
+  #   budget rule, which reads bounds, not a rejection. A re-measurement on January tape needs a new MSTAPE stream (a user data
+  #   decision; listed in the report's data gaps).
+  # FAMILIES: DESKAUD (FORECAST) for every id, as H-AUD-SLIPT-S.
+  # DECISIONS: the mid and illiquid stop budgets, a TradFi off-hours budget and any latency margin are the user's hard numbers;
+  #   nothing changes live from this block by itself.
+  #
+  D-STOPTAPE-0:
+    title: "Descriptive: STOPTAPE reproductions, comparators, event counts and metric sanity (premise step outputs)"
+    statement: "Every gating D-STOPTAPE-P check passes: risk.yaml tiers equal the constants; max_loss_usd reproduces on 3 mid live trades; COSTAUD's 3 s stop p99 per tier reproduces exactly; MSTAPE's crypto events equal COSTAUD's triggered crypto stop rows; trigger timing inside the 3 s candle; synthetic-extreme checks of S, the budget rule, the bootstrap and the analytic companion. H-WS10-3's tape p99 per liquid coin reproduces (reported, not gating)."
+    rationale: "Charter v3 PS-1 / RB-1."
+    test: "Pass / fail per item from data/research/stoptape/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  # ---- AUD-STOPB-MID (PRIMARY) ------------------------------------------------------------------------------------------
+  AUD-STOPB-MID:
+    title: "PRIMARY desk audit: the p99 of the slip a mid-tier stop pays beyond its level on the millisecond tape exceeds the 25 bp budget (and the pre-fixed rule that sets the new mid budget)"
+    h0: "p99(S) <= 25 bp in at least one part"
+    h1: "p99(S) > 25 bp in both parts (each part's one-sided 95 % bootstrap lower bound > 25)"
+    statement: "On the crypto mid-tier stop events (decision tier 1; 155,901 after exclusions), the pooled per-event p99 of S (DEFINITIONS above; USD 100 walk) exceeds 25 bp in November and in December."
+    rationale: "max_loss (the USD 2 hard limit, live.rs:608-609) budgets 25 bp of stop slip for mid coins. COSTAUD's 3 s method read a mid p99 of 84.8 bp, an upper bound that fills 3-6 s late; scaled by the liquid tier's 2.8x it is about 31 bp. The tape measures the real fill."
+    test: "Per part: p99 of S, day-block bootstrap (2,000 draws) bounds and p of p99 > 25; analytic companion (CR1 day-clustered share below 25, t(G - 1); Woodruff bounds). Reported: p99.5, p99.9, the share of events above 25 / 35 / 45 / 60 bp, p99 by stop distance k (1 / 2 / 4 sigma_1h), the p99 of each S component (px_q walk, beyond_300), the result without the single worst day (the day with the most events above the part's p99), and the pooled 36-day bound (sensitivity, not the rule). MARK BRACKET (registered arm): on the 17 markk crypto coins, events whose 1m mark low (long) / high (short) reaches the level in the trigger print's minute or the next minute (a MarkPrice stop would have fired). Lower bracket = S. Upper bracket = max(S, the worst 3 s trade low (long) / high (short) in COSTAUD's c3 cache over candles from the trigger candle to the end of the mark-cross minute, plus the walk 12.5 q / depth25 at that candle). Both p99s with bootstrap bounds per part."
+    success: "Verdict: per part supports iff the bootstrap p of p99 > 25 is < 0.05, contradicts iff the bootstrap p of p99 < 25 is < 0.05; overall supports iff both parts support, contradicts iff either contradicts, else inconclusive. DECISION RULE (fixed in IDEATION-8; recorded in the metrics whatever the verdict): B = the smallest of {25, 35, 45, 60} bp with the one-sided 95 % bootstrap upper bound of p99(S) <= B in BOTH parts; then, if the upper mark bracket's one-sided 95 % bootstrap upper bound exceeds B in either part, B moves one grid step up (once; 60 -> 'above the grid'). If a tape bound exceeds 60, the rule returns 'above the grid' and the bounds are reported for the user. The same rule on the analytic (Woodruff) bounds and on the pooled 36-day bound is reported beside it, not used."
+    mde: "Pilot (3 s p99 bootstrap SE / 2.8): SE about 6.2 bp (November, 12 days) and 2.5 bp (December); MDE about 15 / 6 bp above 25. Power of the H1 test at a true 31 bp: about 0.25 (November) x 0.78 (December), about 0.2. The budget rule reads bounds: at a true 30 bp the November bound sits about 10 bp higher, so 45 is the likely pick."
+    decision: "The pending user call on the mid stop budget (25, 35 or more; PIPELINE queue 5) and how much of the USD 2 hard limit is real. Raising 10 bp shrinks size about 1.5 % at a 4 sigma_4h trend stop and about 10 % at a 1 sigma_1h desk stop. Applying the rule's budget is the user's decision."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- secondaries (Holm over AUD-STOPB-IL, AUD-STOPB-TRADFI, MEC-3SCAL, MEC-STOPK, MEC-STOPLAT) ---------------------------
+  AUD-STOPB-IL:
+    title: "Desk audit: the illiquid tier's p99 stop slip on the tape is below 45 bp (the 60 bp budget is too generous)"
+    h0: "p99(S) >= 45 bp in at least one part"
+    h1: "p99(S) < 45 bp in both parts (each part's one-sided 95 % bootstrap upper bound < 45)"
+    statement: "On the crypto illiquid-tier stop events (decision tier 2; 401,418 after exclusions), the pooled per-event p99 of S (USD 50 walk) is below 45 bp in November and in December."
+    rationale: "risk.yaml budgets 60 bp for illiquid coins; COSTAUD's calibrated reading was about 31 bp. A lower budget allows larger illiquid sizes where the stop budget binds before the USD 50 cap."
+    test: "As AUD-STOPB-MID with threshold 45: per part bootstrap p of p99 < 45 (decisive p = the larger over the parts) and of p99 > 45; analytic companion. Arm (reported, not scored): the mark bracket on the 14 illiquid markk crypto coins, and the budget the AUD-STOPB-MID rule (grid 25 / 35 / 45 / 60, both parts, mark step-up) would pick for the illiquid tier."
+    success: "Passes iff both parts have bootstrap p of p99 < 45 below 0.05; fails iff either part has bootstrap p of p99 > 45 below 0.05. Verdict by the block rule (Holm over the secondaries)."
+    mde: "Pilot SE about 4.6 (November) / 3.0 (December) bp; MDE about 11 / 7.5 bp; power about 0.9 at a true 31 bp."
+    decision: "Lower the illiquid budget to 45 bp (the user's hard number). Whether it matters depends on how often the USD 50 cap binds first (D-ER-3, PKTAUD); a passing result says 45 is safe on the tape, not that it changes sizes."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-STOPB-TRADFI:
+    title: "Desk audit: on TradFi perps the p99 stop slip outside US cash hours exceeds the TradFi symbol's tier budget"
+    h0: "p99(S) <= the tier budget in at least one part, in every tier"
+    h1: "in at least one tier (mid vs 25 bp, illiquid vs 60 bp), p99(S) > the budget in both parts"
+    statement: "On the TradFi stop events (cls tradfi; 27 perps) whose trigger time falls outside US cash hours (costaud.premise.session_of in extended, closed_weekday or weekend), the per-event p99 of S exceeds the decision tier's stop budget (mid 25 bp, illiquid 60 bp) in November and in December, in at least one tier."
+    rationale: "One live TSLA stop slipped 133 bp pre-market; COSTAUD proposed 60 bp off-hours whatever the tier. The tape shows whether the off-hours tail exceeds the tier's budget."
+    test: "Per tier and part: bootstrap p of p99 > budget; decisive p per tier = the larger over the parts; Holm over the two tiers. Analytic companion likewise. Reported: p99 by session (us_cash, extended, closed_weekday, weekend) and tier, by stype (stock, ETF, commodity), per symbol (>= 300 off-hours events), and the off-hours p99 of both tiers against 60 bp."
+    success: "A tier supports iff its Holm-adjusted decisive p < 0.05; it contradicts iff either part's bootstrap p of p99 < budget is < 0.05. Passes iff any tier supports; fails iff every tier contradicts. Its decisive p for the block Holm = the smallest Holm-adjusted tier p. Verdict by the block rule."
+    mde: "No tape pilot (TradFi was not in the premise pilot). COSTAUD's 3 s off-hours stop p99 of 50-72 bp / 2.8 gives 18-26 bp: near the mid budget, far below the illiquid one. Judged power about 0.35."
+    decision: "A separate off-hours stop budget for stock perps (the user's call, before the first live stock entry)."
+    prior: 0.167
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-3SCAL:
+    title: "Mechanical: on identical stop events, the 3 s method's p99 is 2 to 4 times the tape p99, per tier"
+    h0: "the ratio p99(3 s slip) / p99(S) is <= 2 or >= 4 in at least one tier-part"
+    h1: "2 < ratio < 4 in every tier (mid, illiquid) and part"
+    statement: "On crypto events with both a 3 s fill (COSTAUD meas/full/stop 'slip', joined on symbol, i, side, k, j; mid 155,899 / illiquid 401,412 paired) and a tape S, R = p99(3 s slip) / p99(S) lies inside (2, 4) in each tier and part."
+    rationale: "COSTAUD inferred the 3 s method's overstatement (2.8x) from the liquid tier only, against a different event set (H-WS10-3). A paired factor would let later audits rescale 3 s and minute stop numbers."
+    test: "Per tier-part: day-block bootstrap of R (the same days for both quantiles), p of R > 2 and of R < 4; the cell's p = the larger. Analytic companion: normal on ln R with the delta-method SE. Reported: pooled R per tier and R by k."
+    success: "Passes iff every cell's p < 0.05 (decisive p = the largest cell p); fails iff any cell's 5-95 % bootstrap band lies entirely below 2 or above 4. Verdict by the block rule."
+    mde: "The ratio's SE is driven by the tape p99's SE: about 0.1 (December) to 0.3 (November)."
+    decision: "Whether COSTAUD's, COSTTRT's and COSTREP's 3 s and minute stop numbers can be rescaled by one factor in later audits, and whether stop audits need the tape after flow_3s pruning."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-STOPK:
+    title: "Mechanical: the tape p99 stop slip at k = 4 sigma_1h exceeds that at k = 1 sigma_1h by more than 5 bp"
+    h0: "p99(S | k = 4) - p99(S | k = 1) <= 5 bp in at least one part, in every tier"
+    h1: "in at least one tier, the difference > 5 bp in both parts"
+    statement: "Within each tier, p99(S) of the k = 4 sigma_1h stop events minus p99(S) of the k = 1 sigma_1h events exceeds 5 bp in November and in December (deep stops are hit in fast moves)."
+    rationale: "Live trend stops sit at about 8 sigma_1h (4 sigma_4h); desk stops at 1-2 sigma_1h. A slip that grows with distance would call for budgets by stop distance."
+    test: "Per tier and part: joint day-block bootstrap of the difference (the same days for both k), p of D > 5 and of D < 5; decisive p per tier = the larger over the parts; Holm over the two tiers. Analytic companion: normal with the delta-method SE. Reported: p99 at k = 2."
+    success: "A tier supports iff its Holm-adjusted decisive p < 0.05, contradicts iff either part's p of D < 5 is < 0.05. Passes iff any tier supports; fails iff every tier contradicts; decisive p = the smallest Holm-adjusted tier p. Verdict by the block rule."
+    mde: "About 3 bp (December); larger in November."
+    decision: "A stop budget by stop distance (trend sleeve vs desk ideas) instead of by tier only. A pass also says AUD-STOPB-MID's pooled p99 understates the trend sleeve's tail."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-STOPLAT:
+    title: "Mechanical: a 1 s slower order path costs less than 10 bp at the mid-tier p99 (p99 beyond_1000 - p99 beyond_0 < 10)"
+    h0: "p99(beyond_1000) - p99(beyond_0) >= 10 bp in at least one part (mid)"
+    h1: "the difference < 10 bp in both parts (mid)"
+    statement: "On crypto mid-tier events, p99 of beyond_1000 minus p99 of beyond_0 (the last print 1 s after the trigger vs the trigger print, bp beyond the level) is below 10 bp in November and in December. The illiquid tier is reported, not scored."
+    rationale: "H-WS10-3 and AUD-STOPB-MID assume 300 ms; the server package will have another latency."
+    test: "Per part: joint day-block bootstrap of the difference (the same events), p of D < 10 and of D > 10. Analytic companion: normal with the delta-method SE (independence: conservative here). Reported: p99 at 0 / 100 / 300 / 1,000 / 3,000 ms per tier."
+    success: "Passes iff both parts' p of D < 10 is < 0.05 (decisive p = the larger); fails iff either part's p of D > 10 is < 0.05. Verdict by the block rule."
+    mde: "About 2 bp."
+    decision: "Whether the server package needs a latency margin in the stop budget."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
