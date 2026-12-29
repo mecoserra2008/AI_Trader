@@ -12,14 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 19:05 UTC.
+Last updated: 2026-12-29 19:00 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | OPTREC | 2026-12-29 18:48 | IDEATION-9: exact checks D-OPT-1/-2, D-GX-2; registrations only for AUD-SVIX-INPUT (read ~2027-01-27) and REP-GX7-F (40 expiries; void if GX is stopped). Light, 300 MB. |
-| INFRAUD | 2026-12-29 18:18 | IDEATION-9: exact checks D-LIV-5, D-GOV-3/-4, D-UPD-1, D-COL-1; MEC-COL-STALL (silent symbol stalls while the collector looks healthy). Read-only, light slot, 600 MB. |
+| DESKFIX-7 | 2026-12-29 18:58 | INFRAUD safe fixes: governor logs free RAM at admission/exit (D-GOV-3); liveness gets a per-connection collector freshness check (BTC/SOL/ADA active candle < 120 s) and the updater staleness check ignores delisted symbols (D-LIV-5). No collector/config changes. |
 
 ## Queue (next first)
 
@@ -59,6 +59,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | INFRAUD | MEC-COL-STALL contradicts: a liquid perp never goes silent alone while its connection flows (0.036 % Nov, 0 % Dec). But whole connections went silent with liveness green: 3.5 % of Nov symbol-hours (4.0 % before the 11-27 build, 0.24 % after), 0.18 % Dec (one 8-min stall on 12-08 from a collector bug: the doubled 480 s silence limit persists into healthy sessions). Liveness stays OK with every connection silent 30 min (D-LIV-5); delisted MAVIAUSDT masks the updater staleness field. User: collector rebuild (reset the silence limit, cap 2x), remove MAVIAUSDT from live.symbols. Commits d926419..c4902c9. |
 | 2026-12-29 | DESKFIX-6 | News card 'stale' now from the last successful poll (replay: 174 -> 12 stale cards, the 12 are real collector stops); option OI USD per expiry's own underlying (33c03e3). User decision: H-GEOM-7 (geom/maxpain_log.py:96) still takes the first book row's underlying (same 16 bp median / 45 bp max offset); switching changes a running forward read. |
 | 2026-12-29 | SENTAUD | Both inconclusive (underpowered by design: premise power 0.14-0.44). H-AUD-SENT-CLOCK: rising-label hit share minus hour-matched flat +0.12 [-0.01, 0.23] / +0.06 [-0.06, 0.22]; labels on >= 3 items look informative (+0.37, post hoc lead for the 2027-03-08 later read), on <= 2 items noise. H-AUD-TONE-LLM sign kappa 0.33 / 0.29. Checks: an hour-of-week baseline flips 91 % of 'rising' labels; 86 % of rising rows rest on <= 2 items; news card 'stale' flag wrong on 159 of 749 cards; option OI USD off by up to 45 bp. User: LLM tuple extraction stopped 12-21 (blocks TONE-LLM-L and N_net); Reddit keys missing. Commits 06fe4d8, 05fcb15, dc5ec00, d6914f9, 80092ee, 546a4e5. |
 | 2026-12-29 | XVTF | The planned xt/live data held only 6 weekend quotes (poller failed 11-28..12-14), so the replications ran on the XT pilot's cTrader 1m bars (11-16..27). **REP-WICK-TF-X contradicts** (survives program-wide): sharp 1-minute moves on Bybit TradFi perps are moves of the underlying (local share 0.04 / 0.03 vs bar 0.6; micro-wicks at 0.5 sigma, no 2 sigma wicks occurred). REP-RV4-TF-X inconclusive (24/11 spikes, collector up 39 %). MEC-XT-LEAD void (no sub-60 s data). Later reads blocked unless the cTrader QUOTE recorder is restarted (user). No support for a separate TradFi stop trigger. Commits c8da6dc, f05c3c2, b458777, 22fc457. |
