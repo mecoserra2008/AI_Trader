@@ -10,7 +10,7 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 01:17 UTC.
+Last updated: 2026-12-29 01:22 UTC.
 
 ## Running
 
@@ -21,7 +21,6 @@ Last updated: 2026-12-29 01:17 UTC.
 | CORR | 2026-12-29 | Forecasting next-7d average pairwise correlation and dispersion of the 23 liquid coins (HAR on Fisher-z + DVOL, funding dispersion, OI build-up) vs EWMA/DCC; then one book use (correlation-informed cluster weighting) under §3a. From IDEATION (prior 0.165). |
 | SURF | 2026-12-29 | Option-implied 7d densities (rescaled by one IS variance factor) vs log-HAR-t on log score/CRPS for BTC/ETH, plus calibration and tails. Measurement only; first a point-in-time check of the 08:00 SVI fit. From IDEATION (prior 0.183). |
 | COTRISK | 2026-12-29 | COT speculator crowding predicts next-4-week semivariance against the crowd's side beyond HAR-RS (28 futures); then a crowding-aware futures-sleeve cap in v1c under §3a. Targets v1c's futures-trend tail. From IDEATION (prior 0.133). |
-| PAPER-FIX | 2026-12-29 | Apply the adversarial review (26 wrong, 26 misattributed, 18 overclaims) to the dissertation-format paper; counts at a0115d0. |
 
 ## Queue (next first)
 
@@ -47,6 +46,8 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | PAPER-CHECK + PAPER-FIX | Adversarial review of the paper (293 claims: 209 correct, 26 wrong, 26 misattributed, 18 overclaims) and its application: paper v1.1 (79 pp., 0 errors), counts at a0115d0 (3,863 rows, 1,798 tested), the two FUNDR gates separated, verdict labels corrected, citation overstatements fixed. It also found the working-tree results file out of sync with HEAD (restored). Commits 1066180, a24b875. |
+| 2026-12-29 | IDEATION | 213 raw ideas screened, 47 specified, 7 programmes (SURF, CORR, POSFAC, COTRISK, XMACRO, XSPIT, LIQPIT); top-40 prior sum about 4.3. |
 | 2026-12-28 | LAKE-TIEBREAK | One per-key order (storage/pit_order.py, READER_VERSION asof-v2: known_ts, then completeness, then values) is used by every point-in-time reader, and the Rust lake_read matches Python on a shared fixture. Untied data is byte-identical on the real lake; tied keys now get the most complete copy. flow.maintain takes an OS run lock. pytest 2313 passed, cargo test 373 passed, clippy clean. Commit 0b27250. Left for the user: 4.04 GB of stale *.parquet.tmp files in flow_3s. |
 | 2026-12-28 | LAKE-DUP | 39,964 ambiguous flow_3s keys (all 240 symbols, 12-09 20:10 to 12-18 01:15) from 2–3 collector copies; daily compaction merged them into one file, so the pick became a coin flip. It stopped on 12-18 (0 since). One copy is systematically more complete (more trades and volume in 99.96 % of pairs). Impact: H-OF6/OF7 unchanged (ratio 1.4259 either way, H-OF7 identical); about 1.2 % of symbol-minutes in the window are affected for raw volume/delta research. Fix A (deterministic tie-break) is now LAKE-TIEBREAK. 4 GB of stale *.parquet.tmp files in flow_3s 12-10..13 (left for the user). |
 | 2026-12-28 | OF-CHUNK | H-OF6/H-OF7 flow_3s reads are now chunked by day partition and streamed (identical outputs; peak 0.95 GB instead of OOM). Both reached their sample size and were recorded: H-OF6 ratio 1.43 [1.30, 1.57] and H-OF7 +0.04σ (t 0.46), both inconclusive. Not added to the daily loop (already recorded). It found 14,299 ambiguous lake keys on 12-09..12-18, two revisions with equal known_ts, consistent with the duplicated collector of 12-11/12; liveness now flags duplicate loop copies. The desk lowered forward_tests' inner RAM wait from 6 GB to 1 GB (the governor already reserves memory). |
