@@ -12,13 +12,15 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 08:05 UTC.
+Last updated: 2026-12-29 08:16 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-5 | 2026-12-29 | Fifth screen under charter v3: more audits of desk inputs (config mappings, instrument metadata, fee tables, decision-packet numbers, BTC field, challenge scores, liveness thresholds) plus exact D-id consistency checks; replications of the later survivors (D3, FREAD, LQ4F, MEC-MARK, RSF, peg cost); per-coin traits that set per-coin parameters. Candidates only. |
+| DCHK-5 | 2026-12-29 | 26 exact desk consistency checks (D-ids): challenge card still on the 200-print funding window, decision packet says 'one trend position' (risk.yaml allows 3), printed sector ignores overrides, paper path charges TradFi fees to innovation-zone perps, paper book books no funding, GATEAUD's 'BTC as meme' alarm (likely false: overrides map BTC to btc). Report-only; fixes classified safe / new-version / user. |
+| REPL-2 | 2026-12-29 | IDEATION-5 #1: does the D3 jump gate's lift replicate on Binance alt klines (REP-D3SE-BN), plus a per-coin jump-rate trait; filler-bar rule fixed in the premise step. Prior ≤ 0.20. |
+| COSTTRT | 2026-12-29 | IDEATION-5 #2: are per-coin taker slippage, peg cost, stop-slip tails and peg windows persistent traits (Nov fit, Dec test) on COSTAUD's per-decision files; each sets a per-coin parameter. Prior ≤ 0.15. |
 
 ## Queue (next first)
 
@@ -29,8 +31,8 @@ Last updated: 2026-12-29 08:05 UTC.
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
 | 4 | Desk threshold decisions from READAUD (pending the desk): rs_sigma_4h_abs 2.5 -> ~3.1 (the 4h flag fires at 2.1x nominal); centre the basis flag per coin; stop trigger mark vs last (~7 % of stop crossings differ; the user's call) | READAUD | - |
 | 5 | Cost-budget decisions from COSTAUD (desk/user): crypto slippage per leg liquid 0.5 / mid 2.0 / illiquid 3.5 bp plus per-symbol overrides > 5 bp; peg slip 2.0/3.5/4.5 bp; mid stop budget 25 -> 35 bp (user's call); TradFi slippage per symbol, exclude CORZ/MARA; log fill vs trigger on every live stop | COSTAUD | - |
-| 6 | Desk/user decisions from GATEAUD: config/sectors.yaml files BTCUSDT under 'meme' (makes 11 meme coins the same bet as BTC); the H-STOP1 stop cap drifts up toward 6.0 as winners accrue (user-pinned: keep, cap at the 4.0 prior, or raise the MAE floor); label D3 intensity as an upper reading | GATEAUD | - |
-| 7 | The top programmes from IDEATION-5 | User: new hypotheses | - |
+| 6 | Desk/user decisions from GATEAUD: (the 'BTCUSDT under meme' alarm is probably false: sectors.yaml overrides map BTC to btc and the engine applies overrides; DCHK-5 confirms); the H-STOP1 stop cap drifts up toward 6.0 as winners accrue (user-pinned: keep, cap at the 4.0 prior, or raise the MAE floor); label D3 intensity as an upper reading | GATEAUD | - |
+| 7 | DESKAUD-2 (IDEATION-5 #3): live sector clusters vs BTC beta (AUD-SECT), BTC field touch probabilities never audited (AUD-FLD), tier from one spread reading (AUD-TIERFLAP), the new decay funding cost (AUD-DECAY); then RISKTRT and the rest of REPL-2 | Charter v3 | 0.10–0.20 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -46,6 +48,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | IDEATION-5 | 94 raw ideas, 20 specified in 4 programmes (REPL-2, COSTTRT, DESKAUD-2, RISKTRT) and 26 exact consistency checks with file:line, several likely bugs (challenge-card funding window, packet text on the trend cap, printed sector vs engine, TradFi fees on innovation-zone perps in paper, paper book without funding). Flags GATEAUD's 'BTC as meme' as probably false. Expected 3–7 near-mechanical supports. Data asks: Bybit ms trade dumps for mid/illiquid (30–50 GB streamed, < 100 MB kept) to settle the mid stop budget; 1m mark klines; Binance refreshes; CoinGecko sectors; NYSE holidays. Commit d602588. |
 | 2026-12-29 | REPL | Three of today's survivors replicate on new data: **H-FIX-5** on Binance interval switches (realised/run-rate 0.47 IS, 0.45 HO, 79/17 events), **H-FCAP-2** on 153 Binance perps (Brier skill 2.6 % IS, 1.05 % HO), **H-RV4** cross-venue on 177 pairs (reversion 0.82/0.86, survives everywhere). H-TAILX-1 did not replicate as registered, because two Binance files carry flat filler bars the premise step missed (post hoc without them +0.059 IS, a lead only). H-REP-AS1F forward read ~2027-01-21 (repl_as1f loop added, 0223d7e); later reads need Binance funding/bar refreshes (the user's call). Commits c9261bf, d18c031, 42150f4, cb01c87. |
 | 2026-12-29 | D-TCAL-2 | The option half-spread refit fails out of sample (7d ATM median |log error| 0.81 BTC / 0.60 ETH vs the 0.20 bar); the problem is the model's shape (near-the-money and ITM 0.6–1.9 log too wide), not hour-start sampling. Nothing switched; svix_fwd/H-SVIX-F1 keep v1 (conservative, not invalid). A shadow path exists unused. Commits 5ee7e4b, d055b51. |
 | 2026-12-29 | GATEAUD | **H-AUD-D3 supports**: the live jump gate's elevated bins carry 2.0–3.7x the baseline jump rate in both December halves (above its 1.543 threshold), though its intensity number reads 1.5–2x high. The H-STOP1 cap update drifts *up* (4.94–5.21 vs a 4.3 truth; H-AUD-CAP contradicts) because near-zero-MAE winners widen the fit; trend stops stay at 4.0 (STOP_K is a ceiling) but the placement check loosens. The stress-correlation 'same bet' finding is a selection artefact (Forbes-Rigobon: 0.03–0.04). p_tp is calibrated (H-AUD-PTP contradicts the miscalibration claim). Found: config/sectors.yaml files BTCUSDT under 'meme'. Six later reads 2027-02..09. Nothing changed. Commits 6108512, ebbecb9, afd6e5a. |
