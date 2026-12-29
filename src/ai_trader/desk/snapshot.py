@@ -348,7 +348,8 @@ def digest_tape(t: dict) -> list[str]:
 def digest_news(n: dict) -> list[str]:
     c = n["collector"]
     L = [f"# News {n['as_of'][:16]}Z - {n['note']}",
-         (f"Collector: last item seen {c['last_item_seen'] or 'never'}{' (STALE: start scripts/desk_collect.py)' if c['stale'] else ''}; "
+         (f"Collector: last poll {c.get('last_collect') or 'never'}, last new item {c['last_item_seen'] or 'never'}"
+          f"{' (STALE: no successful poll in 45 min; start scripts/desk_collect.py)' if c['stale'] else ''}; "
           f"24h items {n['counts_24h']['items']} by feed {n['counts_24h']['by_feed']}"),
          "Tickers in 24h headlines: " + ", ".join(f"{k} {v}" for k, v in list(n["counts_24h"]["by_ticker"].items())[:12])]
     L.append("## Latest headlines (published MM-DD HH:MM UTC, feed, tone, tickers; all first seen <= as_of)")
