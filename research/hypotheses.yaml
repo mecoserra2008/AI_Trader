@@ -29933,3 +29933,167 @@ hypotheses:
     prior: 0.045
     family: xsect
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block POS (programme POSFAC): a cross-venue positioning factor and the funding-regime forecast (IDEATION 2026-12-29
+  # section 4.5, primary POS-1 plus POS-2 .. POS-5 and three declared arms of POS-1). Written 2026-12-29 BEFORE any POS
+  # statistic. MEASUREMENT ONLY: no orders, no downloads, nothing in the desk, loops, configs or PIPELINE.md changed.
+  # Family label POS (the ledger regex maps it to FORECAST).
+  #
+  # SEEN BEFORE WRITING (disclosed; META2 rule 8, a re-read is not evidence):
+  #   - FUNDR (research/reports/fundr_2026-12-27.md): H-FUNDR-F1 / F2 (bottom / top decile of pct_f24_90 24h ahead; pooled
+  #     L20 logistic vs Markov: Brier 0.0965 vs 0.1024 IS t 9.1, 0.1009 vs 0.1036 HO t 3.06; top 0.0684 vs 0.0755 t 9.2, 0.1038
+  #     vs 0.1092 t 3.07), their last-refit coefficients (ls_z +0.22 top / -0.18 bottom: the account buy ratio is ALREADY in
+  #     F1), D-FUNDR-P1 (f24 AR(1) 0.85 at 8h, half-life ~34 h; ls_z half-life ~64 h; ACF of f24 at 72h 0.26).
+  #     Reproducing the published F1 numbers below is a re-read by design.
+  #   - XFUND D-XFUND-5 (context): CME basis -> next-7d Bybit funding b_std 0.22 (t 4.0) BTC IS, 0.04 HO; ETH 0.26 / 0.25 (t 1.9).
+  #     So the CME arm of the factor has a seen in-sample sign at a 7-day horizon.
+  #   - H-CARRY-2 (HAR of next-interval funding with basis and dOI vs persistence: IS t -0.83).
+  #   - H-LEV6 (registered 2026-11-15, untested; its later-sample read is the forward_tests loop, 47 / 120 dates on 2026-12-28,
+  #     status collecting; I did not look at its estimate): funding z -> next-day RV about +0.07 per z unit in universe L, seen
+  #     on 2026-11-10 in BOTH segments (t 2.36 IS, 2.71 HO). The |funding z| arm of H-POS-2 is therefore PARTLY A RE-READ of
+  #     that finding (other horizon 7d, other sign convention |z|, DVOL control, BTC / ETH only) and is labelled so in its rows.
+  #     H-LEV7 (market down days -> next-day vol) is not touched by this block: it stays with the forward_tests loop (45 / 120).
+  #   - H-WS08-22 (DVOL improves 1d / 7d RV beyond log-HAR; RR25 adds nothing to the RV level), H-WS08-12, SURF (H-SURF-3: RR25_7
+  #     slope on the downside share of the opposite sign, IS t -2.30), COTRISK (COT crowding -> slightly more vol both ways).
+  #   - Before this block I computed only data coverage (date ranges and row counts of the inputs below): no target, no loss,
+  #     no correlation with any outcome, and not the factor itself.
+  #
+  # REPRODUCE BEFORE REUSE (META2 rule 5; done as STEP 0 of the test, recorded in D-POS-0): re-run
+  #   ai_trader.research.fundr.persist.forecast(panel()) on the committed FUNDR inputs (data/research/fundr/feat, MODX stage-3b
+  #   frames) and require the published Brier / DM t of H-FUNDR-F1 / F2 in both segments to match to 1e-9. If they do not match,
+  #   the block stops and reports before any POS statistic. The SVI input is the 08:00 UTC deribit_svi summary whose point-in-time
+  #   property SURF step 0 verified (known 08:01); the CME observations are XFUND's cme_obs_{BTC,ETH}.parquet (15:00 CT yfinance
+  #   close), used with the release lag below.
+  #
+  # DATA (read only; lake as of 2026-12-29; nothing written to data/lake). All inputs at origin t use rows with known_ts <= t.
+  #   x1 BYBIT   f24 of the coin: mean per-8h Bybit funding over settlements in (t - 24h, t] known at t (FUNDR feat, unchanged).
+  #   x2 DERIBIT mean of the Deribit perpetual perp_funding_8h values (alt_series source=deribit, entity BTC / ETH, known event +
+  #              1h) latest known at t, t - 8h and t - 16h; NaN if the latest is older than 24h.
+  #   x3 CME     annualised CME basis over the T-bill: basis_ann (ln(F/S) x 365 / tau, XFUND) minus TB3MS / 100 (FRED, lake
+  #              alt_series; the value for month m is used from the 5th of month m + 1, release lag), observation known at
+  #              t_obs + 12h (the settle is known the next UTC morning); NaN if older than 4 days (weekends and holidays).
+  #   x4 RR25    iv_rr25_30 (30d 25-delta risk reversal = call vol - put vol) from deribit_svi, known 08:01; NaN if older than 3 days.
+  #   x5 LS      Bybit account buy ratio (lake ls_ratio 4h via FUNDR feat 'ls', known_ts rule, NaN if older than 1 day).
+  #   Each z_k(t) = (x_k(t) - mean) / sd over the coin's own values at 8h origins in [t - 365d, t) (>= 90 days of finite values),
+  #   clipped to +-4. Every input is signed so that + = long crowding (higher funding, richer CME, richer calls, more buyers).
+  # FACTOR (declared before testing; 5 inputs, inside the 8-feature budget):
+  #   PRIMARY = the simple standardised average F(t) = mean of the finite z_k(t), NaN when fewer than 3 are finite.
+  #   ARM 1P  = the first principal component of (z1..z5) (missing z set to 0), loadings fitted on the training rows at each
+  #             refit only, sign fixed so the x1 loading is positive.
+  #   ARM 1L  = the market factor M(t) = mean of the finite F_BTC(t), F_ETH(t), used for the 18 other L20 coins.
+  #
+  # FORECAST DESIGN (the FUNDR-F1 design, src/ai_trader/research/fundr/persist.py, extended to horizon h):
+  #   Origins: 00 / 08 / 16 UTC 4h closes of the FUNDR panel from 2022-01-01 to the last close whose target exists (frames end
+  #   2026-12-21 20:00). Targets: pct_f24_90 at t + h in the bottom decile (<= 0.10) and in the top decile (>= 0.90): the
+  #   funding-regime class. Model: L2 logistic (C = 1) on standardised columns, one model per side; baseline F1x = F1's 9 columns
+  #   [pct, in-decile flag, 24h change of pct, dloi24 (+ NA flag), ls_z (+ NA flag), 24h return z, zoo trend signal];
+  #   augmented = F1x + the factor column. Both models are fitted on the SAME rows (the rows where the factor is finite) of the
+  #   tested universe, refit every 1 January 2023 .. 2026 and at 2026-07-01 on rows whose target window ended before the refit
+  #   (purged, expanding from 2022-01-01). Segments by origin: llm_in_sample = 2023-01-01 .. 2026-06-30, clean_holdout =
+  #   2026-07-01 .. end (F1's convention).
+  #   Loss per row = Brier(bottom) + Brier(top) (the regime-class Brier). d_t = per-origin mean over coins of loss(F1x) -
+  #   loss(augmented). Test: one-sided Diebold-Mariano, Newey-West (Bartlett) with lag = h / 8h (9 at 72h, 6 at 24h; F1's rule),
+  #   normal reference. Clark-West (nested): d_cw = d + sum over sides of (p_F1x - p_aug)^2, same HAC; reported with every row,
+  #   the verdict uses the DM test (the more conservative one for nested models). Reported too: per coin (BTC, ETH) DM t, AUC,
+  #   log loss, the published-design pooled L20 F1 and the Markov baseline on the same rows.
+  #
+  # SEGMENT RULE (every id unless stated): llm_in_sample supports iff the registered statistic has the registered sign with
+  #   one-sided p < 0.05 (secondaries: Holm-adjusted p over the 7 secondary ids H-POS-1b, -1P, -1L, -2, -3, -4, -5); contradicts
+  #   iff the opposite sign with one-sided p < 0.05 (raw); clean_holdout supports iff the registered sign with raw one-sided
+  #   p < 0.05, contradicts iff the opposite sign with p < 0.05. Overall: supports iff both segments support; contradicts iff the
+  #   IS contradicts; else inconclusive. BH q over the 7 secondaries is reported. H-POS-1 is the only primary (unadjusted).
+  # MDE (one-sided 5 %, power 80 %, N_eff from spans and overlap, orders of magnitude): H-POS-1 IS ~3,800 origins x 2 coins,
+  #   N_eff ~580: mean d >= 0.10 sd(d); HO ~520 origins, N_eff ~60: d >= 0.32 sd(d). H-POS-2 IS N_eff ~180 weekly blocks per
+  #   coin: d >= 0.15 sd(d); HO 0.49. H-POS-4 IS ~2,000 days: partial r >= 0.055; HO 0.19.
+  # DSR: of the H-POS-1 per-origin loss-difference series (annualised x sqrt(1095)), cross-trial variance from the nested-Brier
+  #   variants (H-POS-1, -1b, -1P, -1L, -3), N = ledger.n_trials('FORECAST') on the test date plus this block's ids not yet
+  #   recorded at that moment.
+  # STATIONARITY (house rule 1.3): ADF and KPSS of F(t) and of each z_k on the IS training window are reported in D-POS-0; a
+  #   failure is disclosed, not used to change the design.
+  # MONETISATION: none here. If and only if H-POS-1 supports overall, a separate id (the improved forecast inside the desk
+  #   funding guard H-DESK-FG1 or the FUNDR G1 delay gate, section 3a, prior <= 0.05) is registered in its own commit before any
+  #   book statistic. If H-POS-1 IS supports and its HO is inconclusive, a later out-of-sample read of H-POS-1 on origins after
+  #   2026-12-21 is registered in its own commit (new id). Otherwise neither is registered.
+  # COMPUTE: governor light slot, 1 thread, <= 900 MB; scratch outputs in scratchpad/posfac/.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-POS-0:
+    title: "POS descriptive: reproduction of the published FUNDR-F1 / F2 numbers, factor inputs (coverage, correlations, PCA loadings, ADF / KPSS, AR(1))"
+    statement: "Descriptive, no verdict: recorded as descriptive with the numbers. The F1 / F2 reproduction must match the published Brier and DM t to 1e-9 or the block stops."
+    rationale: "META2 rule 5 (reproduce before reuse) and house rule 1.3 (stationarity of every model input)."
+    test: "fundr.persist.forecast on the committed inputs vs data/research/fundr/persist.json; pairwise correlations of z1..z5 on IS origins; PCA loadings at each refit; ADF / KPSS on the IS training window; pooled AR(1) at 8h steps."
+    success: "n/a"
+    prior: 0.5
+    family: POS
+    status: proposed
+  H-POS-1:
+    title: "POS primary: the standardised-average positioning factor (Bybit and Deribit funding, CME basis over the T-bill, RR25_30, account buy ratio) lowers the 72h funding-regime Brier of the FUNDR-F1 design (BTC, ETH)"
+    statement: "On BTC and ETH 8h origins, the FUNDR-F1 design refitted at h = 72h plus the factor F(t) (block text) has a lower regime-class Brier (bottom + top decile of pct_f24_90 at t + 72h) than the same design without it, both fitted on the same rows: mean per-origin loss difference > 0 with one-sided DM p < 0.05 (Newey-West lag 9)."
+    rationale: "Funding regimes are persistent and forecastable (H-FUNDR-F1 / F2); positioning on other venues (Deribit perp, CME, the options skew) may lead the Bybit funding regime because crowding builds across venues before it shows in one perp's funding."
+    test: "Walk-forward nested comparison (block FORECAST DESIGN), DM with Clark-West reported, per coin reported, DSR."
+    success: "Block SEGMENT RULE (primary, unadjusted)."
+    prior: 0.150
+    family: POS
+    status: proposed
+  H-POS-1b:
+    title: "POS arm: the same factor lowers the regime-class Brier at F1's published 24h horizon (BTC, ETH)"
+    statement: "As H-POS-1 with h = 24h (the published F1 horizon) and Newey-West lag 6."
+    rationale: "Ties the factor to the horizon at which F1 was published and reproduced."
+    test: "As H-POS-1."
+    success: "Block SEGMENT RULE (secondary, Holm)."
+    prior: 0.133
+    family: POS
+    status: proposed
+  H-POS-1P:
+    title: "POS arm: the first principal component of the five positioning inputs lowers the 72h regime-class Brier of the F1 design (BTC, ETH)"
+    statement: "As H-POS-1 with the factor replaced by the walk-forward first principal component (block FACTOR, arm 1P)."
+    rationale: "A data-weighted factor instead of equal weights; the complexity is the same (one column)."
+    test: "As H-POS-1."
+    success: "Block SEGMENT RULE (secondary, Holm)."
+    prior: 0.117
+    family: POS
+    status: proposed
+  H-POS-1L:
+    title: "POS arm: the BTC / ETH market positioning factor lowers the 72h regime-class Brier of the F1 design on the 18 other L20 coins"
+    statement: "On the 18 L20 coins other than BTC and ETH, the F1 design at h = 72h plus M(t) (block FACTOR, arm 1L), both models pooled over the 18 coins on the same rows, has a lower regime-class Brier: per-origin mean difference across coins > 0, one-sided DM (lag 9)."
+    rationale: "Market-wide crowding (the majors' cross-venue positioning) may spill into alt funding regimes, which have no options or CME inputs of their own."
+    test: "As H-POS-1."
+    success: "Block SEGMENT RULE (secondary, Holm)."
+    prior: 0.100
+    family: POS
+    status: proposed
+  H-POS-2:
+    title: "POS: a crowding block (|Bybit funding z|, |account buy-ratio z|, 72h OI build-up) lowers next-7d realised-variance QLIKE beyond log-HAR + DVOL (BTC, ETH; the |funding z| arm partly re-reads H-LEV6)"
+    statement: "On daily 00:00 UTC origins for BTC and ETH, the pooled log-HAR + ln(DVOL^2 / 365) model of ln(RV_7 / 7) (RV_7 = sum of squared Bybit 1h log returns over (o, o + 7d]; RV_d, RV_w, RV_m from the past 1 / 7 / 30 days; coin intercepts) plus |z_f24|, |z_ls| (365d trailing z as in the factor) and dloi72 = ln OI(o) - ln OI(o - 72h) (Bybit 4h OI, known_ts) has lower QLIKE (variance forecast exp(fit + s^2 / 2)) than the model without the block: per-date mean QLIKE difference across coins > 0, one-sided DM with Newey-West lag 7."
+    rationale: "Crowded positioning is fuel for forced flows; whether it raises variance (not only the tails, H-WS08-12) is the claim. The |funding z| part was seen exploratorily as H-LEV6 (next day, universe L)."
+    test: "Expanding OLS refit on the first day of each month on rows whose target ended before the refit, training from 2021-09-01 (the buy ratio starts 2021-08); OOS IS origins 2023-01-01 .. 2026-06-30, HO 2026-07-01 .. the last origin with a complete 7d target. Single-input arms (funding only, labelled a partial re-read of H-LEV6; buy ratio only; OI only) reported without verdicts."
+    success: "Block SEGMENT RULE (secondary, Holm)."
+    prior: 0.133
+    family: POS
+    status: proposed
+  H-POS-3:
+    title: "POS: the 24h Binance taker-buy imbalance lowers the 72h regime-class Brier of the F1 design (L20)"
+    statement: "On the L20 coins, the F1 design at h = 72h plus TI(t) = sum(taker-buy quote volume) / sum(quote volume) - 0.5 over the Binance USD-M 1h bars closing in (t - 24h, t] (data/research/casclong/bn1h, bar close = open ts + 1h), both models pooled on the same rows, has a lower regime-class Brier for the Bybit funding regime: per-origin mean difference > 0, one-sided DM (lag 9)."
+    rationale: "Aggressive buying flow pushes the perp premium and so funding; if not already in the Bybit funding state, it adds information (IDEATION POS-3). Binance flow predicts Bybit regimes only."
+    test: "As H-POS-1 (pooled L20, rows with finite TI)."
+    success: "Block SEGMENT RULE (secondary, Holm)."
+    prior: 0.133
+    family: POS
+    status: proposed
+  H-POS-4:
+    title: "POS: daily changes of the 30d options risk reversal (dRR25_30) lead the next-24h change of Bybit funding beyond its own lags and the Deribit basis (BTC, ETH)"
+    statement: "Daily origins t0 = 16:00 UTC (after the 08:01 surface and the 16:00 settlement). y = f24(t0 + 24h) - f24(t0) (Bybit, bp per 8h). Pooled BTC + ETH OLS of y on coin intercepts, f24(t0), f24(t0) - f24(t0 - 24h), f24(t0 - 24h) - f24(t0 - 48h), the daily change of the deribit_svi 30d basis (iv_basis_ann_30) and dRR_d, dRR_(d-1), dRR_(d-2) (dRR_d = RR25_30 of day d minus day d - 1): the sum of the three dRR coefficients is positive (richer calls -> funding up)."
+    rationale: "Options skew and perp funding are both positioning prices; if option buyers move first, the skew change leads funding (IDEATION POS-4)."
+    test: "Estimated per segment on that segment's origins (IS from the first origin with all inputs, HO 2026-07-01 ..); Driscoll-Kraay SE (scores summed over coins per date, Bartlett lag 3); one-sided t on the summed coefficient."
+    success: "Block SEGMENT RULE (secondary, Holm)."
+    prior: 0.117
+    family: POS
+    status: proposed
+  H-POS-5:
+    title: "POS: the running last-vs-index premium since the last settlement improves the nowcast of the next Bybit funding print beyond its own last print and f24 (BTC, ETH)"
+    statement: "Origins at settlement + 4h (04 / 12 / 20 UTC). y = the next settlement's raw rate. Baseline OLS on [1, last raw rate, f24]; augmented + prem = mean of (last close - index close) / index close over the Bybit 1h bars closing in (last settlement, origin] (lake bars price_type last and index). Walk-forward yearly refits as F1 (training from the first origin, OOS IS 2023-01-01 .. 2026-06-30, HO 2026-07-01 ..), pooled BTC + ETH: per-origin mean squared-error difference > 0, one-sided DM with Newey-West lag 3."
+    rationale: "Funding is computed from the premium index over the interval; the running premium is a mechanical nowcast (IDEATION POS-5, a desk-tool increment)."
+    test: "As stated; MSE and DM, per coin reported."
+    success: "Block SEGMENT RULE (secondary, Holm)."
+    prior: 0.156
+    family: POS
+    status: proposed
