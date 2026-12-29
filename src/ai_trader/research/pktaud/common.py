@@ -72,7 +72,8 @@ PF_MARGIN = 0.5             # bp
 
 FAMILY = "DESKAUD"
 PRIMARY = "AUD-ER-MEAS"
-SECONDARIES = ("AUD-PAPERFILL",)
+SECONDARIES = ("AUD-PAPERFILL",)              # IDEATION-8's secondary
+SECONDARIES_ALL = ("AUD-PAPERFILL", "AUD-PAPERSLIP")   # Holm set as registered (AUD-PAPERSLIP added from the premise)
 D_IDS = ("D-PK8-1", "D-PK8-2", "D-PK8-3", "D-PK8-4", "D-PK8-5", "D-ER-1", "D-ER-2", "D-ER-3")
 PILOT_SYMBOLS = ("PAXGUSDT", "XAUTUSDT", "XAUUSDT", "XAGUSDT")   # outside universe L with >= 295 days of lake history: the AUD-ER-MEAS SE pilot (never in the test)
 

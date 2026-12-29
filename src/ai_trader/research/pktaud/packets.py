@@ -74,21 +74,45 @@ def rules_text(rev: str) -> str:
     return subprocess.run(["git", "show", f"{rev}:research/rules.yaml"], cwd=C.ROOT, capture_output=True, check=True).stdout.decode("utf-8")
 
 
+_REV: list = [None]
+_SEL: dict = {}
+
+
+def _cached_select(orig):
+    """playbook.select memoised on (rules revision in force, context, state, k): select is a pure function of those for
+    the rules.yaml patched by rules_at (the same rules object family), so the result is identical and 100x faster."""
+    def f(context, state=None, rules=None, k=None):
+        if _REV[0] is None:
+            return orig(context, state, rules) if k is None else orig(context, state, rules, k)
+        key = (_REV[0], context, tuple(sorted((state or {}).items())), k)
+        if key not in _SEL:
+            _SEL[key] = orig(context, state, rules) if k is None else orig(context, state, rules, k)
+        return _SEL[key]
+    f._pktaud_cached = True
+    return f
+
+
 @contextmanager
 def rules_at(rev: str | None):
-    """Patch research.rules.path() to a temp copy of rules.yaml at `rev` (None: origin/main's current file)."""
+    """Patch research.rules.path() to a temp copy of rules.yaml at `rev` (None: origin/main's current file), and memoise
+    playbook.select for that revision (in this process only)."""
+    from ai_trader.research import playbook as PB
     from ai_trader.research import rules as R
 
     txt = rules_text(rev or "origin/main")
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "rules.yaml"
         p.write_text(txt, encoding="utf-8")
-        old = R.path
+        old, old_sel = R.path, PB.select
         R.path = lambda: p  # noqa: E731
+        if not getattr(PB.select, "_pktaud_cached", False):
+            PB.select = _cached_select(PB.select)
+        _REV[0] = rev or "origin/main"
         try:
             yield yaml.safe_load(txt).get("rules", [])
         finally:
-            R.path = old
+            R.path, PB.select = old, old_sel
+            _REV[0] = None
 
 
 def states_of(S: dict, cls: str = "crypto") -> dict:
