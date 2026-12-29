@@ -1,0 +1,169 @@
+  # Block EXECCOST (agent EXECCOST; registered 2026-12-29 BEFORE any statistic on an EXECCOST target): IDEATION-11 2026-12-29k
+  # programme 3 (research/ideation/2026-12-29k_candidates.md sections 6, 15, 18 and 20; launch table section 8, item 7). What
+  # H-AS1's post-OFI continuation costs our touch pegs, at which horizon it stops, whether flow_1m can carry it after the
+  # flow_3s prune, and whether a 30 s wait pays. Premise D-EXECCOST-P committed alone in 678975a
+  # (research/reports/execcost_premise_2026-12-29.md). Code src/ai_trader/research/execcost/ frozen there; tests
+  # tests/test_execcost.py (offline). The exact checks D-AS1-BE and D-AS1-FREQ (IDEATION-11 section 7) belong to the
+  # IDEATION-11 exact-check block (dd2d812) and are not registered here; the premise counted what EXECCOST needs (adverse-candle
+  # shares of decisions and fills over every day, not four fixed days) and notes the overlap.
+  #
+  # SOURCES (read-only): flow_3s linear (every symbol) and spot (the 20 books) through Lake.read_asof at 2026-12-29 22:00 UTC, one
+  #   UTC day partition at a time, 2026-11-07 .. 2026-12-28 (H-AS1's window; 2026-11-22 has no partition); flow_1m linear and
+  #   spot the same way (51 days); COSTAUD's 3 s cache data/research/costaud/c3 (prices of the peg simulation; c3 mid equals the
+  #   flow_3s mid, premise c) and measurement files data/research/costaud/meas/full/{peg,taker} (decision rows, tiers, classes);
+  #   MICROREP's tiers data/research/microrep/tiers.parquet (DECAY's mid / illiquid arms); lake instruments (symbol_type at the
+  #   read time); UNTESTED-2's 3 s cache (RB-1 only). Outputs: data/research/execcost/. Nothing downloaded.
+  # RB-1 (premise, all passed): H-AS1's frozen as1 (sha256 = repl.as1f.AS1_SHA256) re-run equals the published
+  #   Part A / B h30 0.43577 / 0.44136 bp (t 13.27 / 10.08), h60 0.37648 / 0.43648 and 359,460 / 736,466 events; COSTAUD's
+  #   H-AUD-SLIPT-P table rebuilt with costaud.stats (mid A / B 3.1744 / 3.3491 bp, illiquid 3.9827 / 4.1947; liquid / mid /
+  #   illiquid mean cost 1.755 / 3.318 / 4.168). EXStream equals as1() on the cache and MICROREP's three lake tables row for row;
+  #   peg_sim equals COSTAUD's stored peg rows of 184 / 184 symbols; c3 mid = flow_3s mid (3 days); flow_1m = the flow_3s
+  #   rollup. Every run refuses to start unless data/research/execcost/premise.json has all_pass (common.gate).
+  # SEEN BEFORE REGISTERING (counts and mechanics only; disclosed): adverse-candle fills ([f - 10, f]) are 24-37 % of crypto fills (the ideation
+  #   guessed 5-10 %), the strictly-before window about half that; affected decisions 1.6-2.2 % of decision-sides; crypto
+  #   symbol-days with both fill kinds 473 (A) / 1,800 (B); tiers liquid 9 / 12 symbols, mid 34 / 57, illiquid 52 / 132 (A / B);
+  #   1-minute events per symbol-day median 82, 3 s events median 1,181, the 1M gate (>= 200 / >= 20) keeps 6,152 / 6,497
+  #   symbol-days (1,308 in A). Pilot 2026-12-29 (outside the window; SEs only, means neither printed nor stored).
+  #
+  # AS1 EVENT (every id): H-AS1's frozen rule (untested2.flow3s.as1, ported by execcost.common.EXStream): 3 s candle t is an event
+  #   iff book_cov >= 0.5, the mid is usable, OFI_t != 0 and |OFI_t - mean| / sd >= 2 over the trailing 1,200 candles (>= 600
+  #   valid, sd > 0); its sign is sign(OFI_t) (positive = buying flow). A buy peg (side +1) rests on the bid, so an event is
+  #   ADVERSE to it iff its sign is -1 (selling flow) and SUPPORTIVE iff +1; the reverse for a sell peg.
+  # PEG ROWS (MEC-AS1-PEGFILL, MON-AS1-DELAY): COSTAUD's simulated touch pegs (costaud.measure.peg_rows; execcost.common.peg_sim
+  #   equals it on every stored row): at each 15-minute decision candle i of a live-tier crypto symbol (live_small.tiers liquid /
+  #   mid / illiquid from the previous day's turnover / rank and the decision spread) or a TradFi symbol, both sides, a PostOnly
+  #   limit at the touch of the close of candle i, re-pegged at every candle close; fill on the first candle whose trade low
+  #   (buy) / high (sell) is strictly through the limit (queue-safe); window 300 candles; unfilled -> taker chase at the next
+  #   usable of candles i + 301 .. 303 plus the taker-maker fee gap (crypto 3.5 bp, TradFi 2.75 bp). Cost (bp) is measured from
+  #   the decision candle's mid. Fill candle f = i + 1 + w; fill price = the limit. Decision time t = close of candle i; parts:
+  #   A = t before 2026-12-03, B = from 2026-12-03 (H-AS1's split); clusters: symbol x UTC day of t ('symbol-day').
+  # INFERENCE (every id unless stated): clusters resampled with replacement, 2,000 draws, seed 20261230 + offsets in the code;
+  #   bootstrap p = (1 + #draws on the null side of the threshold) / 2001 (floor 1 / 2001); 5th / 95th percentiles as the
+  #   one-sided 95 % bounds; the analytic companion (not floored) is reported beside each bootstrap p.
+  # BLOCK VERDICT RULE. MEC-AS1-PEGFILL is the primary (raw). Secondaries MEC-AS1-DECAY, MEC-AS1-1M, MON-AS1-DELAY: Holm over the
+  #   three decisive p; a secondary supports only if it passes its own rule and its Holm-adjusted p < 0.05; it contradicts if its
+  #   own fail condition holds. Within-id arms (descriptive unless stated): PEGFILL's three tiers (Holm over the three),
+  #   DECAY's four arm books (Holm over the four). Reported: Holm over all four ids, on the bootstrap p and on the analytic p.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of each id's ledger family (adverse_selection -> MM,
+  #   execution -> TREND_OVERLAY) and of PROGRAM from origin's ledger files on the test date, on the decisive p and on the
+  #   analytic companion. No DSR (no Sharpe claim).
+  # SEGMENTS. Every sample is after research.knowledge_cutoff (2026-07-01): one regime (November-December 2026, Christmas
+  #   included); Part A / Part B are an internal split, not an LLM-cutoff holdout. Each id writes one clean_holdout row with the
+  #   parts in its metrics; D-EXECCOST-0 one pooled row.
+  # IP-1. Projected powers (pilot SE x 2, MICROREP's one-day-pilot lesson): MEC-AS1-PEGFILL 0.15 (A) / 0.31 (B) at
+  #   D = -0.3 bp; MEC-AS1-DECAY 0.18 / 0.19 at R = 0.4; MON-AS1-DELAY 0.09 / 0.14 at 0.3 bp; MEC-AS1-1M about 1 at rho 0.7.
+  #   Later reads MEC-AS1-PEGFILL-L, MEC-AS1-DECAY-L and MON-AS1-DELAY-L (January 2027, execcost.later frozen in 678975a,
+  #   read on or after 2027-02-03) are registered here, ledger entries in the next commit. They need January flow_3s in the
+  #   lake or in data/archive/flow_3s at the read (C: holds 29 GB free on 2026-12-29; the 20 GB floor is expected in early
+  #   January: data gap 1, the user's decision).
+  # PRIORS: min(analyst / 3, charter v3 kind cap): mechanical microstructure measurement on our venue cap 0.10 (PEGFILL analyst
+  #   0.60, DECAY 0.50, 1M 0.45), monetisation cap 0.03 (MON-AS1-DELAY analyst 0.25).
+  # FAMILIES: adverse_selection (MEC-AS1-PEGFILL, MEC-AS1-DECAY, MEC-AS1-1M; as H-AS1, ledger MM), execution (MON-AS1-DELAY,
+  #   ledger TREND_OVERLAY), OTHER (D-EXECCOST-0).
+  # TIER 3A: no id is a trading claim (MON-AS1-DELAY is an execution-cost rule, not a trade): tier3a_eligible false, tier3a false.
+  # DECISIONS (none applied by this block; execution rules are the user's): PEGFILL: a measured per-tier peg-slip term after an
+  #   adverse extreme OFI candle in E[R] (user, beside REP-AS1-MID-L); DECAY: the horizon a peg term or a delay rule uses, and
+  #   whether the payment is transient cost or permanent information; 1M: whether AS1 reads and cost refreshes after the flow_3s
+  #   prune (about 2027-02-10) may run on flow_1m (COSTREP queue 10); DELAY: a 30 s wait rule in the peg executor (user).
+  #
+  D-EXECCOST-0:
+    title: "Descriptive: EXECCOST reproductions (RB-1), ports, counts, flow_1m mechanics and pilots (premise step outputs)"
+    statement: "Every gating D-EXECCOST-P check passes: H-AS1's published numbers rebuilt with its frozen code; EXStream equals as1() on the parents' cache and MICROREP's lake tables; COSTAUD's H-AUD-SLIPT-P peg table rebuilt and peg_sim equal to every stored peg row; c3 mid equals flow_3s mid; flow_1m equals the flow_3s rollup; synthetic-extreme checks."
+    rationale: "Charter v3 PS-1 / RB-1."
+    test: "Pass / fail per item from data/research/execcost/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: OTHER
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-AS1-PEGFILL (PRIMARY) ----------------------------------------------------------------------------------------
+  MEC-AS1-PEGFILL:
+    title: "PRIMARY: COSTAUD's touch-peg fills within 30 s after an adverse extreme OFI candle have a 60 s post-fill markout at least 0.3 bp worse than other fills"
+    h0: "symbol-day fixed-effect difference D (adverse-candle fills minus other fills) of the 60 s post-fill markout >= -0.1 bp in at least one part"
+    h1: "D <= -0.3 bp with bootstrap p(D >= -0.1) < 0.05 in Part A and in Part B"
+    statement: "Over the filled PEG ROWS of live-tier crypto symbols (tiers liquid, mid, illiquid; 2026-11-07 .. 2026-12-28 decisions), a fill is an ADVERSE-CANDLE FILL iff some candle e in [f - 10, f] (the fill candle and the 10 before it, 30 s) is an AS1 EVENT adverse to the peg's side. The 60 s post-fill markout is side x 1e4 x ln(mid_{f+20} / fill price) (bp, positive = good for the peg; NaN if candle f + 20 is not usable, COSTAUD's mark5 convention at 20 candles). D = sum_g h_g d_g / sum_g h_g over symbol-days g with both kinds of fill, d_g = mean markout of adverse-candle fills - mean of the others, h_g = n_adv n_oth / (n_adv + n_oth): the OLS coefficient of the markout on the adverse indicator with symbol-day fixed effects. Claim: D <= -0.3 bp in each part."
+    rationale: "H-AS1: after an extreme OFI candle the mid keeps moving in the OFI direction (0.44 bp at 30 s on Tier-A; MICROREP 0.3-0.8 bp on mid / illiquid perps). A resting peg is the passive side: when the flow runs against it, it is filled into the continuation. The E[R] peg-slip budgets (2.0 / 3.5 / 4.5 bp) are means; if adverse-candle fills concentrate the payment, a conditional term is needed. Fixed effects remove the symbol-day level of the markout (half-spread capture, tick, volatility) so only the within-day contrast is tested (the ideation's raw OLS without fixed effects is reported as an arm)."
+    test: "run.stats pegfill: per part test_lower on the symbol-day sums (s_g = h_g d_g, weights h_g): symbol-day cluster bootstrap of D (2,000 draws); analytic companion: the fixed-effect OLS coefficient with symbol-day CR1 SEs (score h_g (d_g - D)), t(G - 1). Reported: per tier (Holm over the three tiers), 30 s and 300 s markouts, fills after a supportive candle against fills after neither (expected better), the strictly-before window [f - 10, f - 1], the raw difference without fixed effects, the share of fills that are adverse-candle fills, the expected cost per average fill (share x D), D over the tier's median half-spread at the decision, and TradFi stock / ETF fills (descriptive)."
+    success: "A part supports iff D <= -0.3 bp and its bootstrap p(D >= -0.1) < 0.05; contradicts iff its bootstrap p(D <= -0.3) < 0.05; overall supports iff both parts support, contradicts iff either part contradicts, else inconclusive. Primary (raw p). Decisive p = the larger part p(D >= -0.1). Material for E[R] iff share x |D| >= 0.1 bp per average fill or |D| >= 0.3 bp."
+    mde: "Pilot (2026-12-29, 77 symbol-days, one day): SE of D 0.416 bp; projected SE 0.336 (A, 473 symbol-days) / 0.172 bp (B, 1,800) with the x2 inflation (0.17 / 0.086 without); power 0.15 / 0.31 at D = -0.3 (0.32 / 0.75 at -0.5). IP-1 later read MEC-AS1-PEGFILL-L."
+    decision: "Supports: a measured per-tier peg-slip term after an adverse extreme OFI candle in E[R] (user; beside REP-AS1-MID-L) and the input MON-AS1-DELAY prices. Contradicts: queue-safe fills already absorb AS1 (the print through the limit comes after the continuation); no conditional peg term."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-AS1-DECAY (secondary) ----------------------------------------------------------------------------------------
+  MEC-AS1-DECAY:
+    title: "On Tier-A perps H-AS1's cumulative markout peaks by 120 s and falls to at most half its peak by 1,800 s (a transient cost)"
+    h0: "R = M(1800) / M(peak) >= 0.75 in at least one part"
+    h1: "peak horizon <= 120 s, R <= 0.5 and bootstrap p(R >= 0.75) < 0.05 in Part A and in Part B"
+    statement: "On the 20 Tier-A perps (untested2.flow3s.PERPS), events 2026-11-07 .. 2026-12-28, M(h) = the event-level mean markout sign x 1e4 x (ln mid_{t+h} - ln mid_t) at h = 3, 30, 60, 120, 300, 600, 1,800 s over the COMMON SAMPLE (events whose markout is valid at all seven horizons; markouts past 2026-12-29 00:00 are NaN, as as1). peak = the horizon of max_h M(h); R = M(1800) / M(peak), R = +inf when M(peak) <= 0.05 bp. Claim: peak <= 120 s and R <= 0.5 in each part."
+    rationale: "Microstructure impact after one-sided flow is usually partly transient (inventory), but crypto trends may make it permanent information. A delay rule or a peg term needs the horizon; a maker on the wrong side loses the move for good only if it is permanent. MICROREP's December mid tier already fades by 300 s (descriptive)."
+    test: "run.stats decay: per part the symbol-day cluster bootstrap of R with each draw's own peak; analytic companion: delta method for M(1800) / M(h*) at the point's peak horizon with CR1 symbol-day scores, t(G - 1). Arms with the same rule (descriptive; Holm over the four reported): mid and illiquid crypto perps outside Tier-A (MICROREP's tiers per symbol-day), the 20 Bybit spot books, TradFi stock / ETF perps."
+    success: "A part supports iff the peak horizon <= 120 s, R <= 0.5 and its bootstrap p(R >= 0.75) < 0.05; contradicts iff its bootstrap p(R <= 0.5) < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(R >= 0.75)."
+    mde: "Pilot (19 Tier-A symbols, one day): delta SE of R 1.21; projected 0.47 / 0.46 (x2; G about 500 / 520 symbol-days); power 0.18 / 0.19 at R = 0.4, 0.28 / 0.29 at R = 0.25. IP-1 later read MEC-AS1-DECAY-L."
+    decision: "Supports: AS1 is a transient cost; a delay rule or a peg term uses horizons <= 2 min, and a maker can wait it out. Contradicts: AS1 is permanent price discovery; a maker on the wrong side loses it for good and only avoidance (not waiting) helps."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-AS1-1M (secondary) -------------------------------------------------------------------------------------------
+  MEC-AS1-1M:
+    title: "An AS1 markout from flow_1m (extreme 1-minute OFI candles, markout to the next minute) agrees with the 3 s measure per symbol-day"
+    h0: "rho < 0.4, or the pooled level ratio outside [1/3, 3], in at least one part"
+    h1: "rho >= 0.6 with the day-bootstrap 5th percentile > 0.4 and the level ratio inside [0.5, 1.5], in Part A and in Part B"
+    statement: "On plain-crypto linear perps (symbol_type '' at the read time, Tier-A included), symbol-days 2026-11-07 .. 2026-12-28 present in flow_1m and flow_3s with >= 200 valid 3 s events and >= 20 valid 1-minute events: the 1-minute measure applies H-AS1's rule to flow_1m (1-minute candle t is an event iff book_cov >= 0.5, the mid is usable, OFI_t != 0 and |z| >= 2 over the trailing 60 minutes, >= 30 valid, sd > 0; markout = sign x 1e4 x (ln mid_{t+1} - ln mid_t), the next minute's mid). Per symbol-day m1 = the mean 1-minute markout, m3 = H-AS1's event-level mean 30 s markout. Claim: Spearman(m3, m1) >= 0.6 and L = (sum s1 / sum n1) / (sum s3 / sum n3) inside [0.5, 1.5] in each part."
+    rationale: "flow_3s is pruned about 2027-02-10 (COSTREP queue 10: extract or accept the loss). If flow_1m resolves per-coin-day AS1 differences at about the right level, later AS1 reads and cost refreshes can run on it with no 3 s extraction."
+    test: "run.stats onem: per part Spearman over gated symbol-days with a day bootstrap (days resampled with all their symbol-days); L with a symbol-day cluster bootstrap. Analytic companions: Fisher z of rho with SE 1.06 / sqrt(n - 3) (liberal: ignores the day clustering) and a delta-method CR1 SE of L. Reported: the 60 s 3 s comparator; the RV4 closure on 1-minute Bybit perp / spot mids (rv4_events with 1-minute constants: trailing 1,440 minutes, >= 720 valid, |z| >= 3, 60-minute separation and horizon; median over pairs with >= 10 events) against H-RV4's 3 s 0.849 / 0.884 (descriptive)."
+    success: "A part supports iff rho >= 0.6, rho's day-bootstrap 5th percentile > 0.4 and L inside [0.5, 1.5]; contradicts iff its bootstrap p(rho >= 0.4) < 0.05 or L's 90 % band lies entirely outside [1/3, 3]; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(rho <= 0.4) = (1 + #draws <= 0.4) / 2001."
+    mde: "Pilot (77 symbol-days, symbol bootstrap): SE of rho 0.130; projected 0.051 / 0.030 (x2); power about 1 at rho 0.7. No later read."
+    decision: "Supports: AS1 reads and cost refreshes after the prune may run on flow_1m (no 3 s extraction for them; queue 10, disk). Contradicts: the 3 s layer is irreplaceable for markouts: extract it before the prune or lose the measure."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- MON-AS1-DELAY (secondary) ----------------------------------------------------------------------------------------
+  MON-AS1-DELAY:
+    title: "Monetisation: deferring a peg post by 30 s when the decision candle is an adverse extreme OFI candle lowers COSTAUD's peg cost by at least 0.3 bp on those decisions"
+    h0: "mean saving on affected decisions <= 0 bp in at least one part"
+    h1: "mean saving >= 0.3 bp with bootstrap p(saving <= 0) < 0.05, and the all-decision mean saving >= 0, in Part A and in Part B"
+    statement: "Over the PEG ROWS of live-tier crypto symbols, a decision-side is AFFECTED iff its decision candle i (the last candle before posting) is an AS1 EVENT adverse to the side. The delayed peg is posted at the touch of the close of candle i + 10 (30 s) and re-pegged as before; no fill is allowed in window candles 0 .. 9; the deadline is unchanged (chase at candles i + 301 .. 303); every cost is measured from the decision candle's mid (the drift during the wait counts). Saving = COSTAUD's peg cost - the delayed peg's cost (bp, positive = cheaper). Claim: mean saving >= 0.3 bp on affected decisions in each part, and not worse over all decisions."
+    rationale: "If AS1 is a transient continuation (MEC-AS1-DECAY) that fills a resting peg into the move (MEC-AS1-PEGFILL), waiting it out should buy a better touch; the cost is lost queue time and the decision-time drift. Affected decisions are a few per cent of all, so the all-decision saving is the affected mean times their share (the second condition is implied by the first and reported)."
+    test: "run.stats delay: per part the symbol-day cluster bootstrap of the mean saving over affected decisions; analytic companion CR1 t(G - 1). Reported: a full window after the wait (310 candles: chase at i + 311 .. 313), per tier, fill rates with and without the wait, the same wait applied after a supportive decision candle (expected to cost), TradFi stock / ETF books (maker fee 0, fee gap 2.75 bp; descriptive)."
+    success: "A part supports iff the mean saving >= 0.3 bp, its bootstrap p(saving <= 0) < 0.05 and the all-decision mean saving >= 0; contradicts iff its bootstrap p(saving >= 0.3) < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(saving <= 0)."
+    mde: "Pilot (74 symbol-days, 273 affected decisions): SE 1.28 bp; projected 1.00 / 0.52 bp (x2; 953 / 6,886 affected decisions); power 0.09 / 0.14 at 0.3 bp, 0.15 / 0.31 at 0.6. IP-1 later read MON-AS1-DELAY-L."
+    decision: "Supports: a 30 s wait rule after an adverse extreme candle in the peg executor (desk / user; an execution rule, not applied here). Contradicts: the continuation is too small or too short to pay for the lost queue time; post at the touch as now."
+    prior: 0.030
+    family: execution
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads (January 2027; ledger entries in the next commit) -------------------------------------------------
+  MEC-AS1-PEGFILL-L:
+    title: "Later read of MEC-AS1-PEGFILL on January 2027 (the frozen fixed-effect difference, one part)"
+    statement: "execcost.later.run (frozen in 678975a with sha256 pins of EXStream, events, annotate, peg_sim, within_parts, test_lower, test_upper, decay_test, onem_test, Stream1m, costaud tier_for / fill_state / taker_slip / touch_arrays; refuses before 2027-02-03): peg rows built from flow_3s 2026-12-31 .. 2027-02-01 01:00 (one UTC day partition at a time; the lake, else data/archive) compacted with costaud.build.compact; decisions every 15 minutes from 2027-01-01 00:00 to 2027-02-01 00:00 UTC on live-tier crypto symbols (tiers from the previous day's flow turnover / rank by COSTAUD's definition and the decision spread; tick and symbol_type from the lake instruments snapshots known at each candle); MEC-AS1-PEGFILL's D (60 s post-fill markout, adverse window [f - 10, f], symbol-day fixed effects). Read once, on or after 2027-02-03, regardless of the parent's verdict."
+    rationale: "IP-1: MEC-AS1-PEGFILL's projected power is 0.15 (A) / 0.31 (B) at D = -0.3 bp under the premise's x2 pilot inflation; January has the full collector from day 1 (about Part B's size; its own power is also below 0.5 under the x2 factor, disclosed)."
+    test: "Symbol-day cluster bootstrap (2,000 draws) with the fixed-effect CR1 companion."
+    success: "Supports iff D <= -0.3 bp and the bootstrap p(D >= -0.1) < 0.05; contradicts iff p(D <= -0.3) < 0.05; else inconclusive (also if the flow days are missing). One id, no Holm."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  MEC-AS1-DECAY-L:
+    title: "Later read of MEC-AS1-DECAY on January 2027 (the frozen Tier-A ratio M(1800) / M(peak), one part)"
+    statement: "execcost.later.run (frozen in 678975a, pins as MEC-AS1-PEGFILL-L; refuses before 2027-02-03): EXStream over flow_3s linear 2026-12-31 (warm-up) .. 2027-02-01 one UTC day partition at a time, events scored 2027-01-01 00:00 .. 2027-02-01 00:00 UTC on the 20 Tier-A perps; MEC-AS1-DECAY's common-sample R and peak horizon. Read once, on or after 2027-02-03, regardless of the parent's verdict."
+    rationale: "IP-1: MEC-AS1-DECAY's projected power is 0.18 / 0.19 at R = 0.4 under the x2 pilot inflation (the 1,800 s markout is noisy)."
+    test: "Symbol-day cluster bootstrap of R (each draw's own peak) with the delta-method companion."
+    success: "Supports iff the peak horizon <= 120 s, R <= 0.5 and the bootstrap p(R >= 0.75) < 0.05; contradicts iff p(R <= 0.5) < 0.05; else inconclusive. One id, no Holm."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  MON-AS1-DELAY-L:
+    title: "Later read of MON-AS1-DELAY on January 2027 (the frozen 30 s wait saving on affected decisions, one part)"
+    statement: "execcost.later.run (frozen in 678975a, pins as MEC-AS1-PEGFILL-L; refuses before 2027-02-03): the January peg rows of MEC-AS1-PEGFILL-L; affected decision-sides (decision candle an adverse AS1 event); saving = base peg cost - the delayed peg's cost (posted at candle i + 10, same deadline, costs from the decision mid). Read once, on or after 2027-02-03, regardless of the parent's verdict."
+    rationale: "IP-1: MON-AS1-DELAY's projected power is 0.09 / 0.14 at 0.3 bp under the x2 pilot inflation."
+    test: "Symbol-day cluster bootstrap of the mean saving with the CR1 companion."
+    success: "Supports iff the mean saving >= 0.3 bp, the bootstrap p(saving <= 0) < 0.05 and the all-decision mean saving >= 0; contradicts iff p(saving >= 0.3) < 0.05; else inconclusive. One id, no Holm."
+    prior: 0.030
+    family: execution
+    tier3a_eligible: false
+    status: proposed
