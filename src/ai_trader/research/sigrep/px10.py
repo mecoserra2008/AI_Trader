@@ -140,7 +140,7 @@ def arm_stat(ev: pl.DataFrame, h: int = 4, n_boot: int = C.N_BOOT, seed: int = C
     b, se = cluster_ols(y, X, np.r_[gp_, gq_])
     diff, se_d = float(b[1]), float(se[1])
     z = (diff - MARGIN) / se_d if se_d > 0 else float("nan")
-    p = 1.0 - C.norm_sf(z) if np.isfinite(z) else None              # Phi(z): H1 diff < margin
+    p = C.norm_sf(-z) if np.isfinite(z) else None                   # Phi(z): H1 diff < margin
     g = piv[f"g{h}"].to_numpy()
     bg, sg = cluster_ols(g, np.ones((len(g), 1)), gp_)
     zg = (float(bg[0]) - GROSS_BAR) / float(sg[0]) if sg[0] > 0 else float("nan")
@@ -164,7 +164,7 @@ def arm_stat(ev: pl.DataFrame, h: int = 4, n_boot: int = C.N_BOOT, seed: int = C
             "diff_ci95": [float(np.quantile(d_, 0.025)), float(np.quantile(d_, 0.975))],
             "pivot_mean_net": float(pn[0]), "pivot_t_net": float(pn[0] / sn[0]) if sn[0] > 0 else None,
             "placebo_mean_net": float(yq.mean()), "pivot_mean_gross": float(bg[0]), "gross_se": float(sg[0]),
-            "gross_z": zg, "gross_p": 1.0 - C.norm_sf(zg) if np.isfinite(zg) else None,
+            "gross_z": zg, "gross_p": C.norm_sf(-zg) if np.isfinite(zg) else None,
             "k_median": float(piv["k"].median()), "no_placebo": int(piv["no_placebo"].fill_null(False).sum()) if "no_placebo" in piv.columns else 0}
 
 
