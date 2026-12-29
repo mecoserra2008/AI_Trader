@@ -40226,3 +40226,119 @@ hypotheses:
     family: TRAIT
     tier3a_eligible: false
     status: proposed
+  # Block TRENDCOST (agent TRENDCOST; registered 2026-12-30 BEFORE any statistic on a TRENDCOST target): IDEATION-11 2026-12-29k
+  # programme 6 (research/ideation/2026-12-29k_candidates.md sections 6.9 and 6.12 and the launch table of section 8; AUD-LATCOST
+  # re-screened from round 6, research/ideation/2026-12-29f_candidates.md). What the trend R leaves out besides funding: whether
+  # the lag between a trend signal's 4h close and the live hand-over costs R (AUD-LATCOST), and whether a funding term in E[R]
+  # should be a per-trade forecast or a flat per-side number (OSA-ERFUND-FC). Premise D-TRENDCOST-P committed alone in 8f1004c
+  # (research/reports/trendcost_premise_2026-12-29.md). Code src/ai_trader/research/trendcost/ (common, data, latcost, erfc,
+  # record) frozen there; tests tests/test_trendcost.py (offline).
+  #
+  # SOURCES (read-only): PKTAUD's frozen WS16 stream trades data/research/pktaud/er_trades.parquet (4,941; sha256 a2e15845...;
+  #   spec A zoo_ew and spec B tsmom_30d on universe L, walked by the live trend_sleeves.walk at 2026-12-29 12:00 UTC); V1CCOST's
+  #   per-trade funding data/research/v1ccost/er_fund.parquet (F_R; rebuilt exactly in the premise); the Bybit lake (last 1h
+  #   bars, funding) through Lake.read_asof at 2026-12-29 12:00 UTC; RELX's stored Binance USDT-M 1m klines
+  #   (data/research/relx/binance_klines_1m; the named sub-hour proxy); the session journal data/sessions (timestamps only).
+  #   Outputs: data/research/trendcost/. Nothing downloaded.
+  # RB-1 (premise, all 13 gates passed): er_trades counts and 3 symbols re-walked equal; D-KILL-1 rebuilt with its own code
+  #   (2,170 / 0.390269 R; 2,734 / 0.351268 R); AUD-ER-FUND's F_R rebuilt for every trade (max diff 0; 0.0504 / 0.0185 R);
+  #   D-FUND-BASE re-derived (2,418 / 6,570, 91.1 %); D-V1C-FWDFUND read (match); COSTSESS's posting lags (179 sessions,
+  #   decided_at median 13.2 min); sigma from the stop equals the walk's stop sigma; the Binance proxy rule passed (60-min moves
+  #   at every 4h close vs Bybit: Pearson 0.9987 / 0.9994, median |diff| 2.1 / 1.4 bp; 13-min moves vs Bybit flow_1m 0.985).
+  #   latcost.test and erfc.test refuse unless data/research/trendcost/premise.json has all_pass and their sample counts equal
+  #   the premise's.
+  # SEEN BEFORE REGISTERING (counts, mechanics and pilots only; disclosed): coverage counts (primary entries 3,879 IS / 292 HO;
+  #   TRX, ATOM, ETC have no Binance klines); sigma_4h levels and the bound conversions (1 R = 4.19 sigma_4h at the median trade,
+  #   so round 6's 0.02 sigma_4h is 0.0048 R and 2.6-2.9 bp, while 0.02 R is 0.084 sigma_4h and 10.6-11.8 bp); placebo SEs and
+  #   powers (moves over the 13 minutes before the close and the 1h bar ending at it; funding over (entry - hold, entry]).
+  #   The AUD-LATCOST bound is stated in R (the E[R] materiality the ideation names) after the placebo powers at both bounds were
+  #   seen; the reason is the ideation's conversion error, and round 6's literal bound is kept as a reported arm. Already
+  #   public: AUD-ER-FUND's F_R distribution and D-FUND-BASE.
+  #
+  # AUD-LATCOST STATISTIC. Sample: er_trades rows with entry (= the 4h close c, Bybit) in a segment, on a coin with Binance 1m
+  #   klines, with the Binance minute present at c and at c + 13 min (price at T = the close of the 1m kline opening at T - 1
+  #   min). 13 min = the median decided_at lag (13.2 min) floored to the minute grid. Per trade: sigma_4h = |ln(stop / entry)| / 4
+  #   (walk's stop unit); P_13 = entry x B(c + 13 min) / B(c); y_R = side x (P_13 - entry) / (|entry - stop| + entry x 10.8 bp)
+  #   (net_r's denominator: the change in the trade's net R had it entered 13 minutes after the close with the same stop
+  #   distance; > 0 = dearer). Per segment: entry-UTC-day cluster bootstrap of the mean (2,000 draws, seeds 20261330 / 20261430):
+  #   p_lo = (1 + #draws <= -0.02) / 2,001, p_hi = (1 + #draws >= 0.02) / 2,001, TOST p = max; contradiction p = min of (1 +
+  #   #draws <= 0.02) / 2,001 and (1 + #draws >= -0.02) / 2,001; analytic companion: CR1 day-clustered t(G - 1) for the same
+  #   one-sided tests (common.tost).
+  # OSA-ERFUND-FC STATISTIC. Target: F_R from er_fund.parquet (AUD-ER-FUND's frozen statistic; positive = paid). At each entry:
+  #   rbar7 = mean lake funding rate over the coin's settlements in (entry - 7 d, entry]; interval = the gap between the last two
+  #   settlements at or before the entry; hold = median hold (hours) of the same spec's trades closed in (entry - 365 d, entry];
+  #   forecast = side x rbar7 x hold / interval x entry / (|entry - stop| + entry x 10.8 bp); flat = mean F_R of the same side's
+  #   trades (both specs) closed in (entry - 365 d, entry]; a trade needs >= 30 closed trades in each window and >= 1 settlement
+  #   in the 7 days (usable 4,529 IS / 344 HO). d = |F_R - flat| - |F_R - forecast|; ratio = mean d / mean |F_R - flat|.
+  #   Per segment: stationary bootstrap of entry weeks (Politis-Romano, mean block 4, empty weeks kept, 2,000 draws, seeds
+  #   20261730 / 20261780), each draw's mean d (ratio of week sums of d to week counts) and ratio (week sums of d to week sums of
+  #   |F_R - flat|); p_gt0 = (1 + #mean-d draws <= 0) / 2,001; p_lt_mat = (1 + #ratio draws >= 0.10) / 2,001; analytic companion
+  #   (Diebold-Mariano with entry-week CR1 SEs, t(G - 1)): p of mean d > 0, and p of ratio < 0.10 via u = d - 0.10 |F_R - flat|.
+  # BLOCK VERDICT RULE. AUD-LATCOST is the primary (raw). OSA-ERFUND-FC is the only secondary: Holm over the secondaries is its
+  #   raw decisive p; it supports only if it passes its own rule and that p < 0.05. Reported: Holm over both ids on the decisive
+  #   and the analytic p.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of each id's ledger family (execution -> TREND_OVERLAY,
+  #   DESKAUD -> FORECAST) and of PROGRAM from origin's ledger files on the test date, on the decisive and the analytic p. No DSR
+  #   (no Sharpe claim).
+  # SEGMENTS. AUD-LATCOST: llm_in_sample entries 2021-07-01 .. 2026-06-30 (IDEATION-11 6.9; 129 earlier trades are outside the
+  #   test), clean_holdout >= 2026-07-01 (the Binance store ends 2026-12-28). OSA-ERFUND-FC: llm_in_sample entries < 2026-07-01,
+  #   clean_holdout >= 2026-07-01. One row per id and segment, carrying the registered segment verdict.
+  # IP-1. Placebo pilots of the same estimators: AUD-LATCOST at 0.02 R, SE 0.0018 / 0.0047 R, power at a true 0 of 1.00 /
+  #   0.99 (0.68 HO at a true 0.01 R); OSA-ERFUND-FC ratio SE 0.048 / 0.070, power at a true 15 % improvement 0.85 / 0.70. Both
+  #   holdout powers are at least 0.5: no extra read is registered (the ideation's AUD-LATCOST-L was conditional on HO power
+  #   below 0.5, which held only for round 6's 0.02 sigma_4h bound, HO power 0.00).
+  # PRIORS: min(analyst / 3, charter v3 cap). AUD-LATCOST: mechanical, analyst 0.60 -> cap 0.10. OSA-ERFUND-FC: own structural
+  #   vs alternative, not 'X improves the forecast of Y beyond Y's own history' (META3 cap 0.02): the forecast is the target's
+  #   own series (the coin's recent funding, which F_R sums over the hold) against its long-run per-side mean; no outside
+  #   conditioner is added to an own-history model, and own funding persistence is what META3's null lesson says carries the
+  #   information (FUNDR-F1 survives). Counter-argument, disclosed: the flat term is itself an own-history forecast, and
+  #   TRT-TRENDFUND found no coin-level persistence across half-years; at 7 days persistence is much stronger. Analyst 0.55 ->
+  #   0.183, under the 0.20 cap that applies because the premise states HO power 0.70 >= 0.5.
+  # TIER 3A: no id is a trading claim: tier3a_eligible false, tier3a false.
+  # DECISIONS (none applied by this block; user): AUD-LATCOST: keep the :09 / :39 cycle and the hand-over timing (supports), or
+  #   move trend entries closer to the close / re-time the sessions (contradicts); the paper book's fill at the next 1h open is
+  #   an arm (PKTAUD's staleness), not the claim. OSA-ERFUND-FC: the form of a funding term if the user adds one to net_r / E[R]
+  #   (per-trade forecast vs flat per side). Engine, E[R] and PRIOR_NET_R changes are the user's.
+  #
+  D-TRENDCOST-0:
+    title: "Descriptive: TRENDCOST reproductions (RB-1), entry-lag mechanics, Binance proxy checks, counts, metric sanity and pilots (premise step outputs)"
+    statement: "Every gating D-TRENDCOST-P check passes: er_trades counts and re-walk; D-KILL-1 rebuilt with its own code; AUD-ER-FUND's F_R rebuilt for every trade; D-FUND-BASE re-derived; D-V1C-FWDFUND read; COSTSESS's posting lags reproduced; the 13-minute primary lag; sigma from the stop; the Binance proxy rule; finite sigma; at least 1,000 IS and 100 HO primary entries."
+    rationale: "Charter v3 PS-1 / RB-1."
+    test: "Pass / fail per item from data/research/trendcost/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: OTHER
+    tier3a_eligible: false
+    status: proposed
+  # ---- AUD-LATCOST (PRIMARY) --------------------------------------------------------------------------------------------
+  AUD-LATCOST:
+    title: "PRIMARY mechanical audit: entering a WS16 trend trade at the live hand-over (13 minutes after the 4h close) instead of at the close changes its net R by less than 0.02 R on average (TOST)"
+    h0: "|mean y_R| >= 0.02 R in at least one segment"
+    h1: "in both segments, both TOST one-sided tests of |mean y_R| < 0.02 R reject at 5 % (entry-day cluster bootstrap)"
+    statement: "By the AUD-LATCOST STATISTIC, the mean change in a WS16 spec A / spec B trade's net R from entering at the price 13 minutes after the signal's 4h close (the median decided_at hand-over) instead of at the close lies within +-0.02 R, in llm_in_sample (2021-07-01 .. 2026-06-30) and in clean_holdout (>= 2026-07-01)."
+    rationale: "The stream (er_trades, H-WS16-15, PRIOR_NET_R) enters at the 4h close price, while live sessions hand intents over about 13 minutes later (COSTSESS) and the paper book fills at the next 1h open (exec_intents.rs effective_ts). Trend signals are built on the close; if prices keep moving in the signal's direction after it, every live entry is dearer than the stream's and the documented expectation is biased; if they revert, latency helps. 0.02 R is the E[R] materiality (PKTAUD's AUD-ER-MEAS margin; PRIOR_NET_R 0.10 equals the live minimum, so any material shift matters)."
+    test: "latcost.test: per segment, common.tost on y_R with entry-day clusters (2,000 draws). Reported arms under the same rule (no verdict): round 6's literal bound (y in sigma_4h units, |mean| < 0.02 sigma_4h); lags 9 min (as_of), 24 min (decided_at p90), 38 and 90 min (round 6's offsets) and 60 min on Binance; the paper fill (the Bybit 1h open at c + 1 h against the entry), in R and in sigma_4h; spec A / spec B; long / short; tiers; the recorded decided_at (holdout entries at a recorded AI slot, floored to the minute); signal exits sent after the close (y = -side x the move, at + 13 min on Binance and at the Bybit open at + 1 h); IS by year (descriptive)."
+    success: "A segment passes iff both one-sided bootstrap p < 0.05; it contradicts iff the bootstrap contradiction p < 0.05 (the mean beyond +-0.02 R on one side). Supports iff both segments pass; contradicts iff either contradicts; else inconclusive. Decisive p = the larger segment TOST p; analytic = the same on the CR1 t."
+    segments: "llm_in_sample entries 2021-07-01 .. 2026-06-30 (3,879 entries, 1,294 days); clean_holdout entries 2026-07-01 .. 2026-12-28 (292 entries, 105 days)."
+    mde: "Placebo pilot SE (13 minutes before the close, in R): 0.0018 / 0.0047 R; TOST power at a true mean of 0: 1.00 / 0.99; at a true 0.01 R: 1.00 / 0.68. At round 6's 0.02 sigma_4h bound the holdout power would be 0.00."
+    decision: "Supports: the hand-over lag is immaterial to E[R]; keep the :09 / :39 cycle (desk / user). Contradicts: latency has a material cost or benefit; re-time trend entries (post closer to the close, or wait) and re-state the stream's entry convention (user)."
+    prior: 0.100
+    family: execution
+    tier3a_eligible: false
+    status: proposed
+  # ---- OSA-ERFUND-FC (secondary) ----------------------------------------------------------------------------------------
+  OSA-ERFUND-FC:
+    title: "Own structural vs alternative: a per-trade funding forecast known at entry (the coin's trailing 7-day rate x the spec's median hold) predicts a WS16 trade's funding paid in R at least 10 % better in MAE than a flat trailing per-side term"
+    h0: "MAE(flat) - MAE(forecast) <= 0, or the improvement is below 10 % of MAE(flat), in at least one segment"
+    h1: "in both segments, the improvement ratio >= 0.10 with the stationary-bootstrap p of mean d <= 0 below 0.05"
+    statement: "By the OSA-ERFUND-FC STATISTIC, the per-trade forecast's mean absolute error against F_R is at least 10 % below the flat per-side term's, with the mean absolute-error difference above 0 at 5 %, in llm_in_sample (entries < 2026-07-01) and in clean_holdout (>= 2026-07-01)."
+    rationale: "If the user adds funding to net_r / E[R] (V1CCOST section 4), the options are a flat per-side number (TRT-TRENDFUND: no per-coin term) or a forecast from the coin's current funding. Funding is persistent at short horizons (FUNDR-F1), but realised funding depends on the hold, which a trend trade does not know at entry, and a few long-held winners dominate the mean. D-FUND-BASE: 91 % of the holdout long drag is baseline-rate settlements, yet an all-baseline path would be 3x the realised drag, so a constant baseline term is not the flat comparator; the flat term is the trailing realised per-side mean."
+    test: "erfc.test: per segment, common.mae_compare on |F_R - flat| and |F_R - forecast| (entry weeks, 2,000 draws). Reported arms (same rule, no verdict): zero forecast vs flat, forecast vs zero, Huber loss (delta 0.05 R), the fixed-leg forecast (0.01 % per 8 h, interval-scaled, over the median hold) vs flat, long side only, spec A / spec B; means and correlations of forecast, flat and F_R."
+    success: "A segment passes iff ratio >= 0.10 and p_gt0 < 0.05; it contradicts iff p_lt_mat < 0.05 (the 95 % upper bound of the improvement is below 10 %). Supports iff both segments pass and the block Holm p (its own decisive p) < 0.05; contradicts iff either segment contradicts; else inconclusive. Decisive p = the larger segment p_gt0; analytic = the same on the DM t."
+    segments: "llm_in_sample entries < 2026-07-01 (4,529 usable trades, 266 weeks); clean_holdout >= 2026-07-01 (344 trades, 23 weeks)."
+    mde: "Placebo pilot (funding over (entry - hold, entry], forecast and flat formed at entry - hold): ratio SE 0.048 / 0.070; power of the rule at a true 15 % improvement 0.85 / 0.70, at 20 % 0.98 / 0.89."
+    decision: "Supports: a funding term, if added, is a per-trade forecast (side x trailing 7-day rate x expected settlements x R scale). Contradicts: settlement noise and hold length dominate; a flat per-side term is enough (user, with the V1CCOST funding decision)."
+    prior: 0.183
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
