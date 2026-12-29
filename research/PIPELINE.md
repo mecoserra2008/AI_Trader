@@ -12,20 +12,20 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 23:33 UTC.
+Last updated: 2026-12-29 23:56 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-12 | 2026-12-29 23:21 | Next candidate set (peg sweep prediction, cross-venue leg as an execution signal, v1c' audits, options vol/RV, unaudited cards); programmes to run before 12-30 20:30 or after 01-01 02:00. Candidates only. |
-| TRENDCOST | 2026-12-29 23:10 | AUD-LATCOST (is the 38-90 min trend entry lag free? TOST), OSA-ERFUND-FC (per-trade funding forecast vs a flat per-side term). Light, 1 GB. |
+| IDEATION-12 checks + LATEREAD2 | 2026-12-29 23:56 | 11 exact checks (v1c rescale cost, funding at mark, sweep rule, centred basis flag replay, recorder retention), then LATEREAD2 later-read registrations frozen before 2027 data (must commit before 12-30 20:30). |
+| XVLEG | 2026-12-29 23:56 | REP-RV4-LEG-3S, MEC-XV-ENTRY (do our entries inside an adverse cross-venue spike pay more?), TRT-BASISCTR-TF, MON-XV-NOCHASE. Light, 1.2 GB. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 0 | IDEATION-12 programmes once specified (research/ideation/2026-12-30a_candidates.md) | IDEATION-12 | - |
+| 0 | IDEATION-12 next (research/ideation/2026-12-30a_candidates.md, 70a90e9): SWEEP (after D-SWEEP-RULE), AUDIT3; SPOTCOST after 01-01 02:00 once the user confirms spot fees | IDEATION-12 | 0.03-0.20 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -60,6 +60,8 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | TRENDCOST | AUD-LATCOST supports: the live ~13-min hand-over after the 4h close costs nothing material (IS +0.003 R, HO +0.009 R, TOST vs 0.02 R); lag costs grow past ~25 min (0.020 R at 38, 0.032 at 60). The paper book's next-1h-open fill costs 0.031 R/entry in the holdout (17 bp) -> paper trend R reads worse than live (paper-engine version = user). OSA-ERFUND-FC supports on MAE but is weak evidence (a zero forecast does almost as well; MAE rewards the median) -> if funding enters E[R], use the flat per-side mean. Found: D-KILL-1's walk checks no stops before 2025-11-27 (mean 0.390 vs 0.317 R with stops) -> desk should re-run it. Commits 8f1004c, 60381ed, 767b86b, 0b8b5e7. |
+| 2026-12-30 | IDEATION-12 | 86 raw ideas, 20 in 5 programmes (SWEEP, LATEREAD2, XVLEG, SPOTCOST, AUDIT3) plus 11 exact checks; priors sum 2.39. Options cells yield only SURF-POOL-L (the rest is exhausted). Commit 70a90e9. |
 | 2026-12-29 | SESSIG | AUD-TFSTOP-HIT contradicts: despite the 2-2.5x cash-hour variance, k=3 TradFi stops placed in cash hours are NOT hit more often within 4h (IS +1.0 pp, HO -0.7 pp; 24h lower). Post hoc: the risky stops are those placed before the open (06-09 ET: 10-20 % hit vs 0.2-2.4 %). AUD-SIG-TF4H supports: 4h bars with >= 2h of cash run 2.8x / 1.9x the house 4h variance (survives program-wide) -> fix the 4h trend sigma before the first TradFi trend position. AUD-TFSTOP-SESS inconclusive (an origin-class factor over-corrects; use a forward-window factor). Commodity Sunday 18:00 ET reopen bar 11-13x house variance. TRT-TFSESS-L registered before 01-01 (read 2027-03-02). Commits 5cf8190, 472be21, ec61129, b42c1c0. |
 | 2026-12-29 | EXECCOST | MEC-AS1-PEGFILL supports (peg fills in the 10 s after an adverse extreme OFI candle cost 1.5 / 2.6 bp more; survives program-wide) — but mostly it is the sweeping candle that fills the peg (strictly-before arm +0.07 / -0.79 bp), so a waiting rule cannot avoid it; 33-34 % of fills affected, ~0.5-0.9 bp per average fill, no reversion by 300 s. MEC-AS1-1M contradicts: AS1 cannot be measured on flow_1m (extract flow_3s before the ~02-10 prune or lose it). DECAY and DELAY inconclusive (30 s wait saves ~0.5 bp, not significant). Later reads 2027-02-03. Commits 678975a, 44ebb6e, 669b70f, f06b0b2. |
 | 2026-12-29 | COSTSESS | COST-SESS supports: per-symbol cost ranks hold across sessions (crypto Asia vs US rho 0.998 / 0.995; TradFi cash vs off-hours 0.975 / 0.993; levels equal) -> no session column in the slippage override table; TradFi cash-hour stop slip p90 1.5-2.3x off-hours (descriptive). AUD-PEGT inconclusive: at the real hand-over time (median 13.2 min after the close) pegs fill 1.5-2.3 points less and cost +0.4 bp more than close-anchored numbers (COSTAUD's peg costs are ~0.4-0.6 bp optimistic). Commits a43e5bd, ca3f366, 03564d0. |
