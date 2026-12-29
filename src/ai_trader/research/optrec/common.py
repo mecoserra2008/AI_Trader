@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ai_trader.research.repl2b.common import jsonable  # noqa: F401  (tested helper)
+from ai_trader.research.repl2b.common import jsonable
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "data" / "research" / "optrec"
@@ -73,7 +73,7 @@ def q(x, qs=(0.1, 0.5, 0.9)) -> dict:
     a = np.asarray([v for v in x if v is not None and np.isfinite(v)], float)
     if not len(a):
         return {}
-    return {f"q{int(round(100 * k))}": float(np.quantile(a, k)) for k in qs} | {"n": int(len(a))}
+    return {f"q{int(round(100 * k))}": float(np.quantile(a, k)) for k in qs} | {"n": len(a)}
 
 
 def norm_cdf(z: float) -> float:
