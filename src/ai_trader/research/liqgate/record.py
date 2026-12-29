@@ -122,7 +122,18 @@ def record(registered: str, premise_commit: str) -> list[dict]:
             m["symbols"] = s["T"].get("symbols")
         else:
             m["part_A"], m["part_B"] = s["A"], s["B"]
-        rows.append(C.record(h, "clean_holdout", v["overall"], m, note=f"LIQGATE {h}: {v['overall']} (A {v['A']}, B {v['B']})"))
+        note = f"LIQGATE {h}: {v['overall']} (A {v['A']}, B {v['B']})"
+        ph = C.OUT / "posthoc_cells.json"
+        if h in ("H-REP-WS05-10-NP", "H-REP-WS05-10-NP-BTC") and ph.is_file():
+            P = C.load("posthoc_cells.json")
+            k = "primary_alt" if h == "H-REP-WS05-10-NP" else "btc_alt"
+            m["post_hoc_diagnostic"] = {"note": "POST HOC (after results): matched-cell pseudo-count centred on the coin-part rate instead of 0.5; descriptive, not the verdict",
+                                        **{p_: {x: P[p_][k].get(x) for x in ("rr", "lb95", "ub95", "p", "exp")} for p_ in ("A", "B")},
+                                        "btc_cell_n_median": {p_: P[p_]["btc_cell_n_median"] for p_ in ("A", "B")}}
+            if h == "H-REP-WS05-10-NP-BTC":
+                m["artefact_flag"] = "the registered 0.5 pseudo-count inflates small BTC-split cells (median 117 bins in Part A); with a coin-centred pseudo-count RR is 2.51 [1.32, 3.51] (A) / 4.77 [3.39, 6.52] (B): the recorded contradiction does not stand as evidence"
+                note += "; ARTEFACT: small-cell pseudo-count (see metrics.artefact_flag)"
+        rows.append(C.record(h, "clean_holdout", v["overall"], m, note=note))
     return rows
 
 
