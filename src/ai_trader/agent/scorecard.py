@@ -9,7 +9,10 @@ minus round-trip costs in R. Own-exit candidates (trend sleeves, exit_rule "sign
 stop or at the first 4h close after the decision where the sleeve signal has s x side <= 0 (the close price), with the
 signal recomputed point in time (agent.trend_sleeves.symbol_signals as of the scorecard time). Books:
   ALL     every candidate, including gate-blocked ones (did the gates help?)
-  RULE    every non-blocked candidate (the deterministic sleeves without Claude)
+  RULE    every non-blocked candidate: the deterministic sleeves without Claude, but the FEASIBLE SET GIVEN THE AI
+          BOOK. `blocked` includes blocks that come from the AI book's own state (at the engine cap, symbol already in
+          the paper book), so RULE is not a book-independent rule arm (DCHK-6 D-EXE-8: 440 of 2,396 candidates carry
+          such a block, 267 no other). Label only; a book-independent RULE* is the user's decision
   RANDOM  random picks from RULE of the same size as AI each session (seeded; averaged over 200 draws)
 ALL and RULE (and so RANDOM) count ONE bet per (session, symbol, side, signal family) since 2026-12-26 (desk call):
 bookv1_specA and trend_zoo_ew are the same spec A bet on a shared coin, so the second candidate is dropped (trend_zoo_ew
@@ -74,6 +77,9 @@ def dedupe(x: pl.DataFrame) -> pl.DataFrame:
             .sort(["_rk", "_i"]).unique(["session", "symbol", "side", "_fam"], keep="first", maintain_order=True)
             .sort("_i").drop("_i", "_fam", "_rk"))
 
+
+# Book-table label of RULE (D-EXE-8): non-blocked candidates, where some blocks come from the AI book itself.
+RULE_BOOK = "RULE (feasible set given the AI book)"
 
 H_AI1_MIN_CLOSED = 60
 H_AI2_MIN_RESOLVED = 100
@@ -203,7 +209,7 @@ def summary(df: pl.DataFrame, draws: int = 200, seed: int = 0, dedup: bool = Tru
 
     book("ALL (incl. blocked)", dd(d))
     rule = dd(d.filter(~pl.col("blocked")))
-    book("RULE (sleeves, no Claude)", rule)
+    book(RULE_BOOK, rule)
     ai = d.filter(pl.col("ai"))
     book("AI (submitted)", ai)
     # RANDOM: per session, sample |AI| picks from RULE; average over draws

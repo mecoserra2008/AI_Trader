@@ -9,7 +9,7 @@ pipeline may send live orders. Live use is a separate, later decision for the us
 strategies (REGISTRY, point-in-time signals)
    -> [K] bias gate: playbook rules + vol forecasts + calendar + placement -> OrderIntent (JSONL)
    -> [L] risk engine (Rust, at-risk): fixed-risk sizing + limits          -> RiskDecision (JSONL)
-   -> [L] execution (at-exec PaperBroker; replay or paper)                 -> fills, positions, P&L, journal
+   -> [L] execution (at-exec PaperBook; replay or paper)                   -> fills, positions, P&L, journal
 ```
 
 Ownership:
@@ -314,3 +314,29 @@ track record.
   - `at-core` `mainnet_execution_needs_both_keys`: mainnet execution needs both keys.
 
   The live shell exports the two variables, so run the paper tools from another shell.
+
+### 2026-12-29 (doc only): what "trades per day" counts, and PaperBroker (DCHK-6 D-EXE-17, D-EXE-20)
+
+Documentation only: no code, limit or config changed.
+
+- **Paper (`atx exec-intents`, the paper book).** The limit is `max_new_trades_per_day` (config/risk.yaml, top level;
+  at-risk `MaxNewTradesPerDay` reads `trades_opened_today`).
+  - The count (`day.trades_opened`, exec_intents.rs) goes up by one for each order the risk engine accepts and submits
+    to the PaperBook.
+  - It counts at submit, so an order that later cancels or never fills (TTL, stop or target gapped through before the
+    fill) still counts.
+  - The day is the UTC day of the intent's effective bar time (`effective_ts`), not the wall clock.
+  - `atx exec` (exec.rs) counts the same way at a successful broker submit.
+- **Live (`atx live`).** The limit is `live_small.max_entries_per_day` (20, capped by `LIVE_CEILINGS`).
+  - The count (`LiveState.entries_today`, live.rs) goes up by one for each entry attempt that passes `decide_live` at
+    submit. It is counted before the venue order is placed, whether the entry fills or not.
+  - The day is the wall-clock UTC day (`roll_day(now)`).
+  - It is a different key with a different number from the paper limit.
+- **Consequence.** Paper "trades per day" and live "entries per day" are not the same quantity. A limit audit must name
+  which one it uses, and must not compare one against the other's limit.
+- **PaperBroker (at-exec paper.rs).** It has no caller outside its own `#[cfg(test)]` block.
+  - The paper book and the decision harness use `PaperBook` (exec_intents.rs).
+  - The scorecard's paired baselines (RULE / RANDOM / ALL) are resolved in Python (agent.scorecard). They do not run
+    through PaperBroker.
+  - The doc comment at crates/at-exec/src/lib.rs:4 still says PaperBroker runs the paired baselines. It is left as it is
+    because crates were out of scope for this change; fix it with the next at-exec change.

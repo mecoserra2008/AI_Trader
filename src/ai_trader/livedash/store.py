@@ -102,8 +102,11 @@ class Store:
         return self._lines("v2", self.v2_dir)
 
     def scores(self, version: str = "v1") -> list[dict]:
+        """scores.jsonl, one row per (id, horizon): the first wins (live.score.first_scores; DCHK-6 D-MR-2)."""
+        from ai_trader.live.score import first_scores
+
         d = self.v1_dir if version == "v1" else self.v2_dir
-        return self._read(f"scores_{version}", [d / "scores.jsonl"])
+        return first_scores(self._read(f"scores_{version}", [d / "scores.jsonl"]))
 
     def xs_lines(self, days: int = 3) -> list[dict]:
         """v3 lines of the newest `days` journal files (the panel needs the newest line and a short history)."""

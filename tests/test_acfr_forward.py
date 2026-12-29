@@ -114,3 +114,5 @@ def test_cycle_first_seen_idempotent_and_fills_realised(tmp_path):
     assert any(r["origin"] == start and r["rv"] and r["rv"] > 0 for r in rl)
     weeks = [r["week"] for r in F.read_jsonl(tmp_path / "profile.jsonl")]
     assert len(weeks) == len(set(weeks))                                                    # each week added once
+    cy = F.read_jsonl(tmp_path / "cycles.jsonl")                                            # D-FRH-10: now_ms kept, ISO as_of added
+    assert len(cy) == 4 and all(c["as_of"] == F.cycle_as_of(c["now_ms"]) for c in cy)

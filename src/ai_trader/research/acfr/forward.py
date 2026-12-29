@@ -272,6 +272,11 @@ def load_added(root: Path, sym: str) -> dict[int, tuple[np.ndarray, np.ndarray]]
 # ------------------------------------------------------------------ cycle / read / status
 
 
+def cycle_as_of(now_ms: int) -> str:
+    """ISO-8601 UTC timestamp of a cycle (seconds), written next to now_ms in cycles.jsonl."""
+    return datetime.fromtimestamp(now_ms / 1000, UTC).isoformat(timespec="seconds")
+
+
 def cycle(now_ms: int | None = None, http: Http | None = None, root: Path = FWD, frozen: dict | None = None) -> dict:
     """One shadow cycle for the origin at the top of the current hour. Idempotent per origin; first-seen rows only."""
     fz = frozen if frozen is not None else json.loads(FROZEN.read_text(encoding="utf-8"))
@@ -344,7 +349,8 @@ def cycle(now_ms: int | None = None, http: Http | None = None, root: Path = FWD,
     append_jsonl(root / "realised.jsonl", rl_rows)
     out = {"origin": origin, "forecasts": len(fc_rows), "realised": len(rl_rows), "profile_weeks": len(pr_rows),
            "errors": errors, "calls": http.calls}
-    append_jsonl(root / "cycles.jsonl", [{**out, "now_ms": now_ms}])
+    # "as_of" (ISO UTC of now_ms) is additive (DCHK-6 D-FRH-10): readers of now_ms are unchanged
+    append_jsonl(root / "cycles.jsonl", [{**out, "now_ms": now_ms, "as_of": cycle_as_of(now_ms)}])
     return out
 
 

@@ -87,6 +87,9 @@ def test_cycle_logs_forecasts_then_realised(tmp_path, monkeypatch):
     assert rl["origin"] == row["origin"] and rl["rv"] > 0
     out = F.read(root)
     assert out["status"] == "too few scored rows"
+    cy = F.read_jsonl(root / "cycles.jsonl")                    # D-FRH-10: now_ms kept, ISO as_of added
+    assert [c["now_ms"] for c in cy] == [now, now + 60_000, now + 4 * K.HOUR]
+    assert [c["as_of"] for c in cy] == [F.cycle_as_of(c["now_ms"]) for c in cy] and cy[0]["as_of"].endswith("+00:00")
 
 
 # ---------------------------------------------------------------- 2026-12-22 fix: no silent empty pages; holes refetched; audit

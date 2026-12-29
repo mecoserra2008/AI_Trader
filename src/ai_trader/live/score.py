@@ -160,10 +160,26 @@ def live2(P: list[dict], *, n_boot: int = 2000, seed: int = 0, p_above: float | 
     return out
 
 
+def first_scores(scores: list[dict]) -> list[dict]:
+    """One row per (id, horizon) of an NN scores.jsonl, the first in file order (as deskcal.dcal2.pairs and
+    modelrisk.nn.load keep it). The scorers re-scored some windows (DCHK-6 D-MR-2: v1 +660 rows, v2 +488, mostly
+    12-10..12-17; the repeats are identical apart from scored_at / scored_by). Read-side only: the journals stay as written."""
+    seen: set[tuple] = set()
+    out = []
+    for s in scores:
+        k = (s.get("id"), s.get("horizon"))
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(s)
+    return out
+
+
 def p_abs_above_sigma(scores: list[dict]) -> float | None:
-    """Empirical P(|r| > sigma_net) over the network's own scored forecasts (live_nn scores.jsonl)."""
-    v = [s["abs_r_pct"] > s["sigma_pct"] for s in scores if s.get("sigma_pct")]
+    """Empirical P(|r| > sigma_net) over the network's own scored forecasts (live_nn scores.jsonl), one row per
+    (id, horizon) (first_scores). Descriptive only: H-LIVE2's direction-blind null rate."""
+    v = [s["abs_r_pct"] > s["sigma_pct"] for s in first_scores(scores) if s.get("sigma_pct")]
     return float(np.mean(v)) if v else None
 
 
-__all__ = ["MIN_LIVE1", "MIN_LIVE2", "gauss_logpdf", "live1", "live2", "p_abs_above_sigma", "pairs", "pinball3"]
+__all__ = ["MIN_LIVE1", "MIN_LIVE2", "first_scores", "gauss_logpdf", "live1", "live2", "p_abs_above_sigma", "pairs", "pinball3"]

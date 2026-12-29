@@ -289,9 +289,9 @@ def test_scorecard_counts_one_bet_per_symbol_side_and_signal_family():
     assert dedupe(df.filter(~pl.col("blocked")))["id"].to_list() == ["zoo-BTCU", "tsm-BTCU", "bv1-ENAU", "bv1-ETHU", "zoo-BTCU"]
     on = {r["book"]: r for r in summary(df)}
     off = {r["book"]: r for r in summary(df, dedup=False)}
-    assert (on["ALL (incl. blocked)"]["n"], on["RULE (sleeves, no Claude)"]["n"]) == (5, 5)
+    assert (on["ALL (incl. blocked)"]["n"], on["RULE (feasible set given the AI book)"]["n"]) == (5, 5)
     assert on["ALL (incl. blocked)"]["total_R"] == pytest.approx(-1 - 1 + 2 + 0.5 - 1)
-    assert on["RULE (sleeves, no Claude)"]["total_R"] == pytest.approx(-1 - 1 + 2 + 0.5 - 1)
-    assert (off["ALL (incl. blocked)"]["n"], off["RULE (sleeves, no Claude)"]["n"]) == (8, 7), "--no-dedup: the per-candidate numbers"
+    assert on["RULE (feasible set given the AI book)"]["total_R"] == pytest.approx(-1 - 1 + 2 + 0.5 - 1)
+    assert (off["ALL (incl. blocked)"]["n"], off["RULE (feasible set given the AI book)"]["n"]) == (8, 7), "--no-dedup: the per-candidate numbers"
     assert off["ALL (incl. blocked)"]["total_R"] == pytest.approx(-5 + 2 + 1.0)
     assert dedupe(df.head(0)).height == 0

@@ -453,7 +453,7 @@ crates/
   at-alt             Fear & Greed, Deribit DVOL, DefiLlama stablecoins, FRED/ALFRED vintages
   at-filters         EWMA, GARCH-t filter/forecast, range vol, first passage (§3.11 L1), level chain (§3.11 L2)
   at-risk            fixed-R sizing incl. costs, caps, halts, net-E[R] gate, slot replacement
-  at-exec            Broker trait; BybitBroker (bracket orders), PaperBroker (conservative, for baselines)
+  at-exec            Broker trait; BybitBroker (bracket orders); PaperBook (paper fills for `atx exec-intents`); PaperBroker (test-only, no non-test caller; DCHK-6 D-EXE-20)
   atx                CLI
 src/ai_trader/
   core/              config, time, ToolResult, tool registry

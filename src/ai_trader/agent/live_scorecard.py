@@ -97,10 +97,28 @@ def _vwap(rows: list[dict], key: str) -> float | None:
     return sum(float(r.get(key) or 0) * float(r.get("exec_qty") or 0) for r in rows) / q
 
 
+def unique_fills(fills: list[dict]) -> list[dict]:
+    """One row per venue execution: the first row per `exec_id` wins (rows without an exec_id are all kept).
+
+    `atx live` re-journals exit fills when a close / reconcile runs again before state is saved (DCHK-6 D-EXE-5: 108,143
+    duplicate exit-fill lines of 108,172, mostly the 12-13..12-19 watchdog crash loop). Duplicates are identical
+    executions, so the cards do not change; the dedupe keeps a VWAP or a count from ever double-weighting one."""
+    seen: set[str] = set()
+    out = []
+    for f in fills:
+        k = f.get("exec_id")
+        if k:
+            if k in seen:
+                continue
+            seen.add(k)
+        out.append(f)
+    return out
+
+
 def trades(root: Path) -> list[Trade]:
     # entries run with demo test hooks (--test-behind-bps / --test-window-secs) are mechanics tests, not trades
     orders = [o for o in read(root, "order") if o.get("action") == "entry_done" and not o.get("test_hooks")]
-    fills = read(root, "fill")
+    fills = unique_fills(read(root, "fill"))
     closes = {c["trade_id"]: c for c in read(root, "position_update") if c.get("action") == "closed"}
     by_trade: dict[str, dict[str, list[dict]]] = defaultdict(lambda: {"entry": [], "exit": []})
     for f in fills:

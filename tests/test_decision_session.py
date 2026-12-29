@@ -361,7 +361,7 @@ def test_pipeline_test_sessions_are_excluded_from_the_scorecard(env):
     df = run(p.sessions, T + timedelta(hours=6), StubLake())
     assert df["test"].all()
     s = {r["book"]: r for r in summary(df)}
-    assert s["AI (submitted)"]["n"] == 0 and s["RULE (sleeves, no Claude)"]["n"] == 0
+    assert s["AI (submitted)"]["n"] == 0 and s["RULE (feasible set given the AI book)"]["n"] == 0
     assert ai_stats(df)["H-AI1"]["closed_ai"] == 0
 
 
