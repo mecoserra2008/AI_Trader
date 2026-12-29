@@ -12,7 +12,7 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 22:51 UTC.
+Last updated: 2026-12-29 23:10 UTC.
 
 ## Running
 
@@ -20,13 +20,13 @@ Last updated: 2026-12-29 22:51 UTC.
 |---|---|---|
 | EXECCOST | 2026-12-29 22:07 | MEC-AS1-PEGFILL (peg fills after an adverse extreme OFI candle), MEC-AS1-1M (AS1 on flow_1m after the prune), MEC-AS1-DECAY, MON-AS1-DELAY. flow_3s one day at a time; ends by 12-30 20:30. Light, 1.2 GB. |
 | SESSIG | 2026-12-29 22:51 | AUD-TFSTOP-HIT (cash-hour TradFi stops hit more often?), AUD-TFSTOP-SESS, AUD-SIG-TF4H, TRT-TFSESS (+ later read registered before 01-01), MEC-TFWKND-GAP. Light, 800 MB. |
-| COSTSESS | 2026-12-29 22:40 | COST-SESS (per-symbol cost ranks across sessions), AUD-PEGT (peg costs at real posting times); COSTAUD tables, no flow_3s. Light, 800 MB. |
+| TRENDCOST | 2026-12-29 23:10 | AUD-LATCOST (is the 38-90 min trend entry lag free? TOST), OSA-ERFUND-FC (per-trade funding forecast vs a flat per-side term). Light, 1 GB. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 0 | IDEATION-11 next (research/ideation/2026-12-29k_candidates.md, 53bd8d9):  TRENDCOST (after D-V1C-FWDFUND / D-FUND-BASE) | IDEATION-10 | 0.10-0.20 |
+| 0 | IDEATION-11: all programmes launched (53bd8d9); next: IDEATION-12 after 2027-01-01 02:00 UTC (scanner window 12-30 20:30 - 01-01 02:00) | IDEATION-11 | - |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -61,6 +61,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | COSTSESS | COST-SESS supports: per-symbol cost ranks hold across sessions (crypto Asia vs US rho 0.998 / 0.995; TradFi cash vs off-hours 0.975 / 0.993; levels equal) -> no session column in the slippage override table; TradFi cash-hour stop slip p90 1.5-2.3x off-hours (descriptive). AUD-PEGT inconclusive: at the real hand-over time (median 13.2 min after the close) pegs fill 1.5-2.3 points less and cost +0.4 bp more than close-anchored numbers (COSTAUD's peg costs are ~0.4-0.6 bp optimistic). Commits a43e5bd, ca3f366, 03564d0. |
 | 2026-12-29 | IDEATION-11 checks + JANREP | **D-LIVE-FILLDUP: 108k duplicate fill lines (29 real executions) came from the watchdog restart loop 12-13..12-19** (venue closed SOL/DOGE 12-11; on each start close() re-journaled the reconcile then failed 'no active bot trade' before saving state; the old binary crashed on 'time_stop'; 35,747 restarts) plus read-only `atx live status` journaling; nothing reached the venue, readers dedupe by exec_id; keep-awake stayed on 6 days. Can recur today every 60 s if the venue closes a trade before its time stop -> user: new atx version (close() saves state first; no journal writes in read-only reconciles). Other checks: AS1 cannot clear any paid path (0.84 vs 4.75 bp); a constant funding term would overstate the drag ~3x; v1c' forward book DOES book funding (premise wrong); exact TradFi 4h backfill from 1h possible; TradFi mark/index move on weekends; disk floor ~2027-01-14. JANREP registered before 2027 data: AUD-TFSIG-SESS-L (03-02, factors frozen sha 1378aa88), AUD-ER-FUND-L (08-01), TRT-BASISSD-L and TRT-RV4HL-L (02-03). Commits dd2d812, 420b5c0, f8bdf08, 5254573, 5fbab83. |
 | 2026-12-29 | XVBASIS | All three support. MEC-RV4-LEG: Bybit does ~1/4-1/3 of closing a cross-venue spike (2-3 bp), most when it diverges from Bybit spot / Hyperliquid / Coinbase; against OKX, Upbit, Deribit the other venue closes. TRT-BASISCTR: each coin's basis centre persists (rho 0.88; typical centre -7 bp, survives program-wide) -> centre the per-coin flag on a trailing per-coin median (centring on 0 would flag 63 % of prints vs 9.4 %). REP-D3SE-XV: the Bybit-fed D3 gate flags jumps on Hyperliquid/OKX/Binance mids (R 4.2 / 2.0) but over-predicts intensity ~2x; later read 2027-02-03. Commits 4e340a0, fc11678, 64a9c52, 1ad4e91. |
 | 2026-12-29 | LQFOLLOW | AUD-LQMAP-MMR contradicts both parts: giving the geometry liq_map each symbol's own maintenance margin locates liquidations WORSE (d 0.56 vs 0.76, Delta -0.20 / -0.11; loss on low-leverage symbols and shorts). The flat 0.5 % is only in geometry.liq_map; LQ2/LQ3 already use per-symbol MMR. Keep LIQ_MMR = 0.005; no MMR table download needed. Later read AUD-LQMAP-MMR-L 2027-03-08 (needs the LQ2 cache refreshed through Feb). Commits cb07761, 99b4ebb, 35f515d, 834aa30. |
