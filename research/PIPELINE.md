@@ -10,7 +10,7 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 02:27 UTC.
+Last updated: 2026-12-29 02:35 UTC.
 
 ## Running
 
@@ -18,17 +18,16 @@ Last updated: 2026-12-29 02:27 UTC.
 |---|---|---|
 
 
-| XSPIT | 2026-12-29 | Stage A LIQ-1 (Abdi-Ranaldo spread vs measured flow_3s spreads, a historical cost proxy); Stage B five new PIT cross-sectional characteristics beyond IX/XS1 on two venues; monetisation and the v1c marginal only if measurement supports. |
 | LIQPIT | 2026-12-29 | Post-cutoff liquidity from flow_3s: HAR-spread forecast with RV/turnover/funding clock (LIQ-3, primary), spread commonality -> market RV (LIQ-5), 4h bar-close crowding (LIQ-4); folds in the registered H-MS5b (and H-AS2/H-F2 if cheap); LIQ-2 re-costing gated on XSPIT's LIQ-1. Measurement only. From IDEATION (prior 0.087). |
 | UNTESTED-1 | 2026-12-29 | Triage of the ~200 registered ids without a result (testable now / forward-dated / owned by a running programme / data-blocked / superseded / not operational), then run the testable ones best first, starting with H-F3 (spot vs perp taker divergence) and H-AN1 (analog days vs HAR), each operationalised and committed before its statistic. |
+| LEADS-1 | 2026-12-29 | Today's post hoc leads as new blocks on new data only (META2 rule 2): COTR-2 trend stretch -> left skew, taker-flow continuation, POS-3, VIX inversion -> crypto vol, RTY weekend link, SURF 1d pool. Each lead is tested now on new data, given a passive forward read, or dropped with a reason. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | D-LIQ-2 re-costing of TRENDX/XS at LIQ-1 costs, if LIQPIT defers it | Needs XSPIT's LIQ-1 | - |
-| 2 | UNTESTED-2: the next testable registered ids from the UNTESTED-1 triage | Run before new ids | - |
-| 3 | New ideation round from the leads as new blocks on new data: COTR-2 trend stretch -> left skew, SURF 1d 50/50 pool, POS-3 Binance taker imbalance, XMAC VIX-inversion indicator -> crypto 7d vol, RTY as the crypto-weekend index | IDEATION | - |
+| 1 | UNTESTED-2: the next testable registered ids from the UNTESTED-1 triage | Run before new ids | - |
+| 2 | IDEATION-2: a fresh screen of hypotheses on data held (the remaining below-the-cut candidates in research/ideation/2026-12-29_candidates.md, plus data not yet mined: Deribit ticks, flow_3s depth bands, scanner fundamentals) | User: new hypotheses on the data we have | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -44,6 +43,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | XSPIT | Nothing passed. LIQ-1 contradicts: Abdi-Ranaldo on 1h bars is zero for 73 % of perps and does not rank measured spreads (Spearman 0.016); the TRENDX turnover model is the usable cost proxy (Spearman 0.72). None of five new characteristics (leverage build-up, Amihud, taker chase, MAX, skew) adds to IX + low-vol + 7d momentum on either venue (all Holm p ≥ 0.97); H-PAN3 inconclusive. The composite book: IS +36 bp/wk net (t 0.91), HO −25 bp/wk; tier3a false; the book step stayed gated. Close 'more characteristics' at weekly horizons; lead: taker-flow continuation (now in LEADS-1). D-LIQ-2 is void (no LIQ-1 cost model). Commits 392e71f, 7f24710; ledger 6c92a31. |
 | 2026-12-29 | XMACRO | Nothing passes both segments or survives program-wide deflation (best Sidak p 0.47 at N 1,166). Crypto weekend RV improves the Monday ES+NQ variance forecast in sample only (H-XMAC-1 QLIKE −3.5 %, p 0.023, 229 weekends; HO +5.5 %, 23 weekends): inconclusive; strongest for RTY (IS p 0.0005), gain concentrated in 2023–25. NFCI change helps futures vol by 0.4 % IS only; US-close VIX change and NFCI add nothing to crypto vol; the VIX9D/VIX3M slope is positive (IS t 3.04, HO t 1.48). A passive re-read H-XMAC-1L is registered for 2028-03-06 (needs the user's OK for a yfinance re-download then). No desk or v1c change. Commits 9727ced, 6fc82ca. |
 | 2026-12-29 | POSFAC | A cross-venue positioning factor (Bybit + Deribit funding, CME basis over T-bill, RR25, buy ratio) adds nothing to the FUNDR-F1 funding-regime forecast: H-POS-1 72h Brier 0.18496 -> 0.18520 IS (DM t −0.75, Clark-West 0.00), HO t 0.09; the PCA and market-factor arms are worse; crowding does not add to HAR + DVOL for 7d RV; RR25 does not lead funding. F1 reproduced exactly first. DSR 0.000 at N 1,166. Keep F1 and the funding guard. Lead only: Binance taker imbalance HO t 2.28 (IS −1.43), not registered. Commits 3c35c03, 8d085f5, f35ea8a. |
 | 2026-12-29 | CORR | Average coin correlation is forecastable in sample: HAR on Fisher-z beats EWMA and DCC for next-7d mean correlation (H-CORR-1 IS joint p 0.003, robust across losses and horizons; HO p 0.30, 25 weeks), so inconclusive; conditioners add nothing (1c p 0.65); dispersion not improved (H-CORR-2); macro makes the sleeve DCC worse (H-CORR-4 IS contradicts). The book use (cut v1c's crypto cluster when forecast correlation exceeds trailing) almost never bites and loses: ΔSharpe −0.003 IS, −0.023 HO, placebo p 0.27, DSR 0.007. No change to v1c, no forward read. Commits bbbbc9e, b732e9c. |
