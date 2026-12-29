@@ -1,0 +1,283 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block XMACRO (agent XMACRO; registered 2026-12-29 BEFORE any XMACRO statistic): cross-asset and macro stress -> crypto
+  # and TradFi realised variance. Measurement only (forecasting claims; cost break-even n/a; no book use is tested here: the
+  # META2 charter closed vol-forecast risk uses, E6 0/21). Spec: research/ideation/2026-12-29_candidates.md section 4.7
+  # (XMAC-1 primary; XMAC-2, -3, -4 secondaries; XMAC-6 and XMAC-7 registered because they are nearly free once the XMAC-2/3
+  # code exists; XMAC-5 is NOT registered: near-martingale cap 0.049, about 3 holdout regime entries, and it needs regime
+  # labels, deribit_svi and funding inputs that no other id here uses). Section 5: XMAC-1's later read is registered here
+  # (H-XMAC-1L). Research only: no orders, no downloads, nothing in the desk, books, loops or PIPELINE.md changes.
+  # Code: src/ai_trader/research/xmacro/; derived data data/research/xmacro/ (git-ignored); never writes to data/lake.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed; none of it is XMACRO evidence):
+  #   - Reports / registry: META2 (process rules 1-11, prior rule 10), the IDEATION spec, the CORR and COTRISK headlines
+  #     (git log), H-VOLMON-F0's recorded rows (pooled futures log-HAR beats the TRENDSR blended std IS, QLIKE 0.2418 vs
+  #     0.2569, HO inconclusive), H-SENT-2's recorded rows (GDELT GRI_GLOBAL does not improve next-day BTC/ETH RV beyond
+  #     HAR: contradicts in both segments). H-SENT-2 is why XMAC-7 drops the spec's BTC leg (near-duplicate) and keeps CL, GC.
+  #   - Data coverage only (no return, variance, forecast or conditioner value inspected): data/raw/ext ES_F_1d and NQ_F_1d
+  #     (2000-09-18 .. 2026-12-22, weekday-dated daily OHLC, ts 00:00 UTC), ES_F_1h (2024-08-01 .. 2026-12-22);
+  #     data/research/cotx/raw YM_F (2002-04 ..) and RTY_F (2017-07 ..) daily OHLC to 2026-12-22 (the cotx ES/NQ copies end
+  #     with a partial 2026-12-22 row); IDX_VIX_1d (1990 ..), IDX_VIX9D_1d (2011 ..), IDX_VIX3M_1d (2006-07 ..), all to
+  #     2026-12-22; lake bars bybit last 1h BTCUSDT from 2020-03-25 10:00, ETHUSDT from 2021-03-15, both to 2026-12-29 01:00,
+  #     known_ts = close_ts + 2 s; lake alt_series deribit dvol_close BTC and ETH hourly 2021-03-24 .. 2026-12-29, known_ts =
+  #     event_ts + 60 min + 2 s; lake alt_series fred NFCI vintages (805 vintages, first known 2011-05-26, last known
+  #     2026-11-19 for the week ending 2026-11-13; known_ts = ALFRED realtime_start + 1 day at 00:00 UTC, Thursday in 688
+  #     vintages, Friday in 117; observations dated Fridays); trendsr.run.futures_frames('cal', 'FS'): 46 markets in 7
+  #     classes (Equity 10, Ags 10, FX 9, Bond 5, OilGas 5, Metals 5, Crypto 2), daily to 2026-12-21/22, columns close,
+  #     open, adj, r_cc (roll-cleaned simple close-to-close), ...; data/research/sent/features_market.parquet daily
+  #     2024-09-16 .. 2026-12-06, known_ts = date + 1 day 00:00 UTC, 20 missing days (2025-06-15 .. 07-01, 2026-10-16 .. 18).
+  #   - Code read: storage.lake.read_asof, ledger, hypotheses, diary, volmon.futures, trendsr.data (r_cc), corr.common,
+  #     cotrisk.common, sent.gdelt (gri_* is the mean of three trailing z-scores).
+  #
+  # COMMON DEFINITIONS (fixed before any statistic):
+  #   Segments: llm_in_sample = target windows that end by 2026-07-01 00:00 UTC (for daily-bar targets: the last target
+  #     session is dated <= 2026-06-30); clean_holdout = origins on or after 2026-07-01 00:00 UTC. Straddling origins are
+  #     dropped. Every forecast is made from fits on earlier rows whose target window had ended by the origin.
+  #   Crypto 1h returns: r = log(close_t / close_t-1) of consecutive Bybit 'last' 1h bars (a return is missing where the
+  #     previous bar is not exactly 1 h earlier). RV over a window = sum of r^2 over the window's returns; a window needs >=
+  #     92 % of its returns (else the row is dropped). An input at stamp S uses only bars with known_ts <= S (bars closed by
+  #     S - 1 h because known_ts = close_ts + 2 s); DVOL at S = the last dvol_close with known_ts <= S.
+  #   VIX family (VIX, VIX9D, VIX3M): the daily close dated D has known_ts = D 16:15 America/New_York converted to UTC
+  #     (21:15 UTC in winter, 20:15 UTC in summer). DEVIATION from the spec, fixed now: the spec's "20:15-21:00 UTC" is
+  #     wrong in winter, so the US-close stamp for XMAC-3/4 is 22:00 UTC all year (the first hour boundary after 21:15).
+  #   Daily futures bars (yfinance continuous front, dated by session; the session dated D runs from D-1 18:00 ET to D 17:00
+  #     ET for CME Globex products, checked under D-XMAC-0 (a)). Garman-Klass variance of a bar: GK = 0.5 ln(H/L)^2 -
+  #     (2 ln 2 - 1) ln(C/O)^2, floored at 1e-8. Rows with a non-positive price, H < max(O, C) or L > min(O, C) are dropped.
+  #     The last row of a file is dropped if its volume is < 20 % of the median of the 20 rows before (partial bar).
+  #   Forecasts: every model is an OLS on log variance; the variance forecast is F = exp(x'b) * mean(exp(e_train)) (Duan
+  #     smearing over the training residuals). QLIKE(y, F) = y / F - ln(y / F) - 1 (y the realised variance).
+  #   DM TEST (one-sided): d_t = QLIKE(model) - QLIKE(benchmark) averaged per origin over the claim's assets (origins where
+  #     every asset of the claim has both forecasts); mean d with a Newey-West (Bartlett) SE at the stated lag; the verdict p
+  #     uses the Harvey-Leybourne-Newbold small-sample correction with a Student t(n - 1) reference (the plain normal p is
+  #     reported too). H1: mean d < 0.
+  #   HAC SLOPE TEST (one-sided): in-segment pooled OLS with asset-specific intercepts and asset-specific control slopes and
+  #     one common slope on the conditioner; Driscoll-Kraay SE (Bartlett, stated lag) over origin dates; p from Student t
+  #     with (dates - 1) df. Partial r = t / sqrt(t^2 + df) reported. H1: slope > 0.
+  #   VERDICT (std rule): a segment supports iff the estimate has the registered sign and one-sided p < 0.05; it contradicts
+  #     iff the opposite sign with one-sided p (opposite direction) < 0.05; else inconclusive. Overall supports iff both
+  #     segments support; contradicts iff both contradict; else inconclusive.
+  #   MULTIPLE TESTING: the XMACRO verdict ids (H-XMAC-1, -1s, -1r, -1ES, -1NQ, -1YM, -1RTY, -2, -3, -3e, -4, -4d, -6, -7)
+  #     form one block: Holm (and BH q 0.10) over their llm_in_sample p are reported; program-wide, the Sidak-deflated p
+  #     1 - (1 - p)^N with N = ai_trader.research.ledger.n_trials('FORECAST') on the test date (before XMACRO rows exist) is
+  #     reported for each. Verdicts use the registered raw p; the report states what survives Holm and the deflation. If
+  #     more than two models are compared, a 90 % model confidence set (Hansen T_max, stationary bootstrap, mean block =
+  #     the NW lag + 1, 2,000 reps, streamed) is reported (no verdict).
+  #   FAMILY: XMAC (ledger FORECAST). PRIORS (META2 rule 10): min(analyst prior / 3, cell rate); cell 'vol / risk, measure
+  #     (forecasts)' 0.199 (the classic "a regressor beats a vol baseline" claim). My analyst priors are lower than the
+  #     ideation's (0.55, 0.40, 0.35, 0.30, 0.25, 0.25) because the implied-vol baselines (VIX9D, DVOL) already price most
+  #     public news and NFCI is itself built partly from vol measures.
+  #   MDE (one-sided 5 %, power 80 %, 2.49 / sqrt(N_eff) in sd units of d or in partial r): XMAC-1 IS ~240 weekends 0.16, HO
+  #     ~23 weekends 0.52 (the holdout cannot settle the primary; H-XMAC-1L is the later clean read); XMAC-2 IS ~700 weeks
+  #     0.09, HO ~20 weeks 0.56; XMAC-3 IS ~1,000 days 0.08, HO ~120 days 0.23; XMAC-4 IS N_eff ~200 0.18, HO ~24 0.51;
+  #     XMAC-6 IS ~210 weeks 0.17, HO ~20 0.56; XMAC-7 IS ~50 weeks 0.35, HO ~22 0.53 (XMAC-7 is underpowered by design).
+  #
+  # XMAC-1 DEFINITIONS (primary):
+  #   Indices: ES and NQ (data/raw/ext ES_F_1d, NQ_F_1d); arms YM and RTY (data/research/cotx/raw YM_F, RTY_F).
+  #   Weekend w = (Friday f, Monday m = f + 3 days). HOLIDAY RULE (fixed now): w is eligible for index i iff i has bars dated
+  #     f and m, IDX_VIX9D has closes dated f and m (CBOE / NYSE open on both days), and the crypto window below is complete.
+  #     So holiday Mondays (MLK, Presidents, Memorial, Labor Day, ...) and weekends after a closed Friday (Good Friday, July 4
+  #     or Christmas on a Friday) are excluded.
+  #   DST RULE (fixed now): the crypto window is the same UTC clock all year. The spec's window is Fri 21:00 -> Sun 22:00
+  #     UTC "using the earlier Sunday 22:00 UTC stamp"; because the 1h bar closing at 22:00 is known only at 22:00:02, after
+  #     the summer CME reopen (22:00 UTC), the window used is the 48 hourly returns from the close at Fri 21:00 UTC to the
+  #     close at Sun 21:00 UTC (every bar known by Sun 21:00:02, before the reopen in both seasons). The spec's 22:00 end is
+  #     reported as robustness only.
+  #   Target: y = ln GK of index i's bar dated m (Sunday-evening Globex open to Monday close).
+  #   Controls (known at Friday's close): lg1 = ln GK(f); lg5 = ln mean GK of the last 5 bars dated <= f; lg22 = ln mean GK of
+  #     the last 22 bars dated <= f; lvix = ln((VIX9D_f / 100)^2 / 252).
+  #   Conditioners: lcw = ln mean over a in {BTC, ETH} of RV_a(window) (BTC alone before ETHUSDT's first complete window,
+  #     the weekend of 2021-03-19; declared); absr = mean over a of |ln(C_a(Sun 21:00) / C_a(Fri 21:00))|.
+  #   Models per index: B (benchmark) y ~ 1 + lg1 + lg5 + lg22 + lvix; A = B + lcw; R = A + absr. Expanding OLS refit at
+  #     every weekend on all earlier eligible weekends of that index (all earlier targets have closed by Friday), >= 52 rows.
+  #   Robustness (reported, no verdict): NW lag 4; normal p; lvix from VIX (30d) instead of VIX9D; HAR without implied vol;
+  #     window end Sun 22:00 UTC; BTC-only lcw; rolling 156-weekend fits; per-year mean d; first 52 eval weekends dropped;
+  #     MCS over {HAR, B, A, R}.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-XMAC-0:
+    title: "Reproductions and point-in-time checks before any XMACRO number (descriptive)"
+    statement: "(a) The yfinance ES and NQ daily bar dated Monday spans the Sunday-evening Globex open to the Monday close: on the weekends with ES_F_1h coverage (2024-08 ..), the daily open equals the open of the first 1h bar of the Sunday session and the daily high / low equal the max / min of that session's 1h bars (match rates reported, tolerance 1 tick); (b) data/raw/ext ES_F_1d / NQ_F_1d equal data/research/cotx/raw ES_F / NQ_F on common complete rows (max relative diff reported); (c) at least 10 Bybit 1h closes (BTC, ETH), 10 DVOL values and 10 NFCI values used at an origin equal Lake.read_asof(table, as_of = the origin stamp) (counts and max |diff| reported); every input row used at an origin has known_ts <= the origin stamp (asserted in code); (d) the shared trendsr futures loader plus VOLMON's fit reproduce H-VOLMON-F0's recorded llm_in_sample QLIKE of the pooled HAR (0.241763, 4,777 days) to 1e-6."
+    rationale: "META2 rule 5 (reproduce before reuse) and the point-in-time principle: XMAC-1 depends on what the daily bar spans, XMAC-2 reuses the trendsr futures loader, every claim reads lake series as of a stamp."
+    test: "Report each check. A failed check stops the claims that depend on it: (a) restates the XMAC-1 target as the bar's actual span (claims still run, the report states it); (b) informational; (c) stops every claim using the failing series; (d) stops H-XMAC-2."
+    success: "n/a (descriptive)"
+    prior: 0.5
+    family: XMAC
+    status: proposed
+  # XMAC-1 (PRIMARY). Spec rank 10, raw X04. Prior: analyst 0.40 / 3 = 0.133, cell 0.199 -> 0.133.
+  H-XMAC-1:
+    title: "PRIMARY: crypto weekend realised variance (BTC+ETH, Fri 21:00 -> Sun 21:00 UTC) lowers the QLIKE of Monday ES/NQ Garman-Klass variance forecasts beyond a log-HAR plus Friday VIX9D"
+    statement: "Over eligible weekends (XMAC-1 holiday rule), mean over weekends of d_w = mean over {ES, NQ} of [QLIKE(model A) - QLIKE(model B)] < 0, where B = log-HAR(1, 5, 22 bars of GK) + ln VIX9D^2 at Friday's close and A = B + ln crypto weekend RV, both refit by expanding OLS on earlier weekends."
+    rationale: "Crypto is the only liquid market that trades through the weekend. Weekend news that will move US equities on Monday also moves BTC/ETH variance before the CME reopens, while Friday's VIX9D can only price the weekend in expectation."
+    test: "DM one-sided on QLIKE (weekly origins, NW lag 2, HLN t(n - 1) p); llm_in_sample Mondays <= 2026-06-29, clean_holdout Mondays >= 2026-07-06; robustness as listed in the block header (no verdict)."
+    success: "Block XMACRO VERDICT (std rule) on mean d (H1 < 0): each segment supports iff mean d < 0 with one-sided p < 0.05; contradicts iff mean d > 0 with one-sided p < 0.05; overall supports iff both segments support, contradicts iff both contradict, else inconclusive."
+    prior: 0.133
+    family: XMAC
+    status: proposed
+  H-XMAC-1s:
+    title: "Secondary: the in-segment HAC slope of Monday ES/NQ log GK variance on log crypto weekend RV, controlling for the log-HAR and Friday VIX9D, is positive"
+    statement: "In each segment, the pooled OLS of y = ln GK(Monday) on index-specific intercepts and index-specific slopes on lg1, lg5, lg22, lvix, plus one common slope c on lcw (ES and NQ stacked) has c > 0."
+    rationale: "The spec's second test: an in-segment partial effect, which is more powerful than an out-of-sample loss comparison when the true effect is small."
+    test: "Block XMACRO HAC SLOPE TEST, Driscoll-Kraay lag 2 over weekends, p from t(weekends - 1); partial r reported."
+    success: "Block XMACRO VERDICT (std rule) on c (H1 > 0)."
+    prior: 0.12
+    family: XMAC
+    status: proposed
+  H-XMAC-1r:
+    title: "Secondary: adding the absolute crypto weekend log return to the crypto weekend RV (model R) lowers the QLIKE of Monday ES/NQ variance forecasts beyond the log-HAR plus Friday VIX9D"
+    statement: "As H-XMAC-1 with model R = A + absr (mean |weekend log return| of BTC and ETH) in place of A; benchmark B."
+    rationale: "The spec's second conditioner: a large weekend move is the visible part of weekend news; RV alone may miss a one-way drift."
+    test: "As H-XMAC-1 (DM, NW lag 2, HLN)."
+    success: "Block XMACRO VERDICT (std rule) on mean d = QLIKE(R) - QLIKE(B) (H1 < 0)."
+    prior: 0.10
+    family: XMAC
+    status: proposed
+  H-XMAC-1ES:
+    title: "Arm: crypto weekend RV lowers the QLIKE of Monday ES variance forecasts beyond log-HAR + Friday VIX9D (ES alone)"
+    statement: "As H-XMAC-1 for ES alone (d_w = QLIKE_A - QLIKE_B of ES)."
+    rationale: "Per-index arm of the primary."
+    test: "As H-XMAC-1."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.12
+    family: XMAC
+    status: proposed
+  H-XMAC-1NQ:
+    title: "Arm: crypto weekend RV lowers the QLIKE of Monday NQ variance forecasts beyond log-HAR + Friday VIX9D (NQ alone)"
+    statement: "As H-XMAC-1 for NQ alone."
+    rationale: "Per-index arm; NQ (tech-heavy) shares more investors and factor exposure with crypto than ES."
+    test: "As H-XMAC-1."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.12
+    family: XMAC
+    status: proposed
+  H-XMAC-1YM:
+    title: "Arm: crypto weekend RV lowers the QLIKE of Monday YM (Dow futures) variance forecasts beyond log-HAR + Friday VIX9D"
+    statement: "As H-XMAC-1 for YM alone (data/research/cotx/raw/YM_F.parquet; the same holiday rule)."
+    rationale: "Spec arm (data exist)."
+    test: "As H-XMAC-1."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.10
+    family: XMAC
+    status: proposed
+  H-XMAC-1RTY:
+    title: "Arm: crypto weekend RV lowers the QLIKE of Monday RTY (Russell 2000 futures) variance forecasts beyond log-HAR + Friday VIX9D"
+    statement: "As H-XMAC-1 for RTY alone (data/research/cotx/raw/RTY_F.parquet, 2017-07 ..; the same holiday rule)."
+    rationale: "Spec arm (data exist); small caps are the most retail-held index."
+    test: "As H-XMAC-1."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.10
+    family: XMAC
+    status: proposed
+  # XMAC-1 LATER READ (section 5 of the spec). Registered with the block, before any XMAC-1 number (ledger post_hoc: no).
+  #   The holdout has ~23 eligible weekends (MDE partial r ~0.5), so the clean test is a passive later read on new weekends.
+  #   Frozen object: per index (ES, NQ) the OLS coefficients and smearing factors of models B and A, fitted once on ALL
+  #   eligible weekends with Monday <= 2026-12-21 (IS + HO), written by the XMACRO results commit to
+  #   research/reports/xmacro_2026-12-29/frozen_xmac1.json (the fit rule is fixed here, so the file carries no choice).
+  #   Data at the read: Bybit 1h BTC/ETH from the lake (accrues passively); ES/NQ daily OHLC and VIX9D re-downloaded from
+  #   the same public source with the user's approval at the read (nothing is downloaded now). No loop, no desk change.
+  H-XMAC-1L:
+    title: "Later out-of-sample read of H-XMAC-1 on the first 52 eligible weekends after 2026-12-22 with frozen coefficients: crypto weekend RV lowers Monday ES/NQ QLIKE beyond log-HAR + VIX9D"
+    statement: "For the first 52 weekends whose Monday is on or after 2026-12-28 and that are eligible for both ES and NQ under the XMAC-1 holiday rule, with the frozen per-index coefficients and smearing factors of models B and A in research/reports/xmacro_2026-12-29/frozen_xmac1.json, mean over weekends of d_w = mean over {ES, NQ} of [QLIKE(A) - QLIKE(B)] < 0."
+    rationale: "H-XMAC-1's holdout cannot detect a plausible effect (MDE ~0.5 sd). New weekends are the only clean test, and the frozen coefficients leave no discretion at the read."
+    test: "xmacro.later.read(): DM one-sided, NW lag 2, HLN t(51) p; read once, on or after 2028-03-06 (the module refuses earlier or with fewer than 52 eligible weekends)."
+    success: "clean_holdout supports iff mean d < 0 with one-sided p < 0.05; contradicts iff mean d > 0 with one-sided p < 0.05; else inconclusive. One clean_holdout row; no re-read with other windows, indices or definitions."
+    prior: 0.10
+    family: XMAC
+    status: proposed
+  # XMAC-2. Spec rank 18, raw X07. Prior: analyst 0.30 / 3 = 0.10, cell 0.199 -> 0.10.
+  #   Panel: trendsr.run.futures_frames('cal', 'FS') (46 markets, 7 classes; D-XMAC-0 (d) must pass). Daily log return
+  #   x = ln(1 + r_cc) (roll-cleaned). Origin: for each NFCI vintage with known_ts K (Thu or Fri 00:00 UTC), each market's
+  #   first session dated >= K's date (the session closes after K). Conditioner: dNFCI = NFCI(latest week) - NFCI(previous
+  #   week), both from the latest vintage known at K (Lake.read_asof('alt_series', K), series NFCI): a within-vintage change,
+  #   because every release revises the whole history. Origins from the first vintage (known 2011-05-26). Vintages after
+  #   2026-11-19 do not exist on disk, so the holdout ends with the origin of 2026-11-19 (no staleness fill).
+  #   Target per market: y5 = ln mean x^2 over the next 5 sessions (floored at 1e-4 v66). HAR (VOLMON form): v_w = mean x^2
+  #   over the last w sessions to the origin (w = 5, 22, 66; v5 floored at 1e-4 v66). Pooled OLS B: y5 - lv66 = a + b5 (lv5 -
+  #   lv66) + b22 (lv22 - lv66); A = B + c dNFCI. Refit every 1 January from 2013 on rows whose 5-session target ended before
+  #   the refit date (>= 1,000 rows); forecast F = v66 * exp(yhat) * smearing.
+  #   Loss per origin: QLIKE averaged within each class, then equally over the classes present (class-averaged).
+  H-XMAC-2:
+    title: "The weekly NFCI change (within the latest vintage, at its release known_ts) lowers the class-averaged QLIKE of next-5-session futures variance forecasts beyond the pooled log-HAR"
+    statement: "Over NFCI release origins, mean d < 0 with d = class-averaged QLIKE(A) - QLIKE(B), A = pooled HAR + dNFCI, B = pooled HAR (46 TRENDSR futures, yearly refits from 2013)."
+    rationale: "Financial conditions tighten before and during vol episodes; a rising NFCI may signal funding stress that realised vol has not yet shown."
+    test: "Panel DM: class-averaged per-origin loss differential, NW lag 2 (time-clustered), HLN t(n - 1) p, one-sided. Per-class mean d with NW t and a 90 % MCS over classes x {A, B} reported (no verdict)."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.10
+    family: XMAC
+    status: proposed
+  # XMAC-3. Spec rank 19, raw X01. Prior: analyst 0.30 / 3 = 0.10, cell 0.199 -> 0.10.
+  #   Origins: US trading days D (IDX_VIX close dated D and a previous close exist); stamp S = D 22:00 UTC (block header).
+  #   Per asset a in {BTC, ETH}: lrv1, lrv7, lrv30 = ln of the mean 24h RV over the last 1, 7, 30 days of returns closed by
+  #   S - 1 h (24, 168, 720 returns, scaled to 24h); ldv = ln((DVOL_a(S) / 100)^2 / 365); dlv = ln VIX_D - ln VIX_prev.
+  #   Target: y = ln RV over the 24 returns of the bars opening at S .. S + 23 h. Models per asset: B: y ~ 1 + lrv1 + lrv7 +
+  #   lrv30 + ldv; A = B + dlv; E = A + ln GK_ES(D) (ES daily bar dated D, closed by 17:00 ET <= S). Expanding OLS refit at
+  #   every origin on rows whose target ended by S (>= 250 rows). d averaged over BTC and ETH per origin.
+  H-XMAC-3:
+    title: "The US-close change in log VIX lowers the QLIKE of next-24h BTC/ETH realised-variance forecasts (from 22:00 UTC) beyond log-HAR + DVOL"
+    statement: "Over US trading-day origins, mean d < 0 with d = mean over {BTC, ETH} of QLIKE(A) - QLIKE(B), A = log-HAR(1, 7, 30 days) + ln DVOL^2 + dlogVIX, B without dlogVIX."
+    rationale: "Equity implied vol reprices at the US close; if crypto option dealers lag, the VIX move carries next-day crypto variance information that DVOL has not absorbed."
+    test: "DM one-sided, NW lag 1, HLN t(n - 1) p; per-asset d and the dlv coefficient path reported."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.10
+    family: XMAC
+    status: proposed
+  H-XMAC-3e:
+    title: "Arm: dlogVIX plus the same-day ES Garman-Klass variance lower the QLIKE of next-24h BTC/ETH variance forecasts beyond log-HAR + DVOL"
+    statement: "As H-XMAC-3 with model E = A + ln GK_ES(D) in place of A; benchmark B."
+    rationale: "The spec folds ES intraday RV into XMAC-3 as an arm: realised equity stress on the day may add to the implied-vol change."
+    test: "As H-XMAC-3."
+    success: "Block XMACRO VERDICT (std rule) on mean d = QLIKE(E) - QLIKE(B) (H1 < 0)."
+    prior: 0.08
+    family: XMAC
+    status: proposed
+  # XMAC-4. Spec rank 30, raw X02. Prior: analyst 0.25 / 3 = 0.083, cell 0.199 -> 0.083.
+  #   Same origins, stamp and controls as XMAC-3. Target y7 = ln of RV over the 168 returns of bars opening at S .. S + 167 h
+  #   (scaled to 24h). Conditioner ts = ln(VIX9D_D / VIX3M_D) (> 0 = inverted). Models per asset: B7: y7 ~ 1 + lrv1 + lrv7 +
+  #   lrv30 + ldv; A7 = B7 + ts. Expanding OLS refit at every origin on rows whose 168h target ended by S (>= 250 rows).
+  #   Robustness (no verdict): the indicator 1{VIX9D > VIX3M} in place of ts; NW lag 10.
+  H-XMAC-4:
+    title: "The VIX term-structure log ratio ln(VIX9D/VIX3M) has a positive slope for next-7d BTC/ETH log realised variance beyond log-HAR + DVOL"
+    statement: "In each segment, the pooled in-segment OLS of y7 on asset-specific intercepts and asset-specific slopes on lrv1, lrv7, lrv30, ldv plus a common slope c on ts (BTC and ETH stacked, US trading-day origins) has c > 0."
+    rationale: "An inverted VIX curve marks acute equity stress; if it travels to crypto, it should raise the next week's variance beyond what crypto's own vol and DVOL say."
+    test: "Block XMACRO HAC SLOPE TEST, Driscoll-Kraay lag 7 over origin dates (overlapping 7d targets), p from t(dates - 1)."
+    success: "Block XMACRO VERDICT (std rule) on c (H1 > 0)."
+    prior: 0.083
+    family: XMAC
+    status: proposed
+  H-XMAC-4d:
+    title: "Secondary: ln(VIX9D/VIX3M) lowers the QLIKE of next-7d BTC/ETH realised-variance forecasts beyond log-HAR + DVOL"
+    statement: "Mean d < 0 with d = mean over {BTC, ETH} of QLIKE(A7) - QLIKE(B7) over US trading-day origins (expanding purged fits)."
+    rationale: "The out-of-sample form of H-XMAC-4."
+    test: "DM one-sided, NW lag 7, HLN t(n - 1) p."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.07
+    family: XMAC
+    status: proposed
+  # XMAC-6 (below the cut; registered because nearly free with the XMAC-2 NFCI loader and the XMAC-3 crypto HAR).
+  #   Prior: analyst 0.15 / 3 = 0.05. Origins: NFCI vintage known_ts K (stamp S = K, Thu or Fri 00:00 UTC); dNFCI as
+  #   XMAC-2. Per asset: B6: y7 ~ 1 + lrv1 + lrv7 + lrv30 + ldv (as XMAC-4, at S); A6 = B6 + dNFCI; target the 168 returns
+  #   from S. Expanding OLS refit at every origin on rows whose target ended by S (>= 52 rows).
+  H-XMAC-6:
+    title: "The weekly NFCI change lowers the QLIKE of next-7d BTC/ETH realised-variance forecasts beyond log-HAR + DVOL"
+    statement: "Over NFCI release origins, mean d < 0 with d = mean over {BTC, ETH} of QLIKE(A6) - QLIKE(B6)."
+    rationale: "If tighter US financial conditions travel to crypto leverage, the weekly NFCI change should add to crypto's own vol and DVOL."
+    test: "DM one-sided, NW lag 2, HLN t(n - 1) p."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.05
+    family: XMAC
+    status: proposed
+  # XMAC-7 (below the cut; registered because nearly free). Prior: analyst 0.15 / 3 = 0.05. The spec's BTC leg is dropped:
+  #   H-SENT-2 already tested GRI_GLOBAL against next-day BTC/ETH RV (contradicts in both segments).
+  #   Assets: CL and GC (the trendsr frames carry no high / low, so daily OHLC bars come from
+  #   data/research/cotx/raw CL_F and GC_F with the block's GK cleaning). Origin: each Monday session m (bar dated m, which
+  #   opens Sunday 18:00 ET). Conditioner g7 = mean of gri_GLOBAL over dates m - 8 .. m - 2 (Sunday to Saturday; known_ts =
+  #   date + 1 day <= Sunday 00:00 UTC, before the session opens), >= 5 of 7 days present (gri is already a trailing z-score,
+  #   so its level is the surprise; the spec's change term is not added). Target: y = ln mean GK over the 5 sessions starting
+  #   at m. HAR: ln mean GK over the last 1, 5, 22 sessions dated before m. B: y ~ 1 + HAR; A = B + g7; expanding
+  #   OLS per asset refit weekly on earlier origins whose target ended (>= 40 rows). d averaged over CL and GC.
+  H-XMAC-7:
+    title: "The weekly GDELT geopolitical-risk index lowers the QLIKE of next-week oil (CL) and gold (GC) Garman-Klass variance forecasts beyond HAR"
+    statement: "Over Monday origins with GRI coverage (2024-09 .. 2026-12-07), mean d < 0 with d = mean over {CL, GC} of QLIKE(A) - QLIKE(B), A = HAR + weekly mean gri_GLOBAL."
+    rationale: "Geopolitical risk is priced first in oil and gold; a news-count index may lead their realised variance beyond its own persistence."
+    test: "DM one-sided, NW lag 2, HLN t(n - 1) p; per-asset d reported (Holm over the 2 assets reported, no extra verdict)."
+    success: "Block XMACRO VERDICT (std rule) (H1: mean d < 0)."
+    prior: 0.05
+    family: XMAC
+    status: proposed
