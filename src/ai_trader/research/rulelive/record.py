@@ -278,6 +278,17 @@ def record(registered: str, premise_commit: str) -> list[dict]:
     rows.append(C.record("D-RULELIVE-0", "pooled", "inconclusive", {**common, "descriptive": True, "checks": {p: r.get("checks") for p, r in pr.items()},
                                                                      "repro": {k: {kk: vv for kk, vv in v.items() if kk != "rows"} for k, v in pr["repro"].items() if isinstance(v, dict)}},
                          note="RULELIVE step 0: reproductions, comparators, PIT checks (descriptive)"))
+    rl, lb = pr["rules"], pr["labels"]
+    pf = C.load("premise_parsefix.json") if (C.OUT / "premise_parsefix.json").exists() else {}
+    dmap = {"D-RL-PKT-1": {**rl["PKT"]["PKT1"], "parse_fix": {k: pf.get(k) for k in ("changed_cell_sets", "R-PX-10_simulated_states_old_new", "real")}},
+            "D-RL-PKT-2": {**rl["PKT"]["PKT2"], "parse_fix_changed_cell_sets": pf.get("changed_cell_sets")},
+            "D-RL-PKT-3": rl["PKT"]["PKT3"], "D-RL-PKT-4": rl["PKT"]["PKT4"], "D-RL-PKT-5": rl["PKT"]["PKT5"],
+            "D-RL-RULE-1": {k: v for k, v in rl["RULE1"].items() if k != "rows"}, "D-RL-RULE-2": rl["RULE2"], "D-RL-RULE-3": rl["RULE3"],
+            "D-RL-RULE-4": rl["RULE456"]["RULE4"], "D-RL-RULE-5": rl["RULE456"]["RULE5"], "D-RL-RULE-6": rl["RULE456"]["RULE6"],
+            "D-RL-RULE-7": lb["RULE7"], "D-RL-RULE-8": {**{s: lb["RULE8"][s] for s in ("IS", "HO")},
+                                                         "flush_lag": {k: v for k, v in lb["RULE8"]["flush_lag"].items() if k != "rows"}}}
+    for hid, met in dmap.items():
+        rows.append(C.record(hid, "pooled", "inconclusive", {**common, "descriptive": True, **met}, note=f"RULELIVE exact check {hid} (descriptive; premise 1c68197)"))
     for h in ("RL-RB1-1H", *SECONDARY):
         v = V["verdicts"][h]
         for s in ("IS", "HO"):
