@@ -12,7 +12,7 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 22:07 UTC.
+Last updated: 2026-12-29 22:40 UTC.
 
 ## Running
 
@@ -20,13 +20,13 @@ Last updated: 2026-12-29 22:07 UTC.
 |---|---|---|
 | EXECCOST | 2026-12-29 22:07 | MEC-AS1-PEGFILL (peg fills after an adverse extreme OFI candle), MEC-AS1-1M (AS1 on flow_1m after the prune), MEC-AS1-DECAY, MON-AS1-DELAY. flow_3s one day at a time; ends by 12-30 20:30. Light, 1.2 GB. |
 | IDEATION-11 checks + JANREP | 2026-12-29 21:56 | 11 exact checks (incl. D-LIVE-FILLDUP: 108k CreateByClosing fill lines on DOGE/SOL 12-13..18, D-V1C-FWDFUND, D-AS1-BE), then JANREP registrations frozen before any 2027 data (AUD-TFSIG-SESS-L, AUD-ER-FUND-L, TRT-BASISSD-L, TRT-RV4HL-L). Must commit before 12-30 20:30. |
-| XVBASIS | 2026-12-29 21:56 | TRT-BASISCTR (per-coin basis centre persistence, for the per-coin flag), MEC-RV4-LEG (which leg closes a spike), REP-D3SE-XV (Bybit D3 on HL/OKX mids). Light, 1.2 GB. |
+| COSTSESS | 2026-12-29 22:40 | COST-SESS (per-symbol cost ranks across sessions), AUD-PEGT (peg costs at real posting times); COSTAUD tables, no flow_3s. Light, 800 MB. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 0 | IDEATION-11 next (research/ideation/2026-12-29k_candidates.md, 53bd8d9): SESSIG (after D-TF-4HBUILD / D-TF-IDXWKND), COSTSESS, TRENDCOST (after D-V1C-FWDFUND / D-FUND-BASE) | IDEATION-10 | 0.10-0.20 |
+| 0 | IDEATION-11 next (research/ideation/2026-12-29k_candidates.md, 53bd8d9): SESSIG (after D-TF-4HBUILD / D-TF-IDXWKND), TRENDCOST (after D-V1C-FWDFUND / D-FUND-BASE) | IDEATION-10 | 0.10-0.20 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -61,6 +61,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | XVBASIS | All three support. MEC-RV4-LEG: Bybit does ~1/4-1/3 of closing a cross-venue spike (2-3 bp), most when it diverges from Bybit spot / Hyperliquid / Coinbase; against OKX, Upbit, Deribit the other venue closes. TRT-BASISCTR: each coin's basis centre persists (rho 0.88; typical centre -7 bp, survives program-wide) -> centre the per-coin flag on a trailing per-coin median (centring on 0 would flag 63 % of prints vs 9.4 %). REP-D3SE-XV: the Bybit-fed D3 gate flags jumps on Hyperliquid/OKX/Binance mids (R 4.2 / 2.0) but over-predicts intensity ~2x; later read 2027-02-03. Commits 4e340a0, fc11678, 64a9c52, 1ad4e91. |
 | 2026-12-29 | LQFOLLOW | AUD-LQMAP-MMR contradicts both parts: giving the geometry liq_map each symbol's own maintenance margin locates liquidations WORSE (d 0.56 vs 0.76, Delta -0.20 / -0.11; loss on low-leverage symbols and shorts). The flat 0.5 % is only in geometry.liq_map; LQ2/LQ3 already use per-symbol MMR. Keep LIQ_MMR = 0.005; no MMR table download needed. Later read AUD-LQMAP-MMR-L 2027-03-08 (needs the LQ2 cache refreshed through Feb). Commits cb07761, 99b4ebb, 35f515d, 834aa30. |
 | 2026-12-29 | IDEATION-11 | 89 raw ideas, 20 specified in 6 programmes (SESSIG, JANREP, EXECCOST, COSTSESS, TRENDCOST, XVBASIS) plus 11 exact checks; priors sum 2.80. From published numbers H-AS1's markout (<= 0.84 bp) cannot be monetised at our fees (taker round trip 9.5-15 bp): it is a cost to resting orders, not an edge. Re-screened earlier candidates: kept COST-SESS, AUD-PEGT, AUD-LATCOST, REP-D3SE-XV. Commit 53bd8d9. |
 | 2026-12-29 | D2GATE | AUD-D2-TAIL inconclusive: jumps in (+30, +90] min after releases run 4.6x baseline in sample but the holdout (16 releases) cannot confirm (1.99 [0.71, 4.41]). The tail is FOMC's press conference (14:30 ET, where D2 ends): FOMC supports both segments (13.9x / 8.0x, but 4 holdout releases, fails Sidak); CPI+NFP inconclusive (after NFP the window is quieter than baseline). D3 covers 74 % of tail jumps; the rest runs 2.6x. D2 has never bound a live entry. User: an FOMC-only 90-min post window as a new gates version; keep 30 min for CPI/NFP. Later read 2027-07-15 needs a Binance 1m refresh. Commits 5998bab, 147e2ba, d062f92, 194f6fa. |
