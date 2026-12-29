@@ -30974,3 +30974,306 @@ hypotheses:
     prior: 0.5
     family: data_quality
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LIFE (agent LIFE; registered 2026-12-29 BEFORE any LIFE statistic): listing life cycle and delisting hazard on
+  # Bybit USDT linear perps (IDEATION-2 2026-12-29b section 5.1; primary LIFE-1). Measurement only: no orders, no downloads,
+  # no book step; data/lake is only read; derived data go to data/research/life/. The one monetisation id (H-LIFE-4) is
+  # gated on H-LIFE-1 llm_in_sample supports, as the ideation file requires.
+  #
+  # SEEN BEFORE WRITING (disclosed, META2 rule 8): the IDEATION-2 file (spec, priors, MDEs, inventory corrections: the
+  #   announcement scrape stopped 2026-11-27; the by1h `bq` column is null; the panels miss most perps listed after
+  #   mid-2026), the XSPIT and LIQPIT reports (conventions; TRENDX turnover cost model), META2 (rules, priors), the TRENDX
+  #   report (B-ALL broad spec-A IS Sharpe 0.26, 46 of 221 ever-eligible perps later delisted), the H-WMN-4 line in the
+  #   ideation file (event study after notices). Before this block I computed only availability counts, no outcome
+  #   relationship: delist_perp notices 294, of which 281 pass the title filter below; union universe 821 perps (614 trendx,
+  #   775 by1h, 207 by1h-only, 46 trendx-only); first qualifying notices matched to the union: 4 before 2023-01-02, 240 in
+  #   2023-01-02..2026-06-30 (176 trendx, 205 by1h), 31 in 2026-07-01..2026-11-27 (14 trendx, 31 by1h); 6 notice symbols are
+  #   in neither panel; 309 perps stopped trading >= 30 days before the panel end, 268 of them with a matched qualifying
+  #   notice, 41 without (4 in 2022, 3 in 2024, 33 in 2025, 1 in 2026: the 2025 ones coincide with four untagged "Delisting of
+  #   Selected Perpetual Contracts" batch notices whose symbols the scrape did not keep); 23 notices carry precision
+  #   '1ms_date', none at midnight; x_delist 158 (110 tagged), delist_spot 221 (92 tagged), listing_perp 781 (572 tagged).
+  #   Data coverage: the trendx `fund` column is 0 on 63-78 % of days (WMS funding is windowed); altwk/raw/funding covers 100 %
+  #   of bar days from 2024-12-01; WMS 1d OI is windowed (59-436 perps per year); the trendx c4h panel holds only 191 perps,
+  #   so young-perp intraday returns exist only in by1h (2024-12-01+). No feature, target rate by feature, model fit or loss
+  #   was computed.
+  #
+  # NOT REGISTERED (block kept to 7 secondaries): LIFE-3 (a TREND book step: excluded, measurement only) and LIFE-7 (an XS
+  #   mediation that needs the IX recipe; below the EIV cut).
+  #
+  # FAMILY: every H-LIFE id carries the registry label LIFE, added to the FORECAST regex in research/ledger/trials.yaml in
+  #   this commit (the conservative mapping the ideation offers). D-LIFE-0 carries data_quality. Holm within the block (the
+  #   seven secondaries); Sidak at ledger.n_trials('FORECAST') on the test date as the harsh program-wide reading.
+  #
+  # ======================================= COMMON DEFINITIONS (all ids) =====================================================
+  # TIME: ms UTC. Origin t = Monday 00:00 UTC. Daily bar of UTC day D is known at its close (D + 1) 00:00; a feature at t
+  #   uses bars of days <= t_day - 1 only. 1h bars keyed by open time, known at open + 1 h. OI snapshots: by1h 4h OI at ts is
+  #   known at ts + 4 h (CASCADE convention); WMS 1d OI at ts is known at ts + 1 day. Funding settlement at s is known at s.
+  # DATA (read-only): data/research/trendx/daily_panel.parquet (614 perps incl. delisted; o h l c turnover); data/research/
+  #   casclong/by1h/<SYM>.parquet (775 perps from 2024-12-01; open high low close qv n oi); data/research/altwk/raw/funding
+  #   (Bybit funding from 2024-12-01); data/research/wms/{funding,oi}.parquet (windowed funding / 1d OI before 2024-12);
+  #   data/research/wmn/events.parquet (announcements); lake `instruments` (symbol_type, to drop TradFi perps).
+  # DAILY BARS PER PERP: trendx daily bars where the perp is in trendx; otherwise UTC-day aggregates of by1h (o first, h max,
+  #   l min, c last, turnover = sum qv). Funding per bar day = sum of rates settled in the day (bar day = (s - 1) // DAY), from
+  #   altwk funding (2024-12+) or WMS funding (before); a day is "funding-observed" iff >= 1 settlement is on file.
+  # UNIVERSE AT t: every Bybit USDT linear crypto perp (lake instruments symbol_type '' or 'innovation', or absent from the
+  #   snapshot) with a daily bar on one of days t-3 .. t-1 (alive by bars, never by the trendx 'forced' list), first bar <=
+  #   t - 30 d and >= 30 bars, and no qualifying notice with known_ts in (t - 120 d, t] (relisted perps re-enter after 120 d).
+  # QUALIFYING DELISTING NOTICE: source bybit_ann, category delist_perp, title NOT matching (case-insensitive)
+  #   r"updated|relisting|migration|swap|inverse|\bUSDC Perpetual|termination|grid bot|\bUSD\b", one event per tagged symbol;
+  #   notices of the same symbol within 30 days of an earlier one are dropped. Notices with precision '1ms_date' are placed at
+  #   23:59:59 UTC of their date. Untagged notices (e.g. the four 2025 "Selected Perpetual Contracts" batches) cannot be
+  #   matched and count as no event (label noise; sensitivity S2 below).
+  # OTHER NOTICES (features only): delist_spot (bybit_ann) tagged to the perp symbol, excluding a spot notice that falls within
+  #   24 h before a qualifying perp notice of the same symbol; x_delist (okx_ann, kucoin_ann) tagged to the perp symbol,
+  #   dropping OKX items whose businessPTime is more than 30 days before their known_ts (archive re-publications dated
+  #   2023-03-03); listing_perp / listing_spot (bybit_ann) tagged to the symbol.
+  # LISTING DATE L: the first bar in either panel, or the known_ts of the first tagged listing_perp notice if earlier. A first
+  #   bar within 7 days of a panel start (trendx 2020-03-25, by1h 2024-12-01) with no earlier listing notice is left-censored
+  #   (flag age_cens = 1; age is a lower bound).
+  # SEGMENTS: llm_in_sample = targets ending <= 2026-06-30; clean_holdout = origins >= 2026-07-01 (research.knowledge_cutoff).
+  #   Origins whose target window straddles the cutoff are not scored.
+  # DM TESTS: per-origin loss differences d_t (positive = the claimed model is better), mean with Newey-West (Bartlett) SE,
+  #   Harvey-Leybourne-Newbold correction, Student t(n - 1) reference; one-sided.
+  # STANDARD VERDICT RULE (STD): llm_in_sample supports iff the registered direction holds with one-sided p < 0.05 (Holm-
+  #   adjusted within the seven secondaries for secondaries; raw for the primary) and every registered threshold is met;
+  #   contradicts iff the opposite direction has raw one-sided p < 0.05; else inconclusive. clean_holdout supports iff
+  #   llm_in_sample supports and the holdout keeps the sign with one-sided p < 0.05 (Holm within the secondaries' holdout p for
+  #   secondaries) and the thresholds; contradicts iff the opposite direction has raw one-sided p < 0.05; else inconclusive.
+  #   One row per segment; every row carries tier3a (false for measurements) and the Sidak p at ledger.n_trials('FORECAST').
+  # CALIBRATION / IMBALANCE (hazard ids): base rates per segment; reliability table (10 quantile bins of the forecast:
+  #   mean forecast vs observed rate, count); Brier; calibration intercept and slope (logit of y on logit p); all reported.
+  # PRIORS: min(analyst / 3, META2 cell rate), as in the ideation file.
+  #
+  D-LIFE-0:
+    title: "LIFE inputs are point in time and the reused TRENDX panel code reproduces its published broad-book number"
+    statement: "Descriptive. (a) Reproduction (META2 rule 5): trendx.breadth.Universe + run_book on data/research/trendx/daily_panel.parquet rebuilds the B-ALL broad spec-A book (floor 20m, s_a) and its llm_in_sample daily Sharpe equals the published q1_daily.json summaries['B-ALL']['llm_in_sample']['sharpe'] (0.26 in the TRENDX report). (b) PIT spot checks: >= 10 trendx daily closes and turnovers of lake symbols equal Lake.read_asof('bars', as_of = the bar close, freq 1d, venue bybit, price_type last); >= 10 by1h hourly closes equal the lake 1h bars read as of their close; >= 10 trendx funding day sums equal the lake funding rows read as of the day close where the lake holds them; no read returns known_ts > as_of. (c) Feature timing: an assertion in the feature builder that every bar used at origin t has close <= t and every notice used has known_ts <= t; the WMN file's build time (2026-11-27 22:40 UTC) is >= every known_ts used. (d) Counts: qualifying notices per segment and panel, matched / unmatched, stopped perps without a notice, universe size per origin."
+    test: "(a) |diff| <= 1e-9 on the Sharpe, else reported with its cause; (b) close |rel diff| <= 1e-6, turnover and funding |rel diff| <= 1e-3; (c) assertion passes on every origin; (d) reported."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per check in the metrics). A failure is a mistake entry in the diary and blocks the ids that depend on it until explained."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-LIFE-1 (PRIMARY) --------------------------------------------------------------------------------------------
+  #   TARGET y(i,t) = 1 iff a qualifying notice for perp i has known_ts in (t, t + 56 d]. Coin-origins: universe at t.
+  #   BASELINE features (3): lt30 = ln median daily turnover over the last 30 bars (USD); dlt90 = lt30(t) - ln median turnover
+  #     of the bars in [t - 120 d, t - 90 d) (missing if < 10 bars there: imputed with the training median); rk = cross-
+  #     sectional percentile rank of lt30 at t.
+  #   FULL = BASELINE + loi = ln(OI_usd / median daily turnover 30 d), OI_usd = latest OI known at t (WMS 1d, else by1h 4h,
+  #     staleness <= 7 d) x the last close, with oi_miss flag; lage = ln(age days), age_cens flag; dd90 = ln(close / max high
+  #     of the last 90 bars); ddv = ln(close / VWAP of the first 30 bars), VWAP = sum(turnover x (h+l+c)/3) / sum(turnover);
+  #     lpx = ln close; lrv = ln(sqrt(365) x sd of the last 30 daily log returns); fmean = mean daily funding over the funding-
+  #     observed days of the last 30 bars; fext = share of those days with |daily funding| >= 0.003; fund_miss flag (< 10
+  #     funding-observed days; fmean / fext imputed); spot90 = 1 iff a delist_spot notice of i in (t - 90 d, t]; x90 = 1 iff an
+  #     x_delist notice of i in (t - 90 d, t].
+  #   MODEL: L2-penalised logit (sklearn lbfgs, intercept unpenalised), features standardised with the training window's
+  #     mean / sd, missing values imputed with the training median. Penalty C chosen separately for each model from {1e-4,
+  #     3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 0.1, 1} by blocked 4-fold time CV (contiguous origin blocks, 8-week purge around each
+  #     test block) on origins 2022-07-04 .. 2023-11-06 only (targets end <= 2023-12-31), mean log loss; then fixed.
+  #   WALK-FORWARD: expanding; refits at 2023-01-02 and every 13 weeks after; a refit at R trains on all coin-origins with
+  #     origin >= 2022-07-04 and origin + 56 d <= R (purged); it forecasts the origins in [R, R + 13 w).
+  #   LOSS: log loss with p clipped to [1e-6, 1 - 1e-6]; d_t = mean over the coins at t of [LL(BASELINE) - LL(FULL)].
+  #   SEGMENTS: llm_in_sample = origins 2023-01-02 .. 2026-05-04 (176 origins; targets end <= 2026-06-29); clean_holdout =
+  #     origins 2026-07-06 .. 2026-09-28 (13 origins; targets end <= 2026-11-23, inside the scrape, which ends 2026-11-27).
+  #   SECONDARY READS (reported; no verdict): paired DeLong delta-AUC on the pooled coin-origins and an 8-origin block
+  #     bootstrap CI of it (2,000 draws, seed 20261229); Brier difference; reliability tables for both models.
+  #   SENSITIVITIES (reported; no verdict): S1 llm_in_sample origins >= 2024-01-01 only (no overlap with the CV window);
+  #     S2 coin-origins of perps that stopped trading without a matched notice removed from 77 days before their last bar;
+  #     S3 notices of known token migrations / re-denominations / mergers / stablecoin sunsets treated as no event and their
+  #     coin-origins removed (list fixed now: RNDR, FET, OCEAN, AGIX, GAL, KLAY, FTM, TOMO, MKR, LIT, DAR, BNX (2025), AI16Z,
+  #     BUSD, FDUSD); S4 trendx-only universe.
+  #   POWER (ideation): llm_in_sample ~240 events over 176 origins, N_eff ~45-60 after the 8-week overlap: MDE mean d >= 0.33-
+  #     0.37 sd(d), paired delta-AUC >= ~0.03. clean_holdout 31 events on 13 origins, N_eff ~3: MDE mean d >= ~1.4 sd(d),
+  #     delta-AUC >= ~0.07, so the holdout verdict is likely inconclusive; H-LIFE-1L is the decisive read.
+  #   Prior: analyst 0.40 / 3 = 0.133, cap persistent 0.156 -> 0.133.
+  H-LIFE-1:
+    title: "PRIMARY: a walk-forward delisting-hazard logit with liquidity-decay, cross-venue and life-cycle features has lower out-of-sample log loss than a turnover-only logit for Bybit perp delisting notices in the next 8 weeks"
+    statement: "On weekly Monday origins, for every alive, not-yet-noticed Bybit USDT linear perp with >= 30 days of bars, the FULL ridge logit (turnover level, 90d change and rank plus OI/turnover, listing age, drawdowns, price, realised vol, funding level and extremes, Bybit spot and OKX/KuCoin delisting notices in the past 90 days) forecasts y = 1{qualifying delist_perp notice in (t, t + 56 d]} with lower mean log loss than the BASELINE ridge logit on the three turnover features; mean over origins of d_t = mean_i [LL(BASELINE) - LL(FULL)] > 0."
+    rationale: "Exchanges delist on liquidity and project status, so the target is rule-driven and the extra features have a mechanical reason to matter beyond turnover. A null says turnover alone carries the delisting risk: the TRENDX turnover floor is a sufficient survivorship guard."
+    test: "Expanding walk-forward ridge logits (block comment), refit every 13 weeks from 2023-01-02, penalties fixed by blocked CV on origins 2022-07-04 .. 2023-11-06; DM one-sided on d_t, NW lag 8, HLN, t(n - 1). llm_in_sample = origins 2023-01-02 .. 2026-05-04; clean_holdout = origins 2026-07-06 .. 2026-09-28. DeLong delta-AUC, Brier, reliability and sensitivities S1-S4 reported without verdict."
+    success: "STD rule on mean d_t > 0 (raw p for the primary). One llm_in_sample row and one clean_holdout row, each with base rates, calibration, delta-AUC and the Sidak p at ledger.n_trials('FORECAST')."
+    prior: 0.133
+    family: LIFE
+    status: proposed
+  # ---- H-LIFE-1L: the later read of H-LIFE-1 with the frozen models ------------------------------------------------------
+  #   FROZEN OBJECT (written with the results, committed under research/reports/life_<date>/frozen_life1.json): both logits
+  #     refitted once on all coin-origins 2022-07-04 .. 2026-09-28 (targets end <= 2026-11-23) with the CV-chosen penalties;
+  #     coefficients, standardisation means / sds, imputation medians, feature list, title filter and code version.
+  #   READ: origins Mondays 2026-11-30 .. 2027-05-31 (27 origins; targets end <= 2027-07-26), universe and features exactly as
+  #     H-LIFE-1, rebuilt from refreshed inputs. Read once, on or after 2027-08-02 (life.later.read refuses earlier, refuses if
+  #     the notice file's last Bybit known_ts is before 2027-07-26 or the daily bars do not reach 2027-05-30).
+  #   DATA DEPENDENCY: the announcement scrape stopped on 2026-11-27 and the panels end on 2026-12-17 / 12-18. The read needs
+  #     (1) a refresh of the Bybit / OKX / KuCoin announcement scrape to >= 2027-07-26 (< 5 MB, free public APIs) and (2) Bybit
+  #     daily klines, funding and OI for all USDT perps including closed ones to >= 2027-05-30 (~20-40 MB, free public REST;
+  #     lake `instruments` snapshots accrue passively and give status and launch time). Both refreshes are the USER'S decision;
+  #     nothing is downloaded by this block. Without them the read cannot run and stays unread.
+  #   POWER: at the 2025-26 notice rate (10-25 a month) ~80-200 events; N_eff ~6 origins-equivalent: MDE mean d >= ~1.0 sd(d),
+  #     delta-AUC >= ~0.05.
+  #   Prior: 0.10 (H-LIFE-1's prior shaded for the frozen fit and one regime).
+  H-LIFE-1L:
+    title: "Later out-of-sample read of H-LIFE-1 with frozen coefficients on origins 2026-11-30 .. 2027-05-31: the FULL delisting-hazard logit beats the turnover-only logit in log loss (read on or after 2027-08-02; needs a user-approved notice-feed and bar refresh)"
+    statement: "For Monday origins 2026-11-30 .. 2027-05-31, with the FULL and BASELINE logits frozen in frozen_life1.json (fitted on origins 2022-07-04 .. 2026-09-28), mean over origins of d_t = mean_i [LL(BASELINE) - LL(FULL)] > 0 for qualifying delist_perp notices in (t, t + 56 d]."
+    rationale: "H-LIFE-1's holdout has 31 notices and 13 origins and cannot detect a plausible gain. New notices after the registration are the only clean test; the frozen object leaves no discretion at the read."
+    test: "life.later.read(): DM one-sided on d_t, NW lag 8, HLN, t(n - 1); delta-AUC, Brier and reliability reported. Read once, on or after 2027-08-02. Depends on the user approving a refresh of the announcement feed (scrape stopped 2026-11-27) and of the Bybit daily bars / funding / OI for all perps; without both the read is not run."
+    success: "clean_holdout supports iff mean d > 0 with one-sided p < 0.05; contradicts iff mean d < 0 with one-sided p < 0.05; inconclusive otherwise or if fewer than 20 qualifying events fall in the read window. One clean_holdout row; no re-read with other windows or definitions."
+    prior: 0.10
+    family: LIFE
+    status: proposed
+  # ---- Secondaries (Holm over the seven: H-LIFE-5, -2A, -2B, -8, -10, -9, -6) --------------------------------------------
+  # H-LIFE-5. Prior: analyst 0.45 / 3 = 0.150, cap vol forecast 0.199 -> 0.150.
+  #   Universe: perps whose first by1h bar is >= 2024-12-08 (true listings in by1h; L = that bar, cross-checked against the
+  #     listing_perp notice and the agreement reported); origins t with age (t - L) in [3, 90] days. Pre-2024-12 listings
+  #     are excluded: no intraday bars exist for them outside 191 c4h members (deviation from the ideation's 580 listings).
+  #   Target RV7 = sum of squared 1h log close-to-close returns over [t, t + 7 d) scaled by 168 / n_valid (n_valid >= 150).
+  #   Daily RV_d = sum of squared 1h returns of UTC day d (>= 20 valid hours).
+  #   B (coin's own): age < 30 d: EWMA of RV_d with lambda 0.94 from the first full day, forecast 7 x EWMA; age >= 30 d:
+  #     log-HAR ln(RV7 / 7) on [1, ln RV_d(last), ln mean RV_d(7 d), ln mean RV_d(30 d)] with pooled coefficients fitted by OLS
+  #     on seasoned coin-weeks (age > 180 d, any by1h perp) whose target windows ended <= t; forecast 7 exp(fit + s2 / 2).
+  #   P (age prior): OLS ln(RV7 / 7) on [1, ln age, ln median daily turnover so far (<= 7 d), ln BTC RV7 trailing] fitted on
+  #     earlier young coin-weeks (age 3-90) whose target windows ended <= t; forecast 7 exp(fit + s2 / 2).
+  #   BLEND: ln F = w ln F_P + (1 - w) ln F_B, w = v_B / (v_P + v_B), v_X = variance of ln(RV7 / F_X) over earlier young
+  #     coin-weeks in the same age bucket {3-7, 8-14, 15-30, 31-60, 61-90} (w = 0.5 if < 30 earlier observations).
+  #   All fits refitted at every origin; an origin is scored when >= 100 earlier young coin-weeks exist and >= 3 young coins
+  #     are present. QLIKE(F) = RV7 / F - ln(RV7 / F) - 1; d_t = mean_i QLIKE(B) - mean_i QLIKE(BLEND).
+  #   Segments: llm_in_sample origins <= 2026-06-22; clean_holdout origins 2026-07-06 .. 2026-12-07.
+  #   MCS not run (deviation); the four models' mean QLIKE (EWMA-only, HAR-only where defined, P, BLEND) are reported.
+  #   Power (ideation): llm_in_sample ~70-80 scored weeks here (by1h only): MDE d >= ~0.3 sd(d); clean_holdout ~22 weeks with
+  #     few young coins: d >= ~0.55 sd(d).
+  H-LIFE-5:
+    title: "For perps in their first 90 days, a pooled listing-age prior for log RV, precision-weighted with the coin's own EWMA/HAR, has lower next-7d realised-variance QLIKE than the coin's own EWMA/HAR"
+    statement: "Over weekly origins, among Bybit perps aged 3-90 days (by1h listings from 2024-12-08), the precision-weighted blend of a walk-forward pooled age-curve forecast and the coin's own EWMA (age < 30 d) / pooled-coefficient log-HAR (age >= 30 d) lowers mean QLIKE of next-7d RV from 1h returns: mean d_t = mean QLIKE(own) - mean QLIKE(blend) > 0."
+    rationale: "A young coin has few observations of its own; a pooled curve of how vol decays with listing age, turnover and market vol should shrink its noisy own estimate. A null says the first weeks are already as informative as a pooled prior."
+    test: "DM one-sided on d_t, NW lag 2, HLN, t(n - 1); llm_in_sample origins <= 2026-06-22, clean_holdout origins 2026-07-06 .. 2026-12-07."
+    success: "STD rule (Holm over the seven secondaries) on mean d_t > 0."
+    prior: 0.150
+    family: LIFE
+    status: proposed
+  # H-LIFE-2A / H-LIFE-2B (LIFE-2 split into its two arms; analyst 0.36 / 3 = 0.12 for the pair -> 0.07 each).
+  #   Coin-origins and target exactly as H-LIFE-1 (universe at t; y over (t, t + 56 d]). Pooled in-segment logit (statsmodels,
+  #   unpenalised) of y on [1, lt30, dlt90, rk, indicator]; SE clustered by blocks of 8 consecutive origins (the overlap
+  #   length; G = number of blocks), Wald t with t(G - 1) reference; one-sided H1 beta > 0. Arm A indicator: x90 (OKX or
+  #   KuCoin x_delist notice of the symbol in (t - 90 d, t]); arm B: spot90 (Bybit delist_spot notice in (t - 90 d, t],
+  #   excluding one within 24 h before the perp notice). llm_in_sample = origins 2023-03-06 .. 2026-05-04 (arm A starts at
+  #   the first usable x_delist notice; arm B uses the same window); clean_holdout = origins 2026-07-06 .. 2026-09-28 (the
+  #   OKX scrape ends 2026-11-10, KuCoin and Bybit 2026-11-27). Exposed coin-origins and exposed events are reported.
+  #   Power (ideation): llm_in_sample ~85-110 exposed coins (A) / ~80-90 (B), base hazard ~2-3 %: HR >= ~2.5-3; holdout HR >= ~6.
+  H-LIFE-2A:
+    title: "Arm A of LIFE-2: an OKX or KuCoin delisting notice for the same asset in the past 90 days raises the 8-week Bybit perp delisting hazard beyond turnover (HR >= 2)"
+    statement: "In the pooled logit of y(i,t) on the H-LIFE-1 baseline features plus x90(i,t), the coefficient of x90 is > 0 and exp(beta) >= 2."
+    rationale: "Venues watch the same projects; a delisting elsewhere signals project failure or a liquidity drain that Bybit acts on later. A null says venues decide independently or on the turnover Bybit already sees."
+    test: "Logit with clustered SE by 8-origin blocks, Wald t, t(G - 1), one-sided; llm_in_sample origins 2023-03-06 .. 2026-05-04; clean_holdout origins 2026-07-06 .. 2026-09-28."
+    success: "STD rule (Holm over the seven secondaries) on beta > 0, with the point hazard ratio exp(beta) >= 2 required for supports."
+    prior: 0.07
+    family: LIFE
+    status: proposed
+  H-LIFE-2B:
+    title: "Arm B of LIFE-2: a Bybit spot delisting notice for the same asset in the past 90 days raises the 8-week Bybit perp delisting hazard beyond turnover (HR >= 2)"
+    statement: "In the pooled logit of y(i,t) on the H-LIFE-1 baseline features plus spot90(i,t) (spot notices within 24 h before the perp notice excluded), the coefficient of spot90 is > 0 and exp(beta) >= 2."
+    rationale: "A spot delisting removes the hedge and spot demand behind the perp; the perp often follows. A null says the spot notice adds nothing beyond turnover."
+    test: "As H-LIFE-2A with spot90 as the indicator."
+    success: "STD rule (Holm over the seven secondaries) on beta > 0, with exp(beta) >= 2 required for supports."
+    prior: 0.07
+    family: LIFE
+    status: proposed
+  # H-LIFE-8. Prior: analyst 0.36 / 3 = 0.120, cap persistent 0.156 -> 0.120.
+  #   One origin per listing at day 30: L + 30 d (L as in the common block; left-censored listings and first bars before
+  #   2021-01-01 excluded). Target: a qualifying notice in (L + 30 d, L + 30 d + 182 d]. Features from days 1-30 only
+  #   (day 0 = the listing day): LEVEL = ln median daily turnover of days 24-30 (the baseline); TRAJ = OLS slope of ln
+  #   turnover on day over days 1-30; DDV1 = ln(close of day 30 / typical price (h+l+c)/3 of day 1); FUND30 = mean daily
+  #   funding over the funding-observed days 1-30 (fund_miss flag, imputed); SPOT = 1 iff a listing_spot notice of the
+  #   symbol has known_ts <= L + 30 d. Models: logit with an L2 penalty C = 1.0 on standardised features (intercept free),
+  #   walk-forward by listing quarter of the day-30 date: quarter Q is forecast by a fit on listings whose window ended
+  #   (day 30 + 182 d) before Q's first day; a quarter is scored only if its training set holds >= 10 events. Per-listing
+  #   d = LL(LEVEL) - LL(LEVEL + TRAJ + DDV1 + FUND30 + SPOT); mean d with SE clustered by listing quarter, t(G - 1), one-
+  #   sided. llm_in_sample = day 30 <= 2025-12-31 (windows end <= 2026-06-30); clean_holdout = day 30 in 2026-01-01 ..
+  #   2026-05-27 (windows end <= 2026-11-25). DeLong delta-AUC, base rates and reliability reported. Note: trendx keeps only
+  #   perps with >= 40 bars, so listings delisted within ~40 days are missing from trendx (by1h keeps them from 2024-12).
+  #   Power (ideation): llm_in_sample ~400-500 listings, ~60-100 events: delta-AUC >= ~0.06; holdout: no power.
+  H-LIFE-8:
+    title: "At day 30 after listing, the turnover trajectory (slope of log turnover over days 1-30, drawdown from day 1, mean funding, spot-listing flag) lowers the log loss of a day-30 turnover-level logit for delisting within 6 months"
+    statement: "Across Bybit perp listings, scored walk-forward by listing quarter, mean per-listing d = LL(level) - LL(level + trajectory) > 0 for the target 1{qualifying delist_perp notice in (day 30, day 30 + 182 d]}."
+    rationale: "Exchanges review new listings early; a coin whose volume decays fast and whose price falls from its listing level is a delisting candidate beyond its day-30 volume. A null says entry rules can use turnover alone."
+    test: "Ridge logit (C = 1.0), walk-forward by listing quarter; mean d with listing-quarter clustered SE, t(G - 1), one-sided; llm_in_sample day 30 <= 2025-12-31, clean_holdout day 30 in 2026-01-01 .. 2026-05-27."
+    success: "STD rule (Holm over the seven secondaries) on mean d > 0."
+    prior: 0.120
+    family: LIFE
+    status: proposed
+  # H-LIFE-10. Prior: analyst 0.45 / 3 = 0.150, cap persistent 0.156 -> 0.150.
+  #   Funding: altwk/raw/funding only (continuous from 2024-12-01; WMS funding is windowed, so pre-2024-12 listings are
+  #   excluded, a deviation from the ideation's 2021-2026). New perps: first by1h bar >= 2024-12-08; days of age 1..30 (age 0
+  #   excluded). Control on the same UTC day: perps of age >= 180 d (age from the first bar in either panel; left-censored
+  #   by1h-only perps count only once their lower-bound age is >= 180 d) in the same decile of trailing-7-day median daily
+  #   turnover (deciles over all alive perps that day); control value = mean daily funding of the matched perps (>= 3 needed).
+  #   Diff = new - control, per new-perp day; listing mean over its days (>= 10 needed). Test across listings: mean, SE
+  #   clustered by ISO week of listing, t(G - 1). H1: mean < -0.001 (-0.10 % per day): p_reg = P(T <= (mean + 0.001) / se).
+  #   Contradicts iff (mean + 0.001) / se has one-sided p < 0.05 for > 0. By-quarter table reported. llm_in_sample =
+  #   listings with day 30 <= 2026-06-30; clean_holdout = listings with L >= 2026-07-01 (few: by1h covers 20 holdout listings).
+  #   Power (ideation): llm_in_sample (2024-12+ here) ~200 listings: about 0.2 sd of the listing means; holdout: no power.
+  H-LIFE-10:
+    title: "In their first 30 days, new Bybit perps' daily funding is more negative than that of turnover-matched seasoned perps by at least 0.10 % per day"
+    statement: "Mean over listings (by1h listings from 2024-12-08) of the listing-average daily funding difference (new minus same-day, same-turnover-decile seasoned perps, ages 1-30) is < -0.001 per day."
+    rationale: "Holders of locked or airdropped supply hedge by shorting new perps and pay the long side; if so, new listings' funding sits well below seasoned coins'. A null says new-listing funding looks like seasoned coins' and no hedger payer is visible."
+    test: "Listing-level means, SE clustered by listing week, t(G - 1), one-sided against -0.001; llm_in_sample listings with day 30 <= 2026-06-30; clean_holdout listings from 2026-07-01."
+    success: "STD rule (Holm over the seven secondaries) on mean < -0.001 per day."
+    prior: 0.150
+    family: LIFE
+    status: proposed
+  # H-LIFE-9. Prior: analyst 0.45 / 3 = 0.150, cap vol / risk 0.165 -> 0.150.
+  #   Universe: perps with first by1h bar >= 2024-12-08, aged 7-180 days at origin t (Monday). 4h log returns from the by1h
+  #   closes at 00/04/../20 UTC; BTC from by1h BTCUSDT. Target: OLS beta of the coin's 4h returns on BTC's over [t, t + 30 d)
+  #   (>= 150 paired bars). Baseline: rolling beta over [t - 30 d, t) (since listing if younger; >= 42 paired bars).
+  #   AGE model: beta_next = a + b beta_roll + c ln age + d ln median daily turnover 30 d + e (ln age x beta_roll), OLS
+  #   walk-forward on earlier coin-weeks of coins aged 7-180 whose target windows ended <= t (>= 200 needed); refitted at
+  #   every origin. d_t = mean_i SE(roll) - mean_i SE(age). llm_in_sample origins <= 2026-05-25 (targets end <= 2026-06-24);
+  #   clean_holdout origins 2026-07-06 .. 2026-11-16 (targets end <= 2026-12-16). Descriptive (no verdict): the fitted c and
+  #   the slope of the 30d coin-alt-index correlation on ln age.
+  #   Power (ideation): llm_in_sample ~70 scored weeks here: d >= ~0.3 sd(d); clean_holdout ~20 weeks: d >= ~0.55 sd(d).
+  H-LIFE-9:
+    title: "For perps younger than 180 days, an age-conditioned beta forecast has lower squared error than the 30d rolling beta for the next-30d realised BTC beta"
+    statement: "Over weekly origins, among by1h listings aged 7-180 days, the walk-forward pooled model beta_next = a + b beta_roll + c ln age + d ln turnover + e ln age x beta_roll lowers the date-averaged squared error of the next-30d realised 4h BTC beta: mean d_t = mean SE(rolling) - mean SE(age model) > 0."
+    rationale: "New coins trade on idiosyncratic flow first and integrate with the market later; a pooled age curve should correct the rolling beta's noise and drift. A null says rolling betas are fine for hedging young coins."
+    test: "DM one-sided on d_t, NW lag 4, HLN, t(n - 1); llm_in_sample origins <= 2026-05-25, clean_holdout origins 2026-07-06 .. 2026-11-16."
+    success: "STD rule (Holm over the seven secondaries) on mean d_t > 0."
+    prior: 0.150
+    family: LIFE
+    status: proposed
+  # H-LIFE-6. Prior: analyst 0.50 / 3 = 0.167, cap cost (measure) 0.087 -> 0.087.
+  #   Events: qualifying notices (kt = notice known_ts) whose symbol is in by1h and whose perp's last hourly bar is within (kt + 3 d, kt + 30 d]
+  #   (delisting time = the last bar; events whose perp keeps trading beyond kt + 30 d are excluded and counted). Pre window:
+  #   hours in [kt - 30 d, kt); post window: hours in [kt + 3 d, last bar] (>= 12 hours needed). TURN ratio = median hourly
+  #   qv post / median hourly qv pre; RANGE ratio = median hourly ln(high / low) post / pre (the Parkinson range). Batch =
+  #   notices of the same UTC day; batch value = mean of member log ratios. Test: Wilcoxon signed-rank on batch values of
+  #   ln TURN - ln 0.30, one-sided (H1 < 0); supports also needs the median event TURN < 0.30. The RANGE arm (H1: ln RANGE
+  #   - ln 2 > 0, same test) is reported with its own p and does not enter the verdict. llm_in_sample = notices 2024-12-01 ..
+  #   2026-06-30 (by1h starts 2024-12-01); clean_holdout = notices 2026-07-01 .. 2026-11-27. Uses post-notice data only to
+  #   measure the cost of being caught; no forecast uses it.
+  #   Power (ideation): llm_in_sample ~200 events in ~120 batches: median log-ratio shift >= ~0.25; holdout 31: >= ~0.6.
+  H-LIFE-6:
+    title: "After a Bybit delist_perp notice, liquidity collapses before the delisting: median 1h turnover from day 3 to delisting falls below 30 % of its pre-notice 30-day median"
+    statement: "Across qualifying notices with by1h bars, the batch-averaged ln(post / pre median hourly turnover) is below ln 0.30, and the median event ratio is < 0.30."
+    rationale: "Once a delisting is announced, market makers and holders leave; volume should collapse well before the contract closes, making a late exit expensive. A null says liquidity stays until delisting and being caught costs only the price move."
+    test: "Wilcoxon signed-rank on batch values vs ln 0.30, one-sided; RANGE arm (ratio >= 2) reported; llm_in_sample notices 2024-12-01 .. 2026-06-30, clean_holdout notices 2026-07-01 .. 2026-11-27."
+    success: "STD rule (Holm over the seven secondaries) on the turnover arm; supports also needs the median event ratio < 0.30."
+    prior: 0.087
+    family: LIFE
+    status: proposed
+  # ---- H-LIFE-4 (monetisation; GATED: runs only if H-LIFE-1 llm_in_sample supports; otherwise one row per segment with
+  #   verdict inconclusive and gate_open false). Prior: analyst 0.10 / 3 = 0.033, cap near-martingale 0.049 -> 0.033.
+  #   Each Monday t (llm_in_sample 2023-01-02 .. 2026-06-22; clean_holdout 2026-07-06 .. 2026-12-07): short, equal-weight, the
+  #   top decile of the walk-forward H-LIFE-1 FULL hazard among the universe at t; entry at the t daily open, exit at the next
+  #   Monday's open. BTC hedge: each short is paired with a long of beta_i x notional BTCUSDT, beta_i = 90-day OLS beta of
+  #   daily log returns on BTC (bars <= t). Costs: per side the TRENDX turnover half-spread 0.5 exp(6.21 - 0.309 ln T24) bp +
+  #   5.5 bp taker; BTC hedge 6 bp per turn; funding actually received / paid by the short from the daily funding sums
+  #   (funding-observed days; unobserved days counted as 0 and their share reported); a position whose perp gets a notice
+  #   during the week exits at the first hourly bar after the notice at 3 x half-spread (by1h; trendx-only perps exit at the
+  #   next daily open at 3 x half-spread). Weekly net return of the hedged short book minus the 3-month T-bill (lake
+  #   alt_series FRED DGS3MO read as of t, / 52). Test: Newey-West t (lag 4), one-sided; 3a tier at p < 0.15; DSR at
+  #   ledger.n_trials('FORECAST'); random-short placebo (same count, matched on turnover decile, 500 draws, seed 20261229).
+  #   Break-even ~0.3-0.5 % per week of beta-adjusted underperformance.
+  H-LIFE-4:
+    title: "GATED on H-LIFE-1 IS supports: shorting the top-decile walk-forward delisting-hazard perps, BTC-beta-hedged and rebalanced weekly, earns a net return above the T-bill after costs and funding"
+    statement: "The weekly net return of the hedged top-decile hazard short book, minus the 3-month T-bill, has mean > 0."
+    rationale: "Holders who do not anticipate a delisting are forced out at the notice and spot delistings remove demand; if the hazard is predictable and not priced, high-hazard perps underperform. A null says delisting risk is priced or squeezes and funding eat it."
+    test: "Run only if H-LIFE-1 llm_in_sample supports. NW t lag 4, one-sided, net of the registered costs and funding, excess over the T-bill; turnover-matched random-short placebo; DSR at ledger.n_trials('FORECAST'). llm_in_sample Mondays 2023-01-02 .. 2026-06-22; clean_holdout 2026-07-06 .. 2026-12-07."
+    success: "STD rule on mean weekly net excess return > 0 (raw p); tier3a true iff llm_in_sample one-sided p < 0.15 and the holdout mean has the same sign; the placebo's 90th percentile must be beaten for supports. If the gate is closed: inconclusive rows with gate_open false."
+    prior: 0.033
+    family: LIFE
+    status: proposed
