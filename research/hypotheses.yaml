@@ -29011,3 +29011,266 @@ hypotheses:
     prior: 0.05
     family: macro_event
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block COTR (programme COTRISK; agent COTRISK; registered 2026-12-29 BEFORE any COTRISK statistic). Speculator crowding
+  # in the CFTC COT reports as a predictor of DOWNSIDE RISK AGAINST THE CROWD (a risk / semivariance target, not returns),
+  # its link to the V11 futures sleeve's bad weeks, and (gated) a crowding-aware cap on the futures sleeve inside Book v1c.
+  # Spec: research/ideation/2026-12-29_candidates.md section 4.6 (COTR-1 primary; COTR-2..5) and section 5 item 3.
+  # Research only: no orders, no downloads; the frozen v1c spec, V11 and the TRENDSR engine are imported, never edited or
+  # re-fitted; nothing in the desk, risk engine, loops or PIPELINE.md changes. The CORR programme (running in parallel)
+  # studies the correlation angle of the same bad weeks; COTRISK keeps to positioning.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed; none of it is COTRISK evidence, but some of it bears on COTR-1):
+  #   - COTX (research/reports/cotx_2026-12-22.md): positioning has no return information (H-COTX-1..9 contradicts or
+  #     inconclusive). Its in-sample quantile regression (21d, IS) found a stretched-long L lowers the 5 % quantile
+  #     (slope -0.056, t -3.8) and raises the 95 % quantile (+0.041, t 2.7) of vol-adjusted returns: crowding widens BOTH
+  #     tails. This is partial prior evidence that |z| relates to future dispersion. It is why COTR-1 controls HAR-RS terms
+  #     and why the asymmetry claim H-COTR-1a (against-side vs with-side) is registered separately; the COTR-1 prior is
+  #     shaded for it.
+  #   - FUTTAIL (futtail_2026-12-27.md): the V11 sleeve's bad weeks (L-SLV, 112 IS / 6 HO) are late-trend co-reversals;
+  #     the walk-forward 16-feature model AUC 0.665 [0.613, 0.716] (IS 2010-2026H1) and 0.454 on the vol-standardised
+  #     label L-SLVZ; positioning in FUTTAIL meant V11's own position alignment, not COT. v1c's bad weeks: no ex-ante handle.
+  #   - V11U (v11u_2026-12-27.md): V11 IS Sharpe 0.566; PIT-COT universe 0.577; fast engine reproduces trendsr exactly.
+  #   - META2 (meta2_2026-12-27.md) process rules 1-11; SQZH (futures sleeve carries 70 % IS / 82 % HO of v1c's bad-week loss).
+  #   - Data STRUCTURE only (no target, no regression, no COTRISK number): data/research/cotx/panel.parquet columns and
+  #     coverage (disaggregated / TFF z L156 from 2007-06; legacy G_L156 from 1988-2003 by ticker; shutdown-window reports
+  #     already dropped; 28 non-crypto tickers in 7 classes); daily_r / daily_sigma / daily_close first dates (2000+;
+  #     RTY 2017-07, BZ 2007-07); futtail weeks_sleeve.parquet columns; the V11 market names (46; 27 of them have a COT
+  #     code in the COTX universe: 6A 6B 6C 6E 6J 6S DX BRN CL NG GC HG PL SI ZC ZS ZW KC SB LE ES NQ RTY ZT ZF ZN ZB).
+  #   - Code read: cotx_data (release calendar, features, panel), futtail (engine, common, stage0, stage1), v11u (fastv11,
+  #     common), ledger, hypotheses, diary.
+  #
+  # COMMON DEFINITIONS (fixed before any statistic):
+  #   COT crowding z_i,w: speculator net / open interest z-score over 156 weekly reports (cotx features L156: managed money
+  #     for physical commodities (disaggregated), leveraged funds for financials (TFF), from 2006-06 with the first z in
+  #     2007-06); where L156 is missing, the legacy non-commercial z G_L156 (1988+). "Spliced z".
+  #   POINT IN TIME (report date vs release date): positions are as of Tuesday (report date); the report is public on the
+  #     release date (Friday 15:30 ET; cotx_data.release_date: one business day later whenever a federal holiday or extra
+  #     closure falls in the report week; the twice-weekly regime from 2026-12-14 keeps the Friday-released report). A
+  #     report is USED only from the close of the first session with date > release date (the cotx 'entry'): the COTR-1
+  #     origin. For weekly states indexed by a Monday (COTR-2/3/4), a report is usable iff release date < that Monday.
+  #     Shutdown windows (2013-10, 2018-12 .. 2019-02, 2025-09-30 .. 2026-01-13) have unknown catch-up release dates:
+  #     those reports are never used (no COTR-1 origin in those weeks; COTR-3/4/5 carry the last report released before
+  #     the window, which was public, stale for at most 16 weeks; anything older than 16 weeks counts as missing).
+  #     Report-date alignment (origin = first session after the Tuesday report date) is a LOOK-AHEAD sensitivity only.
+  #   Crowd side s_i,w = sign(z_i,w) (the direction in which speculators are stretched against their own 3-year norm).
+  #     Conditioner c_i,w = |z_i,w|. Spec-literal side = sign(speculator net position) is a sensitivity.
+  #   Returns: cotx daily_r (cleaned daily log returns of the yfinance continuous futures; roll gaps confirmed by the ETF /
+  #     spot proxy zeroed), each ticker on its own sessions (daily_close non-missing); sigma_e = cotx EWMA sigma (lambda
+  #     0.97) at the origin.
+  #   COTR-1 TARGET at origin e (ticker session index): RSa = sum_{j=1..20} r_{e+j}^2 1{s r_{e+j} < 0} (realised
+  #     semivariance AGAINST the crowd over the next 20 sessions: downside if specs are stretched long, upside if stretched
+  #     short); RSw the same with s r > 0. y = log(RSa + f), f = 0.01 x 20 x sigma_e^2. Windows with a missing return are
+  #     dropped.
+  #   HAR-RS BASELINE (all known at the origin close, same side s): log(RSa_past20 + f), log(RSw_past20 + f) (sessions
+  #     e-19..e), log(RV_past5 + f/4), log(RV_past60 + 3f); plus market x side fixed effects (56 cells).
+  #   Segments: llm_in_sample = origins whose 20-session window ends before 2026-07-01; clean_holdout = origins from
+  #     2026-07-01 whose window ends by 2026-12-22. Weekly time index = the report date (common across markets).
+  #   Panel inference: pooled OLS after the within (market x side) transformation; Driscoll-Kraay SEs (Bartlett, lag 4
+  #     weeks, which covers the 3-week overlap of 4-week targets on weekly origins), one-sided normal p. Double-clustered
+  #     (date and market, Cameron-Gelbach-Miller) SEs and Huber regression are reported beside it.
+  #   HOLDOUT TEST (all panel claims; DK over-rejects with ~20 dates, COTX lesson): the baseline (HAR-RS + FE, without c)
+  #     is fitted on IS; on each HO date the cross-sectional slope of the HO residual on c (>= 5 markets; >= 3 for class
+  #     reads) is computed; the mean slope is tested with a Newey-West SE (lag 4) and a t reference with T-1 df, one-sided.
+  #     The holdout (~21 weekly origins, about 5 independent 4-week windows) cannot settle a 4-week claim: the block's
+  #     judgement leans on the in-sample tests, the gated book test (COTR-5) and a later out-of-sample read, which needs its
+  #     own registration and ledger entry (D-COTR-R). Expected HO verdicts: inconclusive.
+  #   V11 (COTR-2..5): TRENDSR V11_trendonly on its 46 markets via futtail.engine.simulate (= v11u.fastv11; reconciled to
+  #     trendsr daily_futures V11_trendonly, max |diff| < 1e-9). Weekly state t = the last V11 session strictly before the
+  #     Monday (futtail.common.week_state_index); position sign sgn_i = sign(N_i,t) (held contracts decided at t's close);
+  #     age_i = sessions since the sign of N_i last changed (futtail.common.age_profit); stretch_i = sgn_i x (contc_t -
+  #     mean(contc over the 200 sessions ending t)) / sd(daily contc changes over the 100 sessions ending t). Daily market
+  #     returns for COTR-2/3 = the V11 panel daily_ret (pre.ret) on bars. Aligned crowding a_i = z_i x sgn_i (positive =
+  #     V11 sits on the speculators' stretched side; 0 if flat; missing if no usable report).
+  #
+  # MULTIPLE TESTING: COTR-1 is the single primary, tested at one-sided 0.05 unadjusted. Secondaries H-COTR-1o, -1a, -2,
+  #   -3, -4: a secondary's IS segment supports only if its Holm-adjusted IS p (over these 5) < 0.05. The 7 per-class reads:
+  #   Holm over the 7 for the strict IS reading; the raw one-sided p < 0.15 is reported as class_p015 (information, never a
+  #   verdict). Book ids H-COTR-5 / -5s: the registered trade-off rule (as FUTTAIL), BH over the two reported.
+  #   DSR: forecasting claims, the per-date QLIKE gain series of H-COTR-1o treated as a return stream, N =
+  #   ledger.n_trials('FORECAST') on the test date + K_COTR (30, the declared COTRISK cell count: ids, sensitivities,
+  #   placebos, neighbourhood); book claims, the walk-forward daily increment X - v1c, N = ledger.n_trials('TREND_OVERLAY')
+  #   + K_COTR. Cross-trial Sharpe variance from the COTRISK variants computed.
+  # PRIORS (META2 rule 10: min(analyst / 3, cell rate); overlays <= 0.05): COTR-1 0.40 / 3 = 0.133 (cell vol/risk 0.165),
+  #   shaded to 0.12 for the COTX tail observation already seen; 1o 0.30 / 3 = 0.10 (vol forecast 0.199); 1a 0.15 / 3 =
+  #   0.05 (mixed persistence 0.073); per class 0.12 / 3 = 0.04; COTR-2 0.073 (mixed persistence cap); COTR-3 / COTR-4
+  #   0.049 (near-martingale cap); COTR-5 / 5s 0.045 (overlay cap), conditional on being tested.
+  # MDE (one-sided 5 %, power 80 %; from sample spans, not from the data): COTR-1 IS ~1,300 weeks x M_eff ~4.4 / 4 overlap:
+  #   partial r >= 0.06; HO 21 weeks: r >= 0.46. COTR-2 IS N_eff ~1,500: r >= 0.064. COTR-3 ~700 adverse events: AUC
+  #   gain >= 0.03. COTR-4 ~110 bad weeks: AUC gain >= 0.06. COTR-5 book IS 5.5 years: dSR MDE ~0.2-0.3.
+  # REPRODUCE BEFORE REUSE (D-COTR-0) runs before any other COTRISK number; a failure stops the dependent stage.
+  # CORR coordination (spec section 5): the spec asks for CORR-4's forecast as a COTR-4 control and one joint CORR-6 /
+  #   COTR-5 book run. CORR runs in parallel and has no frozen output on this date: COTR-4 runs without the CORR control and
+  #   COTR-5 alone; if CORR-4 scores exist when COTR-4 runs, the controlled AUC is reported as information only.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-COTR-0:
+    title: "Reproductions before reuse: the COTX panel targets, the point-in-time release alignment, V11, Book v1c and the FUT-TAIL walk-forward AUC (descriptive)"
+    statement: "(a) For every cotx panel row with a finite y21, the 21-session log-return sum recomputed from daily_r on the ticker's own sessions and divided by sigma_e sqrt(21) equals y21 (max |diff| < 1e-9). (b) Every COT value used at a COTR-1 origin has release date < origin date, and every value used at a Monday state has release date < that Monday (assertions; counts of holiday-shifted and stale reports reported). (c) futtail.engine.simulate with no hooks equals trendsr daily_futures V11_trendonly (max |diff| < 1e-9; IS Sharpe 0.566 +/- 0.001); v1c compose equals book_daily_v1c.parquet (< 1e-10). (d) The FUT-TAIL walk-forward model re-run by COTRISK's copy (16 features, L2 logistic C 0.1, annual refits from 2010, one-week embargo) gives the pooled IS AUC 0.665 (+/- 0.001) on L-SLV."
+    rationale: "META2 rule 5: reproduce one published number and the point-in-time property of an imported selection before reuse."
+    test: "cotrisk.data / cotrisk.book / cotrisk.badweeks."
+    success: "n/a (descriptive); any failure stops the dependent stage and is reported."
+    prior: 0.5
+    family: COTR
+    status: proposed
+  H-COTR-1:
+    title: "PRIMARY: speculator crowding |z156| predicts larger next-4-week realised semivariance against the crowd's side beyond HAR-RS, pooled over the 28 COT futures"
+    statement: "In the pooled panel of the 28 non-crypto COTX futures at weekly origins (first close after each COT release), the slope beta_c of y = log(RSa_next20 + f) on c = |spliced z156|, controlling the HAR-RS baseline terms and market x side fixed effects, is positive."
+    rationale: "Crowded speculative positioning is a store of forced-exit risk: when the crowd unwinds, the move runs against its side. COTX found positioning carries no return information but widens tails in-sample; a risk target against the crowd's side, net of the volatility the market already shows, is untested. If true it is a risk-model input for the futures sleeve (COTR-5) and the desk's crowding context."
+    test: "Pooled OLS (within market x side), Driscoll-Kraay SE (Bartlett lag 4 weeks), one-sided normal p on beta_c; double-clustered SEs, Huber, standardised beta and partial r reported. HO: the per-date slope test of the block header."
+    success: "llm_in_sample supports iff beta_c > 0 with DK one-sided p < 0.05; contradicts iff beta_c < 0 with one-sided p(beta_c >= 0) < 0.05; else inconclusive. clean_holdout supports iff the mean HO slope > 0 with one-sided p < 0.05; contradicts iff < 0 with p < 0.05; else inconclusive. Verdict supports iff both segments support; contradicts iff IS contradicts and the HO mean slope < 0; else inconclusive (the expected outcome when IS supports, because the 21-week HO cannot settle a 4-week claim)."
+    prior: 0.12
+    family: COTR
+    status: proposed
+  H-COTR-1o:
+    title: "Out of sample: adding |z156| to the HAR-RS panel model lowers the QLIKE loss of next-4-week against-crowd semivariance forecasts (walk-forward, 28 COT futures)"
+    statement: "Walk-forward over test years 2010 .. 2026H1: each January the HAR-RS model (baseline terms + market x side FE) and the same model + c are fitted by OLS on all IS origins whose window ends before 1 January (expanding; FE of an unseen cell = the mean FE); forecasts of RSa + f are exp(fitted) x the training smearing factor mean(exp(residual)). The mean per-date QLIKE loss of the crowding model is below the baseline's."
+    rationale: "The in-sample slope can be real but too small to matter; the out-of-sample loss decides whether crowding belongs in a risk forecast."
+    test: "QLIKE(x, h) = x / h - log(x / h) - 1 on x = RSa + f. Diebold-Mariano on the per-date mean loss difference (baseline - crowding), Newey-West lag 4, one-sided. Out-of-sample R^2 on y (1 - SSE_crowd / SSE_base) reported. HO: both models fitted on all IS origins score the HO origins; the same DM test with a t reference (T-1 df)."
+    success: "llm_in_sample supports iff mean loss difference > 0 with one-sided p < 0.05 after Holm over the 5 secondaries; contradicts iff < 0 with one-sided p < 0.05; else inconclusive. clean_holdout as IS (unadjusted). Verdict: supports iff both support; contradicts iff IS contradicts and the HO difference < 0; else inconclusive."
+    prior: 0.10
+    family: COTR
+    status: proposed
+  H-COTR-1a:
+    title: "Asymmetry: crowding |z156| raises the against-crowd semivariance relative to the with-crowd semivariance over the next 4 weeks, beyond HAR-RS (28 COT futures)"
+    statement: "The slope of log(RSa_next20 + f) - log(RSw_next20 + f) on c, with the HAR-RS baseline terms and market x side FE, is positive."
+    rationale: "COTX saw crowding widen both tails; a pure dispersion effect is a vol story. The against-the-crowd claim needs the against side to grow MORE than the with side."
+    test: "As H-COTR-1 (DK lag 4, one-sided; HO per-date slope test on the IS-fitted baseline residual)."
+    success: "As H-COTR-1, with the IS p Holm-adjusted over the 5 secondaries."
+    prior: 0.05
+    family: COTR
+    status: proposed
+  H-COTR-1-EN:
+    title: "Class read, energy (CL, BZ, NG): |z156| predicts next-4-week against-crowd semivariance beyond HAR-RS"
+    statement: "H-COTR-1's regression on the energy tickers only: beta_c > 0. Parent: H-COTR-1 (7 class reads; parent trial count disclosed)."
+    rationale: "Section 3a per-class reads registered as own ids; physical-commodity crowding (managed money) may unwind differently from financial crowding (leveraged funds)."
+    test: "As H-COTR-1 on the class subset (DK lag 4; HO per-date slope with >= 3 markets)."
+    success: "llm_in_sample supports iff beta_c > 0 with Holm-adjusted (over the 7 class reads) one-sided p < 0.05; contradicts symmetric; else inconclusive. clean_holdout and verdict as H-COTR-1. Raw p < 0.15 reported as class_p015 (information)."
+    prior: 0.04
+    family: COTR
+    status: proposed
+  H-COTR-1-ME:
+    title: "Class read, metals (GC, SI, HG, PL): |z156| predicts next-4-week against-crowd semivariance beyond HAR-RS"
+    statement: "H-COTR-1's regression on the metals tickers only: beta_c > 0. Parent: H-COTR-1 (7 class reads)."
+    rationale: "As H-COTR-1-EN."
+    test: "As H-COTR-1-EN."
+    success: "As H-COTR-1-EN."
+    prior: 0.04
+    family: COTR
+    status: proposed
+  H-COTR-1-GR:
+    title: "Class read, grains (ZC, ZS, ZW): |z156| predicts next-4-week against-crowd semivariance beyond HAR-RS"
+    statement: "H-COTR-1's regression on the grains tickers only: beta_c > 0. Parent: H-COTR-1 (7 class reads)."
+    rationale: "As H-COTR-1-EN."
+    test: "As H-COTR-1-EN."
+    success: "As H-COTR-1-EN."
+    prior: 0.04
+    family: COTR
+    status: proposed
+  H-COTR-1-SL:
+    title: "Class read, softs and livestock (KC, SB, LE): |z156| predicts next-4-week against-crowd semivariance beyond HAR-RS"
+    statement: "H-COTR-1's regression on the softs / livestock tickers only: beta_c > 0. Parent: H-COTR-1 (7 class reads)."
+    rationale: "As H-COTR-1-EN."
+    test: "As H-COTR-1-EN."
+    success: "As H-COTR-1-EN."
+    prior: 0.04
+    family: COTR
+    status: proposed
+  H-COTR-1-EQ:
+    title: "Class read, equity indices (ES, NQ, YM, RTY): |z156| predicts next-4-week against-crowd semivariance beyond HAR-RS"
+    statement: "H-COTR-1's regression on the equity-index tickers only: beta_c > 0. Parent: H-COTR-1 (7 class reads)."
+    rationale: "As H-COTR-1-EN; equity indices carry the largest share of the V11 sleeve's bad-week loss (FUTTAIL)."
+    test: "As H-COTR-1-EN."
+    success: "As H-COTR-1-EN."
+    prior: 0.04
+    family: COTR
+    status: proposed
+  H-COTR-1-RT:
+    title: "Class read, rates (ZT, ZF, ZN, ZB): |z156| predicts next-4-week against-crowd semivariance beyond HAR-RS"
+    statement: "H-COTR-1's regression on the Treasury tickers only: beta_c > 0. Parent: H-COTR-1 (7 class reads)."
+    rationale: "As H-COTR-1-EN; leveraged-fund basis positioning in Treasuries is a known crowding channel."
+    test: "As H-COTR-1-EN."
+    success: "As H-COTR-1-EN."
+    prior: 0.04
+    family: COTR
+    status: proposed
+  H-COTR-1-CU:
+    title: "Class read, currencies (6E, 6J, 6B, 6A, 6C, 6S, DX): |z156| predicts next-4-week against-crowd semivariance beyond HAR-RS"
+    statement: "H-COTR-1's regression on the currency tickers only: beta_c > 0. Parent: H-COTR-1 (7 class reads)."
+    rationale: "As H-COTR-1-EN; carry crowding (AUD, JPY) unwinds against the crowd (2007-07 carry unwind in FUTTAIL)."
+    test: "As H-COTR-1-EN."
+    success: "As H-COTR-1-EN."
+    prior: 0.04
+    family: COTR
+    status: proposed
+  D-COTR-1R:
+    title: "Robustness of H-COTR-1: sub-periods, random-date placebo, point-in-time alignment, definitions and assumption checks (descriptive)"
+    statement: "(i) beta_c and DK t in 2000-2008, 2009-2017, 2018-2026H1 origins (STABLE iff beta_c > 0 in >= 2 of 3). (ii) Random-date placebo: each ticker's spliced z series circularly shifted by its own uniform random offset of at least 104 reports (side, target and HAR side terms recomputed from the shifted side), 500 draws, seed 20261229; placebo p = share of draws with DK t >= the actual (PLACEBO-PASS iff < 0.05). (iii) Report-date alignment (look-ahead sensitivity) vs the release-date primary. (iv) Definitions: legacy-only z (G_L156 throughout), side = sign(speculator net) (spec-literal), z52 and z260 windows, RSw as the target (with-crowd), total RV as the target. (v) ADF + KPSS of c per ticker (share rejecting), residual excess kurtosis and Student-t df, max VIF. ROBUST iff STABLE and PLACEBO-PASS."
+    rationale: "A pooled slope can come from one era or from slow-moving market traits; the shifted-date placebo keeps each market's crowding distribution but breaks its timing."
+    test: "cotrisk.panel; reported, never selected."
+    success: "n/a (descriptive); the classification ROBUST / FRAGILE is reported beside H-COTR-1."
+    prior: 0.5
+    family: COTR
+    status: proposed
+  H-COTR-2:
+    title: "Trend maturity (V11 position age, stretch from the 200-session mean) predicts more negative realised skewness of position-signed daily returns over the next 20 sessions (46 V11 markets)"
+    statement: "Pooled panel over Monday states 2005 .. 2026H1 of V11 markets with N != 0 at t: y = sample skewness of sgn_i x daily_ret over the next 20 sessions (>= 15 bars); regressors log(1 + age_i) and stretch_i with market FE. At least one of the two slopes is negative."
+    rationale: "FUTTAIL found 83 % of the sleeve's bad weeks are late-trend reversals (descriptive); if maturity predicts left skew in the held direction, mature trends are fragile in a measurable way."
+    test: "Pooled OLS within market, DK SE lag 4 weeks, one-sided (slope < 0) for each regressor; Holm over the two. HO: per-date slope test of each regressor on the IS-fitted residual (as the block header)."
+    success: "llm_in_sample supports iff min over the two of the Holm(2)-adjusted p, further Holm-adjusted over the 5 secondaries, < 0.05 with a negative slope; contradicts iff a slope is positive with one-sided p(slope <= 0) < 0.05 and neither is negative with p < 0.05; else inconclusive. clean_holdout supports iff the same regressor's HO mean slope < 0 with one-sided p < 0.05. Verdict as H-COTR-1."
+    prior: 0.073
+    family: COTR
+    status: proposed
+  H-COTR-3:
+    title: "COT crowding aligned with the V11 position raises the 4-week probability of a 1.5-sigma adverse move beyond trend maturity (27 COT markets in V11)"
+    statement: "Pooled logit over Monday states 2007 .. 2026H1 of the 27 V11 markets with a COT code and N != 0 at t: event = sum of sgn_i x daily_ret over the next 20 sessions < -1.5 x sigma_i x sqrt(20) (sigma_i = EWMA lambda 0.97 daily_ret sigma at t); regressors a_i (aligned crowding), log(1 + age_i), stretch_i, market FE. The coefficient on a_i is positive."
+    rationale: "If crowding matters for the held position, a V11 position on the speculators' stretched side should break more often than an equally mature position against it."
+    test: "statsmodels Logit; SEs clustered by non-overlapping 8-week blocks of the state date (covers the 4-week overlap); one-sided p on a_i. Walk-forward AUC increment (annual refits 2012 .. 2026H1, with vs without a_i) reported as information. HO: the IS-fitted logit with and without a_i scores HO states; the per-date mean log-score difference with NW lag 4 and a t reference (T-1 df), one-sided."
+    success: "llm_in_sample supports iff coef(a) > 0 with Holm-adjusted (5 secondaries) one-sided p < 0.05; contradicts iff coef(a) < 0 with one-sided p < 0.05; else inconclusive. clean_holdout supports iff the log-score gain > 0 with one-sided p < 0.05; contradicts symmetric. Verdict as H-COTR-1."
+    prior: 0.049
+    family: COTR
+    status: proposed
+  H-COTR-4:
+    title: "A common speculator-positioning factor aligned with V11 positions improves the walk-forward ranking of the futures sleeve's bottom-decile weeks beyond FUT-TAIL's 16 features"
+    statement: "FUT-TAIL's walk-forward L2 logistic (16 features, C 0.1, annual refits from 2010 on earlier IS weeks with a one-week embargo, training label = the training window's own bottom 10 %) is re-run with one added feature: PC1 of the aligned-crowding vector a (27 COT markets of V11; 0 if flat or missing) at the Monday state, loadings fitted on the training weeks only (centred, unscaled; sign set so the loadings sum > 0). The pooled out-of-sample AUC on L-SLV over IS test weeks 2010 .. 2026H1 is higher than the 16-feature model's."
+    rationale: "FUT-TAIL closed the sleeve's own state as a tail predictor once vol is controlled; positioning outside the sleeve (the crowd on the same side as V11) was not among its features."
+    test: "DeLong one-sided test of the paired AUC difference (with factor - without) on the pooled OOS scores; week-block bootstrap (mean block 8 weeks, 2,000 reps) 90 % CI of the difference reported. Information (no verdict): the same on L-SLVZ; the factor's fixed-direction AUC alone; the |u|-weighted mean of a as an alternative factor; CORR-4-controlled AUC if CORR-4 scores exist. HO: the all-IS models score the 6 HO bad weeks (AUC difference reported; Mann-Whitney p of the with-factor score)."
+    success: "llm_in_sample supports iff the AUC difference > 0 with Holm-adjusted (5 secondaries) DeLong one-sided p < 0.05; contradicts iff < 0 with one-sided p < 0.05; else inconclusive. clean_holdout supports iff the HO AUC difference > 0 and the with-factor HO AUC has Mann-Whitney one-sided p < 0.05; else inconclusive (6 bad weeks). Verdict as H-COTR-1."
+    prior: 0.049
+    family: COTR
+    status: proposed
+  D-COTR-G:
+    title: "Book-test gate (declared before any number): COTR-5 is tested only if positioning supports a cap ex ante"
+    statement: "H-COTR-5 and H-COTR-5s are tested iff the llm_in_sample segment of H-COTR-1 supports, or that of H-COTR-3 supports, or that of H-COTR-4 supports (each by its own registered rule). Otherwise both are recorded inconclusive with tested = false and tier3a = false, and no book number is computed."
+    rationale: "Only a cap with ex-ante support earns a monetisation test (no treadmill; META2 E8 trend overlays 0/32 after audit)."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: COTR
+    status: proposed
+  H-COTR-5:
+    title: "Crowding-aware cap on the V11 futures sleeve inside Book v1c: halving V11 target positions that sit on the speculators' stretched side (|z156| >= 1.5) raises the walk-forward v1c Sharpe or lowers its tail without the Sharpe cost (section 3a)"
+    statement: "CAP: in futtail.engine.simulate's scale hook, at each session t every market i with a COT code whose latest usable report (release date < date(t); stale > 16 weeks = missing) has |z_i| >= 1.5 and sign(z_i) = sign of its target position has its TARGET scaled by 0.5 before truncation and the buffer; all other markets 1.0. Section-3a walk-forward gate: the cap is active in calendar year Y (2021 .. 2026) iff over the sleeve history [2005-01-04, 31 Dec Y-1] the always-on capped sleeve beats V11 on the trade-off point estimates (dSR > 0, or dES5 < 0 with dSR >= -0.05); inactive years use the official V11. The walk-forward sleeve goes through the frozen BOOKX vol scaling and v1c compose (futtail.common.book_with_fut). X = that book; base = v1c; book IS 2021-01-01 .. 2026-06-30, HO 2026-07-01 .. 2026-12-22."
+    rationale: "If crowding against V11's side precedes the sleeve's adverse moves (COTR-1 / -3 / -4), trimming exactly those positions should cut the co-reversal tail more cheaply than a uniform vol cut."
+    test: "FUTTAIL's TRADE-OFF RULE (futtail.common.tradeoff) with: the joint paired stationary bootstrap (mean block 20 days, 4,000 reps, seed 20261227); P-UNI = V11 scaled uniformly by phi_t = sqrt((s u)'C(s u)) / sqrt(u'Cu) from the cap's own target risk units (C = the engine's pairwise correlation at t); P-RAND = the random-date placebo: each ticker's z series shifted in time by one common uniform random offset of at least 52 weeks, alignment recomputed against the current target sign, 200 engine runs, seed 20261229; the plain mean-matched size cut. Neighbourhood |z| >= 1.0 and >= 2.0 reported, never selected. Break-even: extra traded notional x c_bar against the gross Sharpe gain. DSR of the walk-forward increment at N = ledger.n_trials('TREND_OVERLAY') + K_COTR."
+    success: "The TRADE-OFF RULE of block FUTTAIL verbatim (Sharpe route or tail route -> supports; contradicts; else inconclusive), with segment verdicts as futtail.common.tradeoff; tier3a = true iff a supports route holds; strict = the route's IS p < 0.05 and its HO one-sided p < 0.05. Tested only if D-COTR-G opens."
+    prior: 0.045
+    family: COTR-B
+    status: proposed
+  H-COTR-5s:
+    title: "Sleeve level: the same crowding-aware cap raises the V11 futures sleeve's Sharpe or lowers its tail without the Sharpe cost"
+    statement: "As H-COTR-5 with X = the always-on capped V11 sleeve and base = V11; sleeve IS 2005-01-04 .. 2026-06-30, HO 2026-07-01 .. 2026-12-22 (Sharpe x sqrt(252))."
+    rationale: "The sleeve is where the cap acts; the book verdict depends on the BOOKX vol scaling and the compose."
+    test: "As H-COTR-5 at sleeve level (P-UNI, P-RAND and plain cut at sleeve level)."
+    success: "As H-COTR-5 (TRADE-OFF RULE). Tested only if D-COTR-G opens."
+    prior: 0.045
+    family: COTR-B
+    status: proposed
+  D-COTR-R:
+    title: "Recommendation rule of block COTR (declared before any number)"
+    statement: "(a) If H-COTR-5 supports by a route of the trade-off rule: recommend a paper shadow of the capped sleeve beside v1c (the user's call; a separate registration with a stated read date and a ledger entry). (b) If H-COTR-1 IS supports and is ROBUST (D-COTR-1R) but no book route holds or the gate stays closed: recommend crowding as a desk risk-context field only (no sizing change) and a separate registration that re-reads H-COTR-1's per-date slope on origins after 2026-12-22 once 52 new weekly origins exist. (c) Otherwise: no change; positioning closed as a futures-sleeve risk input."
+    rationale: "Decide in advance what each outcome changes, so the result cannot pick its own consequence."
+    test: "Report."
+    success: "n/a (rule)"
+    prior: 0.5
+    family: COTR
+    status: proposed
