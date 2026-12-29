@@ -12,13 +12,12 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 05:58 UTC.
+Last updated: 2026-12-29 06:27 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| MICRO | 2026-12-29 | One heavy flow_3s pass (post-cutoff, Nov/Dec split): minute-of-hour cost (MIN-1), liquidation-driven flow, basis around funding settlement, tick-size cuts; per-coin adverse selection as a trait (L2-MKH, absorbs the TRUMP lead) and the OFI sign crossover 3 s -> 5 min (L2-OFIX). |
 | IDEATION-4 | 2026-12-29 | Screen under charter v3 (META3): desk-number audits (cap 0.30), replications of today's five survivors on new universes (0.20), per-asset traits (0.15), mechanical measurements (0.10); plus the D-TCAL-2 option quote-model refit as a tool fix. Candidates only. |
 
 ## Queue (next first)
@@ -43,6 +42,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | MICRO | No survivor (flow_3s, post-cutoff). Spreads at :00–:01 are only ~4.7 % wider than the median minute, below the registered 10 % (H-MIN-1 contradicts), but enough to avoid entries at :00–:02 (the :09/:39 cycle is fine). Per-coin adverse selection is a persistent trait (Spearman 0.77 Nov->Dec) but book traits don't predict it (H-L2-MKH inconclusive; use each coin's trailing-month markout as its taker haircut). No OFI reversal out to 60 min (H-L2-OFIX); liquidation-driven flow and settlement basis inconclusive. TICK-1 data-blocked (51/52 tick changes in one snapshot gap). Side finding: H-AS1's 'no decay by 5 min' holds in December only. Commits 82a5790, 367305a. |
 | 2026-12-29 | META3 | Across 109 of today's claims: 5 audited survivors (H-TAILX-1, H-FCAP-2, H-FIX-5, H-AS1, H-RV4) vs priors summing to 9.9 (×2.0). The whole miss is one kind: 'X improves the forecast of Y beyond Y's own history' went 0/55 (P 0.003); every other kind scored on its priors. 19 of 25 in-sample passes went inconclusive in the holdout with no sign flips (short holdouts). Charter v3 adopted (prior caps by kind, exhausted additions, git and premise-check rules). Live: R-PX-1 retired, optms_f6 loop; pending the user: USD 0.5M per-trade cap for the server, data refreshes, stalled recorders. Commit 9d62766. |
 | 2026-12-29 | LEADS-2 (light) | No strict survivor. R9 exits lean down on 44 futures in sample (0.525, Holm 0.049, fragile; HO t 0.58), not separable from the leverage effect; the LIFE-9 age gain was shrinkage, not age (H-L2-AGE-B contradicts: shrink young coins to pooled, no age curve); cross-venue notices vs Bybit spot delistings inconclusive (4 exposed coins). Forward reads: H-L2-R9F (first 60 R9 days from 2027-01-01, ~May 2027), H-L2-XVD (needs the notice-feed refresh). Commits 5338194, 584b153, 96ff3ef. |
 | 2026-12-29 | FIX | Funding-interval switches at the cap happen almost only on illiquid alts (IS 210 / HO 108 events; none on desk coins). The 24 h payment is real (median ~5 % of notional) but not 2x the old-interval estimate (H-FIX-1 contradicts); the desk's run-rate over-states it ~2.5x (**H-FIX-5 supports** both segments). After a switch OI rises and price moves with the payer (FIX-2, FIX-3 contradict). No guard/risk change for the coins traded; if the desk ever trades perps under ~USD 50M/day: don't hold the paying side right after a switch. Later read H-FIX-1L 2027-07-15 (needs closed-perp funding, the user's call). An agent commit briefly reverted DESKCAL's (fixed in 13d9675). Commits 8f5ec88, 895b3d1, 6a38f52, 13d9675. |
