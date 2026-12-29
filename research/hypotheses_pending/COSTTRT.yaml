@@ -1,0 +1,122 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block COSTTRT: are the per-coin cost numbers COSTAUD measured persistent coin traits? (IDEATION-5 2026-12-29e section
+  # 6.2: TRT-TAKSLIP primary; TRT-PEGCOST, TRT-TFSLIP, TRT-STOPSLIP, TRT-PEGWIN secondaries.) Written 2026-12-29 BEFORE any
+  # COSTTRT statistic on a target, after the premise step D-COSTTRT-P (research/reports/costtrt_2026-12-29_premise.md,
+  # committed before this block). MEASUREMENT ONLY: no orders, no downloads; config/ (fees.yaml, risk.yaml), the risk
+  # engine, the desk and its loops are not changed; data/lake is not read; nothing is pruned or deleted (flow_3s is not
+  # touched at all). Code: src/ai_trader/research/costtrt/ (common, build, premise, repro, pegwin, stats, record);
+  # tests/test_costtrt.py. Derived data: data/research/costtrt/; machine outputs: scratchpad/costtrt/out/.
+  #
+  # DATA: COSTAUD's per-decision measurement files data/research/costaud/meas/full/{taker,peg,peg4h,stop,stop_mid} (frozen
+  #   at COSTAUD's AS_OF 2026-12-29 06:30 UTC; definitions in block COSTAUD: taker slip = two-sided slip beyond the decision
+  #   mid at the next 3 s candle plus the walk at the tier notional; peg cost = REPEG at the touch, 15 min, taker chase plus
+  #   the 3.5 bp fee gap if unfilled; stop slip = bp beyond the level, trade-through trigger at 1 / 2 / 4 sigma_1h, 3 s fill).
+  #   H-TRT-PEGWIN alone re-simulates the REPEG entry on COSTAUD's derived 3 s cache data/research/costaud/c3 (not the lake).
+  #
+  # ALL DATA ARE POST-CUTOFF (flow_3s starts 2026-11-07). Clean-holdout-only claims with an INTERNAL SPLIT, as COSTAUD:
+  #   PART A (fit) = decision / trigger time t < 2026-12-01 00:00 UTC; PART B (test) = 2026-12-01 <= t <= 2026-12-29 00:00.
+  #   Sensitivity (reported, no verdict): B1 = Dec 1-14 vs B2 = Dec 15-28, units with >= half the threshold in each.
+  #   One regime (Nov-Dec 2026, Christmas included). Part A has 9 tiered days (a tier needs the previous day >= 50 % covered).
+  # FROZEN RANKS: costtrt.stats fit computes Part A only (per-unit values, ranks, Part A tier references, PEGWIN's per-coin
+  #   window) and writes scratchpad/costtrt/out/fit_A.json with its sha256; costtrt.stats test reloads it, checks that Part A
+  #   recomputes to the frozen values (|diff| <= 1e-12) and only then computes Part B. Nothing is tuned on Part B.
+  #
+  # FAMILY LABEL: TRAIT (ledger family FORECAST). D-COSTTRT-0: data_quality (OTHER). Priors: charter v3 kind cap 'persistent
+  #   per-asset trait' 0.15 (prior = min(analyst / 3, 0.15)).
+  # NOT RE-TESTED: MICRO's H-L2-MKH (per-coin 30 s markout after extreme flow is persistent, Spearman 0.77 Nov -> Dec) and
+  #   H-TRT-PEG's fill-rate / time-to-fill persistence are cited, not re-tested. No markout statistic is used here.
+  #
+  # COMMON DEFINITIONS
+  #   UNIT: symbol-tier (symbol and its live tier at the decision: 0 liquid, 1 mid, 2 illiquid) for crypto traits; symbol
+  #     for TradFi and for the 4 h peg arm and PEGWIN. A unit is ELIGIBLE iff it has the trait's threshold of finite
+  #     observations in Part A AND in Part B (counts per D-COSTTRT-P).
+  #   UNIT VALUE x_P(u): the mean (TAKSLIP, PEGCOST, TFSLIP) or the 95th percentile (STOPSLIP; inverted empirical CDF) of the
+  #     unit's finite observations in part P. A peg DECISION's cost = the mean of its buy and sell side costs (both finite).
+  #   TIER REFERENCE ref_P(k): the same statistic over ALL finite observations of tier k in part P (eligible or not).
+  #   TRAIT RULE (H-TRT-PEG's, with a second bootstrap): rho = Spearman(x_A, x_B) over eligible units (average ranks).
+  #     (i) UNIT BOOTSTRAP: 10,000 resamples of units with replacement (seed 20261229); (ii) DAY BOOTSTRAP: 2,000 draws that
+  #     resample UTC days with replacement within Part A and, independently, within Part B (seeds 20261230 / 20261231), and
+  #     recompute every unit value (and tier reference) on the resampled days; non-finite draws dropped. For each bootstrap
+  #     p = (1 + #{rho* <= 0.3}) / (1 + reps). DECISIVE p = max(p_unit, p_day). SUPPORTS iff rho >= 0.5 and decisive p < 0.10
+  #     (the one-sided 90 % bound of H-TRT-PEG / IDEATION-5; for a secondary, the Holm-adjusted decisive p < 0.10).
+  #     CONTRADICTS iff both bootstraps' 95th percentile of rho* < 0.3. Else INCONCLUSIVE.
+  #   WITHIN-TIER ARM (tiered traits; recorded, no verdict; licenses tier-relative overrides): the trait rule on
+  #     d_P(u) = x_P(u) - ref_P(tier(u)), tier references recomputed inside each day draw.
+  #   FORECAST ARM (tiered traits; recorded, no verdict): ratio = mean_u |x_B - x_A| / mean_u |x_B - ref_A(tier(u))|; 10,000
+  #     unit resamples; PASSES iff ratio < 0.8 and p(ratio* >= 1) < 0.05.
+  #   MULTIPLE TESTING: the primary at its raw level; Holm over the four secondaries' decisive p (traits: the max bootstrap p;
+  #     PEGWIN: its one-sided p), each adjusted p compared with its own registered level (0.10 traits, 0.05 PEGWIN). Harsh
+  #     reading: Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') on the test date. tier3a: false for every row
+  #     (no trading claim); tier3a_eligible: false.
+  #   IP-1: power at a true rho of 0.6 is 0.78-0.88 for every trait (D-COSTTRT-P, Fisher z); IDEATION-5 specifies no later
+  #     read for COSTTRT; no later read is registered.
+  #
+  # SEEN BEFORE WRITING (META2 rule 8): IDEATION-5's COSTTRT text; META3 (charter v3); the COSTAUD report, premise file and
+  #   stats_results.json (tier means; per-symbol top-30 taker list AKE 11.4, MOVR 9.8, VELO 9.3 bp ...; TradFi per-symbol
+  #   groups; H-TRT-PEG rho 0.845; the slowest-filling coins); MICRO's report (H-L2-MKH 0.77); the D-COSTTRT-P counts; the
+  #   D-COSTTRT-0 core reproductions run once as a code check (COSTAUD's published numbers only). No Part A or Part B
+  #   per-unit value, rank or correlation of any COSTTRT target was computed.
+  D-COSTTRT-0:
+    title: "COSTTRT step 0 (descriptive): COSTAUD's tier means reproduced from its per-decision files, the compact tables checked, H-TRT-PEG's rho recomputed, point in time, and the window simulator equal to COSTAUD's peg at 15 minutes"
+    statement: "(a) taker_tiers: from COSTAUD's raw taker files (crypto, finite slip) the tier N and means equal costaud stats_results.json exactly (|diff| < 1e-9) and the report: 0.36 / 1.46 / 2.91 bp, N 16,348 / 47,042 / 121,445, mid A / B 1.13 / 1.53, illiquid A / B 1.96 / 3.05. (b) peg_tiers: peg side-row means 1.75 / 3.32 / 4.17 bp, N 32,495 / 93,612 / 241,650, liquid A / B 1.89 / 1.72; exact against stats_results.json. (c) compact: COSTTRT's taker table gives the same tier N and means and its stop table the same tier p99 (exact). (d) tf_sessions: TradFi per-session N and means exact. (e) trt_peg: H-TRT-PEG's Spearman point 0.845 on 67 coins from peg4h. (f) pit: every finite-valued decision / trigger time <= 2026-12-29 00:00 UTC, c3 days <= 2026-12-28, COSTAUD's PIT item passed. (g) pegwin_w300: costtrt.pegwin at W = 300 equals COSTAUD's peg files row for row on (symbol, i, side) (filled, w equal; cost |diff| < 1e-9; NaN = NaN), no COSTTRT row outside COSTAUD's, > 97 % of COSTAUD's tiered crypto rows matched."
+    rationale: "RB-1: costtrt.stats refuses to start unless (a)-(f) passed (pass_core); H-TRT-PEGWIN also needs (g) (pass_pegwin)."
+    test: "costtrt.repro core | pegwin; a failure stops the dependent ids before any target statistic (a failed (g) records H-TRT-PEGWIN with run: false)."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  H-TRT-TAKSLIP:
+    title: "Per-coin taker exit slippage is a persistent coin trait: a symbol-tier's mean two-sided taker slip in November ranks its December mean (Spearman >= 0.5, 10th percentile of both a unit and a day bootstrap > 0.3), so a trailing-month per-symbol slippage override is valid"
+    statement: "Crypto symbol-tiers with >= 200 finite taker decisions in each part (60 units per D-COSTTRT-P): rho = Spearman(x_A, x_B) of the per-unit mean two-sided taker slip (COSTAUD definition) >= 0.5 and max(p_unit, p_day) < 0.10."
+    rationale: "COSTAUD found the taker cost is the half-spread (walk < 0.1 bp) and that 50 % of symbol-tiers exceed 2 bp (AKE 11.4, MOVR 9.8 ...). Its recommended per-symbol override (trailing-month mean where above 5 bp) assumes the cost persists; that was never tested. Spreads are sticky, so a pass is near-mechanical; its value is the parameter it licenses."
+    test: "TRAIT RULE on the pooled per-unit means (unit bootstrap 10,000; day bootstrap 2,000). Recorded arms, no verdict: WITHIN-TIER ARM; FORECAST ARM (MAE ratio vs the Part A tier mean); B1 vs B2 sensitivity; descriptive per part (median, p10, p90 of unit means)."
+    success: "clean_holdout only: TRAIT RULE at the raw level (supports iff rho >= 0.5 and decisive p < 0.10; contradicts iff both 95th percentiles < 0.3)."
+    mde: "60 units: Fisher-z SE about 0.14; power 0.84 at a true rho of 0.6, 0.98 at 0.7 (D-COSTTRT-P)."
+    decision: "Supports: a per-symbol slippage override in config/fees.yaml from the trailing month (fees.rs: an override beats the class) is licensed relative to a flat class value; with the within-tier and forecast arms also passing, it is licensed on top of tier values too (COSTAUD: 0.5 / 2.0 / 3.5 bp). A null: per-symbol slippage is noise around the class or tier value; use class or tier values. The desk applies any change; nothing is changed here."
+    prior: 0.150
+    family: TRAIT
+    status: proposed
+  H-TRT-PEGCOST:
+    title: "Per-coin pegged-entry cost is a persistent coin trait: a symbol-tier's mean REPEG entry cost (fill vs the decision mid, taker chase included) in November ranks its December mean (Spearman >= 0.5, both bootstraps' 10th percentile > 0.3), so a per-coin peg slip in E[R] is valid"
+    statement: "Crypto symbol-tiers with >= 200 15-min-grid peg decisions (both sides costed) in each part (59 units): rho = Spearman(x_A, x_B) of the per-unit mean peg decision cost >= 0.5 and the Holm-adjusted max(p_unit, p_day) < 0.10."
+    rationale: "COSTAUD measured 1.75 / 3.32 / 4.17 bp by tier against the engine's 1.3 bp for every coin (H-AUD-SLIPT-P supports). H-TRT-PEG showed fill RATE and time to fill persist (0.85 / 0.90); the cost per coin was never tested."
+    test: "TRAIT RULE as H-TRT-TAKSLIP on the 15-min-grid peg (COSTAUD's peg file, tiered crypto decisions). Recorded arms, no verdict: WITHIN-TIER ARM; FORECAST ARM; B1 vs B2; the 4 h-close arm (IDEATION-5's literal target: coins with >= 50 4 h-close decisions in each part, 66 coins, pooled rule only, no tier)."
+    success: "clean_holdout only: TRAIT RULE with the Holm-adjusted decisive p (Holm over the four secondaries) < 0.10."
+    mde: "59 units: power 0.84 at a true rho of 0.6 (D-COSTTRT-P)."
+    decision: "Supports: a per-coin peg slip in E[R] (config/risk.yaml live_small.entry.slip_bps / paper_entry.slip_bps, now 1.3 bp for every coin) from the trailing month, for paper and live entries; with the within-tier and forecast arms passing, on top of tier values (COSTAUD: 2.0 / 3.5 / 4.5 bp). A null: peg cost differences within a tier are noise; use tier values."
+    prior: 0.150
+    family: TRAIT
+    status: proposed
+  H-TRT-TFSLIP:
+    title: "TradFi perps' taker slippage is a per-symbol trait: a TradFi perp's mean two-sided taker slip at USD 100 (all sessions) in November ranks its December mean (Spearman >= 0.5, both bootstraps' 10th percentile > 0.3), so a per-symbol TradFi slippage table is valid"
+    statement: "TradFi perps with >= 200 finite taker decisions in each part (37 symbols): rho = Spearman(x_A, x_B) of the per-symbol mean two-sided taker slip at USD 100, all sessions pooled, >= 0.5 and the Holm-adjusted max(p_unit, p_day) < 0.10."
+    rationale: "COSTAUD's H-AUD-TFSLIP was inconclusive by session and its reading was that the cost belongs to the symbol (index ETFs, mega-caps, gold, oil < 0.7 bp; sector ETFs 4-10 bp; CORZ, MARA untradeable). That reading was descriptive."
+    test: "TRAIT RULE on per-symbol means (no tiers: TradFi decisions are not tier-gated in COSTAUD's taker files). Recorded arms, no verdict: MEDIAN ROBUSTNESS (Spearman of per-symbol medians, unit bootstrap; dead books drive means); SESSION ARM (Part B, symbols with >= 30 decisions in each of us_cash / extended / closed_weekday / weekend: R = max / min of the four session medians - 1; statistic = median over symbols of R; 10,000 symbol resamples; passes iff the 95th percentile < 0.20); B1 vs B2."
+    success: "clean_holdout only: TRAIT RULE with the Holm-adjusted decisive p < 0.10."
+    mde: "37 symbols: Fisher-z SE about 0.18; power 0.78 at a true rho of 0.6, 0.95 at 0.7 (D-COSTTRT-P)."
+    decision: "Supports: a per-symbol TradFi slippage table in config/fees.yaml symbols (COSTAUD: 0.5 bp index ETFs, mega-caps, XAU, oil; 5-10 bp sector ETFs; exclude CORZ, MARA) instead of the flat 2.0 bp; with the session arm passing, one value per symbol for every session. A null: TradFi per-symbol costs move month to month; keep a class value."
+    prior: 0.150
+    family: TRAIT
+    status: proposed
+  H-TRT-STOPSLIP:
+    title: "Per-coin stop-exit slippage tail is a persistent coin trait: a symbol-tier's 95th percentile of stop slip beyond the level (COSTAUD's 3 s method) in November ranks its December p95 (Spearman >= 0.5, both bootstraps' 10th percentile > 0.3)"
+    statement: "Crypto symbol-tiers with >= 100 finite stop triggers (trade-through trigger, k = 1, 2, 4 sigma_1h pooled, trigger time in the part) in each part (82 units): rho = Spearman(x_A, x_B) of the per-unit p95 >= 0.5 and the Holm-adjusted max(p_unit, p_day) < 0.10."
+    rationale: "COSTAUD's tier p99 of 64-87 bp is an upper bound (about 2.8x inflated by the 3 s fill); a common scale factor does not change ranks. If tails are a coin property, a per-coin stop budget can replace the tier's 10 / 25 / 60 bp; if crashes drive them, no."
+    test: "TRAIT RULE on per-unit p95 (inverted empirical CDF; the day bootstrap recomputes each unit's p95 with day multiplicities as weights). Recorded arms, no verdict: WITHIN-TIER ARM (deviation from the tier's pooled p95); FORECAST ARM (MAE vs the Part A tier p95); mid-through trigger (stop_mid) robustness with the same rule; B1 vs B2."
+    success: "clean_holdout only: TRAIT RULE with the Holm-adjusted decisive p < 0.10."
+    mde: "82 units: power 0.88 at a true rho of 0.6 for the MEASURED p95s (D-COSTTRT-P); p95s are noisy (stops cluster in crashes), which attenuates the measured rho; IDEATION-5 judged power 0.50."
+    decision: "Supports (with the forecast arm passing): a per-coin stop budget in the 2 USD worst-case check (at-risk max_loss_usd; config/risk.yaml tiers stop_slip_bps 10 / 25 / 60) from the trailing month, scaled by the live calibration (the 3 s method overstates levels). A null: stop tails are crash-driven, not a coin property; keep tier budgets. Budgets are the user's hard numbers; the desk proposes, the user decides."
+    prior: 0.117
+    family: TRAIT
+    status: proposed
+  H-TRT-PEGWIN:
+    title: "A per-coin peg window chosen on November (from the a priori grid 5 / 15 / 30 / 60 min) lowers the coin's December pegged-entry cost against the fixed 15 minutes by 0.2 bp or more"
+    statement: "Coins (crypto, tiered decisions) with >= 50 common-sample peg decisions in each part: mean over Part B decisions of cost(W*_coin) - cost(15 min) <= -0.2 bp and its one-sided p (mean < 0, two-way clustered by day and coin) Holm-adjusted < 0.05."
+    rationale: "COSTAUD recommended a per-coin peg window from the trailing month (H-TRT-PEG: slow-filling coins stay slow). EXEC-V1C chased by taker after about 15 min, pooled. No per-coin window was tested."
+    test: "costtrt.pegwin re-simulates COSTAUD's REPEG entry (costaud.measure.peg_rows, window as a parameter; equal to COSTAUD's peg at W = 300 per D-COSTTRT-0 (g)) at W = 100 / 300 / 600 / 1200 candles of 3 s on COSTAUD's c3 cache, for the tiered crypto decisions of COSTAUD's taker files (notional = the tier cap, taker chase at the window end plus the 3.5 bp fee gap). COMMON SAMPLE: i + 1203 < n and >= 80 % of candles present in each window; a decision's cost per window = the mean of its two side costs (all eight finite). FIT (Part A): per coin, W* = argmin of the mean cost over the grid; TW-1: an argmin at an edge (5 or 60 min) on a monotone curve is a failed tuning and W* = 15 min (reported). TEST (Part B): per decision diff = cost(W*) - cost(15 min) (zero for coins at 15 min); mean with the two-way (day, coin) cluster-robust SE (CGM; df = min(G) - 1), which nests IDEATION-5's coin clustering. Recorded, no verdict: the unrestricted argmin's difference; mean cost by window, part and tier; the share of coins moved off 15 min."
+    success: "clean_holdout only: supports iff mean diff <= -0.2 bp and Holm-adjusted p(mean < 0) < 0.05; contradicts iff p(mean > -0.2) < 0.05; else inconclusive."
+    mde: "About 60 coins x hundreds of decisions: IDEATION-5's SE guess 0.08 bp (no outcome-free pilot exists; PS-1(e) not met, disclosed); power about 0.6 judged."
+    decision: "Supports: a per-coin peg window and chase time for live and paper entries (config/risk.yaml live_small.entry.window_min, paper_entry.window_min, agent/trend_sleeves.py PEG_WINDOW_MIN; 15 min for all now) set from the trailing month. A null: the fixed 15 minutes is as good as a per-coin choice. Window length also delays entry (signal decay), which is not costed here."
+    prior: 0.117
+    family: TRAIT
+    status: proposed
