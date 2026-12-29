@@ -96,6 +96,19 @@ def read_flow_3s(root: Path, symbols: list[str], start: datetime, as_of: datetim
     return read_recent(con, files, cols, "symbol, event_ts", symbols, start, as_of, table="flow_3s")
 
 
+def read_alive_minutes(root: Path, start: datetime, as_of: datetime, con, probe: str = "BTCUSDT"):
+    """Collector-alive epoch minutes in [start, as_of]: minutes with a `probe` flow_3s candle known at as_of (the
+    collector-alive rule of live.gates / DCHK-9). Used only for the tape card's liquidation coverage (D-LQ-COV)."""
+    import numpy as np
+
+    files = recent_files(root / "flow_3s" / "venue=bybit" / "category=linear", start)
+    if not files:
+        return np.zeros(0, dtype=np.int64)
+    r = con.execute(f"SELECT DISTINCT (epoch(event_ts) // 60)::BIGINT AS m FROM read_parquet({files!r}, union_by_name = true) "
+                    "WHERE symbol = ? AND known_ts <= ? AND event_ts >= ? AND event_ts <= ?", [probe, as_of, start, as_of]).fetchnumpy()["m"]
+    return np.sort(np.asarray(r, dtype=np.int64))
+
+
 def read_liquidations(root: Path, symbols: list[str], start: datetime, as_of: datetime, con) -> dict[str, pl.DataFrame]:
     files = recent_files(root / "liquidations" / "venue=bybit", start)
     return read_recent(con, files, "symbol, event_ts, side, price, size, known_ts", "symbol, event_ts, side, price, size", symbols, start,
@@ -297,8 +310,20 @@ def digest_geometry(g: dict) -> list[str]:
     return L[:DIGEST_MAX]
 
 
+def _liq_cell(w: dict | None, cov: float | None) -> str:
+    """'long/short' USD of one liquidation window; '?' where unknown (collector down), '~' when partly covered."""
+    w = w or {}
+    if w.get("long_usd") is None and cov is not None:
+        return "?/?"
+    return f"{_usd(w.get('long_usd'))}/{_usd(w.get('short_usd'))}" + ("~" if cov is not None and cov < 0.995 else "")
+
+
 def digest_tape(t: dict) -> list[str]:
+    cov24 = [((r.get("liq") or {}).get("coverage") or {}).get("24h") for r in t["tokens"]]
+    cov24 = next((c for c in cov24 if c is not None), None)
     L = [f"# Tape {t['as_of'][:16]}Z - {t['note']}",
+         ("liquidation coverage (collector alive): " + (f"{cov24:.2f} of the last 24 h" if cov24 is not None else "unknown")
+          + ("; ~ = window partly uncovered, ? = no covered minute (downtime is unknown, not zero)" if cov24 is not None and cov24 < 0.995 else "")),
          "| sym | last | 1m | 5m | 15m | 1h | sprd bp | depth25 bid/ask | liq 1h L/S | liq 24h L/S | flow 15m imb (cov, lag s) | players |",
          "|" + "---|" * 12]
     for r in t["tokens"]:
@@ -306,12 +331,13 @@ def digest_tape(t: dict) -> list[str]:
         b = r["book"]
         d25 = (b.get("depth_usd") or {}).get("25bp", {})
         lq = r["liq"]
+        lcov = lq.get("coverage") or {}
         fw = (r["flow"].get("windows") or {}).get("15m", {})
         cl = " CLUSTER" if (lq.get("cluster_60m") or {}).get("fired") else ""
         pl_ = (r.get("players") or {}).get("pattern", "-")
         L.append(f"| {r['symbol'][:-4]} | {_px(r['price']['last'])} | {_p(m.get('1m'), 2)} | {_p(m.get('5m'), 2)} | {_p(m.get('15m'), 2)} | {_p(m.get('60m'), 2)} | "
                  f"{_p(b.get('spread_bp'), 2, False)} | {_usd(d25.get('bid'))}/{_usd(d25.get('ask'))}{'*' if d25.get('truncated') else ''} | "
-                 f"{_usd(lq.get('1h', {}).get('long_usd'))}/{_usd(lq.get('1h', {}).get('short_usd'))}{cl} | {_usd(lq.get('24h', {}).get('long_usd'))}/{_usd(lq.get('24h', {}).get('short_usd'))} | "
+                 f"{_liq_cell(lq.get('1h'), lcov.get('1h'))}{cl} | {_liq_cell(lq.get('24h'), lcov.get('24h'))} | "
                  f"{_p(fw.get('imbalance'), 2)} ({_p(fw.get('coverage'), 2, False)}, {r['flow'].get('lag_s', '-')}) | {pl_[:90]} |")
     L.append("moves = 100 ln(last / close m minutes ago); * = book received did not reach 25 bp; imb = (buy - sell)/(buy + sell) taker notional (flow_3s);"
              " liq L/S = liquidated longs / shorts USD; R-FLOW-2: never fade a CLUSTER within 60 min")
@@ -348,7 +374,8 @@ def digest_news(n: dict) -> list[str]:
 
 
 def digest_sentiment(s: dict) -> list[str]:
-    L = [f"# Sentiment {s['as_of'][:16]}Z - {s['reddit']} - {s['note']}",
+    src = (s.get("method") or {}).get("sources") or "-"
+    L = [f"# Sentiment {s['as_of'][:16]}Z - {s['reddit']} - sources: {src} - {s['note']}",
          f"Keys: {s['keys']}; collected since {s['collected_since'] or 'never'}; last collect {s['last_collect'] or 'never'}; items {s['items_known']} (reddit {s['reddit_items_known']})",
          f"Method: {s['method']['z']}; tone {s['method']['tone']}",
          f"Rising: {', '.join(s['rising']) or '-'} | Falling: {', '.join(s['falling']) or '-'}",
@@ -477,6 +504,11 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
         liq = {}
         errors.append(f"lake liquidations: {e}"[:160])
     try:
+        alive_min = read_alive_minutes(lake.root, as_of - timedelta(hours=24), as_of, lake.con)
+    except Exception as e:  # noqa: BLE001
+        alive_min = None                 # coverage unknown: the tape card says so
+        errors.append(f"lake flow_3s alive minutes: {e}"[:160])
+    try:
         flow = read_flow_3s(lake.root, tape_syms, as_of - timedelta(minutes=61), as_of, lake.con)
     except Exception as e:  # noqa: BLE001
         flow = {}
@@ -506,7 +538,7 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
     geo["zones"] = _zone_cards(watch[:4], as_of)
     lap("geometry")
     tape = T.build_tape(as_of, {s: {"ticker": tk[s], "ticker_known": tk_known, "k1m": k1m.get(s), "book": books.get(s), "liq": liq.get(s),
-                                    "flow": flow.get(s), "players": players.get(s)} for s in tape_syms}, reasons=reasons)
+                                    "flow": flow.get(s), "players": players.get(s)} for s in tape_syms}, reasons=reasons, alive_min=alive_min)
     lap("tape")
     # funding settlements in the window: next + k * interval per perp
     ft = []

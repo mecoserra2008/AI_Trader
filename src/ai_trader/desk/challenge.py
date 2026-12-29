@@ -76,6 +76,7 @@ FUND_PCT_LO, FUND_PCT_HI = 0.10, 0.90
 OI_MIN, MOVE_MIN_SIG = 0.01, 0.5
 IMB_AGAINST, LARGE_AGAINST = -0.03, -0.10
 LIQ_RATIO = 2.0
+LQ3_SHOW_MAX_AGE_D = 7.0      # display only (DCHK-9 D-LQ3-1): the card's LQ3 line is hidden once the map is older than this
 ZONE_SIG1H, ZONE_CONF = 2.0, 2
 DRIVER_SIG24 = 0.5
 NEWS_MIN, NEWS_AGAINST = 3, -0.25
@@ -1331,7 +1332,17 @@ def _f(x, fmt="+.2f", na="-"):
     return na if x is None else format(x, fmt)
 
 
-def card_lines(c: dict) -> list[str]:
+def _lq3_age_d(map_as_of: str | None, as_of: datetime | None) -> float | None:
+    """Age in days of an LQ3 map at the card set's as_of (display only)."""
+    if not map_as_of or as_of is None:
+        return None
+    try:
+        return (as_of - datetime.fromisoformat(map_as_of)).total_seconds() / 86400
+    except (TypeError, ValueError):
+        return None
+
+
+def card_lines(c: dict, as_of: datetime | None = None) -> list[str]:
     if c.get("status"):
         return [f"### {c['symbol']} {c.get('side')}: {c['status']}"]
     m, fl, po = c["momentum"], c["flow"], c["positioning"]
@@ -1366,10 +1377,14 @@ def card_lines(c: dict) -> list[str]:
              f"-> {oi.get('read_24h', oi.get('status', '-'))}; funding {_f(fu.get('ann_pct'), '+.1f')}% ann (p{_f(100 * fu['pct'] if fu.get('pct') is not None else None, '.0f')}, "
              f"72h ago {_f(fu.get('ann_pct_72h_ago'), '+.1f')}%); liq 24h long ${(lq.get('24h') or {}).get('long_usd', 0):,} / short ${(lq.get('24h') or {}).get('short_usd', 0):,}")
     lm = po.get("lq3_map") or {}
-    if lm.get("short_liq_above") is not None:
+    lq_age = _lq3_age_d(lm.get("map_as_of"), as_of)
+    if lm.get("short_liq_above") is not None and lq_age is not None and lq_age > LQ3_SHOW_MAX_AGE_D:
+        L.append(f"- LQ3 map hidden: {lq_age:.1f} d old (> {LQ3_SHOW_MAX_AGE_D:.0f} d; refresh with scripts/lq2_build.py)")
+    elif lm.get("short_liq_above") is not None:
         def lrow(x):
             return "-" if not x else f"{x['price']:.6g} ({x['dist_logpct']:+.1f}%, {_f(x.get('dist_sig24'), '+.1f')}s24) {x['k_usd']}k"
-        L.append(f"- LQ3 map ({lm['map_as_of'][5:16]}, model): shorts above nearest {lrow(lm['short_liq_above'].get('nearest'))}, largest "
+        age_txt = f", {lq_age:.1f} d old" if lq_age is not None else ""
+        L.append(f"- LQ3 map ({lm['map_as_of'][5:16]}{age_txt}, model): shorts above nearest {lrow(lm['short_liq_above'].get('nearest'))}, largest "
                  f"{lrow(lm['short_liq_above'].get('largest_10pct'))}; longs below nearest {lrow(lm['long_liq_below'].get('nearest'))}, largest "
                  f"{lrow(lm['long_liq_below'].get('largest_10pct'))}; +-5% {lm['sum5_k_usd']['short_above']}k S / {lm['sum5_k_usd']['long_below']}k L (places, not targets)")
     piv = c["levels"]["pivots"][:5]
@@ -1407,8 +1422,14 @@ def card_lines(c: dict) -> list[str]:
 
 
 def digest(doc: dict) -> list[str]:
+    try:
+        as_of = datetime.fromisoformat(doc["as_of"])
+    except (KeyError, TypeError, ValueError):
+        as_of = None
+    lq_age = _lq3_age_d(doc["lq3_map"].get("as_of"), as_of)
+    lq_txt = "" if lq_age is None else (f" ({lq_age:.1f} d old" + (f"; hidden on the cards, > {LQ3_SHOW_MAX_AGE_D:.0f} d)" if lq_age > LQ3_SHOW_MAX_AGE_D else ")"))
     L = [f"# 72h challenge {doc['as_of'][:16]}Z ({doc['version']}; advisory, never an order)",
-         (f"LQ3 map as of {doc['lq3_map'].get('as_of') or '-'}; base rates {doc['base_rates'].get('built') or doc['base_rates'].get('status')}; "
+         (f"LQ3 map as of {doc['lq3_map'].get('as_of') or '-'}{lq_txt}; base rates {doc['base_rates'].get('built') or doc['base_rates'].get('status')}; "
           f"runtime {doc['runtime_s']}s; errors {len(doc['errors'])}"),
          "| sym | side | kind | verdict | S (core) | action | a / slope6 | key against |", "|" + "---|" * 8]
     for c in doc["cards"]:
@@ -1420,7 +1441,7 @@ def digest(doc: dict) -> list[str]:
                  f"{_f(m.get('a'))} / {_f(m.get('slope_6'))} | {'; '.join(k.split(':')[0] for k in c['key_obs']) or '-'} |")
     for c in doc["cards"]:
         L.append("")
-        L += card_lines(c)
+        L += card_lines(c, as_of)
     return L
 
 

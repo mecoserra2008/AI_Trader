@@ -10,8 +10,10 @@
 #   cadence_s   loop cadence when the body has no slot (service / restart loops) or acts less often than its slot
 #   offset_s    slot offset when cadence_s is overridden
 #   active_dom  [lo, hi]: the loop acts only on these UTC days of the month (fundx_feed)
+#   slot_check  true: run slot checks on cadence_s / offset_s even when the body's slot is not parsed (wkmmq_rec)
 #   retired     true: the loop is expected to be gone (not RED when dead)
 #   note        free text shown in the JSON output
+#   an output may also carry from / until (ISO UTC): judged only inside that window (extractors that write in January)
 loops:
   # ---- always-on infrastructure
   updater:      {outputs: [{path: "logs/updater_*.log", cadence_s: 600}]}
@@ -61,3 +63,27 @@ loops:
   forward_tests: {outputs: [data/research/forward_tests/status.json]}
   fundx_feed:   {active_dom: [1, 7], outputs: [{path: data/research/fundx/forward/scores/summary.json, cadence_s: 2764800}],
                  note: "daily 01:30 UTC slot, acts on days 1-7 of each month"}
+  # ---- DCHK-9 D-LIV-1..4 (2026-12-29): the 15 desk_start loops that had no entry (bookkeeping only)
+  allperp:      {outputs: [data/research/allperp/log.jsonl]}
+  annfeed:      {outputs: [data/research/wmn/feed/log.jsonl]}
+  v1c_k1:       {outputs: [data/research/v1cfwd/k1_closed.json]}
+  optms_f6:     {outputs: [{path: data/research/optms/f6_daily.parquet, from: "2026-12-31T10:00:00Z"}],
+                 note: "H-OPTMS-6: caches completed deribit_rec days from 2026-12-30 (first write 12-31 09:40)"}
+  repl2b_pegf:  {outputs: [{path: "data/research/repl2b/c3/*", from: "2027-01-01T12:00:00Z", until: "2027-01-23T00:00:00Z"}],
+                 note: "H-REP-PEGF: one c3 day per daily pass from 01-01 11:40; stops after 20 collected days"}
+  repl_as1f:    {outputs: [{path: "data/research/repl/as1f/f3/linear/*", from: "2027-01-02T11:00:00Z", until: "2027-01-23T00:00:00Z"}],
+                 note: "H-REP-AS1F: one day per daily pass from 01-02 10:40; read after the 20th collected day"}
+  fwdrep_x:     {outputs: [{path: "data/research/fwdrep/tf3/*", from: "2027-01-02T13:00:00Z", until: "2027-02-02T00:00:00Z"}],
+                 note: "H-FWDREP-TFPEG / CSPOT: January days, each written D + 1 at 12:40"}
+  stoptail_tape: {outputs: [{path: "data/research/stoptail/status/*", from: "2027-01-02T05:00:00Z", until: "2027-01-31T06:00:00Z"}],
+                 note: "AUD-STL-AGE / EST35: bounded loop (ends 2027-03-05), slot-checked daily 04:40; status files per built day"}
+  gx_rec:       {outputs: [{path: "data/research/gx/raw/quotes/*", cadence_s: 3600, until: "2027-03-01T00:00:00Z"}],
+                 note: "H-GX-*: service loop; its '### <ts> free disk ... not starting' lines are disk stops (AMBER)"}
+  wkmmq_rec:    {cadence_s: 604800, offset_s: 162000, slot_check: true,
+                 outputs: [{path: "data/research/wkmmq/rec/*", cadence_s: 604800}],
+                 note: "weekend MM reads: armed Friday 21:00 UTC (epoch weeks start Thursday 00:00, so +162,000 s), stops Sunday 22:30"}
+  watchdog:     {note: "restart loop; logs only time-stop events, so no periodic output (pid and restart checks only)"}
+  dashboard:    {note: "service; no periodic output (pid check only)"}
+  xg_rec:       {retired: true, note: "XG recorder, ended 2026-12-19 00:00 UTC by design"}
+  xt_bybit:     {retired: true, note: "XT Bybit recorder, ended 2026-12-19 00:00 UTC by design"}
+  xt_ctrader:   {retired: true, note: "XT cTrader quote recorder, ended 2026-12-14 01:00 UTC by design"}

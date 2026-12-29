@@ -51,7 +51,9 @@ def test_liveness_kinds_on_bodies():
     k = {n: lp.kind for n, lp in lv.parse_desk_start(ds).items()}
     assert k == {"gx_rec": "service", "st": "bounded", "wk": "restart"}
     assert not lv._PASS.match("### 2026-12-29T10:00:00Z free disk 20 GB < 22: not starting")
-    assert not lv._PASS.match("### arm 2026-12-18T21:00:30Z")
+    # fixed after DCHK-9 (D-LIV-1 / 4): '### arm <ts>' is now a pass line and the gx line a disk stop (AMBER)
+    assert lv._PASS.match("### arm 2026-12-18T21:00:30Z")
+    assert lv._DISK.match("### 2026-12-29T10:00:00Z free disk 20 GB < 22: not starting")
 
 
 def test_registration_block():

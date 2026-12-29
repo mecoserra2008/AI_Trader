@@ -10,7 +10,10 @@ Per token, everything known at as_of:
              (bid - ask) / (bid + ask) within 25 bp
   liq        lake `liquidations` (allLiquidation stream): USD of liquidated longs / shorts over 15m / 1h / 4h / 24h, the
              largest print, and the R-FLOW-2 cluster test on the last 60 minutes (a minute above the trailing-24h 99th
-             percentile of 1m liquidation notional with >= 3 prints)
+             percentile of 1m liquidation notional with >= 3 prints). Coverage (DCHK-9 D-LQ-COV): with the collector-alive
+             minutes (a BTCUSDT flow_3s candle, as live.gates), each window carries the covered share, minutes the
+             collector was down are unknown (NaN, not zero) in the 99th-percentile array, and a window with no covered
+             minute has unknown sums (None). Without them (alive_min None) the old zero-filled reading is kept.
   flow       lake `flow_3s` (atx collect): taker buy / sell notional and imbalance (b - s) / (b + s) over the 5 / 15 / 60 min
              ending at the last flushed candle (flushes every 5 min; `lag_s` = as_of minus that end), the share of 3 s
              candles present (coverage), mean spread and 25 bp depth over its last 5 minutes
@@ -80,15 +83,59 @@ def book_stats(ob: dict | None, as_of: datetime, bands=BOOK_BANDS_BP) -> dict:
     return out
 
 
-def liq_summary(liq: pl.DataFrame | None, as_of: datetime) -> dict:
-    """Liquidation prints of one symbol known at as_of (side = side of the liquidated position)."""
+FLUSH_LAG_MIN = 10      # flow_3s is flushed every 5 min: minutes after the last alive one, up to as_of, count as alive
+
+
+def _minute(t: datetime) -> int:
+    return int(t.timestamp()) // 60
+
+
+def alive_until_now(alive_min, as_of: datetime) -> np.ndarray:
+    """Sorted unique alive minutes; when the newest is within FLUSH_LAG_MIN of as_of, the not-yet-flushed tail is alive."""
+    a = np.unique(np.asarray(alive_min, dtype=np.int64))
+    now_m = _minute(as_of)
+    if a.size and 0 <= now_m - a[-1] <= FLUSH_LAG_MIN:
+        a = np.concatenate([a, np.arange(a[-1] + 1, now_m + 1, dtype=np.int64)])
+    return a
+
+
+def liq_coverage(alive_min, as_of: datetime) -> dict | None:
+    """Covered share of each LIQ_WIN window (minutes ending at as_of's minute) from collector-alive epoch minutes."""
+    if alive_min is None:
+        return None
+    a = alive_until_now(alive_min, as_of)
+    hi = _minute(as_of) + 1
+    out = {}
+    for k, w in LIQ_WIN.items():
+        lo = hi - int(w.total_seconds() // 60)
+        out[k] = _r(float(np.searchsorted(a, hi) - np.searchsorted(a, lo)) / (hi - lo), 3)
+    return out
+
+
+def liq_summary(liq: pl.DataFrame | None, as_of: datetime, alive_min=None) -> dict:
+    """Liquidation prints of one symbol known at as_of (side = side of the liquidated position). alive_min: collector-alive
+    epoch minutes (None = unknown, the old zero-filled reading)."""
+    cov = liq_coverage(alive_min, as_of)
+
+    def unknown(k: str) -> bool:
+        return cov is not None and not cov.get(k)
+
     if liq is None or liq.height == 0:
-        return {"status": "no prints in 24h", **{k: {"long_usd": 0, "short_usd": 0, "n": 0} for k in LIQ_WIN}}
+        out0: dict = {"status": "no prints in 24h", **{k: ({"long_usd": None, "short_usd": None, "n": None} if unknown(k) else
+                                                            {"long_usd": 0, "short_usd": 0, "n": 0}) for k in LIQ_WIN}}
+        if cov is not None:
+            out0["coverage"] = cov
+        return out0
     d = liq.filter((pl.col("known_ts") <= as_of) & (pl.col("event_ts") > as_of - timedelta(hours=24))).with_columns(
         (pl.col("price") * pl.col("size")).alias("usd"))
     out: dict = {"status": "ok"}
+    if cov is not None:
+        out["coverage"] = cov
     for k, w in LIQ_WIN.items():
         x = d.filter(pl.col("event_ts") > as_of - w)
+        if unknown(k) and x.height == 0:
+            out[k] = {"long_usd": None, "short_usd": None, "n": None}
+            continue
         out[k] = {"long_usd": round(float(x.filter(pl.col("side") == "long")["usd"].sum())),
                   "short_usd": round(float(x.filter(pl.col("side") == "short")["usd"].sum())), "n": x.height}
     if d.height:
@@ -102,7 +149,12 @@ def liq_summary(liq: pl.DataFrame | None, as_of: datetime) -> dict:
             i = int((t - start).total_seconds() // 60)
             if 0 <= i < 1440:
                 vals[i] += u
-        thr = float(np.quantile(vals, 0.99))
+        if alive_min is not None:            # collector down = unknown, not zero (a minute with prints is known)
+            a = alive_until_now(alive_min, as_of) - _minute(start)
+            known = np.zeros(1440, dtype=bool)
+            known[a[(a >= 0) & (a < 1440)]] = True
+            vals = np.where(known | (vals > 0), vals, np.nan)
+        thr = float(np.nanquantile(vals, 0.99)) if np.isfinite(vals).any() else 0.0
         hits = [(t, u, n) for t, (u, n) in mins.items() if t >= as_of - timedelta(minutes=60) and u > thr and n >= 3 and thr > 0]
         out["cluster_60m"] = {"fired": bool(hits), "threshold_usd": round(thr), "minutes": [{"ts": t.isoformat(), "usd": round(u), "n": n} for t, u, n in sorted(hits)][:5],
                               "rule": "R-FLOW-2: do not fade a liquidation cluster expecting a reversal within 60 min"}
@@ -197,8 +249,9 @@ def player_read(as_of: datetime, regime: dict | None, *, funding: pl.DataFrame |
             "liq_4h_24h_usd": {k: round(v) for k, v in p["liq"].items() if k.endswith("_usd")}}
 
 
-def build_tape(as_of: datetime, tokens: dict[str, dict], *, reasons: dict[str, list[str]] | None = None) -> dict:
-    """tokens: sym -> {"ticker": dict, "ticker_known": dt, "k1m": frame, "book": dict, "liq": frame, "flow": frame, "players": dict}."""
+def build_tape(as_of: datetime, tokens: dict[str, dict], *, reasons: dict[str, list[str]] | None = None, alive_min=None) -> dict:
+    """tokens: sym -> {"ticker": dict, "ticker_known": dt, "k1m": frame, "book": dict, "liq": frame, "flow": frame, "players": dict}.
+    alive_min: collector-alive epoch minutes over the last 24 h (liquidation coverage; None = unknown)."""
     rows = []
     for s, t in tokens.items():
         tk = t.get("ticker") or {}
@@ -211,7 +264,7 @@ def build_tape(as_of: datetime, tokens: dict[str, dict], *, reasons: dict[str, l
                       "chg_24h_pct": _r(100 * math.log(1 + float(tk["price24hPcnt"])), 2) if ok and tk.get("price24hPcnt") else None},
             "moves": moves(t.get("k1m"), last, as_of),
             "book": book_stats(t.get("book"), as_of),
-            "liq": liq_summary(t.get("liq"), as_of),
+            "liq": liq_summary(t.get("liq"), as_of, alive_min),
             "flow": flow_summary(t.get("flow"), as_of),
             "players": t.get("players"),
         })
@@ -219,4 +272,4 @@ def build_tape(as_of: datetime, tokens: dict[str, dict], *, reasons: dict[str, l
             "note": "descriptive: R-FLOW-1/2/3, R-SIM-2/3; moves are log %, spreads / bands in bp, notional in USD", "tokens": rows}
 
 
-__all__ = ["book_stats", "build_tape", "flow_summary", "liq_summary", "moves", "player_read"]
+__all__ = ["book_stats", "build_tape", "flow_summary", "liq_coverage", "liq_summary", "moves", "player_read"]

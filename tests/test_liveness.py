@@ -334,3 +334,109 @@ def test_real_desk_start_and_loops_yaml_agree():
     live = {k for k in feeding if k in loops and loops[k].kind != "bounded"}
     missing = sorted(k for k in live if not (ov.get(k) or {}).get("outputs"))
     assert not missing, f"loops feeding live forward reads need an output in research/ledger/loops.yaml: {missing}"
+
+
+# ------------------------------------------------------------------------------------------------------------ DCHK-9 D-LIV-1..4
+GX = ("G=data/gx/raw; while [ $(date -u +%s) -lt 1803859200 ]; do L=logs/{n}_$(date -u +%Y%m%d).log; f=$(df -k --output=avail /c | tail -1); "
+      "if [ \"$f\" -lt 21500000 ]; then echo \"### $(date -u +%FT%TZ) free disk $((f*1024/1000000000)) GB < 22: not starting\" >> $L; sleep 600; "
+      "continue; fi; echo \"### start $(date -u +%FT%TZ)\" >> $L; ./bin/x.exe record >> $L 2>&1; echo \"### exited $?; restart in 15s\" >> $L; sleep 15; done")
+BOUNDED_DAILY = ("while [ $(date -u +%s) -lt 1804204800 ]; do now=$(date -u +%s); next=$(( (now/86400)*86400 + 16800 )); [ $next -le $now ] && "
+                 "next=$(( next + 86400 )); while [ $(date -u +%s) -lt $next ]; do sleep 60; done; L=logs/{n}_$(date -u +%Y%m).log; "
+                 "echo \"### $(date -u +%FT%TZ)\" >> $L; .venv/Scripts/python.exe -m x.{n} run >> $L 2>&1; echo \"### exit $?\" >> $L; done")
+WEEKLY_ARM = ("while true; do now=$(date -u +%s); dow=$(date -u +%u); d=$(( (5 - dow + 7) % 7 )); next=$(( (now/86400 + d)*86400 + 75600 )); "
+              "[ $next -le $now ] && next=$(( next + 7*86400 )); while [ $(date -u +%s) -lt $next ]; do sleep 60; done; "
+              "L=logs/{n}_loop_$(date -u +%Y%m).log; echo \"### arm $(date -u +%FT%TZ)\" >> $L; .venv/Scripts/python.exe -m x.{n} >> $L 2>&1; "
+              "echo \"### exit $? $(date -u +%FT%TZ)\" >> $L; sleep 300; done")
+WK_OVER = {"cadence_s": 604800, "offset_s": 162000, "slot_check": True}
+FRI = datetime(2026, 12, 25, 21, 0, tzinfo=UTC).timestamp()     # NOW is Sunday 2026-12-27 12:10 UTC
+
+
+def test_disk_stop_lines_parse_as_disk_events():
+    evs = L.parse_log(["### 2026-12-27T10:00:00Z free disk 20 GB < 22: not starting",
+                       "### WARN 2026-12-27T10:40:00Z free disk 18.0 GB < 21.0 GB (20 GB floor + 1.0 GB reserve): x not run (exit 3)",
+                       "### WARN biases hourly GAP: 2 origins", "### arm 2026-12-25T21:00:30Z"])
+    assert [e.kind for e in evs] == ["disk", "disk", "warn", "pass"]
+    assert evs[0].ts == datetime(2026, 12, 27, 10, 0, tzinfo=UTC).timestamp()
+
+
+def test_gx_disk_stop_amber_not_ok(desk: Desk):
+    """D-LIV-1 replay: 30 h of disk-stop lines with the pid alive used to read OK."""
+    desk.add("gx", GX)
+    desk.add("gx2", GX, over={"outputs": [{"path": "data/gx/raw/quotes/*", "cadence_s": 3600}]})
+    for n in ("gx", "gx2"):
+        t0 = NOW - 30 * H
+        desk.log(f"logs/{n}_{day(t0)}.log", [f"### start {iso(t0 - 600)}"] + [f"### {iso(t0 + k * 600)} free disk 20 GB < 22: not starting"
+                                                                              for k in range(0, 30 * 6) if t0 + k * 600 < NOW])
+    desk.touch("data/gx/raw/quotes/date=2026-12-26", NOW - 30 * H)
+    res = desk.run()
+    gx, gx2 = Desk.get(res, "gx"), Desk.get(res, "gx2")
+    assert gx.kind == "service" and gx.state == "AMBER" and gx.disk_stops_24h and "disk-stop" in gx.amber[0]
+    assert gx2.state == "RED" and any("output data/gx/raw/quotes/date=2026-12-26" in x for x in gx2.red)
+
+
+def test_guarded_extractor_disk_stop_amber_then_red(desk: Desk):
+    desk.add("one", DAILY)
+    desk.add("two", DAILY)
+    last = datetime(2026, 12, 26, 22, 30, 5, tzinfo=UTC).timestamp()
+
+    def stop(t):
+        return [f"### {iso(t)}", f"### WARN {iso(t + 2)} free disk 19.0 GB < 21.0 GB (20 GB floor + 1.0 GB reserve): m extract not run, "
+                                 "nothing written (exit 3)", "### exit 3"]
+    desk.log(f"logs/one_{day(last - 86400)}.log", [f"### {iso(last - 86400)}", "### exit 0"])
+    desk.log(f"logs/one_{day(last)}.log", stop(last))
+    desk.log(f"logs/two_{day(last - 86400)}.log", stop(last - 86400))
+    desk.log(f"logs/two_{day(last)}.log", stop(last))
+    res = desk.run()
+    one, two = Desk.get(res, "one"), Desk.get(res, "two")
+    assert one.state == "AMBER" and one.warns_24h == [] and len(one.disk_stops_24h) == 1
+    assert any("last pass failed (main exit 3)" in x for x in one.amber)
+    assert two.state == "RED" and any("2 consecutive failed passes" in x for x in two.red)
+
+
+def test_bounded_loop_with_slot_gets_slot_checks(desk: Desk):
+    """D-LIV-2 replay: a bounded daily loop (stoptail_tape) missing three days used to read OK."""
+    desk.add("st", BOUNDED_DAILY)
+    desk.add("ok", BOUNDED_DAILY)
+    lp = L.parse_desk_start(f"start st '{BOUNDED_DAILY}'")["st"]
+    assert (lp.kind, lp.period_s, lp.offset_s, lp.until) == ("bounded", 86400, 16800, 1804204800) and L.slot_checked(lp)
+    t = datetime(2026, 12, 24, 4, 40, 5, tzinfo=UTC).timestamp()
+    desk.log("logs/st_202612.log", [f"### {iso(t)}", "### exit 0"])
+    desk.log("logs/ok_202612.log", [x for k in range(3, -1, -1) for x in (f"### {iso(t + k * 86400)}", "### exit 0")])
+    res = desk.run()
+    st, ok = Desk.get(res, "st"), Desk.get(res, "ok")
+    assert st.overdue == 3 and st.state == "RED" and any("no pass for 3 slots" in x for x in st.red)
+    assert ok.state == "OK" and ok.missed_24h == 0, (ok.red, ok.amber)
+
+
+def test_weekly_arm_is_a_pass_and_a_missed_friday_is_flagged(desk: Desk):
+    """D-LIV-4 replay: wkmmq_rec missing a Friday read OK (restart kind, '### arm' not a pass)."""
+    assert L.slots_between(604800, 162000, FRI - 60, FRI + 60) == [FRI]
+    desk.add("wk_old", WEEKLY_ARM)                                # no override: the old reading
+    desk.add("wk_miss", WEEKLY_ARM, over=WK_OVER)
+    desk.add("wk_ok", WEEKLY_ARM, over={**WK_OVER, "outputs": [{"path": "data/wk/rec/*", "cadence_s": 604800}]})
+    prev = FRI - 7 * 86400
+    for n in ("wk_old", "wk_miss"):
+        desk.log(f"logs/{n}_loop_202612.log", [f"### arm {iso(prev + 30)}", "noise", f"### exit 0 {iso(prev + 49.5 * H)}"])
+    desk.log("logs/wk_ok_loop_202612.log", [f"### arm {iso(prev + 30)}", f"### exit 0 {iso(prev + 49.5 * H)}",
+                                            f"### arm {iso(FRI + 30)}", f"### exit 0 {iso(FRI + 49.5 * H)}"])
+    desk.touch("data/wk/rec/2026-12-27", FRI + 49 * H)
+    res = desk.run()
+    old, miss, ok = Desk.get(res, "wk_old"), Desk.get(res, "wk_miss"), Desk.get(res, "wk_ok")
+    assert old.kind == "restart" and old.state == "OK" and old.last_pass == prev + 30
+    assert miss.missed_24h == 1 and miss.state == "AMBER" and any("slot(s) without a pass" in x for x in miss.amber)
+    assert ok.state == "OK" and ok.last_pass == FRI + 30 and ok.missed_24h == 0, (ok.red, ok.amber)
+
+
+def test_output_window_from_until(desk: Desk):
+    desk.add("early", DAILY, over={"outputs": [{"path": "data/e/*", "from": "2027-01-02T11:00:00Z"}]})
+    desk.add("due", DAILY, over={"outputs": [{"path": "data/d/*", "from": "2026-12-22T00:00:00Z"}]})
+    desk.add("late", DAILY, over={"outputs": [{"path": "data/l/*", "from": "2026-12-01T00:00:00Z", "until": "2026-12-20T00:00:00Z"}]})
+    last = datetime(2026, 12, 26, 22, 30, 5, tzinfo=UTC).timestamp()
+    for n in ("early", "due", "late"):
+        desk.log(f"logs/{n}_{day(last)}.log", [f"### {iso(last)}", "### exit 0"])
+    res = desk.run()
+    early, due, late = Desk.get(res, "early"), Desk.get(res, "due"), Desk.get(res, "late")
+    assert early.outputs[0]["state"] == "OFF" and early.state == "OK"
+    assert due.outputs[0]["state"] == "RED" and due.state == "RED"
+    assert late.outputs[0]["state"] == "OFF" and late.state == "OK"
+    assert L._when("2027-01-02T11:00:00Z") == datetime(2027, 1, 2, 11, tzinfo=UTC).timestamp()

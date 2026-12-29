@@ -9,6 +9,11 @@
     python scripts/ops/governor.py status
         free RAM, slots in use, running jobs.
 
+A job that is killed or times out also gets an 'end' line with rc "killed" (DCHK-9 D-GOV-4): the governor logs it itself
+on Ctrl-C / Ctrl-Break / SIGTERM and on console close, logoff or shutdown; a governor terminated outright (TerminateProcess,
+e.g. a `timeout` wrapper) cannot log, so every later `run` and `status` reaps such starts: a start whose governor pid
+(`gpid`) is gone with no 'end' gets {"event": "end", "rc": "killed", "inferred": true}.
+
 Pools: heavy (default 4 slots: fits, data loads, simulations) and light (8 slots: tests, small scripts). The defaults keep
 headroom for the live desk and the user's own applications; the user's processes are never touched.
 """
@@ -17,6 +22,8 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import signal
+import threading
 import ctypes.wintypes as wt
 import json
 import msvcrt
@@ -66,6 +73,9 @@ class EXT_LIMIT(ctypes.Structure):
                 ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
 
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+REAP_TAIL_BYTES = 2 << 20      # starts older than the log's last 2 MiB (days of jobs) are not reaped
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_LIMIT_PRIORITY_CLASS = 0x20
@@ -124,6 +134,132 @@ def log(rec: dict) -> None:
             f.write(json.dumps(rec) + "\n")
 
 
+# ------------------------------------------------------------------------------------------- killed jobs (D-GOV-4)
+class FILETIME(ctypes.Structure):
+    _fields_ = [("lo", wt.DWORD), ("hi", wt.DWORD)]
+
+
+def pid_alive(pid: int, started: float | None = None) -> bool:
+    """Is `pid` a running process that existed at `started` (a reused pid created later counts as gone)? Unknown -> True."""
+    h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not h:
+        return ctypes.get_last_error() == 5          # access denied: some process holds the pid; don't reap it
+    try:
+        code = wt.DWORD()
+        if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+            return True
+        if code.value != STILL_ACTIVE:
+            return False
+        if started is not None:
+            c, e, kt, ut = FILETIME(), FILETIME(), FILETIME(), FILETIME()
+            if k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(kt), ctypes.byref(ut)):
+                created = ((c.hi << 32) | c.lo) / 1e7 - 11644473600.0
+                if created > started + 5:
+                    return False
+        return True
+    finally:
+        k32.CloseHandle(h)
+
+
+def _tail_records(nbytes: int = REAP_TAIL_BYTES) -> list[dict]:
+    if not LOG.exists():
+        return []
+    with LOG.open("rb") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - nbytes))
+        data = f.read()
+    if size > nbytes:
+        data = data[data.find(b"\n") + 1:]
+    out = []
+    for ln in data.decode("utf-8", errors="replace").splitlines():
+        try:
+            out.append(json.loads(ln))
+        except ValueError:
+            continue
+    return out
+
+
+def open_starts(recs: list[dict]) -> list[dict]:
+    """Starts that carry a governor pid and have no later 'end' from that governor."""
+    live: dict[int, dict] = {}
+    for r in recs:
+        g = r.get("gpid")
+        if g is None:
+            continue
+        if r.get("event") == "start":
+            live[g] = r
+        elif r.get("event") == "end" and g in live and r.get("ts", 0) >= live[g].get("ts", 0):
+            live.pop(g)
+    return list(live.values())
+
+
+def reap(now: float | None = None, alive=None) -> list[dict]:
+    """Log an inferred 'killed' end for every open start whose governor is gone. Returns the records written."""
+    if not LOG.exists():
+        return []
+    alive = alive or pid_alive
+    now = time.time() if now is None else now
+    out = []
+    with mutex("governor-log"):
+        for r in open_starts(_tail_records()):
+            if r["gpid"] == os.getpid() or alive(r["gpid"], r.get("ts")):
+                continue
+            out.append({"ts": now, "event": "end", "name": r.get("name"), "slot": r.get("slot"), "rc": "killed", "gpid": r["gpid"],
+                        "secs": None, "peak_mb": None, "cap_mb": r.get("mb"), "inferred": True,
+                        "note": f"governor pid {r['gpid']} gone without an end line (killed / timed out); reaped by pid {os.getpid()}"})
+        if out:
+            with LOG.open("a", encoding="utf-8") as f:
+                for rec in out:
+                    f.write(json.dumps(rec) + "\n")
+    return out
+
+
+class EndOnce:
+    """Writes the job's single 'end' line: the normal one, or rc 'killed' from a signal / console-close handler."""
+
+    def __init__(self, base: dict) -> None:
+        self.base, self.done, self.lock = base, False, threading.Lock()
+
+    def end(self, **kw) -> bool:
+        with self.lock:
+            if self.done:
+                return False
+            self.done = True
+        log({"ts": time.time(), "event": "end", **self.base, **kw})
+        return True
+
+
+_CTRL_HANDLER = None           # keeps the ctypes callback alive
+
+
+def install_kill_handlers(ender: EndOnce, t0: float) -> None:
+    def killed(why: str) -> None:
+        ender.end(rc="killed", signal=why, secs=round(time.time() - t0, 1))
+
+    def on_signal(signum, _frame):
+        killed(signal.Signals(signum).name)
+        raise SystemExit(128 + int(signum))
+
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        if hasattr(signal, name):
+            try:
+                signal.signal(getattr(signal, name), on_signal)
+            except (OSError, ValueError):
+                pass
+    global _CTRL_HANDLER
+    names = {2: "CTRL_CLOSE_EVENT", 5: "CTRL_LOGOFF_EVENT", 6: "CTRL_SHUTDOWN_EVENT"}
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.DWORD)
+    def on_ctrl(ev):
+        if ev in names:
+            killed(names[ev])
+            return True
+        return False                                  # Ctrl-C / Ctrl-Break: the signal handlers above
+    _CTRL_HANDLER = on_ctrl
+    k32.SetConsoleCtrlHandler(on_ctrl, True)
+
+
 class mutex:
     def __init__(self, name: str) -> None:
         self.path = RUN / "locks" / f"{name}.lock"
@@ -144,6 +280,10 @@ class mutex:
 
 
 def run(a) -> int:
+    try:
+        reap()
+    except OSError:
+        pass
     f, i, waited = acquire_slot(a.slots, a.mb, a.name)
     env = dict(os.environ)
     t = str(a.threads)
@@ -154,11 +294,14 @@ def run(a) -> int:
     env["AT_NO_POWER_THROTTLE"] = "1"  # ai_trader jobs opt out of EcoQoS throttling (10-66x slower, NNE 2026-12-05); priority stays below normal
     job = make_job(a.mb)
     t0 = time.time()
-    log({"ts": t0, "event": "start", "name": a.name, "pool": a.slots, "slot": i, "mb": a.mb, "waited_s": waited, "cmd": a.cmd[:12]})
+    gpid = os.getpid()
+    log({"ts": t0, "event": "start", "name": a.name, "pool": a.slots, "slot": i, "mb": a.mb, "waited_s": waited, "cmd": a.cmd[:12], "gpid": gpid})
+    ender = EndOnce({"name": a.name, "slot": i, "gpid": gpid})
     cmd = list(a.cmd)
     exe = cmd[0] if ("/" in cmd[0] or "\\" in cmd[0]) and Path(cmd[0]).exists() else shutil.which(cmd[0])
     if exe is None:
         log({"ts": time.time(), "event": "error", "name": a.name, "slot": i, "error": f"not found: {cmd[0]}"})
+        ender.end(rc=127, secs=0.0, peak_mb=0, cap_mb=a.mb)
         f.close()
         print(f"[governor] executable not found: {cmd[0]}", file=sys.stderr)
         return 127
@@ -167,13 +310,20 @@ def run(a) -> int:
         p = subprocess.Popen(cmd, env=env)
     except OSError as e:
         log({"ts": time.time(), "event": "error", "name": a.name, "slot": i, "error": repr(e)})
+        ender.end(rc="error", secs=round(time.time() - t0, 1), peak_mb=0, cap_mb=a.mb)
         f.close()
         raise
     h = k32.OpenProcess(PROCESS_ALL_ACCESS, False, p.pid)
     k32.AssignProcessToJobObject(job, h)
-    rc = p.wait()
+    install_kill_handlers(ender, t0)
+    while True:                       # poll so a signal handler runs within a second (a bare wait() can block it on Windows)
+        try:
+            rc = p.wait(timeout=1.0)
+            break
+        except subprocess.TimeoutExpired:
+            continue
     peak = job_peak_mb(job)
-    log({"ts": time.time(), "event": "end", "name": a.name, "slot": i, "rc": rc, "secs": round(time.time() - t0, 1), "peak_mb": peak, "cap_mb": a.mb})
+    ender.end(rc=rc, secs=round(time.time() - t0, 1), peak_mb=peak, cap_mb=a.mb)
     if peak >= a.mb * 0.98:
         print(f"[governor] {a.name}: hit the {a.mb} MB cap (peak {peak} MB); allocations past it fail. Use less data per step or ask for more.", file=sys.stderr)
     k32.CloseHandle(h)
@@ -183,6 +333,11 @@ def run(a) -> int:
 
 
 def status() -> None:
+    try:
+        for r in reap():
+            print(f"reaped: {r['name']} (slot {r['slot']}, governor pid {r['gpid']}) logged as killed")
+    except OSError:
+        pass
     print(f"free RAM {free_mb()} MB (headroom kept {HEADROOM_MB} MB)")
     for pool, n in SLOTS.items():
         busy = []

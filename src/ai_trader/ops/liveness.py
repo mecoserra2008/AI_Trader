@@ -12,16 +12,21 @@ What it checks, per `start <name> '<body>'` line of desk_start.sh:
 - pid: logs/run/<name>.pid against the msys process table (Git Bash /proc, one probe of ~0.1 s), whether that process
   runs the current body (an older body = desk_start.sh changed since the loop started), and how many top-level copies
   of the body run (a duplicated loop tore two forward feeds in December: FEEDFIX).
-- the log's `### <ts>` pass starts and `### [label] exit N` lines: last pass, trailing non-zero streak per label,
-  passes and missed slots in 24 h, overdue slots since the last pass, a pass still running past its cadence, and
-  `### WARN` lines in the last 24 h.
+- the log's `### <ts>` / `### start <ts>` / `### arm <ts>` pass starts and `### [label] exit N` lines: last pass,
+  trailing non-zero streak per label, passes and missed slots in 24 h (in the last cadence for loops slower than a day),
+  overdue slots since the last pass, a pass still running past its cadence, `### WARN` lines in the last 24 h, and
+  disk-stop lines (`### [WARN ]<ts> free disk ...`: gx_rec's restart guard, ops.guarded_extract) in the last 24 h.
+- slot checks run for scheduled loops, for bounded loops with a slot (until their end), and for any loop whose
+  loops.yaml entry sets `slot_check: true` with `cadence_s` / `offset_s` (wkmmq_rec's weekly arm, DCHK-9 D-LIV-2 / 4).
 - outputs declared in research/ledger/loops.yaml (newest mtime of a path or a one-level glob) against their cadence,
-  and which live forward reads (research/ledger/forward_reads.yaml, feed: loop) each loop feeds.
+  optionally only inside a [from, until] window, and which live forward reads (research/ledger/forward_reads.yaml,
+  feed: loop) each loop feeds.
 
 RED: pid dead (loop not ENDED), >= 2 consecutive failed passes (scheduled) or >= 2 failed exits in 24 h (restart
 loop), >= 2 overdue slots, output older than 2 x cadence + lag (judged from the loop start when the loop is younger),
 a `### WARN` line in the last 24 h, more than one copy of the loop. AMBER: one failure, a missed slot in 24 h, a pass
-running past its cadence, an older body, a stale pidfile, a feed waiting for its first pass.
+running past its cadence, an older body, a stale pidfile, a feed waiting for its first pass, a disk-stop line in 24 h
+(the pass wrote nothing; a guarded pass also exits 3, so two in a row turn RED).
 """
 from __future__ import annotations
 
@@ -56,8 +61,10 @@ _LOGDATED = re.compile(r"L=([\w./-]+?)_\$\(date -u \+(%Y%m%d|%Y%m)\)\.log")
 _LOGFIXED = re.compile(r"(?:>>|2>>)\s*([\w./-]+\.(?:log|err))")
 _TIMEOUT = re.compile(r"\btimeout (\d+)\b")
 _ISO = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
-_PASS = re.compile(r"^### (?:start )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)?(\s+retry\b.*)?\s*$")
+_PASS = re.compile(r"^### (?:start |arm )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)?(\s+retry\b.*)?\s*$")
 _TB = "Traceback (most recent call last)"
+# a disk stop: gx_rec's "### <ts> free disk N GB < 22: not starting", ops.diskguard's "### WARN <ts> free disk ..."
+_DISK = re.compile(r"^### (?:WARN )?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)? free disk\b")
 _EXIT = re.compile(r"^### (?:([A-Za-z0-9_]+) )?exit(?:ed)?(?: (-?\d+))?\b")
 
 # A bash probe of the msys process table: "<pid>\t<ppid>\t<the bash -c body>" per bash process run as `bash -c`.
@@ -111,7 +118,7 @@ def _epoch(iso: str) -> float:
 
 @dataclass
 class Ev:
-    kind: str           # pass | exit | warn | tb (a Python traceback)
+    kind: str           # pass | exit | warn | disk (a disk stop) | tb (a Python traceback)
     ts: float | None    # the event's own timestamp, else the last timestamp seen before it
     label: str = "main"
     code: int | None = None
@@ -136,6 +143,8 @@ def parse_log(lines: list[str]) -> list[Ev]:
             ctx = ts
         if m := _PASS.match(line):
             evs.append(Ev("pass", ts, retry=bool(m.group(2)), text=line[:160]))
+        elif _DISK.match(line):
+            evs.append(Ev("disk", ctx, text=line[:200]))
         elif line.startswith("### WARN"):
             evs.append(Ev("warn", ctx, text=line[:200]))
         elif m := _EXIT.match(line):
@@ -276,6 +285,7 @@ class Status:
     exits_24h: int | None = None
     failed_exits_24h: int | None = None
     warns_24h: list = field(default_factory=list)
+    disk_stops_24h: list = field(default_factory=list)
     outputs: list = field(default_factory=list)        # {path, newest, age_s, cadence_s, state}
     reads: list = field(default_factory=list)
     exit_source: str | None = "log"                    # log (### exit N) | traceback (inferred) | None
@@ -327,6 +337,25 @@ def _newest(root: Path, pattern: str) -> tuple[float | None, str | None]:
         return p.stat().st_mtime, pattern
     except OSError:
         return None, None
+
+
+def _when(x) -> float | None:
+    """An output window bound from loops.yaml (ISO string, or a date / datetime parsed by YAML) as epoch seconds."""
+    if x is None:
+        return None
+    if isinstance(x, datetime):
+        return (x if x.tzinfo else x.replace(tzinfo=UTC)).timestamp()
+    if not isinstance(x, str):           # a bare YAML date
+        return datetime(x.year, x.month, x.day, tzinfo=UTC).timestamp()
+    d = datetime.fromisoformat(x.replace("Z", "+00:00"))
+    return (d if d.tzinfo else d.replace(tzinfo=UTC)).timestamp()
+
+
+def slot_checked(loop: Loop, ov: dict | None = None) -> bool:
+    """Scheduled loops, bounded loops with a parsed slot, and loops whose override sets slot_check with a cadence."""
+    ov = ov or {}
+    return (loop.kind == "scheduled" or (loop.kind == "bounded" and loop.period_s is not None)
+            or bool(ov.get("slot_check") and ov.get("cadence_s")))
 
 
 def load_overrides(root: Path) -> dict:
@@ -406,7 +435,8 @@ def check_loop(loop: Loop, root: Path, now: float, procs: dict[int, tuple[int, s
         st.log = files[-1].relative_to(root).as_posix() if files[-1].is_relative_to(root) else str(files[-1])
     passes = [e for e in evs if e.kind == "pass" and e.ts is not None]
     exits = [e for e in evs if e.kind == "exit"]
-    if not exits and loop.kind == "scheduled":
+    slotted = slot_checked(loop, ov)
+    if not exits and slotted:
         exits = traceback_exits(evs, now, min(cad or 3600, 3600))
         st.exit_source = "traceback" if exits else None
     st.last_pass = max((e.ts for e in passes), default=None)
@@ -419,15 +449,20 @@ def check_loop(loop: Loop, root: Path, now: float, procs: dict[int, tuple[int, s
     st.warns_24h = [e.text for e in evs if e.kind == "warn" and e.ts is not None and e.ts >= day_ago]
     if st.warns_24h:
         st.red.append(f"{len(st.warns_24h)} `### WARN` line(s) in 24 h; last: {st.warns_24h[-1][4:120]}")
+    st.disk_stops_24h = [e.text for e in evs if e.kind == "disk" and e.ts is not None and e.ts >= day_ago]
+    if st.disk_stops_24h and not ended:
+        st.amber.append(f"{len(st.disk_stops_24h)} disk-stop line(s) in 24 h (free disk under the floor; nothing written); "
+                        f"last: {st.disk_stops_24h[-1][4:120]}")
 
-    if loop.kind == "scheduled" and cad and not ended:
+    if slotted and cad and not ended:
         per, off = (loop.period_s or cad), (loop.offset_s or 0)
         if ov.get("cadence_s"):
             per, off = cad, ov.get("offset_s", off)
         st.passes_24h = sum(1 for e in passes if e.ts >= day_ago and not e.retry)
         t_hi = now - GRACE_S
         if files or st.last_pass:
-            lo = max(day_ago, st.loop_start or day_ago)
+            look = now - max(DAY, per)           # a weekly loop's missed slot stays visible for a week
+            lo = max(look, st.loop_start or look)
             starts = sorted(e.ts for e in passes)
             missed = 0
             for s in slots_between(per, off, lo, t_hi, dom):
@@ -472,10 +507,15 @@ def check_loop(loop: Loop, root: Path, now: float, procs: dict[int, tuple[int, s
         lag = int(o.get("lag_s") if o.get("lag_s") is not None else (min(loop.timeout_s, ocad) if loop.timeout_s else min(ocad // 2, 1800)))
         mt, path = _newest(root, o["path"])
         rec = {"path": path or o["path"], "newest": mt, "age_s": (now - mt) if mt else None, "cadence_s": ocad, "state": "OK"}
+        w_from, w_until = _when(o.get("from")), _when(o.get("until"))
+        if (w_from is not None and now < w_from) or (w_until is not None and now > w_until):
+            rec["state"] = "OFF"             # outside its [from, until] window: not judged
+            st.outputs.append(rec)
+            continue
         if ended or not ocad:
             st.outputs.append(rec)
             continue
-        ref = max(mt or -math.inf, st.loop_start or -math.inf)   # a younger loop is judged from its start
+        ref = max(mt or -math.inf, st.loop_start or -math.inf, w_from or -math.inf)   # judged from the later of start / from
         limit = 2 * ocad + lag
         if ref == -math.inf or now - ref > limit:
             rec["state"] = "RED"

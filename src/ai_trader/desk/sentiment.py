@@ -285,12 +285,15 @@ def build_sentiment(as_of: datetime, store: Path, universe_bases: dict[str, str]
     ks = key_status()
     rstat = "ok" if all(v == "present" for v in ks.values()) and reddit_seen else ("pending keys" if any(v == "missing" for v in ks.values()) else "keys present, no items yet")
     ranked = [r for r in rows if r["z_mentions"] is not None]
+    # label only (DCHK-9 D-SENT-3): name what actually contributed; RSS-only while no reddit item is known
+    sources = "reddit (official OAuth API) + RSS headlines" if reddit_seen else (
+        "RSS headlines only (reddit keys missing)" if any(v == "missing" for v in ks.values()) else "RSS headlines only (no reddit items yet)")
     return {
         "domain": "sentiment", "as_of": as_of.isoformat(),
         "reddit": f"reddit: {rstat}", "keys": ks, "collected_since": since.isoformat() if since else None,
         "last_collect": status.get("last_collect"), "items_known": len(seen), "reddit_items_known": len(reddit_seen),
         "method": {"panel": "per ticker x creation hour; seen_ts <= as_of", "z": f"ln(1+mentions/h), last {RECENT_H}h vs up to {BASE_H}h baseline (>= {MIN_BASE_H}h)",
-                   "tone": "lexicon compound score in [-1, 1] (desk.text.tone)", "sources": "reddit (official OAuth API) + RSS headlines"},
+                   "tone": "lexicon compound score in [-1, 1] (desk.text.tone)", "sources": sources},
         "note": "H-SENT1 is proposed, not tested: sentiment carries no decision weight yet; never X / Facebook",
         "rising": [r["ticker"] for r in sorted(ranked, key=lambda r: -r["z_mentions"]) if r["trend"] == "rising"][:10],
         "falling": [r["ticker"] for r in sorted(ranked, key=lambda r: r["z_mentions"]) if r["trend"] == "falling"][:10],
