@@ -144,7 +144,8 @@ def replay(st: dict, start_ms: int, end_ms: int) -> dict:
         if b == end_ms and b not in mons:
             break
         closed = [t for sp in steps.values() for t in sp.trades if t["exit_ms"] < b]
-        winners = [{"mae_sigma": t["mae_sigma"], "stop_sigma": t["stop_k"]} for t in closed if t["net_r"] > 0 and np.isfinite(t["mae_sigma"])]
+        winners = [{"id": f"{t['symbol']}|{t['entry_ms']}", "symbol": t["symbol"], "closed": C.iso(t["exit_ms"]), "mae_sigma": t["mae_sigma"],
+                    "stop_sigma": t["stop_k"]} for t in closed if t["net_r"] > 0 and np.isfinite(t["mae_sigma"])]
         doc = SP.compute(winners, datetime.fromtimestamp(b / 1000, UTC))
         cap = float(doc["applied_cap_sigma"])
         path.append({"monday_ms": int(b), "n_winners": len(winners), "n_closed": len(closed), "cap": cap, "q90_predictive": float(doc["q90_predictive"]),
@@ -210,35 +211,67 @@ def statistic(path: list[dict], trades: pl.DataFrame, truth: pl.DataFrame, n_tar
             "drift_per_10_winners": (hit["cap"] - 4.0) / (hit["n_winners"] / 10.0) if hit["n_winners"] else None}
 
 
-def boot(trades: pl.DataFrame, truth: pl.DataFrame, cut_ms: int, n_target: int, *, n_boot: int = C.N_BOOT, seed: int = C.SEED, mean_block: int = 4) -> dict:
+def boot(trades: pl.DataFrame, truth: pl.DataFrame, cut_ms: int, n_target: int | None, *, n_boot: int = C.N_BOOT, seed: int = C.SEED,
+         mean_block: int = 4) -> dict:
     """Stationary bootstrap of entry weeks (mean block 4 weeks) over the trades entered before cut_ms (the statistic's
-    Monday): the cap from the first n_target resampled winners (stop_posterior.compute) and the truth q90 from the
-    resampled 6-sigma winners. The feedback of the cap on later stops is not re-simulated (disclosed)."""
+    Monday): the cap from the first n_target resampled winners (all of them if n_target is None; stop_posterior.compute)
+    and the truth q90 from the resampled 6-sigma winners. The cap's feedback on later stops is not re-simulated
+    (disclosed)."""
     from ai_trader.risk import stop_posterior as SP
 
     tr = trades.filter(pl.col("entry_ms") < cut_ms).join(truth.select("entry_ms", "symbol", "mae6_sigma", "net_r6"), on=["entry_ms", "symbol"], how="left")
     tr = tr.with_columns((pl.col("entry_ms") // (7 * C.DAY)).alias("wk")).sort("entry_ms")
-    weeks = np.sort(tr["wk"].unique().to_numpy())
-    by = {int(k[0]): g for k, g in tr.group_by("wk")}
+    wk = tr["wk"].to_numpy()
+    weeks = np.unique(wk)
+    win = (tr["net_r"].to_numpy() > 0) & np.isfinite(tr["mae_sigma"].to_numpy())
+    mae = tr["mae_sigma"].to_numpy()
+    w6 = (tr["net_r6"].fill_null(-1.0).to_numpy() > 0)
+    mae6 = tr["mae6_sigma"].fill_null(float("nan")).to_numpy()
+    idx = {int(w): np.flatnonzero(wk == w) for w in weeks}
     rng = np.random.default_rng(seed)
     nw = len(weeks)
-    caps, gaps = [], []
-    bnd = datetime(2026, 1, 5, tzinfo=UTC)
-    for _ in range(n_boot):
+    caps, gaps = np.empty(n_boot), np.empty(n_boot)
+    for b in range(n_boot):
         seq, i = [], int(rng.integers(nw))
         while len(seq) < nw:
-            seq.append(weeks[i])
+            seq.append(idx[int(weeks[i])])
             i = int(rng.integers(nw)) if rng.random() < 1.0 / mean_block else (i + 1) % nw
-        g = pl.concat([by[int(w)] for w in seq])
-        win = g.filter(pl.col("net_r") > 0)
-        wn = win.head(n_target)
-        doc = SP.compute([{"mae_sigma": m, "stop_sigma": k} for m, k in zip(wn["mae_sigma"].to_list(), wn["stop_k"].to_list(), strict=True)], bnd)
-        t6 = g.filter(pl.col("net_r6") > 0)["mae6_sigma"].drop_nulls().to_numpy()
+        ii = np.concatenate(seq)
+        wi = ii[win[ii]]
+        if n_target is not None:
+            wi = wi[:n_target]
+        x = np.log(np.maximum(mae[wi], MAE_FLOOR))
+        post = SP.update(SP.prior(), x)
+        lo, hi = SP.bounds()
+        cap = min(max(post.quantile(SP.PRIOR_QUANTILE), lo), hi)
+        t6 = mae6[ii[w6[ii]]]
+        t6 = t6[np.isfinite(t6)]
         q = float(np.quantile(t6, 0.9)) if len(t6) >= 10 else float("nan")
-        caps.append(float(doc["applied_cap_sigma"]))
-        gaps.append(q - float(doc["applied_cap_sigma"]))
-    caps, gaps = np.asarray(caps), np.asarray(gaps)
+        caps[b], gaps[b] = cap, q - cap
     both = (caps < 3.5) & (gaps >= 0.5)
-    return {"p": float((1 + np.sum(~both)) / (len(both) + 1)), "p_opp": float((1 + np.sum(both)) / (len(both) + 1)),
+    return {"p": float((1 + np.sum(~both)) / (n_boot + 1)), "p_opp": float((1 + np.sum(both)) / (n_boot + 1)),
             "share_both": float(both.mean()), "cap_q05_q95": [float(np.quantile(caps, 0.05)), float(np.quantile(caps, 0.95))],
-            "gap_q05_q95": [float(np.nanquantile(gaps, 0.05)), float(np.nanquantile(gaps, 0.95))], "n_boot": n_boot, "mean_block_weeks": mean_block}
+            "gap_q05_q95": [float(np.nanquantile(gaps, 0.05)), float(np.nanquantile(gaps, 0.95))], "n_boot": n_boot, "mean_block_weeks": mean_block,
+            "trades": int(tr.height), "weeks": int(nw)}
+
+
+def censored_q90(trades: pl.DataFrame, before_ms: int) -> dict:
+    """Alternative estimator (descriptive, NOT applied; a different estimand): lognormal MAE / sigma over ALL closed trades
+    before `before_ms`, trades stopped out right-censored at their stop multiple; q90 of the fitted distribution."""
+    from scipy import optimize, stats
+
+    t = trades.filter((pl.col("exit_ms") < before_ms) & pl.col("mae_sigma").is_finite())
+    if t.height < 20:
+        return {"n": int(t.height), "q90": None}
+    cens = (t["why"] == "stop").to_numpy()
+    x = np.log(np.maximum(np.where(cens, t["stop_k"].to_numpy(), t["mae_sigma"].to_numpy()), MAE_FLOOR))
+
+    def nll(th):
+        m, ls = th
+        sd = math.exp(ls)
+        return -(stats.norm.logpdf(x[~cens], m, sd).sum() + stats.norm.logsf(x[cens], m, sd).sum())
+
+    r = optimize.minimize(nll, [float(np.mean(x)), math.log(float(np.std(x)) + 1e-3)], method="Nelder-Mead")
+    m, sd = r.x[0], math.exp(r.x[1])
+    return {"n": int(t.height), "censored": int(cens.sum()), "mu": float(m), "sd": float(sd), "q90": float(math.exp(m + stats.norm.ppf(0.9) * sd)),
+            "note": "all closed trades, stopped trades censored at the stop; a different estimand from H-STOP1's winners-only q90"}
