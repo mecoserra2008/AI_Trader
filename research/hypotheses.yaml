@@ -39413,3 +39413,151 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block IDEATION11-D (agent ideation11chk; registered 2026-12-29 BEFORE any of these checks was computed): IDEATION-11
+  # 2026-12-29k (53bd8d9) section 7, the exact-check block section 8 orders first: D-AS1-BE, D-AS1-FREQ, D-FUND-BASE,
+  # D-V1C-FWDFUND, D-TF-4HBUILD, D-TF-IDXWKND, D-TF-FEE, D-LIVE-FILLDUP, D-XS-BASISPRINT, D-XV-TICK, D-JAN-FEEDS (11).
+  # Five are premise steps for later programmes (D-AS1-FREQ for EXECCOST, D-TF-4HBUILD and D-TF-IDXWKND for SESSIG,
+  # D-V1C-FWDFUND and D-FUND-BASE for TRENDCOST); D-JAN-FEEDS is part of JANREP's premise.
+  # Every id is a DESCRIPTIVE D-id: deterministic counts, replays, arithmetic and code facts; no prior (the 0.5 below is
+  # the schema placeholder, as in blocks DCHK9 / INFRAUD-D / TFRISK-D), no trial count, no DSR, no Sidak / Holm set, no
+  # tier 3a. Nothing is fixed by this block. Read-only: data/journal/live (mainnet journal: fill, order, position_update,
+  # decision, snapshot), data/live (state file, read only), data/sessions, research/desk/<date>/<HHMM>/xs.json,
+  # data/journal/xvenue, data/lake (bars, funding, instruments, flow_3s, flow_1m) and data/archive/flow_3s through
+  # Lake.read_asof, data/research/{costaud, microrep, pktaud, v1ccost, bookx, bookv1, bookv1_prime, tfrisk}, config/
+  # fees.yaml and settings.yaml (read), origin's source tree (code facts). Outputs: data/research/ideation11/ (< 30 MB).
+  # Code: src/ai_trader/research/ideation11/ (common, dchecks, record_d). Every job runs under the governor
+  # (light slot, --mb 600, 1 thread, name ideation11chk). Nothing live is touched: no live file is written, no process is
+  # stopped / started / restarted, the exchange is never called.
+  # DATA CUT: lake rows with known_ts < 2026-12-29 22:00 UTC; journals, archives and live files as they are at the run.
+  # Seen before writing (disclosed): the IDEATION-11 light pilot counts (fill.jsonl 108,172 lines over 20 days: 14 maker
+  #   entry fills, 13 stop-loss exits, 108,145 'CreateByClosing' exit lines on DOGE 72,040 and SOL 36,018, 12-13 .. 12-18;
+  #   position_update 72,155 lines; flow_1m 239 linear symbols; mark 1h for the 37 TradFi perps from 11-04; index 1h for
+  #   14 TradFi perps); per-day line counts of fill.jsonl (12-13 11,022 .. 12-17 22,248, 12-18 6,591, 12-19 318, 12-27 2);
+  #   two journal lines read for their schema (one 12-13 'CreateByClosing' SOL / DOGE exit pair with exec_ms before the
+  #   line's ts; one 12-04 AVAX entry fill with fee_rate 0.0002); code read: crates/atx/src/live.rs reconcile() writes one
+  #   'fill' line per venue execution and one 'position_update' 'closed' line whenever a tracked trade's position is gone
+  #   (jw() writes the journal whatever `write` is), status() and reconcile_cmd() save the state file only when the venue
+  #   client is writable (mainnet without the two-key guard is read-only); the schemas of costaud meas/full/peg (i on the
+  #   3 s grid from 2026-11-07, side, filled, w), microrep xv_events, pktaud er_trades, the xvenue journal row (Bybit
+  #   'by' block with mid, basis_bp, funding, oi_usd), the c3 cache (no ofi column); untested2.flow3s.as1's event rule
+  #   (|z| >= 2 of book_cov-masked OFI over a trailing 1,200-candle mean / sd, min 600). No outcome of any check was
+  #   computed before this commit.
+  # VERDICT SCHEME (as TFRISK-D): one `pooled` row per id, verdict `inconclusive` as the D-id placeholder; the outcome is
+  #   metrics.result in {match, mismatch, gap, descriptive}, metrics.bug, metrics.premise (confirmed / moved / wrong) where
+  #   a programme rests on it, the rate (count / denominator), the impact and metrics.fix_class in {safe-to-fix-now,
+  #   needs-new-version, user-decision} or null.
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-ids enter no DSR and no Sidak / Holm set.
+  # LEDGER: D-V1C-FWDFUND's id contains 'FWD', which the forward-read detector flags; it is a historical code / replay check
+  #   and is added to not_forward in the JANREP ledger commit.
+  #
+  D-AS1-BE:
+    title: "Exact check: what survives of H-AS1's published markout at our fee tier, per book, horizon and fee path"
+    statement: "Side A: the published post-OFI markouts in bp in the OFI direction (H-AS1 / MICROREP / TFREP reports: crypto Tier-A perps, crypto mid tier, crypto illiquid, Bybit spot, TradFi stock / ETF and all TradFi; 30 / 60 / 300 s where published; Part A / Part B). Side B: config/fees.yaml (crypto maker 2.0 / taker 5.5 / slippage 2.0 bp; TradFi maker 0.0 / taker 2.75 / slippage 2.0 bp) and COSTAUD's median half-spread per tier (data/research/costaud/meas/full/taker spread_dec at the 15-min decisions, tiers 0 / 1 / 2 and TradFi)."
+    rationale: "IDEATION-11 section 4 argues from the same numbers that no trade at our tier keeps H-AS1's markout, so it is a cost to the resting side; the arithmetic is exact and decides whether any monetisation beyond MON-AS1-DELAY is worth registering."
+    test: "ideation11.dchecks.d_as1_be (frozen). Per (book, horizon, part): markout m; cost paths per class: taker round trip 2 x (taker + slippage), maker in / taker out maker + taker + slippage, two-sided maker 2 x maker, and the touch-to-touch crossing cost 2 x the tier's median half-spread (the spread a taker pays on top of the fee, reported); net = m - cost and m / cost per path. Published numbers are hard-coded with their report and table cited; fees are read from config/fees.yaml at the run."
+    success: "Result = descriptive. premise (IDEATION-11 section 4) = 'confirmed' iff max m over every book, horizon and part is below the smallest paid round-trip cost (taker round trip and maker-in / taker-out on both classes), else 'wrong'. rate = number of (book, horizon, part) cells with m > the cheapest paid path / cells. Decides whether a monetisation id beyond MON-AS1-DELAY is specified (none if confirmed)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-AS1-FREQ:
+    title: "Exact check: how often an extreme OFI candle against the side precedes a desk post and a simulated peg fill"
+    statement: "Side A: H-AS1's frozen event rule (untested2.flow3s.as1: flow_3s ofi masked to NaN where book_cov < 0.5, z = (ofi - trailing mean) / trailing sd over 1,200 candles with >= 600 valid, event iff |z| >= 2, sd > 0, mid finite and ofi != 0). Side B: (a) desk posts: every live mainnet entry leg (data/journal/live */fill.jsonl entry fills with submitted_ms, and decision.jsonl lines with a symbol and side) and every session intent (data/sessions/S2026*/intents.jsonl or submitted.json, symbol and side, post time = the intent's own time field, else the session's as_of); (b) COSTAUD's simulated touch-peg fills (data/research/costaud/meas/full/peg rows with filled true; decision candle i on the 3 s grid from 2026-11-07, fill candle f = i + 1 + w; tier from the same symbol's taker file at i)."
+    rationale: "EXECCOST premise (charter v3 PS-1 c): MEC-AS1-PEGFILL's power and materiality depend on the share of fills that follow an adverse extreme candle (judged 5-10 %); MON-AS1-DELAY's on the share of posts that do."
+    test: "ideation11.dchecks.d_as1_freq (frozen). Adverse = an event candle e whose OFI sign is against the resting side (z <= -2 for a long / bid, z >= +2 for a short / ask). (a) Per post (symbol, side, t): flow_3s of the symbol over [t - 70 min, t] (lake, else data/archive/flow_3s, same reader; known_ts <= the data cut); adverse event in the 10 candles ending at the last candle closed at t; base rate = share of candles in [t - 60 min, t) with an adverse event in their previous 10 candles (same side). (b) On four fixed days (2026-11-18, 11-25, 12-09, 12-16, Wednesdays, Part A / Part B two each; the previous day read for warm-up), every peg row with filled true and a tier >= 0 or TradFi: adverse event in candles [f - 10, f - 1] (primary) and [f - 10, f] (reported); base rate per (symbol, side) = share of usable candles of the day with an adverse event in their previous 10 candles. Shares per tier (0 liquid, 1 mid, 2 illiquid, TradFi) with counts; posts without flow are counted as 'no flow'."
+    success: "Result = descriptive. rate = fills with an adverse event in [f - 10, f - 1] / filled peg rows (pooled, four days); also per tier, and posts with an adverse event in the last 10 candles / posts with flow. premise for MEC-AS1-PEGFILL = 'confirmed' iff the pooled fill share is in [2.5 %, 20 %] (the ideation's 5-10 % within a factor 2), 'moved' otherwise; the enrichment fill share / base rate is reported. Decides EXECCOST's MDE inputs."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-FUND-BASE:
+    title: "Exact check: how much of the holdout long-side funding paid by WS16 trend trades is the fixed interest leg"
+    statement: "Side A: Bybit's baseline funding: interest 0.01 % per 8 h, so a settlement with no premium carries rate = 0.0001 x interval_h / 8 (0.0001 at 8 h, 0.00005 at 4 h, 0.0000125 at 1 h). Side B: AUD-ER-FUND's frozen per-trade funding (v1ccost.fund.funding_per_trade on data/research/pktaud/er_trades.parquet, settlements in (entry_ms, window_end] priced at the mark / last close; interval_h from consecutive settlement times as v1ccost.fund.SymbolFunding)."
+    rationale: "TRENDCOST premise and V1CCOST's user decision: the holdout drag 0.0185 R is close to what the interest leg alone gives a long held about 99 h; if most of the long-side F_R is the baseline leg, a constant per-side term is exact rather than a forecast."
+    test: "ideation11.dchecks.d_fund_base (frozen). For every HO trade (entry_ms >= 2026-07-01) and, as context, every IS trade: the settlements in its window, those whose rate equals the baseline for their interval within 1e-12 ('baseline settlements'); per trade the F_R contribution of baseline settlements (same pricing and denominator as funding_per_trade) and of the rest. Report per segment and side: count and share of baseline settlements, sum and mean of the baseline F_R and of total F_R, the share = sum baseline F_R / sum total F_R, and the mean F_R of a hypothetical all-baseline path (every settlement at its baseline rate) for comparison."
+    success: "Result = descriptive. rate = HO long baseline F_R / HO long total F_R (and the settlement share). premise for a constant per-side term = 'confirmed' iff the HO long share is in [0.8, 1.2] and >= 50 % of HO long settlements are at the baseline, 'moved' otherwise. Decides whether OSA-ERFUND-FC's flat arm is the baseline constant (TRENDCOST) and informs the V1CCOST user decision."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-V1C-FWDFUND:
+    title: "Exact check: does the forward v1c' book book funding on WS16 legs, as the BOOKX backtest streams do"
+    statement: "Side A: src/ai_trader/research/bookx/streams.py (WS16 streams: 'costs + funding on exit day', via stress.funding_paid, settlement rates summed at the entry price). Side B: src/ai_trader/research/bookv1/forward.py, forward_prime.py and v1c.py (the forward v1c' marks behind BOOKV1-Fb / Fc / FcP) and their saved outputs (data/research/bookv1, data/research/bookv1_prime)."
+    rationale: "If the forward marks omit funding while the backtest streams book it, the forward reads compare a no-funding forward with a with-funding backtest (a user decision on frozen forward code). IDEATION-11 found no funding reference in the forward code by reading only."
+    test: "ideation11.dchecks.d_v1c_fwdfund (frozen). (1) Code facts at origin: every line mentioning funding / funding_paid / fund in the five files with line numbers (where()), and the call path from the forward runner to the WS16 leg P&L. (2) Replay: for up to 3 forward days with a closed WS16 leg in the saved forward output (the 3 most recent), the leg's booked P&L against (i) the same trade's P&L with BOOKX's stream rule including funding and (ii) without funding, using stress.funding_paid on the same settlements; difference in R and in bp of notional."
+    success: "Result = match iff the forward code books funding on WS16 legs by the same rule as the backtest streams (or both omit it), else mismatch. bug = true on mismatch. rate = replayed legs whose booked P&L equals the no-funding value / replayed legs. If no saved forward output holds a closed WS16 leg, result = gap on the replay part and the code facts decide. fix_class user-decision (frozen forward code of registered reads)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-TF-4HBUILD:
+    title: "Exact check: lake 4h TradFi bars equal 4h aggregates of lake 1h bars where both exist"
+    statement: "Side A: lake bars venue bybit price_type last freq 4h of the TradFi perps (instruments symbol_type stock / ETF / commodity / forex, SPYUSDT excluded). Side B: the same symbols' lake last 1h bars aggregated on the UTC 4h grid (open of the first, max high, min low, close of the last), only where all four 1h bars exist."
+    rationale: "SESSIG premise (AUD-SIG-TF4H builds 4h bars from 1h where lake 4h is missing) and the user's 4h backfill option for the TradFi trend sigma (TFRISK D-TF-SIGFN)."
+    test: "ideation11.dchecks.d_tf_4hbuild (frozen). Per symbol: 4h bars with a complete 1h quartet; mismatches per field at 1e-9 relative (|a - b| > 1e-9 x max(|a|, |b|)); counts of 4h bars without a full quartet and quartets without a 4h bar (where 1h exists and 4h does not: the backfill gap); first 4h and first 1h bar per symbol; volume / turnover compared as reported fields."
+    success: "Result = match iff every OHLC field of every compared bar agrees at 1e-9 relative, else mismatch. rate = bars with any OHLC mismatch / compared bars. premise for AUD-SIG-TF4H's 1h aggregation = 'confirmed' iff match. Decides whether 4h bars may be rebuilt from 1h exactly (SESSIG, the user's backfill option)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-TF-IDXWKND:
+    title: "Exact check: do TradFi index and mark 1h bars move on weekends and NYSE holidays"
+    statement: "Side A: lake bars price_type index 1h (the 14 TradFi perps that have them) and mark 1h (TradFi perps, from 2026-11-04). Side B: sessions from tfrisk.common.session_of (weekend Fri 17:00 ET -> Sun 18:00 ET; NYSE 2026 holidays and early closes) on each bar's midpoint, and last 1h bars of the same symbols."
+    rationale: "SESSIG premise and MEC-TFWKND-GAP's trigger arm: a MarkPrice stop can only trigger on a weekend if the mark moves then; if the index is frozen off-hours, the mark carries only the perp's own premium."
+    test: "ideation11.dchecks.d_tf_idxwknd (frozen). Per price type (index, mark, last), class (stock / ETF, commodity, forex) and session: bars, share of zero-range bars (high == low), share of zero-return bars (close == open), median range in bp (1e4 ln(high / low)); on weekend and holiday hours, the median ratio of mark range to last range per symbol-hour where both exist, and the share of weekend hours where the mark range is zero while the last range is not. Data: bars with event_ts in [2026-03-09, 2026-12-29), mark from 2026-11-04."
+    success: "Result = descriptive. rate = zero-range mark bars / mark bars on stock / ETF weekend hours. premise for MEC-TFWKND-GAP's trigger arm = 'confirmed' iff that share is < 50 % (the mark moves on weekends), 'wrong' otherwise. The index zero-range share on weekends is reported beside it."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-TF-FEE:
+    title: "Exact check: do the live TSLA fills' fee rates equal fees.yaml's TradFi class"
+    statement: "Side A: config/fees.yaml TradFi class (maker 0.0 bp, taker 2.75 bp). Side B: the mainnet TSLAUSDT fill lines in data/journal/live/*/fill.jsonl (fee_rate where present; exec_fee / (exec_price x exec_qty) otherwise; is_maker)."
+    rationale: "fees.yaml's TradFi row sizes every TradFi stop (max_loss); the only real TradFi fills are TSLA's."
+    test: "ideation11.dchecks.d_tf_fee (frozen). For every TSLAUSDT fill line (distinct exec_id): leg, is_maker, fee_rate, implied rate = exec_fee / (exec_price x exec_qty) in bp, and the fees.yaml rate for its maker / taker flag; context: the same implied rates on crypto fills against the crypto class."
+    success: "Result = match iff every TSLA fill's implied rate equals the fees.yaml TradFi rate for its maker / taker flag within 0.05 bp, else mismatch. rate = TSLA fills that match / TSLA fills. fix_class user-decision on mismatch (fees.yaml is config)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-LIVE-FILLDUP:
+    title: "Exact check: why fill.jsonl holds about 108,000 'CreateByClosing' lines for a few DOGE / SOL positions, whether any live position or order was affected, and which readers sum fill.jsonl"
+    statement: "Side A (hypothesis from code reading): crates/atx/src/live.rs reconcile() writes a 'fill' line per venue execution and a 'position_update' 'closed' line whenever a tracked open trade's position is gone; jw() writes the journal whatever `write` is; status() (and reconcile_cmd()) save the state file only when the venue client is writable, so a read-only status loop (mainnet without the two-key guard) re-detects the same closed trade on every call and re-writes the same executions. Side B: data/journal/live/*/{fill, position_update, snapshot, order, risk_decision, decision, manual_action}.jsonl (mainnet), the live state file under data/live (read only), and the readers of fill.jsonl in origin's src/ and scripts/ (grep)."
+    rationale: "Journal integrity: any reader that sums fill lines would count each execution thousands of times; DCHK-6 (c) suspected a close-retry loop. The user must know whether anything live (positions, orders) was touched, which is a read-only question here."
+    test: "ideation11.dchecks.d_live_filldup (frozen, read-only, streaming the journal line by line). (1) Per symbol, trade_id and leg: lines, distinct exec_id, distinct order_id, exec_ms range, ts range, lines per distinct exec_id, the median gap in seconds between consecutive duplicate writes of the same exec_id; per day and hour the duplicate-line rate. (2) position_update: 'closed' lines per trade_id and their ts range; snapshot lines by 'source' (atx live status / atx live reconcile / other) and their per-hour rate over the duplicate window, and whether their write flag is false. (3) order.jsonl and manual_action.jsonl lines inside the duplicate window (any submit / cancel / close action), risk_decision lines; the live state file's record of the affected trade_ids (status, closed_ms) as it is now (read only, never written). (4) Readers: every module in origin's src/ and scripts/ that opens fill.jsonl, and whether it de-duplicates by exec_id (code facts, line numbers)."
+    success: "Result = match iff every duplicate line repeats an exec_id first written earlier with identical execution fields (price, qty, fee, exec_ms), the duplicates coincide with snapshot lines from a read-only status / reconcile call, and no order or manual_action line in the window acts on the affected symbols; else mismatch (then the report names what differs). bug = true iff duplicates exist. rate = duplicate lines / fill lines. impact: the readers that do not de-duplicate by exec_id and the live trades whose numbers they print. fix_class: safe-to-fix-now for readers (de-duplicate by exec_id); needs-new-version for atx (journal writes in a read-only reconcile); the user's decision; nothing is changed here."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-XS-BASISPRINT:
+    title: "Exact check: is the printed basis_bp of the desk xs.json equal to the Bybit basis on the xvenue tape at the snapshot minute"
+    statement: "Side A: research/desk/<date>/<HHMM>/xs.json tokens[].basis_bp (mark_index; the printer in src/ai_trader/desk/xs.py, origin's code). Side B: the xvenue journal data/journal/xvenue/<date>.jsonl Bybit block 'by' of the same coin at the same UTC minute (basis_bp; and 1e4 ln(mark / index) where mark and index are present)."
+    rationale: "XVBASIS premise: TRT-BASISSD (supported) and TRT-BASISCTR read the printed basis; if it is not the market basis, they measure the printer."
+    test: "ideation11.dchecks.d_xs_basisprint (frozen). (1) Code facts: how xs.py computes basis_bp (fields, units, rounding) and how the xvenue recorder computes basis_bp. (2) For every xs.json snapshot (first-seen rule as TRT-BASISSD) and each coin present on both (the 11 xvenue coins, e.g. BTC, ETH, SOL), the xvenue row of the snapshot directory's minute (the row whose ts minute equals HHMM; else the nearest within 2 minutes, counted): d = printed - tape basis in bp."
+    success: "Result = match iff >= 90 % of matched pairs agree within 1 bp and the median |d| <= 0.25 bp, else mismatch. rate = pairs within 1 bp / matched pairs. premise for TRT-BASISCTR = 'confirmed' iff match. Reported: median and p95 |d| per coin, pairs without a tape row."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-XV-TICK:
+    title: "Exact check: which xvenue coin pairs are tick-bound and what share of their spikes is under two ticks"
+    statement: "Side A: MICROREP's caveat that KAVA, RARE and SOPH spikes may be tick effects. Side B: instruments tick_size of the Bybit linear perp of each xvenue coin (the reference leg) at the data cut, the coin's median Bybit mid over 2026-11-15 .. 12-29 from data/research/microrep/xv_minutes.parquet, and the spikes in data/research/microrep/xv_events.parquet (exc_bp)."
+    rationale: "TRT-RV4HL-L's tick-bound arm (JANREP) and MICROREP's caveat need the list fixed before January."
+    test: "ideation11.dchecks.d_xv_tick (frozen). Per coin: tick_bp = 1e4 x tick_size / median mid; tick-bound iff tick_bp > 1; per coin-venue pair: spikes, the share with |exc_bp| < 2 x tick_bp. Only the Bybit perp's tick is used (other venues' ticks are not on disk; disclosed)."
+    success: "Result = descriptive. rate = tick-bound coins / xvenue coins. The tick-bound list is frozen as the arm of TRT-RV4HL-L. premise = 'confirmed' iff KAVA, RARE and SOPH are all tick-bound, 'moved' otherwise."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-JAN-FEEDS:
+    title: "Exact check: are the feeds the January later reads need still written, and does the disk floor stop any before its read"
+    statement: "Side A: the feeds named by JANREP and the IP-1 later reads of IDEATION-11 (desk xs.json archive research/desk/<date>/<HHMM>/; xvenue journal data/journal/xvenue; lake last 1h bars of the TradFi perps; lake funding; flow_3s; flow_1m). Side B: file modification times, the lake rows' latest known_ts, per-feed bytes per day over the last 7 days, free disk on the data volume, settings.yaml storage keys (budget_gb, any free-disk floor) read only."
+    rationale: "JANREP premise (D-JANREP-P): a later read is data-failed if its feed stops in January; IDEATION-11 data gap 1 says a 20 GB floor arrives early January."
+    test: "ideation11.dchecks.d_jan_feeds (frozen). Per feed: last write (UTC), hours since, bytes per day (median of the last 7 complete days), whether it wrote in the last 2 hours; free disk now (shutil.disk_usage of the data volume), the lake size against storage.budget_gb, and the projection date at which free disk reaches the floor (20 GB unless settings names another) at the summed daily growth of the feeds measured here (the lake total from its own growth over the last 7 days)."
+    success: "Result = descriptive. rate = feeds written in the last 2 hours / feeds. A read is 'at risk' iff its feed is stale (> 24 h) or the floor projection falls before its read date's data end (2027-01-31 for TRT-BASISSD-L / TRT-RV4HL-L, 2027-02-28 for AUD-TFSIG-SESS-L, 2027-06-30 for AUD-ER-FUND-L). Decides whether data gap 1 (disk) must be decided before the reads (user)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
