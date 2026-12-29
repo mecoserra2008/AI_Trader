@@ -10,24 +10,23 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 03:41 UTC.
+Last updated: 2026-12-29 04:07 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | UNTESTED-2 | 2026-12-29 | Ledger hygiene (forward reads UNTESTED-1 found missing), then the next registered ids: H-WS01-11 harm read on the shock_regime sleeve (urgent after R-PX-1 was retired), H-VC6 if at 30 events, H-FPT-8, H-FPT-10, H-AS1 and H-F5 (flow_3s), and the no-feed forward reads whose counts may be met. |
-| FWDREG | 2026-12-29 | Fixed-size passive forward reads, registered now with frozen code, for today's leads: calm-shock reversal (after H-S3), OFI 5-minute reversal, H-F3 part B. |
 | LIFE | 2026-12-29 | IDEATION-2 #1: listing/delisting life cycle on the 614-perp PIT panel and 294/781 notices; primary LIFE-1 walk-forward delisting hazard vs turnover-only (8 weeks); passive later read (needs a notice-feed refresh, the user's call). Prior 0.133. |
+| OPTMS | 2026-12-29 | IDEATION-2 #4: realised Deribit option taker cost from the irreplaceable trade ticks vs the quote-based cost model (META2's condition for reopening option trades); a descriptive re-costing of a failed option strategy only if the primary supports. Prior 0.087. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | OPTMS (IDEATION-2 #4): Deribit traded option taker cost vs the quote-based cost model (the META2 condition for reopening option trades); full-day ticks, light | User: new hypotheses | 0.087 |
-| 2 | SCALE (IDEATION-2 #2): depth within 100 bp vs turnover/vol; v1c crypto sleeve at USD 1M per trade (server deployment capacity) | User: new hypotheses | 0.087 |
-| 3 | TAILX, FCAP (IDEATION-2 #3, #5) | User: new hypotheses | 0.10 |
-| 4 | UNTESTED-3: whatever UNTESTED-2 leaves testable | Run before new ids | - |
+| 1 | SCALE (IDEATION-2 #2): depth within 100 bp vs turnover/vol; v1c crypto sleeve at USD 1M per trade (server deployment capacity) | User: new hypotheses | 0.087 |
+| 2 | TAILX, FCAP (IDEATION-2 #3, #5) | User: new hypotheses | 0.10 |
+| 3 | UNTESTED-3: whatever UNTESTED-2 leaves testable | Run before new ids | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -43,6 +42,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | FWDREG | Three passive fixed-size forward reads registered with frozen code before their data existed (297dc71, d94a3b9): H-FWDREG-S3R calm-shock reversal (first 80 calm-shock clusters from 12-30; MDE 0.20σ; read ~mid-2027), H-FWDREG-OFI5 OFI 5-min reversal on 181 perps excluding the lead's 20 (60 days; ~Mar 2027), H-FWDREG-F3B spot-vs-perp divergence (120 days from 01-01; ~May 2027). Each refuses before its count and re-runs the published reproductions first (all exact). Backstop read 2028-06-30. |
 | 2026-12-29 | IDEATION-2 | 159 raw ideas screened, 30 specified, 5 programmes: LIFE (listing life cycle), SCALE (depth/capacity), TAILX (per-coin tails), OPTMS (option microstructure), FCAP (funding extremes). Aimed at rule-driven targets and decisions already flagged, since 'X improves the forecast of Y' kept losing to the target's own history. Expected strict survivors about 1.7 (realistically 0–2). Found: the hourly panel's taker column is empty, the notice scrape stopped 11-27, the panels miss most perps listed after mid-2026. Commit 7c5af85. |
 | 2026-12-29 | LIQPIT | No claim survives (flow_3s, post-cutoff only, internal split). The spread forecast with vol/turnover/funding clock is worse out of sample than HAR-spread + hour-of-week (H-LIQ-3 Part B DM t −4.68: contradicts); depth beyond 10/25 bp adds nothing (H-F2 contradicts); no bar-close crowding (H-LIQ-4); spread commonality does not predict market vol (H-LIQ-5); H-AS2 inconclusive (moves after liquidity withdrawal about 10–15 % larger, far below the registered bar). Keep spread level + hour-of-week (or the TRENDX turnover model) for costs. Commits b7f37f4, 0d24e74. |
 | 2026-12-29 | UNTESTED-1 | Triage of 214 registered ids without results: 162 forward-dated, 25 testable, 14 data-blocked, 6 owned, 6 superseded, 1 not operational; H-ED-1..4 had been computed on 12-09 and never recorded (now recorded). Batch 1 (13 ids): **H-S3 contradicts** (calm-cell shocks reversed over 24 h, −0.34σ, t −2.15, 20 clusters), so the desk retired R-PX-1 (f5f1b6c); H-AN1 contradicts IS (analogs worse than HAR, QLIKE 0.244 vs 0.208); H-AN2 macro arm IS 62 % vs 45 % (t 2.74), HO 43 % vs 43 %; H-F3, H-F1, H-F4, H-VC7, H-PAN6 inconclusive; ED-2/ED-3 contradict. Nothing survives deflation. Leads: OFI 5-min reversal, H-F3 Part B. Commits b81e711, 654c89f, ae858ac, 2563d1e. |
