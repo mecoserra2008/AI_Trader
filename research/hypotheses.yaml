@@ -30690,3 +30690,178 @@ hypotheses:
     prior: 0.5
     family: data_quality
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LEADS1 (programme LEADS-1; registered 2026-12-29 BEFORE any LEADS1 statistic): six post hoc leads from today's
+  # reports, each triaged as (a) testable now on genuinely new data, (b) passive later read only, or (c) drop. META2 rule 2:
+  # a post hoc lead is tested only as a NEW block on NEW data (a definition fixed here, applied to observations that did not
+  # produce the lead). Measurement only: no monetisation, no orders, no downloads, no change to desk configs, loops or v1c.
+  # Code: src/ai_trader/research/leads1/; derived data data/research/leads1/ (git-ignored); never writes to data/lake.
+  #
+  # TRIAGE (decided before any statistic; reasons):
+  #   Lead 1 COTR-2 (trend stretch -> left skew; research/reports/cotrisk_2026-12-29.md section 2, H-COTR-2: IS stretch slope
+  #     -0.0104, DK t -8.85; HO -0.0002, t -0.02) -> (a) H-LEADS1-TS1. New data: the 21 alt perps of the WS16 universe L
+  #     (agent.trend_sleeves.UNIVERSE_L minus BTCUSDT and ETHUSDT). BTC and ETH are excluded because the 46 V11 markets of
+  #     COTR-2 include the CME BTC and ETH futures. The trend position is WS16 spec A (zoo_ew), not V11.
+  #   Lead 2 XSPIT taker-flow continuation (research/reports/xspit_2026-12-29.md, H-XSP-3: FM slope A t +1.80, B t +2.68, raw IC
+  #     t +3.0 / +3.8, opposite-direction Holm p 0.18) -> (b) H-LEADS1-TK1L. Bybit's own taker flow exists only in flow_1m /
+  #     flow_3s from 2026-11-07 (flow_bars: BTC/ETH from 2026-05-11, 49 others from 2026-11-10). Symbols XSPIT never scored on
+  #     taker flow (not in the bn1h list) are about 52 in November (27 of them TradFi perps) and 145 in December (about 100
+  #     crypto), with full-day coverage only from 2026-12-05. A test now would have about 21 usable decision days and an IC MDE
+  #     near 0.05, two to three times the lead's size, and the 7d horizon of the lead would give about 3 independent weeks.
+  #     It would almost surely be inconclusive and spend a trial. flow_1m is kept long term and accrues passively.
+  #   Lead 3 POS-3 (Binance taker imbalance -> funding regime; research/reports/posfac_2026-12-29.md, H-POS-3: IS DM t -1.43,
+  #     9/20 coins; HO t +2.28, 18/20 coins) -> (c) DROP, nothing registered. The IS sample (71,785 rows, 3.5 years) is about 7
+  #     times the HO (10,260 rows, 173 days) and has the wrong sign; a precision-weighted pooling of the two t's is about
+  #     (-1.43 x sqrt 7 + 2.28) / sqrt 8 = -0.53. 18/20 coins positive in one 173-day window is one common time shock, not 18
+  #     independent confirmations. A decisive test would need a new venue's flow AND new outcome dates: Bybit taker flow exists
+  #     only from 2026-11 (flow_1m), and the funding-regime target on those dates overlaps the POSFAC holdout. A passive read of
+  #     a year would have power about 0.5 only at the HO effect size, which the IS evidence makes implausible; the expected
+  #     information is not worth a ledger slot (POSFAC's own recommendation). Reopen only with a new venue's taker history that
+  #     covers 2022-2026 (e.g. OKX or Bybit trade archives, a large paid or bulk download: the user's call).
+  #   Lead 4 XMAC VIX inversion (research/reports/xmacro_2026-12-29.md section 5: the 0/1 indicator VIX9D > VIX3M, robustness
+  #     row of H-XMAC-4, IS t 2.27, HO t 2.55, p 0.006, no verdict) -> (a) H-LEADS1-VI1 + (b) H-LEADS1-VI1L.
+  #     New data now: ETH on Binance (lake bars venue=binance ETHUSDT 1h, 2017-08-17 ..), origins whose 7-day target ends by
+  #     2021-03-01, before any XMACRO origin (XMACRO's stamps start 2021-03-01 and need DVOL, from 2021-03-24). The inversion
+  #     episodes of 2018-2021 (Feb 2018, Q4 2018, 2019, Mar-Apr 2020, Q3-Q4 2020) are dates XMACRO never saw. DVOL did not exist,
+  #     so the control set is ETH's own log-HAR only (a weaker control than XMAC-4's HAR + DVOL; disclosed: a pass says "beyond
+  #     realised HAR", not "beyond implied vol"). Rejected: other liquid coins on XMACRO's own dates, because the conditioner's
+  #     episodes (the time dimension that carries the evidence) would be the same ones that produced the lead.
+  #     The clean holdout with XMAC-4's full controls is the later read H-LEADS1-VI1L on BTC + ETH.
+  #   Lead 5 RTY as the crypto-weekend index (same report, H-XMAC-1RTY: IS d -0.0194, -7.8 % QLIKE, t -3.31, p 0.0005; HO p 0.39)
+  #     -> (b) H-LEADS1-RTYL, read together with H-XMAC-1L on the same 52 weekends (no new loop).
+  #   Lead 6 SURF 1d 50/50 pool (research/reports/surf_2026-12-29.md, information table: MIX vs HAR-t 1d IS +0.0144 nats, t 6.28;
+  #     HO +0.0135, t 1.46) -> (b) H-LEADS1-SP1L. SURF already used BTC and ETH, and deribit_svi covers only BTC and ETH, so the
+  #     only new data is later data.
+  #
+  # WHAT WAS SEEN BEFORE WRITING THIS (disclosed; none of it is LEADS1 evidence): the six reports above and their verdict
+  #   tables, META2 (rules 2, 5, 8, 10), RESEARCH_PROTOCOL, the ledger files. Data structure only: flow_1m / flow_3s partition
+  #   dates and per-day symbol counts (linear 50-104 symbols in November with patchy minutes, 238-239 from 2026-12-05 near
+  #   complete; spot 20 symbols); flow_bars coverage; the bn1h list (180) and its overlap with flow_1m symbols; Bybit 4h / 1d
+  #   bar start dates of universe L (alts from 2020-10 .. 2024-12); lake bars venue=binance hold ETHUSDT 1h only (2017-08-17 ..
+  #   2026-07-31); deribit 1h perps from 2020-01; the V11 market list of cotrisk/v11_states.parquet (Crypto: BTC, ETH); the
+  #   instruments symbol_type values. No return, variance, skewness, flow or forecast value was computed.
+  #
+  # COMMON DEFINITIONS (fixed before any statistic):
+  #   Segments: llm_in_sample = target windows ending by 2026-07-01 00:00 UTC; clean_holdout = origins on or after
+  #     2026-07-01 00:00 UTC (straddling origins dropped). Later reads are clean_holdout by construction (one row each).
+  #   STANDARD VERDICT RULE (std): a segment supports iff the estimate has the registered sign and the one-sided p < 0.05; it
+  #     contradicts iff the opposite sign with one-sided p (opposite direction) < 0.05; else inconclusive. Overall supports iff
+  #     both segments support; contradicts iff both contradict; else inconclusive. An id with one segment only is judged on
+  #     that segment's row; an IS-only id can never be "supported" overall by itself.
+  #   MULTIPLE TESTING: Holm over the llm_in_sample p of the two (a) ids (H-LEADS1-TS1, H-LEADS1-VI1) is reported; the verdict
+  #     of each uses its raw p as registered here (one primary per lead). Program-wide: Sidak-deflated p = 1 - (1 - p)^N with
+  #     N = ai_trader.research.ledger.n_trials(family) on the test date (FORECAST 1,185 and XS 74 on 2026-12-29 before this
+  #     block). At each later read, Holm over the reads made that day is reported, and the Sidak p at that day's N.
+  #   Families: COTR, XMAC, SURF -> ledger FORECAST; the taker read uses the label `panel` (ledger XS). The label `xsect` is
+  #     not used because XSPIT's ledger component (k 18) covers every `xsect` id, so a new xsect id would not be counted.
+  #   PRIORS (META2 rule 10: min(analyst / 3, cell rate); conditional claims about a persistent quantity count as
+  #     near-martingale, cap 0.049; post hoc leads <= 0.05): TS1 0.12 / 3 = 0.04; VI1 0.15 / 3 = 0.05; VI1L 0.12 / 3 = 0.04;
+  #     RTYL 0.10 / 3 = 0.033 -> 0.03; SP1L 0.15 / 3 = 0.05 (vol-forecast measure cell 0.199); TK1L 0.10 / 3 = 0.033 -> 0.03
+  #     (direction measure cell 0.047).
+  #   REPRODUCE BEFORE REUSE (META2 rule 5) and point-in-time spot checks run first, under D-LEADS1-0; a failed reproduction
+  #     stops the stage that depends on it.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-LEADS1-0:
+    title: "LEADS1 step 0: reproductions of the shared code and point-in-time spot checks of every input source"
+    statement: "Descriptive. (i) cotrisk.v11.cotr2 on the saved data/research/cotrisk/v11_states.parquet reproduces H-COTR-2's IS stretch slope -0.0104 and DK t -8.85 (|diff| <= 0.0005 and 0.05). (ii) xmacro.xmac3 rebuilt from the lake reproduces the XMAC-4 indicator robustness slope t (IS 2.27, HO 2.55; |diff| <= 0.02). (iii) xmacro.xmac1 reproduces H-XMAC-1RTY's IS mean d -0.0194 (|diff| <= 0.0005). (iv) surf.run.forecasts at h = 1 reproduces H-SURF-1a's IS mean +0.0090 and t 1.80 (|diff| <= 0.0005 and 0.02). (v) the spec A signal computed for the TS1 panel equals agent.trend_sleeves.symbol_signals(sym, as_of) at >= 10 random (symbol, Monday 00:00) states (|diff| <= 1e-9). (vi) >= 10 values per source equal Lake.read_asof at the stamp: Bybit 1d and 4h bars (universe L alts), Binance ETHUSDT 1h, Bybit 1h BTC/ETH, deribit dvol_close, deribit_svi, flow_1m linear; and every input's known_ts <= its stamp."
+    test: "Exact comparisons as stated; a failure is recorded and stops the dependent stage."
+    success: "Descriptive (one pooled row, verdict placeholder inconclusive; pass / fail per check in the metrics)."
+    prior: null
+    family: COTR
+    lead_source: "META2 rule 5 (research/reports/meta2_2026-12-27.md section 6)"
+    status: proposed
+  H-LEADS1-TS1:
+    title: "Trend stretch predicts more negative skewness of position-signed daily returns over the next 20 days on 21 crypto alt perps held by WS16 spec A (new assets for H-COTR-2)"
+    h0: "The within-coin slope of next-20-day signed skewness on stretch is >= 0."
+    h1: "The slope is < 0: the further a held trend is stretched from its 200-day mean, the more left-skewed the held direction's next 20 daily returns."
+    statement: "Pooled within-coin OLS over Monday states of the 21 alts of universe L (SOL XRP DOGE ADA LINK LTC BCH AVAX DOT BNB TRX NEAR ATOM ETC FIL UNI AAVE XLM SUI ENA HYPE, USDT perps) with a spec A position at the state: y = sample skewness (bias-corrected) of sgn x daily simple return over the next 20 daily bars (>= 15 finite); regressors log(1 + age) and stretch, coin fixed effects. The slope on stretch is negative."
+    data: "Bybit linear 4h 'last' bars (spec A input, research.frame.market_frame(sym, '4h', as_of, funding=False, oi=False), listing burn-in as in market_frame) and Bybit linear 1d 'last' bars (close_ts = next 00:00 UTC), read with Lake.read_asof at as_of 2026-12-29 06:00 UTC. Spec A: s = strategies.trend_zoo.ensemble(4h frame), equal-weight mean of the 21 zoo variants. Position (signal layer of the WS16 trade layer, no stop): flat -> side = sign(s) when |s| >= 0.30 at a 4h close; exit to flat at the first 4h close with s x side <= 0, and on that same close enter sign(s) if |s| >= 0.30."
+    windows: "State t = Monday 00:00 UTC (stamp Monday 00:05 UTC; inputs with known_ts <= stamp): sgn = spec A side after the 4h bar closing at Monday 00:00; age = whole days from the 4h close at which the current side was entered to Monday 00:00; stretch = sgn x (C_t - mean of the 200 daily closes ending t) / sd(the 100 daily close changes ending t), C_t = the close of the daily bar ending Monday 00:00. Daily returns r_d = C_d / C_d-1 - 1 for consecutive daily bars; target bars = the 20 daily bars with event_ts in [Monday 00:00, Monday + 20 days). Mondays 2021-01-04 .. 2026-12-07."
+    test: "cotrisk.common.ols_within(y = skew, xs = [log(1 + age), stretch], fe = coin, time = Monday, unit = coin, lag 4): Driscoll-Kraay SE over Mondays (Bartlett lag 4), one-sided normal p for stretch < 0 (as H-COTR-2). clean_holdout: per-Monday cross-sectional slope of the residual (y minus the coin's llm_in_sample fixed effect) on stretch (>= 5 coins), mean slope with a Newey-West SE (lag 4) and a t reference with T - 1 df, one-sided (cotrisk.common.per_date_slope). The age slope is reported as information (no verdict)."
+    segments: "llm_in_sample: states whose 20th target bar closes by 2026-07-01 00:00 UTC; clean_holdout: Mondays >= 2026-07-06 whose 20th target bar closes by 2026-12-28 00:00 UTC (about 23 Mondays: weak, as in COTR-2)."
+    success: "std rule on the stretch slope with registered sign negative: llm_in_sample supports iff slope < 0 and one-sided p < 0.05; contradicts iff slope > 0 with one-sided p(slope <= 0) < 0.05; clean_holdout the same on the mean per-Monday slope; overall supports iff both segments support, contradicts iff both contradict, else inconclusive. Information (no verdict): log-return variant, a 28-day (calendar-matched 4-week) target window, BTC/ETH re-run (not new data, labelled re-read)."
+    mde: "IS: about 21 coins x up to 300 Mondays x the in-position share; with 20-day overlap and cross-coin correlation N_eff about 500-800, partial r >= ~0.09 at one-sided 5 %, 80 %. HO about 23 Mondays: only a very large effect."
+    prior: 0.04
+    family: COTR
+    lead_source: "research/reports/cotrisk_2026-12-29.md section 2 (H-COTR-2: IS stretch -0.0104, DK t -8.85; HO t -0.02) and section 5 item 5 (needs its own block on new markets)"
+    status: proposed
+  H-LEADS1-VI1:
+    title: "The VIX term-structure inversion indicator (VIX9D > VIX3M at the US close) predicts higher next-7-day ETH realised variance beyond ETH's own log-HAR, 2017-09 .. 2021-02 on Binance (dates XMACRO never used)"
+    h0: "The coefficient on the inversion indicator is <= 0."
+    h1: "The coefficient is > 0: next-week ETH variance is higher after an inverted VIX curve, given ETH's own realised-variance history."
+    statement: "OLS of y = ln RV(S, S + 168 h] on 1, lrv1, lrv7, lrv30 and inv over US-close origins S whose target ends by 2021-03-01 00:00 UTC: the coefficient on inv is positive."
+    data: "Lake bars venue=binance price_type=last freq=1h ETHUSDT (Lake.read_asof at 2026-12-29 06:00 UTC), on a complete hourly grid of close times; r = log(close_t / close_t-1) of consecutive bars (missing where the previous bar is not exactly 1 h earlier). VIX family from data/raw/ext IDX_VIX_1d, IDX_VIX9D_1d, IDX_VIX3M_1d with known_ts = date 16:15 America/New_York in UTC (xmacro.data.load_vix)."
+    windows: "Origins S = D 22:00 UTC for every date D with VIX, VIX9D and VIX3M closes (all known by S); inv = 1 if VIX9D_D > VIX3M_D else 0. Inputs use returns closing at or before S - 1 h (bars with known_ts <= S): lrv1 = ln RV(S - 25 h, S - 1 h], lrv7 = ln(RV over the 168 h ending S - 1 h / 7), lrv30 = ln(RV over the 720 h ending S - 1 h / 30); target y = ln(RV(S, S + 168 h] x 24 / 168). Each RV window needs >= 92 % of its returns (xmacro COMPLETE), else the origin is dropped. First origin: the first S with all three inputs (about 2017-09-18); last: S + 168 h <= 2021-03-01 00:00 UTC."
+    test: "xmacro.common.dk_slope with a single asset (= OLS with a Newey-West / Driscoll-Kraay SE over origin dates, Bartlett lag 7), p from Student t with (dates - 1) df, one-sided H1 coefficient > 0. Information (no verdict): the continuous ln(VIX9D / VIX3M) slope (XMAC-4's measure); DM of the expanding-window forecast with vs without inv (QLIKE, NW 7, HLN), first 250 origins training only."
+    segments: "llm_in_sample only (every origin is before 2021-03-01). No clean_holdout segment in this id: the clean holdout of the same indicator with XMAC-4's full controls is the separate later read H-LEADS1-VI1L."
+    success: "llm_in_sample supports iff coefficient > 0 with one-sided p < 0.05; contradicts iff < 0 with one-sided p < 0.05; else inconclusive. One llm_in_sample row; by the std rule this id alone cannot be supported overall."
+    mde: "About 860 origins over 3.4 years, inverted share unknown (not looked at; about 10 % is typical). At XMAC-4's indicator effect per origin the expected t is about 1.8 (power about 0.55); without DVOL in the controls the effect, if real, should be larger."
+    prior: 0.05
+    family: XMAC
+    lead_source: "research/reports/xmacro_2026-12-29.md section 5 (indicator robustness row: IS t 2.27, HO t 2.55, p 0.006; no verdict) and section 9 (leads)"
+    status: proposed
+  H-LEADS1-VI1L:
+    title: "Later read: the VIX9D > VIX3M indicator predicts higher next-7-day BTC + ETH realised variance beyond log-HAR + DVOL on US-close origins 2027-01-04 .. 2027-12-31 (forward read, passive)"
+    h0: "The common in-segment slope on the inversion indicator is <= 0."
+    h1: "The slope is > 0."
+    statement: "On US-close origins S = D 22:00 UTC for dates D from 2027-01-04 to 2027-12-31 with VIX, VIX9D and VIX3M closes, the pooled BTC + ETH OLS of y = ln next-168 h RV on asset intercepts, asset-specific lrv1, lrv7, lrv30, ldv (ln (DVOL / 100)^2 / 365 at S) and one common slope on inv = 1{VIX9D > VIX3M} has a positive slope."
+    data: "Bybit linear 1h 'last' BTCUSDT and ETHUSDT and deribit dvol_close (lake, accruing passively); VIX, VIX9D, VIX3M daily closes re-downloaded from the public source used by data/raw/ext at the read, with the user's approval (a few MB; nothing is downloaded now). Construction exactly as xmacro.xmac3.origin_table / crypto_features (block XMACRO definitions)."
+    test: "xmacro.common.dk_slope(rows, 'y', HAR, 'inv', 'asset', 'S', 7): Driscoll-Kraay SE (Bartlett lag 7) over origin dates, p from t(dates - 1), one-sided. The module leads1.vix.read_later refuses before 2028-01-18. If inv = 1 on fewer than 10 origin dates the read is recorded inconclusive (no variation) with the count."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff slope > 0 with one-sided p < 0.05; contradicts iff slope < 0 with one-sided p < 0.05; else inconclusive. Read on or after 2028-01-18; one read, no re-read with other windows or definitions."
+    power: "At XMAC-4's IS indicator effect (t 2.27 over 1,318 dates) the expected t over about 250 dates is about 1.0 (power about 0.26); at the HO effect (t 2.55 over 121) it is about 3.7."
+    read_date: "2028-01-18"
+    forward_only: true
+    prior: 0.04
+    family: XMAC
+    lead_source: "research/reports/xmacro_2026-12-29.md section 5 (indicator robustness row, IS t 2.27, HO t 2.55)"
+    status: proposed
+  H-LEADS1-RTYL:
+    title: "Later read: crypto weekend RV lowers Monday RTY Garman-Klass QLIKE beyond log-HAR + Friday VIX9D, frozen coefficients, on the same 52 weekends as H-XMAC-1L (forward read, passive)"
+    h0: "Mean d = QLIKE(model A) - QLIKE(model B) >= 0 over the 52 weekends."
+    h1: "Mean d < 0: adding ln crypto weekend RV improves the frozen Monday RTY variance forecast."
+    statement: "For the first 52 eligible RTY weekends with Monday >= 2026-12-28 (xmacro.xmac1 eligibility: RTY bars and VIX9D closes on Friday and Monday, a complete 48-return BTC + ETH window Fri 21:00 -> Sun 21:00 UTC), the frozen OLS models B (lg1, lg5, lg22, lvix) and A (B + lcw) fitted on all eligible RTY weekends with Monday <= 2026-12-21, with Duan smearing, give per-weekend QLIKE losses whose mean difference A - B is negative."
+    data: "RTY continuous front daily OHLC (data/research/cotx/raw/RTY_F.parquet now; re-downloaded from the same public source at the read with the user's approval), VIX9D daily closes (as H-XMAC-1L), Bybit 1h BTCUSDT and ETHUSDT (lake). Frozen object: research/reports/leads1_2026-12-29/frozen_rty.json, computed with the xmacro.xmac1.frozen_fit rule for RTY and committed before any read."
+    test: "Per-weekend d; DM with a Newey-West SE (lag 2) and the HLN small-sample correction, Student t(n - 1), one-sided H1 mean d < 0 (xmacro.common.dm_test). leads1.rty.read_later refuses before 2028-03-06 or with fewer than 52 eligible weekends."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff mean d < 0 with one-sided p < 0.05; contradicts iff mean d > 0 with one-sided p < 0.05; else inconclusive. Read on or after 2028-03-06, together with H-XMAC-1L; one read."
+    power: "At the IS effect (t -3.31 over about 229 weekends) the expected t over 52 weekends is about 1.6 (power about 0.48)."
+    read_date: "2028-03-06"
+    forward_only: true
+    prior: 0.03
+    family: XMAC
+    lead_source: "research/reports/xmacro_2026-12-29.md verdict table and section 9 (H-XMAC-1RTY: IS d -0.0194, t -3.31, p 0.0005; HO d -0.0056, p 0.39)"
+    status: proposed
+  H-LEADS1-SP1L:
+    title: "Later read: the 1-day 50/50 linear pool of the option-implied density (RND*) and HAR-t beats HAR-t on log score for BTC + ETH, 08:00 UTC origins 2026-12-30 .. 2027-12-29 (forward read, passive)"
+    h0: "The mean date-averaged log-score difference MIX - HAR-t is <= 0."
+    h1: "It is > 0: the pool forecasts the next 24 h log return better than HAR-t alone."
+    statement: "With every SURF model frozen on SURF's fit window (outcomes ending by 2024-01-01: HAR-t beta, s2, c, nu; RND* kappa_1d; vanna-volga + Breeden-Litzenberger from deribit_svi ATM7 / RR25_7 / BF25_7), the per-date mean over BTC and ETH of log score(MIX) - log score(HAR-t) at h = 1 day, MIX = 0.5 RND* + 0.5 HAR-t, is positive over 08:00 UTC origins 2026-12-30 .. 2027-12-29."
+    data: "lake alt_series deribit_svi (the 08:00 fit, known by 08:01; accruing through the daily_ops job) and Bybit 1h 'last' BTCUSDT / ETHUSDT (lake), exactly as surf.data.origins. Frozen parameters: research/reports/leads1_2026-12-29/frozen_surf1d.json (computed from SURF's fit window before any read; the read recomputes them and refuses if they differ)."
+    test: "surf.scoring.dm_one_sided on the per-date mean difference (Newey-West lag max(h, 8) = 8, HLN, one-sided). An origin counts if both coins have a valid forecast and outcome (SURF's ok rule); at least 250 valid dates are required. leads1.surfpool.read_later refuses before 2028-01-06."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff mean difference > 0 with one-sided p < 0.05; contradicts iff < 0 with one-sided p < 0.05; else inconclusive. Read on or after 2028-01-06; one read."
+    power: "SURF's estimate at the IS effect (0.014 nats, 0.12 sd of the daily difference): power 0.79 at 12 months."
+    read_date: "2028-01-06"
+    forward_only: true
+    prior: 0.05
+    family: SURF
+    lead_source: "research/reports/surf_2026-12-29.md, information table (MIX vs HAR-t 1d: IS +0.0144, t 6.28; HO +0.0135, t 1.46) and 'What the desk should take from this'"
+    status: proposed
+  H-LEADS1-TK1L:
+    title: "Later read: Bybit's own 7-day net taker-buy share predicts higher next-7-day vol-standardised relative returns across Bybit crypto USDT perps (flow continuation), decision days 2027-01-05 .. 2027-07-04 (forward read, passive)"
+    h0: "The mean daily cross-sectional rank IC between TAKER and the next-7-day return is <= 0."
+    h1: "It is > 0 (continuation, the direction XSPIT observed against its registered chase sign)."
+    statement: "For decision days d (00:00 UTC) from 2027-01-05 to 2027-07-04, across eligible Bybit linear crypto USDT perps, the Spearman correlation between TAKER(d) = sum buy_notional / sum (buy_notional + sell_notional) - 0.5 over the minutes of days d-7 .. d-1 and y(d) = [ln c(d+7) - ln c(d)] / (sigma sqrt 7) has a positive mean."
+    data: "lake flow_1m venue=bybit category=linear (Bybit's own taker split; accruing passively from the collector), read one day partition at a time with known_ts <= the read stamp. c(t) = the close of the last minute candle ending at or before t (within 10 minutes, else missing). sigma = sqrt of the EWMA (lambda 0.94, >= 20 returns) of squared daily log returns of the daily closes through d. Universe: symbols whose latest bybit instruments snapshot known at d has symbol_type '' (crypto), excluding PAXGUSDT and XAUTUSDT; eligible on d iff minute coverage of d-7 .. d-1 >= 50 %, mean daily notional (buy + sell) over d-7 .. d-1 >= USD 5m, and c(d), c(d+7) and sigma finite."
+    test: "Daily Spearman IC over eligible symbols (days with < 20 eligible symbols skipped); mean IC with a Newey-West SE (lag 14, twice the overlap) and a normal reference, one-sided H1 > 0. At least 120 valid decision days are required. leads1.taker.read_later refuses before 2027-07-19. Information (no verdict): the daily FM slope of y on z(TAKER) with z(MOM7) and z(LOWVOL) controls (rank z, as XSPIT, without S_IX)."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff mean IC > 0 with one-sided p < 0.05; contradicts iff mean IC < 0 with one-sided p < 0.05; else inconclusive. Read on or after 2027-07-19; one read."
+    power: "XSPIT's raw IC t +3.0 over 1,636 days (NW 14) scales to about 1.0 over 181 days (power about 0.26); a wider Bybit cross-section (about 200 names against 47-90) would raise it."
+    read_date: "2027-07-19"
+    forward_only: true
+    prior: 0.03
+    family: panel
+    lead_source: "research/reports/xspit_2026-12-29.md bottom line 2 and verdict table (H-XSP-3: A t +1.80, B t +2.68; raw IC t +3.0 / +3.8; opposite-direction Holm p 0.18) and its recommendation (test as its own block on a different venue or definition)"
+    status: proposed
