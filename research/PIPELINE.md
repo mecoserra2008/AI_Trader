@@ -12,14 +12,13 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 08:53 UTC.
+Last updated: 2026-12-29 09:03 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | DESKAUD-2 | 2026-12-29 | Live sector clusters vs BTC beta in the same-bet rule (AUD-SECT, using the engine's effective map with overrides), the never-audited BTC field touch probabilities (AUD-FLD), tier from one spread reading vs a 15-min median (AUD-TIERFLAP; any change is the user's call), the new decay funding cost (AUD-DECAY). Measurement only. |
-| DESKFIX-2 | 2026-12-29 | DCHK-5's safe display fixes: printed sector applies overrides (D-SECT-2), LINK label (D-SECT-4), NYSE holidays in printed catalyst times (D-CAL-3), BTC field line as_of/anchor (D-FLD-1), weekend_mm outputs declared to liveness (D-LIVE-1 loops.yaml). Nothing that touches a registered read, the packet or the paper book. |
 | RISKTRT + REPL-2b | 2026-12-29 | Remaining per-coin risk traits (funding decay rate, mark/last gap, funding guard sensitivity) and the rest of REPL-2 (printed liq map on 106 untested symbols, MEC-WICK, funding run-rate and 4h RS flag on Binance; peg-cost and basis forward reads). |
 
 ## Queue (next first)
@@ -32,7 +31,7 @@ Last updated: 2026-12-29 08:53 UTC.
 | 4 | Desk threshold decisions from READAUD (pending the desk): rs_sigma_4h_abs 2.5 -> ~3.1 (the 4h flag fires at 2.1x nominal); centre the basis flag per coin; stop trigger mark vs last (~7 % of stop crossings differ; the user's call) | READAUD | - |
 | 5 | Cost-budget decisions from COSTAUD/COSTTRT (desk/user): crypto slippage per leg liquid 0.5 / mid 2.0 / illiquid 3.5 bp plus per-symbol overrides from the trailing month (ranks persist, rho 0.97; refresh monthly); per-coin peg slip in E[R] (rho 0.91); peg slip 2.0/3.5/4.5 bp; mid stop budget 25 -> 35 bp (user's call); TradFi slippage per symbol, exclude CORZ/MARA; log fill vs trigger on every live stop | COSTAUD | - |
 | 6 | Desk/user decisions from GATEAUD (the 'BTCUSDT under meme' alarm is false, DCHK-5 D-SECT-1); the H-STOP1 stop cap drifts up toward 6.0 as winners accrue (user-pinned: keep, cap at the 4.0 prior, or raise the MAE floor); label D3 intensity as an upper reading | GATEAUD | - |
-| 7 | DCHK-5 decisions: D-PKT-1 packet text says 'one trend position' (cap is 3) -> fix = PACKET_VERSION bump, new LLM track record (user); D-PB-1 paper book books no funding (~0.04 R/trend trade historically) -> accrue funding touches H-WS16-15/16/17, H-CH3D-1, H-AI1/2 (user); D-CH-1 challenge card on the 200-print funding window (new challenge version); D-FEE-2, D-CAL-2, D-PEG-1 (new versions); D-SECT-3 refresh sectors for 92 unmapped symbols (user); ledger not_forward entry for D-LIVE-1 (ledger.validate fails until added; the agent's push was refused, so the user decides) | DCHK-5 | - |
+| 7 | DCHK-5 decisions: D-PKT-1 packet text says 'one trend position' (cap is 3) -> fix = PACKET_VERSION bump, new LLM track record (user); D-PB-1 paper book books no funding (~0.04 R/trend trade historically) -> accrue funding touches H-WS16-15/16/17, H-CH3D-1, H-AI1/2 (user); D-CH-1 challenge card on the 200-print funding window (new challenge version); D-FEE-2, D-CAL-2, D-PEG-1 (new versions); D-SECT-3 refresh sectors for 92 unmapped symbols (user); ledger not_forward entry for D-LIVE-1 (ledger.validate fails until added; the agent's push was refused, so the user decides); D-LIVE-1 itself needs liveness.py to watch non-desk_start feeds (weekend_mm outputs) — a loops.yaml entry alone would not monitor them | DCHK-5 | - |
 | 8 | IDEATION-6 when the queue empties (charter v3; audits and replications are paying: today's audit blocks returned most of the supports) | User: new hypotheses | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
@@ -49,6 +48,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | DESKFIX-2 | DCHK-5's safe display fixes applied (fdff6d2): the printed sector now applies the overrides (matches live), LINK label, NYSE closures/early closes and moved weekly releases in printed catalysts (DCHK-5 checker 19 -> 1 false flag), BTC field card shows line age, anchor offset and a stale flag. 11 new tests; 208 desk tests pass. D-CAL-1 skipped (no Dec-2027 FOMC date in the repo); D-LIVE-1 not applied (needs liveness.py to watch non-loop feeds). |
 | 2026-12-29 | REPL-2 | **H-AUD-D3 replicates on Binance alt klines**: elevated bins jump at 4.8x (IS) / 4.2x (HO) the baseline across 19 coins, every coin above 3x (H-REP-D3SE-BN supports, survives program-wide), and the gate's intensity is reasonably calibrated there (0.87/0.78). Keep the BTC parameters and the BTC proxy for non-pool symbols. Per-coin jump rates rank-persist (0.79) but no group jumps at the registered 1.5x BTC (H-TRT-JMP2 contradicts). Filler-bar rule fixed in the premise (7.05 M rows dropped). Commits cf402e9, 8b75b90, 4c97d56. |
 | 2026-12-29 | DCHK-5 | 26 exact desk checks: 9 bugs/gaps, the rest match. Bugs: challenge card on a 33–66 day funding window (6 verdict changes in H-CH3D-1's rows), decision packet still says 'one trend position' (no effect: all 145 decisions were engine-cap skips), printed sector ignores overrides (10.7 % of rows), 92 symbols unsectored, paper/replay treat innovation perps as TradFi (0 fills hit), paper book books no funding, 19 catalyst times break holidays, BTC field line 36 min stale. GATEAUD's 'BTC as meme' is false (engine applies overrides; journaled sector:btc). Fixes classified; safe ones in DESKFIX-2. D-LIVE-1's title breaks ledger.validate (fix pending the user). Commits 59151ad, 9bf4d3c. |
 | 2026-12-29 | COSTTRT | Per-coin costs are persistent traits Nov->Dec: taker slippage (Spearman 0.97, beats the tier mean, error ratio 0.50), peg entry cost (0.91), TradFi slippage (0.99); stop-slip tails are not (0.21; per-coin stop budgets not licensed); per-coin peg windows save nothing (H-TRT-PEGWIN contradicts: keep 15 min). Levels drift (illiquid +1 bp), so per-coin overrides need monthly refresh. Recommendations only. Commits 9bdd8c4, 6a892cc, 68e578a. |
