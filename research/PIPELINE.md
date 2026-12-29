@@ -12,14 +12,13 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 16:16 UTC.
+Last updated: 2026-12-29 16:53 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| DESKFIX-4 | 2026-12-29 | DCHK-9's safe fixes: free-disk guards on the three January extractors (wrapper if pinned), liveness for GX disk stops / bounded / weekly loops and 15 unmapped loops, LQ3 map age on the tape line, tape coverage shown as unknown, sentiment card RSS-only, governor 'killed' end lines. |
-| LIQMAP | 2026-12-29 | IDEATION-9 #2: how much the printed geometry liquidation map overstates when price trades into it (AUD-LQMAP-CAL), map decay, net use, forced share of OI drops; exact checks D-LQ-SIDE/D-LQ-CARD; dedupe and coverage rules from LIQGATE. |
+| DESKFIX-5 | 2026-12-29 | LIQMAP display: label the printed liquidation-map USD as an upper bound (realised ≈ 1/12–1/20), LQ3 hide threshold 7 -> 20 days; no printed number changes (later reads read them). |
 
 ## Queue (next first)
 
@@ -59,6 +58,8 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | LIQMAP | **The printed liquidation map overstates by ~20x** (realised/estimated median 0.05, sum 0.07–0.11; survives program-wide): keep it as a locator, label its USD as an upper bound. Forced closes are a tiny share of OI drops (median 0.03–0.14 %; survives). Netting changes the estimate by a few percent: don't build a netted map. The LQ3 map keeps ~87 % of its value when old (the 7-day hide cut was too strict). The LQ2 cache stores OI halved and one hour early. Display bugs: bin jitter from the moving grid (97 % of top-bin moves), 3 % of snapshots print already-swept bins. Commits e2a8252, 740487f, 334c075, c95a2fe. |
+| 2026-12-29 | DESKFIX-4 | DCHK-9 safe fixes (f64fa1c, loops switched 21c717c): the three January extractors run through a free-disk guard wrapper (pinned files untouched); liveness sees GX disk stops, bounded/weekly slots and 15 more loops; the tape card treats collector downtime as unknown; LQ3 age on the card; sentiment card RSS-only; governor logs killed jobs. GX loop restarted on the current body. |
 | 2026-12-29 | LIQGATE | **Small coins' own liquidation cascades raise their own next-hour jump risk** (H-REP-WS05-10-NP: RR 2.5 Nov / 4.3 Dec on 55/116 non-pool coins, survives program-wide; pool coins only 1.1/2.4) — keep the gate's own-liquidation term for non-pool coins. Per-coin liquidation burstiness persists (H-TRT-LQBURST rho 0.56, survives program-wide). The term's decay calibration is unsettled (late Nov under-reads, Dec over-reads ~4x; later read Feb). Prints are not late in cascades. Coverage rule: 335 of 1,224 hours had no print. Commits 732f2f6, a85cc69, 4d68c00, 693a701, aff21eb. |
 | 2026-12-29 | DCHK-9 | 14 checks, 9 mismatches: the challenge card's LQ3 map is frozen at 12-09; collector downtime (29.5 % of minutes) is counted as zero liquidations in 16 % of tape snapshots and 9 % of card windows (feeds H-CH3D-1); F_liq has no USD floor (a 5k floor changes 9 of 1,348 H-CH3D-1 verdicts; needs challenge3d.v2); liveness cannot see GX disk stops, missed bounded/weekly slots, 15 unmapped loops; DuckDB ignores the governor's memory cap (58 allocation failures); the sentiment card claims Reddit; 23 % of lake liquidation rows are repeat ingestions. Disk floor ~01-06. Commits f0428aa, 2db2dec. |
 | 2026-12-29 | IDEATION-9 | 88 raw ideas, 20 specified in 7 programmes (LIQGATE, LIQMAP, LIQCOST, XVTF, SENTAUD, OPTREC, INFRAUD) plus 31 exact checks; flagged the frozen LQ3 map, collector downtime read as zero, F_liq without a floor, liveness blind spots, the disk floor, DuckDB ignoring governor caps. Commit c4c86c7. |
