@@ -32774,3 +32774,195 @@ hypotheses:
     prior: 0.087
     family: flow
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block READAUD (agent READAUD; registered 2026-12-29 BEFORE any statistic on a READAUD target): numbers the desk prints
+  # every cycle (IDEATION-4 2026-12-29d section 6.3; primary AUD-FREAD; descriptive checks D-CELL-1 and D-XS-1 of its
+  # section 7). Charter v3 (META3, adopted 7818fac): kind caps, PS-1 premise step, TW-1 (nothing is tuned here), SC-1,
+  # IP-1, RB-1, AC-1. Measurement only: no orders, no downloads, no config / desk / lake writes; derived data go to
+  # data/research/readaud/. Code: src/ai_trader/research/readaud/ (common, d0, dcell, dxs, fread, wknd, mark, rsf, basis,
+  # lq4f, record). Tests: tests/test_readaud.py. Pinned code (DESKCAL) is imported read-only and never edited:
+  # research.regimes.label (D-CELL-1), research.biases, risk.sigma_shadow, scripts/meta_study.py. If D-CELL-1 or D-XS-1
+  # finds a bug it is documented with file:line and a recommended fix; the desk decides (a fix to regimes.label would void
+  # DESKCAL's pinned reads).
+  #
+  # PREMISE STEP (PS-1 / RB-1; run before this registration under the governor, counts and comparators only, disclosed):
+  #   (a) Comparators reproduced from live code. desk.xs.funding_stats on lake funding at 4 recorded snapshot times equals
+  #       every printed funding block of the lake-sourced tokens (118 / 118: pct, z, n, window_days, ann_pct_last,
+  #       ann_pct_7d, last). The vectorised builder readaud.fread.origin_features equals live funding_stats on 277 random
+  #       origins of 40 random perps (0 mismatches). desk.xs.flags_for on the printed fields equals the printed flags, and
+  #       ann_pct_last = round(annualise(last, interval_h), 1), on all 45,780 recorded token rows. desk.xs.regime_cells on
+  #       the desk's own read (desk.snapshot.lake_bars_1h, 200 days) reproduces 102 / 102 printed cells and bar closes on 4
+  #       snapshots. readaud.rsf.rs_sigma_panel equals live desk.xs.relative_strength on the lake close grid at 3 dates
+  #       (330 / 330 rs_sigma values, 55 crypto perps). R-ML-1 weekday variance factors parsed as execution.gate does:
+  #       Sat 0.6, Sun 0.85, Mon 1.3, Tue-Fri 1.0625, so the live ratio of a weekend day to the Tue-Fri mean is 0.5647
+  #       (Sat) and 0.8000 (Sun).
+  #   (b) Premise corrections found (the ideation's descriptions were wrong; each id below is specified on what is true):
+  #       1. TRT-BASIS: lake index 1h bars exist for 18 symbols, but only BTC (from 2020-03) and ETH (2021-03) have long
+  #          history; PAXG / XAUT start 2025 and the 14 TradFi perps 2026-03 .. 06. A cross-coin monthly Spearman in-sample
+  #          is impossible. Redesigned onto the recorded xs.json basis_bp.mark_index, the exact number the 25 bp flag reads
+  #          (clean internal split; 41 crypto and 18 TradFi tokens have >= 100 printed values in each part).
+  #       2. Snapshot split: the recorded desk snapshots are 5 on 2026-11-15 and then 2026-12-06 06:xx .. 12-29 06:40 (763
+  #          xs.json). The ideation's split 11-15..12-06 / 12-07..12-29 leaves 28 snapshots in Part A. Every snapshot-based
+  #          id splits at 2026-12-21 00:00 UTC instead (365 / 398 snapshots).
+  #       3. AUD-FREAD snapshot arm: altwk funding ends 2026-12-18 16:00 and non-lake tokens have no funding on disk after
+  #          it, so the arm is restricted to lake perps (funding through 2026-12-29 04:00) in both parts.
+  #       4. REP-LQ4F: the liq_map is built from REST 1h OI, which is not on disk after 2026-12-09 (LQ2 cache ends 12-09
+  #          14:00; lake 1h OI has 1 symbol; lake 4h OI would be a different map). The map cannot be rebuilt, so the test
+  #          reads the map the desk printed (geometry.json liq_map: top 3 bins per side, the equal 10 / 25 / 50x mix of
+  #          desk/geometry.py:39-40). The LQ3 refit-mix arm is dropped (never printed by the desk). H-LQ2-4's T_s threshold
+  #          becomes "a printed top-3 bin". Collector coverage comes from the liquidation stream (six 10-minute slots with a
+  #          print) instead of flow_3s candles (COSTAUD holds the one flow_3s pass). Only geometry tokens with lake 1h bars
+  #          count (40 of 146 map symbols). Counts (map and price only): 450 of 468 TEST3 hours covered; 289 event rows
+  #          (long 130, short 159; first half 108, second half 181); 7,419 placebo-pool rows.
+  #       5. MEC-MARK: lake 1h mark bars exist for 92 perps from 2026-10-01 but with gaps (rows per symbol 853 / 1,281 /
+  #          2,142 min / median / max; 37 TradFi; 474 flat mark bars; no high < close or low > close). The 1h design is run
+  #          as specified (a lower bound of minute-level disagreement); the 1m mark klines that would sharpen it are not on
+  #          disk (the user's call, about 30-150 MB). Not data-blocked at hour resolution.
+  #   (c) Counts. AUD-FREAD origins (one per perp per day, at the 00:00 UTC settlement, with a full 90-day history): 744
+  #       perps; IS 261,807 origins (33,903 in a trailing-90-day decile extreme, 687 perps); HO 83,217 (9,267; 536 perps),
+  #       before the switch and missing-settlement exclusions. TRT-WKND: 53 crypto perps (TradFi and gold-linked XAUT /
+  #       PAXG excluded), 6,455 coin-weeks with complete Tue-Fri / Sat / Sun days, no zero RV; 257 IS and 22 HO weekly
+  #       origins, median 21 / 23 coins per origin. AUD-RSF: 55 lake crypto perps, 972,817 IS and 145,337 HO coin-hours
+  #       with a defined rs_sigma, median basket 21 (IS) / 25 (HO) members (the live basket is the top-60 crypto perps by
+  #       turnover, about 45 members).
+  #   (d) Metric sanity: realised funding <= 0 gives ln ratio -inf, ranked lowest (a median handles it; the share is
+  #       reported); implied cost <= 0 (7-day mean or decay arm against the payer) drops the origin and is counted; zero RV
+  #       weekends are dropped (none found); a stop crossing is counted only when both 72 h paths are complete.
+  #   SEEN BEFORE WRITING (META2 rule 8): the IDEATION-4 file and its seen list; META3; the FIX and FUNDR reports (H-FIX-5:
+  #   the run-rate overstates 2.5x after switches; FUNDR: funding AR(1) 0.85 per 8 h, half-life about 34 h); one recorded
+  #   xs.json (2026-12-28 00:10) whose token table shows n = 200 for 34 of 60 tokens (the REST cap; D-XS-1's object); the
+  #   counts above. No READAUD target statistic was computed.
+  #
+  # FAMILY: DESKAUD (H-AUD-FREAD, its three arms, H-MEC-MARK, H-AUD-RSF) and TRAIT (H-TRT-WKND, H-TRT-WKND-L, H-TRT-BASIS)
+  #   join the FORECAST regex in research/ledger/trials.yaml (unless another block added them first); H-REP-LQ4F keeps
+  #   lq2_validation (FORECAST); the D-ids carry data_quality. N for Sidak = ledger.n_trials(family) and
+  #   ledger.n_trials('PROGRAM') on the test date (the harsh readings).
+  # MULTIPLE TESTING: the primary uses its raw p. Holm over the FIXED secondary set S = {H-AUD-FREAD-24H, H-AUD-FREAD-7D,
+  #   H-AUD-FREAD-PRED, H-REP-LQ4F, H-TRT-WKND, H-MEC-MARK, H-AUD-RSF, H-TRT-BASIS}, applied per segment to the segment's
+  #   decisive p (clean-only ids enter with their decisive p in the clean_holdout set and with p = 1 in the in-sample set).
+  # STD VERDICT RULE (two-segment ids): llm_in_sample supports iff the registered direction holds with one-sided p < 0.05
+  #   (raw for the primary, Holm-adjusted for S); contradicts iff the opposite direction has raw one-sided p < 0.05;
+  #   clean_holdout supports iff IS supports and HO passes the same test; contradicts iff the opposite has raw p < 0.05;
+  #   overall supports iff both segments support, contradicts iff either contradicts, else inconclusive.
+  # CLEAN-ONLY IDS (internal split): Part A and Part B as stated per id; the decisive p is the larger of the two parts'
+  #   p (intersection-union); one clean_holdout row with both parts in the metrics.
+  # SC-1: none of these is a trading claim: tier3a_eligible false, tier3a false on every row.
+  # SEGMENTS: llm_in_sample ends 2026-06-30 23:59 UTC (research.knowledge_cutoff 2026-07-01); clean_holdout from 2026-07-01.
+  # BOOTSTRAPS: seed 20261229; B = 2,000 unless stated; percentile p-values with +1 smoothing.
+  D-READAUD-0:
+    title: "READAUD step 0 (descriptive): reproductions of the desk numbers from live code, point-in-time spot checks (>= 10 per source) and the mechanics counts each READAUD id rests on"
+    statement: "Items (a)-(d) of the block header, plus point-in-time spot checks: altwk funding vs lake funding (Lake.read_asof at ts + 60 s returns the print with the same rate, at ts - 1 s it does not); lake 1h bars for last, mark and index price (a bar is invisible before its close, visible at its known_ts, known_ts >= close_ts); lake liquidations in TEST3 (invisible before event_ts, visible at known_ts); recorded snapshots (printed funding last_ts and regime bar_close <= as_of; geometry.json as_of within 30 min of xs.json as_of)."
+    rationale: "Charter v3 PS-1 and RB-1: every comparator is reproduced from live code before its id is tested, and every source is checked point in time."
+    test: "As stated; a failed reproduction voids the dependent id (recorded inconclusive with run false)."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  D-CELL-1:
+    title: "The desk's v0 regime cell (desk.xs.regime_cells on a 200-day lake window, xs.py:256-260) against research.regimes.label on full point-in-time history at the same bar, for every recorded token-snapshot; and how stale the gate's start-of-day cell is at 4h decision closes"
+    statement: "Part 1: for every recorded xs.json token with a printed cell (P), the full-history cell F = regimes.label(enrich_min(all lake 1h last bars <= bar_close, the same bar filter as xs.py:279-280)) at the printed bar_close, and W = the live regime_cells on the 200-day window rebuilt now. Counts of P != F, W != F (the window effect) and P != W (data timing or revisions), by symbol, cell pair and day; distinct (symbol, bar) pairs. Part 2: universe L, full-history cells, 2021-01-01 .. 2026-12-28: share of 4h decision closes (close hour 4, 8, 12, 16, 20 UTC) whose cell differs from the cell of the row closing at 00:00 UTC that day (execution/gate.py:242, :408), IS and HO, by hour."
+    rationale: "xs.py's docstring claims the 200-day window gives the same last cell as players.py's full-history call once the EWMA and the hysteresis have converged. Hysteresis is path-dependent, and the 180-day vol-quantile window needs 4,320 bars of a 4,800-bar window, so the claim may fail. A mismatch is a bug in the desk's regime statements (memory rule: always state the regime) and in the challenge card that reuses regime_cells (desk/challenge.py:1237)."
+    test: "Deterministic counts (no inference). Read-only import of the pinned research.regimes.label; nothing is edited."
+    success: "Descriptive. Bug iff P != F on any token-snapshot for a reason other than data timing (W != F, or P != F with P == W); documented with file:line, frequency, affected outputs and a recommended fix."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  D-XS-1:
+    title: "The funding percentile window the desk labels '90 d' (desk/xs.py:13, :186-203) and the 7-day run-rate across interval switches"
+    statement: "For every recorded xs.json token row with funding status ok: n, window_days, interval_h and source (n == 200 = the REST history limit of desk/snapshot.py:394, else the 91-day lake read of :104-107). Counts of rows with window_days < 80 and with n below the 90-day settlement count (90 x 24 / interval_h, tolerance 2), by interval and source. Where the merged altwk / lake funding series reaches the snapshot and its print at as_of equals the printed last: the percentile on the full 90-day window (funding_stats' own definition) against the printed one, and the desk flags (pct >= 0.95 or <= 0.05, xs.py:40-41) that would change. 7-day mix: rows whose last-7-day prints span an interval change while ann_pct_7d annualises the 7-day mean at the current interval (xs.py:198-203); printed ann_pct_7d against the true 7-day run-rate (sum of the last 7 days' rates x 365 / 7)."
+    rationale: "A label or pagination fix; it also sets AUD-FREAD's exclusions."
+    test: "Deterministic counts (no inference)."
+    success: "Descriptive. Bug iff the printed '90 d' percentile uses a materially shorter window on a material share of rows (window_days < 80), or the 7-day run-rate is mis-annualised after switches; documented with file:line and a recommended fix."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  H-AUD-FREAD:
+    title: "PRIMARY: when the last funding print sits in its trailing-90-day top or bottom decile, the next 7 days' realised funding of the paying side is at most 0.8 of what the desk's last-print run-rate implies (outside interval switches)"
+    statement: "Median over eligible origins of y = ln(realised 7-day funding of the paying side / run-rate-implied 7-day funding) < ln 0.8 = -0.223, in both segments."
+    rationale: "The desk quotes ann_pct_last (desk/xs.py:178-181, :184-205) in carry and positioning ideas as a holding cost. Funding mean-reverts (FUNDR half-life about 34 h), so at extremes the read-out should overstate a multi-day cost. Decision: label the read-outs and print a decay-adjusted 24 h / 7 d cost beside them in xs.json and the desk proposals' cost lines. A null says the run-rate is a fair cost estimate outside switches and only H-FIX-5's post-switch label is needed."
+    test: "Universe: every perp of data/research/altwk/raw/funding (778 Bybit USDT perps incl. closed, 2024-12-01 .. 2026-12-18) plus the lake funding perps (2020-03 ..); merged series = lake prints before 2024-12-01 + altwk prints from 2024-12-01 (FIX: 0 differences on the overlap); lake-only perps keep the lake series. ORIGIN t: each 00:00 UTC settlement with >= 90 days of prints before it (one origin per perp per day). READ-OUT at t, built exactly as funding_stats (prints with event_ts <= t, known 2 s later): last = the print at t, pct = mid-rank of last among the prints in (t - 90 d, t], rounded to 3 decimals, interval_h = spacing of the last two prints. ELIGIBLE: pct >= 0.90 or <= 0.10; last != 0; no interval change among the prints in [t - 7 d, t + 7 d] (FIX's domain); every expected settlement in (t, t + 7 d] present (count = 168 / interval_h). PAYER s = sign(last). IMPLIED = |last| x 168 / interval_h (= ann_pct_last / 365 x 7). REALISED = s x sum of the rates settled in (t, t + 7 d]. y = ln(REALISED / IMPLIED); REALISED <= 0 gives y = -inf (lowest rank). Segments by origin: IS t + 7 d <= 2026-07-01; HO 2026-07-01 <= t <= 2026-12-11. Inference: cluster bootstrap of the median (clusters = Monday-anchored UTC weeks of the origin; 7-day windows overlap within a week), B 2,000; p_reg = share of bootstrap medians >= ln 0.8; p_opp = share <= ln 0.8. DESCRIPTIVE (not a verdict): the decay-adjusted cost D7 = sum over the n = 168 / interval_h settlements of mu + 0.85^(j x interval_h / 8) (last - mu), mu = the trailing-90-day mean rate (AR(1) 0.85 per 8 h from FUNDR, fixed a priori, TW-1), and the median ln(REALISED / (s x D7)); top vs bottom decile; interval mix; median |ann_pct_last|."
+    success: "STD rule (raw p, both segments)."
+    prior: 0.183
+    family: DESKAUD
+    status: proposed
+  H-AUD-FREAD-24H:
+    title: "Arm of H-AUD-FREAD: at decile-extreme funding, the next 24 h realised funding of the paying side is at most 0.8 of the last-print run-rate's 24 h cost"
+    statement: "As H-AUD-FREAD with the 24 h horizon: IMPLIED = |last| x 24 / interval_h, REALISED = s x the rates settled in (t, t + 24 h]; median y < ln 0.8 in both segments."
+    rationale: "The desk's carry and positioning ideas often run a day, not a week; FUNDR's half-life implies a smaller overstatement at 24 h."
+    test: "As H-AUD-FREAD (same eligible origins, same clusters and bootstrap)."
+    success: "STD rule (Holm over S, both segments)."
+    prior: 0.183
+    family: DESKAUD
+    status: proposed
+  H-AUD-FREAD-7D:
+    title: "Arm of H-AUD-FREAD: at decile-extreme funding, the next 7 days' realised funding of the paying side is at most 0.8 of the 7-day-mean run-rate (ann_pct_7d) the desk prints"
+    statement: "As H-AUD-FREAD with IMPLIED = s x mean_7d x 168 / interval_h (mean_7d = the mean of the prints in (t - 7 d, t], as funding_stats); origins with IMPLIED <= 0 dropped and counted; median y < ln 0.8 in both segments."
+    rationale: "ann_pct_7d is the desk's second funding read-out; it lags the last print, so it may overstate less."
+    test: "As H-AUD-FREAD (same eligible origins, same clusters and bootstrap)."
+    success: "STD rule (Holm over S, both segments)."
+    prior: 0.15
+    family: DESKAUD
+    status: proposed
+  H-AUD-FREAD-PRED:
+    title: "Arm of H-AUD-FREAD (recorded snapshots): when the desk printed a decile-extreme funding percentile, the next 24 h realised funding of the paying side is at most 0.8 of the printed predicted rate's 24 h cost (ann_pct_predicted / 365)"
+    statement: "Median over recorded token rows of y = ln(REALISED 24 h / IMPLIED) < ln 0.8 in Part A and in Part B."
+    rationale: "ann_pct_predicted (the ticker's next rate, annualised at the current interval) is what the desk quotes live. Clean-only check on what the desk actually printed."
+    test: "Rows: recorded xs.json tokens of lake funding perps (premise correction 3) with funding status ok, printed pct >= 0.90 or <= 0.10, predicted != 0 and interval_h set. s = sign(predicted); IMPLIED = |predicted| x 24 / interval_h; REALISED = s x sum of the lake rates with event_ts in (as_of, as_of + 24 h] (window end <= the lake's last print). Part A = snapshots with as_of < 2026-12-21 00:00 UTC, Part B = from 2026-12-21. Per part: cluster bootstrap of the median, clusters = UTC day of as_of, B 2,000; p per part as H-AUD-FREAD; decisive p = max(p_A, p_B)."
+    success: "Supports iff the decisive p passes Holm over S (clean_holdout set) and both parts' medians < ln 0.8; contradicts iff both parts' p_opp < 0.05; else inconclusive."
+    prior: 0.15
+    family: DESKAUD
+    status: proposed
+  H-REP-LQ4F:
+    title: "Replication of H-LQ2-4b on hours after LQ3's test window, on the map the desk prints: hours that trade into a printed geometry.json liq_map bin record more same-side liquidation notional than matched hours with the same excursion that trade into none (2026-12-09 12:00 .. 12-29 00:00 UTC)"
+    statement: "Mean over matched events of d = Y_event - Y_placebo > 0, with Y = ln(1 + same-side recorded liquidation USD / 1000), and both halves' means > 0."
+    rationale: "H-LQ2-4 (p 0.032) and H-LQ2-4b (supports on TEST2) found that trading into a modelled cluster liquidates more than the same move elsewhere. The desk prints its own estimate (desk/geometry.py:195-236) in geometry.md every cycle and the challenge card reads it. Decision: keep printing the map as a forced-flow locator, or relabel / drop it. A null says the concentration was a November pattern."
+    test: "Maps: geometry.json snapshots; for each token with liq_map status ok, its printed long_liq_below and short_liq_above bin prices p (bin centres, 0.25 % log bins). Map for hour H = the latest snapshot with as_of <= H and H - as_of <= 60 min, else the hour has no map. Hours: TEST3 = [2026-12-09 12:00, 2026-12-29 00:00) UTC, lake 1h last bars of the map tokens. Long side: event iff some printed long p < open and low <= p x exp(step / 2), step = ln 1.0025; excursion e = ln(open / low). Short side: event iff some printed short p > open and high >= p x exp(-step / 2); e = ln(high / open). Rows with e < 0.001 dropped. Covered hours only: each of the hour's six 10-minute slots holds >= 1 recorded liquidation print (any symbol). Liquidations: Lake.read_asof (known_ts <= as_of), side long = long positions liquidated; USD = price x size; summed per (symbol, hour, side). Placebo: same symbol, same side, an hour with a map and no event on that side, nearest |ln e - ln e_event| within 0.25, with replacement. Test: day-cluster bootstrap of the mean d (B 4,000); p_reg = share of bootstrap means <= 0; p_opp = share >= 0. Halves split at 2026-12-19 06:00 UTC. >= 30 matched events required. DESCRIPTIVE: USD ratio event / placebo, share positive, by side."
+    success: "Supports iff p_reg passes Holm over S (clean_holdout set), the mean > 0 and both halves' means > 0; contradicts iff p_opp < 0.05 (the bootstrap 95 % upper bound of the mean < 0); else inconclusive (also with < 30 matched events)."
+    prior: 0.15
+    family: lq2_validation
+    status: proposed
+  H-TRT-WKND:
+    title: "Each coin's weekend volatility discount is its own: a coin's trailing 26-weekend Saturday / Sunday RV ratio, shrunk to the pooled factor, forecasts its next 4 weekends' ratios better (lower QLIKE) than the live R-ML-1 factors"
+    statement: "Mean over origins of D_o = mean over coins of [QLIKE(y, f_live) - QLIKE(y, f_own)] > 0 for Saturday or Sunday (Holm over the two days), in both segments."
+    rationale: "The gate's central sigma uses one pooled weekday factor for every coin (execution/gate.py:98, :150-160; R-ML-1). If coins differ persistently, per-coin factors and per-coin weekend calls (MM in calm weekends vs directional) follow. A null says one pooled weekend discount fits every coin."
+    test: "Universe: lake crypto perps (instruments symbol_type not TradFi), XAUT / PAXG excluded (gold-linked). Daily RV = sum of squared 1h close-to-close log returns of the UTC day (24 returns between consecutive hourly bars; complete days only). Week = Monday-anchored. y_Sat(w) = RV_Sat / mean(RV_Tue..Fri) of week w (all four complete), y_Sun likewise; weekends with y <= 0 dropped. Origins o = every Monday 00:00 UTC; info = weeks with Monday in [o - 26 w, o - 1 w]; n = valid weekends there (n >= 4 required); f_own = w x mean(info ratios) + (1 - w) x f_live, w = n / (n + 13) (fixed a priori, TW-1); f_live = 0.6 / 1.0625 (Sat) and 0.85 / 1.0625 (Sun); targets = the coin's valid weekends in weeks o .. o + 3 w; QLIKE(y, f) = y / f - ln(y / f) - 1 averaged over the coin's targets. Segments: IS origins 2021-07-05 .. with o + 28 d <= 2026-07-01; HO origins 2026-07-06 .. with o + 28 d <= 2026-12-28. Per day and segment: DM on the origin series D_o (NW lag 4, HLN correction, t(n - 1)), p_gt (own better), p_lt (live better). Decisive p in IS = min(1, 2 x min over days of p_gt) (Holm's first step over the two days); in HO = p_gt of the day that passed IS (no doubling). DESCRIPTIVE control: the same with f_live replaced by the trailing all-coin mean ratio over the same 26 weeks (separates a per-coin trait from a mis-levelled pooled factor)."
+    success: "STD rule on the decisive p (Holm over S, both segments; contradicts iff either day's p_lt < 0.05 after the same doubling in a segment)."
+    prior: 0.15
+    family: TRAIT
+    status: proposed
+  H-TRT-WKND-L:
+    title: "Later read of H-TRT-WKND (IP-1: about 22 HO origins, MDE about 3x the in-sample one): the per-coin weekend ratio forecast beats the live R-ML-1 factors on origins 2027-01-04 .. 2027-06-07"
+    statement: "As H-TRT-WKND (frozen code readaud.wknd) on new origins: Monday origins from 2027-01-04 with o + 28 d <= 2027-07-05; decisive p as H-TRT-WKND, the day that passed (or, if none passed, both days with Holm)."
+    rationale: "Charter v3 IP-1: the holdout power at a plausible effect is below 0.5, so the read on unseen weekends is registered now with frozen code."
+    test: "As H-TRT-WKND; lake 1h bars accrue passively (forward read, passive feed). Read on or after 2027-07-15 with >= 20 origins (else at 20 origins; backstop 2027-12-31)."
+    success: "Supports iff the decisive p < 0.05 with D_o mean > 0 for the registered day; contradicts iff p_lt < 0.05; else inconclusive."
+    prior: 0.15
+    family: TRAIT
+    status: proposed
+  H-MEC-MARK:
+    title: "Mark-price and last-price stops disagree at hour resolution: at desk stop distances (1.5 / 2.5 / 4 sigma_1h from an hourly entry), at least 2 % of first crossings happen in a different hour (or on one price only) for mark than for last, in both parts"
+    statement: "Share of disagreeing units >= 2 % with a one-sided 95 % lower bound > 1 %, crypto perps, in Part A and in Part B."
+    rationale: "Every live exchange-side stop triggers on MarkPrice (config/risk.yaml stop_trigger_by). If mark and last trigger in different hours often, the choice matters for slippage and stop-outs (and the 1m mark download becomes worth asking for). A null at hour resolution is only a lower bound and says the choice rarely matters at our distances."
+    test: "Lake 1h bars price_type last and mark, 2026-10-01 .. 12-29, aligned on event_ts. Entry at every 1h close i: E = last close, sigma_1h = sd (ddof 1) of the previous 168 hourly last-price log returns ending at i (>= 120 finite). For k in {1.5, 2.5, 4} and side long / short: stop = E x exp(-k sigma) (long) or E x exp(+k sigma) (short); first crossing hour h in 1..72 on last (low <= stop / high >= stop) and on mark (mark low / high). Units need both 72 h paths complete and >= 1 crossing; disagree iff the first hours differ or only one price crosses. Part A entries [2026-10-08, 11-15), Part B [11-15, 12-26) UTC. Crypto perps decide (instruments symbol_type not TradFi); TradFi reported separately. Day-cluster bootstrap (UTC day of entry) of the share; p_reg = share of draws <= 0.01 (H0: share <= 1 %); p_opp = share of draws >= 0.02. Decisive p = max over parts of p_reg. DESCRIPTIVE: last-only, mark-only, last-earlier, mark-earlier counts; share by k."
+    success: "Supports iff both parts' shares >= 0.02 and the decisive p passes Holm over S (clean_holdout set); contradicts iff both parts' p_opp < 0.05; else inconclusive."
+    prior: 0.10
+    family: DESKAUD
+    status: proposed
+  H-AUD-RSF:
+    title: "The desk's relative-strength flags misfire: |rs_sigma_24h| >= 2.0 or |rs_sigma_4h| >= 2.5 fires at a rate outside [0.77, 1.3] x its Gaussian nominal (4.55 %, 1.24 %), in both segments"
+    statement: "For at least one flag, the day-cluster bootstrap 90 % interval of observed / nominal lies outside [0.77, 1.3] on the same side in both segments."
+    rationale: "rs_sigma = rs_i(h) / (sd_i sqrt(h)) with sd over 168 h of hourly relative returns (desk/xs.py:8, :164); the flags (:37-39) send tokens to the geometry agent's 20-token attention budget (desk/snapshot.py:36). Fat tails, vol clustering and return autocorrelation can break the sqrt(h) scaling. Decision: set the flag thresholds at empirical quantiles. A null says the flags fire at nominal rates."
+    test: "Lake 1h last-price bars of every lake crypto perp, hourly grid 2021-01-01 .. 2026-12-29. At each hour T, rs_sigma(h) for h = 24 and 4 exactly as desk.xs.relative_strength (basket = all crypto perps with the closes; >= 2 members; sd needs >= 48 finite relative returns) via readaud.rsf.rs_sigma_panel (equal to the live function, premise (a)). Rate = flagged coin-hours / coin-hours with a defined rs_sigma; ratio = rate / nominal. Day-cluster bootstrap (B 2,000). Per flag: if ratio > 1.3, p = share of draws <= 1.3; if ratio < 0.77, p = share of draws >= 0.77; else p = 1. Decisive p per segment = Holm over the two flags (min adjusted); the HO test uses the flag and side that passed IS. DESCRIPTIVE: the empirical |rs_sigma| quantile at the nominal rate."
+    success: "STD rule on the decisive p (Holm over S, both segments); contradicts iff in IS both flags' 90 % intervals lie inside [0.77, 1.3]."
+    prior: 0.15
+    family: DESKAUD
+    status: proposed
+  H-TRT-BASIS:
+    title: "The perp-index basis the desk prints is a persistent coin trait: across crypto tokens, the mean printed basis_bp.mark_index before 2026-12-21 ranks the mean after it (Spearman >= 0.5, one-sided 90 % lower bound > 0.3)"
+    statement: "Spearman rho of per-token mean printed mark-index basis, Part A vs Part B, >= 0.5 with the token-bootstrap 10th percentile > 0.3."
+    rationale: "The desk flags |basis| >= 25 bp (desk/xs.py:43, :347) for every token alike. If the basis level is a stable coin property, the flag keeps firing on the same coins and should be centred on each coin's own trailing basis. Premise correction 1: redesigned onto the printed number."
+    test: "Recorded xs.json tokens with asset_class crypto and a printed basis_bp.mark_index; Part A = snapshots with as_of < 2026-12-21 00:00 UTC, Part B = from 2026-12-21 to 12-29; tokens with >= 100 printed values in each part (41 at registration). Per token: mean basis per part. rho = Spearman(A, B); token bootstrap B 10,000; p_reg = share of rho* <= 0.3; p_opp = share of rho* >= 0.5. DESCRIPTIVE: TradFi tokens separately; flag rate per part; share of flags on the top 5 tokens; Spearman of per-token flag rates."
+    success: "Supports iff rho >= 0.5, the 10th percentile of rho* > 0.3 and p_reg passes Holm over S (clean_holdout set); contradicts iff p_opp < 0.05 and rho < 0.3; else inconclusive."
+    prior: 0.15
+    family: TRAIT
+    status: proposed
