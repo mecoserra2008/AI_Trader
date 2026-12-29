@@ -12,13 +12,12 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 21:31 UTC.
+Last updated: 2026-12-29 21:42 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| D2GATE | 2026-12-29 21:08 | AUD-D2-TAIL: is the 5m jump rate still >= 1.5x in (+30, +90] min after CPI/NFP/FOMC (does the D2 window close too early)? Light, 800 MB. |
 | LQFOLLOW | 2026-12-29 21:26 | AUD-LQMAP-MMR: does each symbol's own maintenance margin locate liquidations better than the map's flat 0.5 %? (no MMR tables on disk; max_leverage + observed offsets). Light, 1.2 GB. |
 | IDEATION-11 | 2026-12-29 21:31 | Next candidate set building on today's survivors (H-AS1 venue-wide, RV4 closure traits, basis-dispersion trait, TradFi cash-hour sigma, bankruptcy-price prints, trend funding); monetisation/cost follow-ups, audits, later-read designs. Candidates only. |
 
@@ -61,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | D2GATE | AUD-D2-TAIL inconclusive: jumps in (+30, +90] min after releases run 4.6x baseline in sample but the holdout (16 releases) cannot confirm (1.99 [0.71, 4.41]). The tail is FOMC's press conference (14:30 ET, where D2 ends): FOMC supports both segments (13.9x / 8.0x, but 4 holdout releases, fails Sidak); CPI+NFP inconclusive (after NFP the window is quieter than baseline). D3 covers 74 % of tail jumps; the rest runs 2.6x. D2 has never bound a live entry. User: an FOMC-only 90-min post window as a new gates version; keep 30 min for CPI/NFP. Later read 2027-07-15 needs a Binance 1m refresh. Commits 5998bab, 147e2ba, d062f92, 194f6fa. |
 | 2026-12-29 | MICROREP | All five support. **H-AS1 holds on spot** (30 s markout 0.375 / 0.415 bp, 20 books, survives program-wide) and on mid/illiquid perps (0.54 / 0.31 bp; mid fades by 300 s; does not survive harsh deflation -> later read REP-AS1-MID-L 2027-02-03). **H-RV4 closure holds on 6 more venues** (60-min closure 0.765, every venue after Holm; OKX fastest, Upbit slowest; survives). Basis dispersion is a persistent coin trait (rho 0.90) and spike-closure speed a coin-venue trait (0.82). Desk: per-coin basis flag (k≈2 cuts top-5 share of flags 94 % -> 41 %), xvenue alerts transient < 60 min; user: per-tier peg-slip after adverse OFI (wait for the later read). Commits d2ac5a7, dba973d, f7fc80d, a6c6b3b. |
 | 2026-12-29 | TFREP | On TradFi perps: REP-AS1-TF supports (30 s markout +0.36 / +0.21 bp, 34 symbols, survives program-wide; off-hours arm supports, cash inconclusive) -> H-AS1 is venue-wide. REP-LQPX-TF supports (prints 44-50 bp beyond the mid; offset ≈ half of 1/L = the maintenance margin; survives). REP-WS05-10-TF supports (RR 2.1-3.1, off-hours only; does not survive deflation; TradFi was already 11-18 % of the parent sample). MEC-TFOPEN-SLIP inconclusive (US-open p99 26.8 vs 19.0 bp, R 1.41 < 2x; no case for an open-session max_loss term). Later reads 2027-03-02/03-08. Commits 681fa7c, 3e0c38a, de86bb4, 8f69892. |
 | 2026-12-29 | SIGAUD | TRT-SIGBIAS supports both segments (partial rho 0.34 / 0.51; analytic Sidak 3.6e-10) but its level arm does not persist (0.08 / -0.10): the house sigma gets each coin's variance level right; what persists is vol-of-vol -> no per-coin stop-sigma scale (a tail allowance = H-TAILX-1). AUD-XSV3-Q90 contradicts: the printed v3 q90 band holds as a 90 % bound when fresh (exceedance 0.117 / 0.099; stale lines 0.17-0.19, keep DESKFIX-8's suppression). AUD-SIG-YOUNG inconclusive (never shrink right after burn-in). Later reads: XSV3-Q90-L 2027-03-02; SIG-YOUNG-L blocked (BY1H refresh = download, user). Commits 03e0aa3, 31400bb, cafb286, dfd14e8. |
