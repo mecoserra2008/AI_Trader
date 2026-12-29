@@ -39329,3 +39329,87 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LQFOLLOW (agent LQFOLLOW; registered 2026-12-29 BEFORE any statistic on an LQFOLLOW target): IDEATION-10
+  # 2026-12-29j (411227f) item 20 AUD-LQMAP-MMR, D-LQFOLLOW-0 and the IP-1 later read AUD-LQMAP-MMR-L. Question: the desk's
+  # geometry.json liquidation map (desk/geometry.py liq_map, LIQ_MMR = 0.005 for every symbol, :39-40, :223-224) puts every
+  # modelled position's liquidation price at E (1 - 1/L + mmr) / E (1 + 1/L - mmr) with one margin, although Bybit's tier-1
+  # MMR runs from 0.33 % (150x) to 5 % (10x); the LQ2 / LQ3 map already uses each symbol's lowest-tier mmr (lq2.py:87-89).
+  # Would the geometry map locate liquidations better with each symbol's own margin? Charter v3 (META3): kind 'own
+  # structural vs alternative', cap 0.10; prior = min(analyst / 3, cap); PS-1 premise D-LQFOLLOW-P committed in cb07761
+  # (research/reports/lqfollow_premise_2026-12-29.md); TW-1 (nothing tuned: REP-LQ4F's 60-min map age, 0.001 excursion
+  # floor and 0.25 caliper, LIQGATE's coverage rule, LIQMAP's 12-19 split and its 0.10 ln-unit materiality margin are
+  # inherited); SC-1 (tier3a false, tier3a_eligible false: no trading claim); IP-1 (holdout power about 0.35 at Delta 0.20
+  # for both parts -> later read below); RB-1 (lqfollow.run refuses unless every data/research/lqfollow/premise_<step>.json
+  # exists with all checks passed, these ids are on origin, and the rebuilt placebo match equals the premise's matched
+  # files); AC-1. Measurement only: no orders, no downloads, nothing started, stopped or restarted; no config / crate / lake
+  # / engine / desk-loop / LQ2 fit / map builder / published site writes; outputs go to data/research/lqfollow/. Code:
+  # src/ai_trader/research/lqfollow/ (common, data, maps, hours, premise, run, record, later), frozen at cb07761; tests
+  # tests/test_lqfollow.py.
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): LIQMAP's replay 2,114 / 2,114 and H-REP-LQ4F (276, +0.7891)
+  #   reproduced exactly; LIQMAP's 483,834 deduplicated prints (sha256 pinned); D-LQPX-MMR's 17 / 27. The LQ2 cache was
+  #   refreshed on 12-29 17:14 UTC (27 symbols to 12-29 16:00; OI convention unchanged) and copied once with sha256; the live
+  #   liq_map replays 11,599 / 11,603 printed maps (4 BTWUSDT misses dropped). Margins on disk: the `mmr` field of the three
+  #   LQ2 site snapshots (identical on all 31 shared symbols); no risk-limit table is downloaded (IDEATION-10 data gap 6, the
+  #   user's call). D-LQPX-MMR's registered rule (proxy usable iff >= 80 % of cells match) found 96 / 290, so the
+  #   alternative uses the site mmr, not the max_leverage proxy (a descriptive arm). Counts (own vs flat): matched events
+  #   110 / 103 (A) and 278 / 246 (B), about a third discordant. Not seen: any liquidation USD over an hour of a margin
+  #   version, any d of a margin version, any difference.
+  # DEFINITIONS (lqfollow.hours, frozen): HOURS = UTC hours whose 60 minutes are all covered (LIQGATE: a flow_1m row and >= 1
+  #   print on any symbol in the hour), open / high / low from flow_1m (liqmap.decay.hourly_from_flow); MAP OF AN HOUR = the
+  #   latest printed snapshot of the symbol (status ok) at most 60 min old at the hour's open (REP-LQ4F map_for), used only if
+  #   replayed with its flat replay equal to the printed bins, never filled from an older snapshot; VERSIONS = the live
+  #   geometry.liq_map called with its own arguments on the replay inputs (BTCUSDT from lake 1h bars and OI; other symbols
+  #   from the frozen LQ2 cache copy with its halved, hour-early OI undone, when the snapshot is <= 2 h after the cache's last
+  #   bar): flat (mmr 0.005, leverage 10 / 25 / 50; = the printed map), own (mmr = the `mmr` of the latest LQ2 site snapshot
+  #   BUILT at or before the snapshot that lists the symbol, no fallback; leverage unchanged), proxy (1 / (2 max_leverage)
+  #   from the lake instruments row known at the snapshot; leverage unchanged), own_cap (own mmr, each leverage layer capped at
+  #   max_leverage, lq2.lev_eff's convention); EVENT (REP-LQ4F) long iff a top-3 long bin centre p < open and low <= p
+  #   exp(step / 2), short iff a short centre p > open and high >= p exp(-step / 2), step = ln 1.0025; excursion ln(open /
+  #   low) or ln(high / open), rows < 0.001 dropped; COMPARISON SAMPLE of version v = hours whose snapshot gives v a different
+  #   input than flat (own / proxy: mmr != 0.005; own_cap: or a capped layer), both versions matched inside it; PLACEBO =
+  #   within (version, symbol, side, part) the non-event hour of the sample nearest in ln excursion (caliper 0.25, with
+  #   replacement, ties to the earliest hour); Y = ln(1 + same-side deduplicated liquidation USD in [h, h + 1 h) / 1000)
+  #   (LIQMAP's dedupe of lake liquidations); d = Y(event) - Y(placebo). Parts: LIQMAP's snapshot split, Part A = snapshots
+  #   2026-11-15 .. 12-18, Part B = 12-19 .. 12-28 (AS_OF 2026-12-29 00:00 UTC). clean_holdout only (post-cutoff, one Nov-Dec
+  #   regime); the parts are an internal split, not an LLM-cutoff holdout. Two-part rule (tfrisk.stats.two_part).
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials(FORECAST) (DESKAUD maps to it) and n_trials('PROGRAM')
+  #   on the decisive and analytic p. No DSR (no Sharpe claim).
+  #
+  D-LQFOLLOW-0:
+    title: "Descriptive: LQFOLLOW premise outputs (comparator, reproductions, counts, point in time, metric sanity, power)"
+    statement: "Every D-LQFOLLOW-P check passes: the flat margin is located in the live code, LIQMAP's replay and H-REP-LQ4F reproduced, the live liq_map replays >= 99 % of printed maps on both parts, units counted, point-in-time and synthetic checks pass."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the reused code's published numbers and count the data before registering and running."
+    test: "Pass / fail per item from data/research/lqfollow/premise_{comparator,repro,counts,pit,sanity}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item, replay shares, discordance and power in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  AUD-LQMAP-MMR:
+    title: "Desk audit: would the geometry liquidation map locate liquidations better with each symbol's own tier-1 maintenance margin than with the flat 0.5 %?"
+    h0: "Delta = d(own) - d(flat) <= 0 in a part"
+    h1: "Delta > 0 with lb95 > 0, p < 0.05 and Delta >= 0.10 ln units in both parts"
+    statement: "On the hours whose map would change (own margin != 0.5 %), REP-LQ4F's event-minus-placebo location score d of the geometry map rebuilt with each symbol's own tier-1 MMR (the LQ2 site `mmr` known at the snapshot) exceeds that of the printed flat-0.5 % map by at least 0.10 ln units in Part A and Part B: Delta = mean d(own) - mean d(flat) has UTC-day bootstrap lb95 > 0 and p < 0.05."
+    rationale: "geometry.liq_map uses LIQ_MMR 0.005 for every symbol; Bybit's tier-1 MMR is 0.33 % at 150x (BTC, ETH) and 0.67-1.0 % at 75x, 2-5 % at 25x-10x, and the TFREP / D-LQPX-MMR offsets show liquidation prints sit about one MMR from the mark per leverage group. Against: H-REP-LQ4F and LIQMAP found the flat map already locates (d about +0.8) and AUD-LQMAP-NET found model refinements move it by a few percent; at 150x / 75x the shift is under one 25 bp bin. Analyst 0.30 -> prior 0.10 (cap 0.10)."
+    test: "lqfollow.run (frozen at cb07761): hours.build, hours.sample('own'), hours.match (must equal data/research/lqfollow/matched_own.parquet from the premise), hours.attach_d with LIQMAP's deduplicated prints; per part common.paired_diff(d_own, day, d_flat, day): UTC-day cluster bootstrap resampling days jointly for both versions (B 2,000, seed 20261229 / 20261239 for A / B; lb95 / ub95 = 5th / 95th percentiles; p = (1 + #{Delta* <= 0}) / (B + 1)); analytic companion: Delta over its linearised day-cluster SE (influence functions of both ratio means, CR1), one-sided Student-t p with G - 1 df; paired t on per-day differences reported. DESCRIPTIVE (no verdict): the proxy arm (1 / (2 max_leverage)), the own_cap arm (leverage capped at max_leverage), cuts by max_leverage group and side, each version's own d with day bands, the event / placebo USD ratio, and the flat map's d on every replayed hour."
+    success: "A part passes iff lb95 > 0, p < 0.05 and Delta >= 0.10; it fails iff ub95 < 0.10 (a gain, if any, is immaterial for a geometry version); fewer than 30 matched events per version or 5 days gives no verdict. Two-part rule. Decisive p = the larger part p."
+    segments: "clean_holdout only. Part A = snapshots before 2026-12-19 (in effect 12-06 .. 12-18: the five 11-15 snapshots predate every LQ2 site build, so they have no own margin; 110 / 103 matched own / flat events, 24 symbols, 10 days); Part B = 12-19 .. 12-28 (278 / 246, 22 symbols, 10 days)."
+    mde: "REP-LQ4F's per-event sd of d times the root design effect (1.53, LIQMAP) on the discordant units (80 / 217): SE about 0.128 / 0.086, MDE 0.32 / 0.21; power to pass a part 0.46 / 0.75 at Delta 0.20 (0.19 / 0.31 at 0.10); both parts about 0.35 -> IP-1 later read AUD-LQMAP-MMR-L."
+    decision: "Supports: per-symbol margins in geometry.liq_map (a new geometry version; the margin from the LQ2 site's risk-limit field or a risk-limit fetch, the desk's / user's call; data gap 6). Contradicts: keep the flat 0.5 % (leverage mix, not margin, sets where the modelled positions die, at the map's 0.25 % resolution). Inconclusive: keep the flat number until the later read."
+    prior: 0.10
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-LQMAP-MMR-L:
+    title: "Later read of AUD-LQMAP-MMR on January-February 2027 geometry snapshots (frozen code; Part A = January, Part B = February)"
+    statement: "AUD-LQMAP-MMR's frozen pipeline on printed snapshots of 2027-01-01 .. 2027-02-28: Delta = d(own) - d(flat) has lb95 > 0, p < 0.05 and Delta >= 0.10 in both months."
+    rationale: "IP-1: AUD-LQMAP-MMR's power is about 0.35 at Delta 0.20 on ten days per part."
+    test: "lqfollow.later.read (frozen at cb07761; refuses before 2027-03-08): window and parts swapped, output data/research/lqfollow/later/AUD-LQMAP-MMR-L/; LIQGATE's dedupe and coverage on lake liquidations and flow_1m known by 2027-03-01; BTCUSDT replayed from the lake's 1h bars and OI; other symbols from the LQ2 cache as it stands at the read (copied with sha256), replayable only where it covers the snapshot; own margins from LQ2 site snapshots built at or before each snapshot; then hours, match, attach_d and paired_diff unchanged."
+    success: "Supports iff both months pass (lb95 > 0, p < 0.05, Delta >= 0.10); contradicts iff either month has ub95 < 0.10; else inconclusive (also void if a month has fewer than 30 matched events per version or 5 days, e.g. without an LQ2 cache refresh). Read regardless of the parent's verdict."
+    prior: 0.10
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
