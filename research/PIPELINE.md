@@ -12,15 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 11:23 UTC.
+Last updated: 2026-12-29 12:15 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
+| SIGREP + OLDREAD | 2026-12-29 | Sigma/label survivors at the 4h stop unit on Binance and TradFi (AUD-HOD-4H, REG2-X, HOD-X, PX10-BN); old grade-A/B rules re-read on new data (AUD-WKM). |
 | RULELIVE | 2026-12-29 | IDEATION-7 #1: the rules the desk uses live under the live 1h v0 cell (R-RB-1/2, R-BOS-3/4, R-PX-8, R-STRESS-4 were evidenced on 4h/daily/start-of-day labels), R-PX-2 blocking 4h trend entries on 1h mean-reversion evidence, the playbook parse bug (R-PX-10 filed under cell R1), R-MAP-3..7 never binding; 13 exact checks. Recommendations only. |
-| FWDREP | 2026-12-29 | Forward replications on January 2027 data, registered before 01-01: mark-price wick avoidance, mark/last gap trait, TradFi peg cost, spot-book cost trait. |
-| DATAOPS | 2026-12-29 | User-approved data work: verified archive of Nov–Dec flow_3s outside the lake (no loss), stale .tmp moved to the archive, free-cloud comparison (no upload until the user picks a provider), GX recorder restart as a loop, data refreshes (notice scrape, all-perp collector, 1m mark klines, Binance, streamed Bybit ms tape aggregated). |
 
 ## Queue (next first)
 
@@ -37,7 +36,7 @@ Last updated: 2026-12-29 11:23 UTC.
 | 9 | From RISKTRT: a per-class or per-coin stop trigger (mark vs last) is defensible (mark/last gap is a persistent trait, rho 0.70; mark avoids last-only wicks, H-MEC-WICK) — the user's call; keep MarkPrice for stops meanwhile | RISKTRT/REPL-2b | - |
 | 10 | From COSTREP (desk/user): peg and stop cost audits need 3 s data after pruning (~02-10) -> a daily flow_3s extraction into c3-format files outside the lake (~1.5 GB/month), or accept losing them; taker refreshes can move to flow_1m with dead books excluded | COSTREP | - |
 | 11 | DCHK-6 user decisions, with deadlines: (a) **by 12-31 23:05 UTC** — bias ledger multi-counting (D-MR-3/4/10): fix as biases.v2 before 01-01 with a new H-DCAL-4 id and pins, or keep v1 (read on an inflated ledger), or run v2 as a shadow under a new id; (b) **before either phantom row resolves** — scorecard counts engine-rejected AI takes (D-EXE-2, scorecard.py:183 should use `accepted`; feeds H-AI1/2); (c) deploy the watchdog fix 6be2cca and also make close() save state before 'no active bot trade' (otherwise a failing close is retried every 60 s); (d) log app closes as manual_action (10 of 12 live exits closed in the app, D-EXE-4); (e) needs-new-version fixes: paper sizing at the fill (D-EXE-1: paper entries priced ~50 min stale, 43.5 % of stops past the cap at the next open), stream stop_k, net unrealised_r in the packet | DCHK-6 | - |
-| 12 | SIGREP (sigma/label survivors at the 4h stop unit, on Binance and TradFi) and OLDREAD (old grade-A/B rules on new data) | IDEATION-7 | 0.12–0.15 |
+| 12 | DATAOPS user decisions: disk (C: 34 GB free, reaches the 20 GB floor ~01-15..20 at +0.7 GB/day): move the archive to a private Hugging Face dataset (100 GB free; recommended) or an external drive, or lower storage.budget_gb to ~35 GB; the 7 held-back Binance 1h refresh files (desk); point LIFE/FIX later reads at allperp/ and events_refresh (path changes) | DATAOPS | - |
 | 13 | Scanner (BiG360) nightly DAG run for the FUNDX 12-31 snapshot: user-approved; jobs need up to 9 GB, so run ~12-30 21:00 UTC with the research pipeline paused; must finish before 01-01 01:30 UTC | User | - |
 | 14 | IDEATION-8 when the queue empties | User: new hypotheses | - |
 
@@ -55,6 +54,8 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | DATAOPS | User-approved data work (a34f602): Nov–Dec flow_3s (100 files, 17.9 GB) copied to data/archive/flow_3s/ with sha256 + row-count verification (re-hash 100/100); 6 stale .tmp files (4.0 GB; 4 duplicates, 2 corrupt losers of a maintain race) moved to the archive, lake reads byte-identical before/after. Refreshes: announcements +188 rows (events_refresh.parquet; original frozen), all 1,127 Bybit USDT perps incl. 288 closed (allperp/, 56 MB), 1m mark klines for 25 coins (22 MB), Binance klines/metrics/funding/1h to 12-28 (backups kept), ms tape aggregated to 699 k stop events (83 MB; 17 GB streamed and discarded). GX recorder restarted as a loop (gap 12-18..12-29 lost). Cloud: Hugging Face private 100 GB free recommended; nothing uploaded. annfeed/allperp daily loops added (8e8115c). |
+| 2026-12-29 | FWDREP | Four January forward replications registered before data existed (aeafab3, 9cd299e): mark-price wick avoidance and the mark/last gap trait (read 2027-03-05), TradFi peg cost and spot-book cost trait (read 2027-02-03); all reproductions exact; fwdrep_x extraction loop added (947c27b). |
 | 2026-12-29 | D3X + XVREP | **The jump gate's BTC fallback for non-pool coins holds** (H-REP-D3PX-BN supports both segments, survives program-wide): BTC-elevated bins carry 2.5–2.6x the coin's baseline jump rate across ~150 non-pool Binance perps, including the least liquid; intensity is over-read (realised ~45 % of predicted; label it an upper reading). A coin's own state is sharper (~5x) — a possible gate upgrade, needs its own id. **Take-profits on last price are vulnerable to wicks too** (H-MEC-TPWICK supports, survives program-wide): last-only TP touches revert 78–85 % within 1 h. TradFi funding replication void (too few new extremes; later read 2027-07-15); OKX/Hyperliquid data-blocked. Commits aaaeb47, 37be4c4, 505c16f, 493cfa5, 0900e65, 0353db7, c4b259d. |
 | 2026-12-29 | IDEATION-7 | 74 raw ideas, 20 specified in 4 programmes (RULELIVE, SIGREP, FWDREP, OLDREAD) plus 13 exact checks. Main lead: every live path uses the 1h v0 cell, while the rules shown next to it (R-RB-1/2, R-BOS-3/4, R-PX-8, R-STRESS-4) were evidenced on 4h/daily/start-of-day labels; a playbook parse bug files grade-A R-PX-10 under cell R1; R-MAP-3..7 never bind live sleeves. Commit 9d86deb. |
 | 2026-12-29 | DESKFIX-3 | DCHK-6's safe reader fixes (20ed23b): fills deduped by exec_id in live_scorecard (results byte-identical), NN score readers deduped downstream (live/nn*.py not edited: they hash their own source), RULE-arm label, docs on PaperBook and 'trades per day', ISO as_of in rvx/acfr cycle lines (additive). 176 tests pass. |
