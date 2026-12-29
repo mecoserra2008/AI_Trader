@@ -29685,3 +29685,251 @@ hypotheses:
     prior: 0.10
     family: COTR
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block XSPIT: new persistent characteristics on the point-in-time perp panel (IDEATION 2026-12-29 section 4.3, primary
+  # XSP-0, with XSP-1..5 and the monetisation XSP-7), preceded by Stage A = LIQ-1 (section 4.4, primary of LIQPIT): a validated
+  # bar-based historical cost proxy. Written 2026-12-29 BEFORE any XSPIT or LIQ statistic. Research only: no orders, no
+  # downloads, nothing in the desk, loops, live configs or PIPELINE.md changed; data/lake is only read.
+  #
+  # SEEN BEFORE WRITING (disclosed, META2 rule 8): the IX report (S predicts 7d relative return, IC -0.060 IS / -0.079 HO;
+  #   short D10 loses), the XS1 report (v3 IC is the low-vol rank), XSEW / XSX / XSD / XSEQ (every XS book lost net of costs;
+  #   XSX in-sample momentum edge was mostly funding), TRENDX (the 614-perp survivorship-safe daily panel), META2 (rules,
+  #   priors), the IDEATION spec. Before this block I computed only availability counts, no outcome: eligible names per day in
+  #   the TRENDX panel at 30d-median-turnover floors USD 1m / 5m / 20m (yearly medians 2022-2026: 101-318 / 45-143 / 22-65);
+  #   coverage of 5m-eligible symbol-days by the WMS daily OI file (75-81 %) and by the Binance 180 list (2021 70 %, 2022 56 %,
+  #   2023 44 %, 2024 34 %, 2025 54 %, 2026 82 %); 179 of the 554 ever-5m-eligible perps were later delisted and only 14 of
+  #   them are in the Binance list; flow_3s symbol counts on five days (50 on 11-07, 104 on 11-20, ~239 from December). No
+  #   characteristic, target, spread estimate or measured spread was computed.
+  #
+  # ======================================= STAGE A: LIQ-1 (family label LIQ) ==============================================
+  # Family label "LIQ" (no ledger family matches it today, so it counts in the residual OTHER). It should map to FORECAST
+  # (a measurement of a persistent quantity); the ledger is edited by the user, not by this block.
+  # DATA: lake flow_3s, venue bybit, category linear, partition days 2026-11-07 .. 2026-12-28 (UTC), files *.parquet only (stale
+  #   .tmp files skipped). Each day is read from its own partition directory with the point-in-time rule of Lake.read_asof
+  #   (known_ts <= as_of = 2026-12-29 12:00 UTC; latest revision per (symbol, event_ts) in the storage.pit_order order: known_ts,
+  #   then the more complete copy (LAKE-TIEBREAK, READER_VERSION asof-v2), then content). 12-09 .. 12-18 is the duplicate-collector
+  #   window: the reader picks the more complete copy deterministically; a robustness arm drops it.
+  # HOURLY BARS (from the 3 s candles, trade prices): open = first non-null open, high = max high, low = min low, close = last
+  #   close in the UTC hour; an hour is valid iff >= 10 of its 3 s candles have a trade. Measured quoted half-spread of the hour =
+  #   sum(spread_bps x book_cov) / sum(book_cov) / 2 over its candles (book_cov > 0). Measured effective half-spread of the hour
+  #   (arm) = sum(notional x |vwap / mid_prev - 1|) / sum(notional) x 1e4, mid_prev = the previous candle's mid (candles with
+  #   trades and a previous mid).
+  # ESTIMATORS (fixed formulas, no fitted parameter): Abdi-Ranaldo (2017) on log prices of consecutive valid hours t, t+1 within
+  #   the period: eta = (ln h + ln l) / 2, c = ln close; s2 = 4 mean_t[(c_t - eta_t)(c_t - eta_{t+1})]; AR spread = sqrt(max(s2,
+  #   0)) (period-pooled, "monthly corrected"); predicted half-spread = AR / 2 in bp. Corwin-Schultz (2012) on consecutive hour
+  #   pairs (negative pair estimates set to 0, mean over pairs) and the AR per-pair-clipped ("two-day corrected") variant are
+  #   descriptive. The TRENDX turnover model (0.5 exp(6.21 - 0.309 ln T24) bp, T24 = 30-day median daily turnover from the
+  #   flow_3s notional) is the descriptive fallback.
+  # SPLIT: fit = 2026-11-07 .. 2026-11-30; test = 2026-12-01 .. 2026-12-28 (all post cutoff: clean_holdout only, internal date
+  #   split). Per symbol and half: AR from all valid hour pairs of the half; measured = book_cov-weighted mean of the hourly
+  #   measured half-spreads. Symbols: test half >= 10 days with >= 12 valid hours each (the intercept uses the fit-half symbols
+  #   with >= 5 such days). Calibration: a = mean over fit symbols of [ln measured - ln(AR / 2)] (slope fixed at 1); prediction
+  #   in the test half = exp(a) AR / 2.
+  # LIQ STATISTICS (test half): Spearman rho(AR, measured) across symbols with a symbol bootstrap 95 % CI (B 2,000, seed 20261229);
+  #   calibration slope b of OLS ln(measured) on ln(prediction) across symbols with an HC1 SE (= symbol-clustered, one
+  #   observation per symbol) and a 95 % CI. Symbols whose AR is 0 are kept in the Spearman and dropped from the slope (count
+  #   reported). RULE: supports iff rho >= 0.70, the rho bootstrap lower bound > 0.50, b in [0.80, 1.25] and <= 10 % of the
+  #   symbols dropped from the slope; contradicts iff rho <= 0.50 or the 95 % CI of b lies entirely outside [0.80, 1.25];
+  #   inconclusive otherwise. One clean_holdout row per id.
+  # USE DOWNSTREAM: if H-LIQ-1 supports, XSP-7 costs use the calibrated AR half-spread from the trailing 30 days of venue 1h bars
+  #   (Bybit 1h from the ALTWK 15m klines, 2024-12+); where those bars do not exist, and everywhere if H-LIQ-1 does not
+  #   support, the conservative TRENDX turnover model.
+  # PRIORS: min(analyst / 3, cell 'cost' 0.087).
+  H-LIQ-1:
+    title: "STAGE A PRIMARY: the Abdi-Ranaldo estimator on 1h bars predicts each Bybit perp's measured quoted half-spread (flow_3s): Spearman >= 0.7 and log-log calibration slope in [0.8, 1.25] in December"
+    statement: "Across the Bybit linear perps in flow_3s, the period-pooled Abdi-Ranaldo half-spread from 1h trade-price bars of 2026-12-01 .. 12-28, scaled by the intercept fitted on 2026-11-07 .. 11-30, ranks and calibrates the measured book_cov-weighted quoted half-spread of the same period."
+    rationale: "A validated bar-based spread proxy would give every breadth / cross-sectional programme point-in-time per-coin costs back to 2020 (only Roll was tested: H-WS10-15, invalid). Perp tick sizes and bid-ask bounce make the close sit at the bid or ask; the AR estimator uses that bounce relative to the range midpoint."
+    test: "Block LIQ STATISTICS on the test half; robustness without 12-09 .. 12-18 reported in D-LIQ-1r."
+    success: "Block LIQ RULE (clean_holdout row)."
+    prior: 0.087
+    family: LIQ
+    status: proposed
+  H-LIQ-1a:
+    title: "Effective-cost arm: the Abdi-Ranaldo 1h half-spread predicts the measured 3 s effective half-spread (|vwap - mid| of taker prints) with Spearman >= 0.7 and slope in [0.8, 1.25] in December"
+    statement: "As H-LIQ-1 with the measured target replaced by the notional-weighted effective half-spread of taker prints per 3 s candle (vwap vs the previous candle's mid); its own intercept on the fit half."
+    rationale: "The cost a taker pays includes the touch and any walk through the book; the arm checks the proxy against what fills cost."
+    test: "Block LIQ STATISTICS with the effective target."
+    success: "Block LIQ RULE (clean_holdout row)."
+    prior: 0.08
+    family: LIQ
+    status: proposed
+  D-LIQ-1c:
+    title: "Descriptive: Corwin-Schultz, the per-pair-clipped Abdi-Ranaldo variant and the TRENDX turnover model against the measured quoted half-spread"
+    statement: "For each alternative estimator: test-half Spearman with bootstrap CI, calibration slope (own fit-half intercept), share of zero estimates."
+    rationale: "Which estimator to use if AR fails; whether the conservative turnover model used by TRENDX is itself calibrated."
+    test: "Block LIQ STATISTICS per estimator."
+    success: "Descriptive (verdict field inconclusive as a placeholder; classification in the metrics)."
+    prior: 0.087
+    family: LIQ
+    status: proposed
+  D-LIQ-1r:
+    title: "Descriptive robustness of H-LIQ-1: without the 12-09 .. 12-18 duplicate window; daily (symbol-day) slope clustered by symbol; and AR from exchange 15m klines vs AR from flow_3s bars"
+    statement: "(i) H-LIQ-1 statistics on the test half without 12-09 .. 12-18; (ii) symbol-day log-log slope of measured on prediction (days with AR > 0), symbol-clustered SE; (iii) Spearman between the AR computed from ALTWK 15m-kline 1h bars and from flow_3s 1h bars over their overlap (2026-11-07 .. last ALTWK day)."
+    rationale: "The duplicate window; daily noise; transfer of the proxy to the kline data the historical panels use."
+    test: "As stated."
+    success: "Descriptive."
+    prior: 0.087
+    family: LIQ
+    status: proposed
+  #
+  # ======================================= STAGE B: XSPIT (family label xsect -> ledger XS) ================================
+  # PANEL A (venue Bybit; the TRENDX survivorship-safe daily panel data/research/trendx/daily_panel.parquet: 614 Bybit USDT perps
+  #   incl. 220 delisted; daily bars to 2026-12-17). Decision day d (00:00 UTC) uses bars with bday <= d - 1 only. Eligible: >= 45
+  #   bars of history, 30-day median daily turnover (bars d-30 .. d-1, >= 20 valid) >= USD 5m, close at d - 1 finite. Days with
+  #   < 20 eligible names with all variables of a regression are skipped.
+  # PANEL B (venue Binance; data/research/casclong/bn1h: 180 Binance USD-M perps, 1h bars with quote volume qv, taker-buy quote
+  #   volume bq and 5m-grid OI snapshots, 2021-01 .. 2026-12-19, aggregated to UTC days). Eligible: >= 45 days of history,
+  #   30-day median daily qv >= USD 5m. SURVIVORSHIP (disclosed, not fixable without downloads): the list was chosen from Bybit
+  #   perps that were ever in the DCX PIT tiers T1-T3 in 2025-2026, so before 2025 it is survivor-conditioned (it holds 14 of
+  #   the 179 later-delisted 5m-eligible Bybit perps). Panel B is therefore the weaker venue; D-XSP-SV measures the bias of the
+  #   list on panel A.
+  # TARGET: y = [ln c(d+6) - ln c(d-1)] / (sigma sqrt 7), cross-sectionally demeaned, where c(d+6) is the close of the 7th daily
+  #   bar after the decision (if the perp stops trading inside the window: its last close), sigma = sqrt of the EWMA (lambda
+  #   0.94, >= 20 returns) of squared daily log returns through d - 1. Winsorised at the cross-sectional 1st / 99th percentiles
+  #   for the regressions (rank ICs unaffected). Segments by decision day: llm_in_sample (IS) panel A 2022-01-01 .. 2026-06-24 and
+  #   panel B 2021-01-01 .. 2026-06-24 (the 6 days before the cutoff purged: their targets end <= 2026-06-30);
+  #   clean_holdout (HO) 2026-07-01 .. 2026-12-10 (A) / 2026-12-12 (B).
+  # CHARACTERISTICS (registered sign in brackets; all from data known at d):
+  #   XSP-1 LEV (-): dln OI_7 + [ln c(d-1) - ln c(d-8)] - [ln sum turnover(d-7 .. d-1) - ln sum turnover(d-14 .. d-8)], where
+  #     dln OI_7 = ln OI(d) - ln OI(d-7) with OI(d) = the latest snapshot known by d 00:00 within ONE source for both ends.
+  #     Panel A sources by priority: lake open_interest 4h (92 perps, known_ts as stored), ALTWK 4h OI (2024-12+, known at
+  #     snapshot + 4 h), WMS 1d OI (known at stamp + 1 day). Panel B: the bn1h snapshot of 23:00 UTC on d - 1 (known + 5 min).
+  #   XSP-2 ILLIQ (+): ln of the mean over d-30 .. d-1 (>= 20 valid days) of |daily log return| / daily turnover (USD).
+  #   XSP-3 TAKER (-): sum bq / sum qv - 0.5 over the 7 days d-7 .. d-1 (Binance flow). On panel A this is a cross-venue
+  #     characteristic (the same coin's Binance flow, perps in the Binance list only).
+  #   XSP-4 MAX (-): the largest daily log return over d-30 .. d-1 (>= 20 valid).
+  #   XSP-5 SKEW (-): sample skewness of the 4h log returns over the 180 bars ending at d 00:00 (>= 150 valid). Panel A 4h bars:
+  #     the TRENDX c4h panel where it has the perp, else 1h bars built from the ALTWK 15m klines (2024-12+), so XSP-5 on panel A
+  #     is thin before 2025; panel B from bn1h.
+  # CONTROLS (IX and XS1 plus momentum): S_IX = the IX token-quality score (mean of the cross-sectional percentile ranks of PERS,
+  #   MOM30, AGE, TURN, ILLIQ(median), RV, VOV, DD exactly as src/ai_trader/research/ix/quality.py, recomputed on each panel; AGE
+  #   from the instrument launch time where known, else the first bar); LOWVOL = -ln sigma (the XS1 low-vol ranking); MOM7 =
+  #   ln c(d-1) - ln c(d-8). STEP 0 (META2 rule 5, before any XSPIT statistic): reproduce IX's published H-IX-2 IS IC (-0.060)
+  #   from IX's own saved panel (|diff| <= 0.005), and check that S_IX recomputed on panel A agrees with IX's S on their common
+  #   symbol-days (mean daily Spearman >= 0.90); if either fails, report it and use IX's code path unchanged.
+  # MEASUREMENT (per characteristic and panel): daily Fama-MacBeth y = a + b z(x) + c1 z(S_IX) + c2 z(LOWVOL) + c3 z(MOM7) + e,
+  #   z = cross-sectional rank scaled to unit variance; the daily b series with a Newey-West t (lag 14 = 2 x the overlap, more
+  #   conservative than the spec's 7; the non-overlapping weekly subsample is reported as a check), one-sided in the registered
+  #   sign. Also reported: raw daily rank IC (Spearman x vs y) with NW t, and the double sort D-XSP-DS.
+  # SEGMENT RULE (IS row): supports iff the slope has the registered sign with Holm-adjusted one-sided p < 0.05 (Holm over the
+  #   five panel-A characteristics); contradicts iff the slope is significantly opposite (Holm-adjusted one-sided p < 0.05);
+  #   inconclusive otherwise. BLOCK RULE (HO row): supports iff the IS row supports, the panel-A HO slope has the same sign with
+  #   raw one-sided p < 0.05, AND the panel-B IS slope has the same sign (>= 2 venues same sign); contradicts iff the IS row
+  #   contradicts or the panel-A HO slope is significantly opposite (p < 0.05); inconclusive otherwise. Panel B statistics are in
+  #   the metrics of every row. MDE (one-sided 5 %, power 80 %): IS ~1,600 days / N_eff ~230 weeks, IC >= ~0.013; HO 23 weeks:
+  #   >= ~0.04, so the HO is weak.
+  # MULTIPLE TESTING: Holm over H-XSP-1..5 inside the block; H-XSP-0 is their union. Family label xsect -> ledger XS; N =
+  #   ledger.n_trials('XS') on the test date (60 on 2026-12-29 before this block) for the DSR of H-XSP-7 and as a Bonferroni-at-N
+  #   p for H-XSP-0 (information). XSPIT trials to declare in the ledger: 10 ids + H-PAN3 + the 8 H-XSP-7 variants = 19.
+  # H-PAN3 (registered 2026-11, family panel, untested) is run in this pass with this operationalisation, declared before any
+  #   statistic: panel A, weekly Monday decisions, sectors from config/sectors.yaml (a static map dated 2026-11-08: a mild
+  #   classification look-ahead, disclosed; 'other' and unmapped perps excluded; sector-days with < 3 eligible names excluded),
+  #   x = 7-day sum of funding (d-7 .. d-1) minus the sector mean, target y as above, weekly Spearman IC with NW t (lag 4).
+  #   Its own registered success rule applies (IS mean IC < 0 with t < -2; HO same sign).
+  H-XSP-0:
+    title: "PRIMARY: at least one of five new characteristics (leverage build-up, Amihud illiquidity, taker chase, MAX, realised skew) has a Fama-MacBeth slope of its registered sign beyond IX, low-vol and 7d momentum on the point-in-time perp panel"
+    statement: "Union of H-XSP-1..5: at least one passes the block SEGMENT RULE (Holm over the five) on panel A in llm_in_sample and the BLOCK RULE (panel-A HO same sign p < 0.05, panel-B IS same sign)."
+    rationale: "E11 cross-section is OPEN (5/33); the only survivors are IX (token quality) and XS1 (low vol). Leverage crowding, illiquidity premia, flow chasing, lottery demand and skewness preference are the documented equity/crypto anomalies not yet tested on a survivorship-free perp panel with IX and low-vol as controls."
+    test: "Block MEASUREMENT on panels A and B; Holm over five on panel-A IS one-sided p."
+    success: "IS row: supports iff any H-XSP-k IS row supports; contradicts iff at least one H-XSP-k IS row contradicts and none supports; inconclusive otherwise. HO row: supports iff any H-XSP-k HO row supports; contradicts iff no H-XSP-k HO row supports and at least one contradicts; inconclusive otherwise."
+    prior: 0.049
+    family: xsect
+    status: proposed
+  H-XSP-1:
+    title: "Leverage build-up (7d growth of OI notional beyond turnover growth) predicts lower next-7d relative returns, beyond IX, low-vol and momentum"
+    statement: "Daily FM slope of y on z(LEV) with the controls is negative."
+    rationale: "Late leveraged longs pay funding and unwind (H-RELX-21 market level; H-P2 / H-WS08-4 time series failed; the cross-section is new)."
+    test: "Block MEASUREMENT."
+    success: "Block SEGMENT RULE (IS) / BLOCK RULE (HO)."
+    prior: 0.049
+    family: xsect
+    status: proposed
+  H-XSP-2:
+    title: "Amihud illiquidity (30d mean |r| / turnover) predicts higher next-7d relative returns (illiquidity premium), beyond IX, low-vol and momentum"
+    statement: "Daily FM slope of y on z(ILLIQ) with the controls is positive."
+    rationale: "Amihud (2002): illiquid assets pay a premium. Note IX's S contains a median-based ILLIQ with the opposite (junk) sign, so this asks for a premium net of the junk effect."
+    test: "Block MEASUREMENT."
+    success: "Block SEGMENT RULE (IS) / BLOCK RULE (HO)."
+    prior: 0.046
+    family: xsect
+    status: proposed
+  H-XSP-3:
+    title: "Taker chase: a high 7d net taker-buy share predicts lower next-7d relative returns, beyond IX, low-vol and momentum"
+    statement: "Daily FM slope of y on z(TAKER) with the controls is negative."
+    rationale: "Aggressive buyers overpay and the price reverts as the flow fades (H-RELX-35 found 1h-4h reversion; the weekly cross-section is new)."
+    test: "Block MEASUREMENT (panel A: cross-venue Binance flow, Binance-listed perps only)."
+    success: "Block SEGMENT RULE (IS) / BLOCK RULE (HO)."
+    prior: 0.049
+    family: xsect
+    status: proposed
+  H-XSP-4:
+    title: "MAX (largest daily return in 30d) predicts lower next-7d relative returns, beyond IX, low-vol and momentum"
+    statement: "Daily FM slope of y on z(MAX) with the controls is negative."
+    rationale: "Bali-Cakici-Whitelaw (2011) lottery demand; H-ALTWK-S3 found only a weekend lottery fade."
+    test: "Block MEASUREMENT."
+    success: "Block SEGMENT RULE (IS) / BLOCK RULE (HO)."
+    prior: 0.046
+    family: xsect
+    status: proposed
+  H-XSP-5:
+    title: "Realised skewness (30d of 4h returns) predicts lower next-7d relative returns, beyond IX, low-vol and momentum"
+    statement: "Daily FM slope of y on z(SKEW) with the controls is negative."
+    rationale: "Skewness preference (Amaya et al. 2015); H-IN3-07/08 (futures FSKEW) failed or nearly so."
+    test: "Block MEASUREMENT."
+    success: "Block SEGMENT RULE (IS) / BLOCK RULE (HO)."
+    prior: 0.046
+    family: xsect
+    status: proposed
+  D-XSP-DS:
+    title: "Descriptive: double sorts (control tercile x characteristic quintile) of the five characteristics on both panels"
+    statement: "Within terciles of S_IX and, separately, of LOWVOL, the mean y of characteristic quintile 5 minus quintile 1, averaged over the terciles; daily series, NW t (lag 14), IS and HO, panels A and B."
+    rationale: "A nonparametric check of the FM slopes."
+    test: "As stated."
+    success: "Descriptive."
+    prior: 0.049
+    family: xsect
+    status: proposed
+  D-XSP-SV:
+    title: "Descriptive survivorship check: the panel-A FM slopes of ILLIQ, MAX and SKEW on all eligible perps vs on the Binance-list perps only"
+    statement: "Difference of the IS mean FM slopes (Binance-list subset minus full panel A) for the three price-based characteristics, with the subset's own NW t."
+    rationale: "Quantifies how much the survivor-conditioned Binance list moves the estimates (the Binance venue is otherwise unverifiable)."
+    test: "As stated."
+    success: "Descriptive."
+    prior: 0.049
+    family: xsect
+    status: proposed
+  #
+  # H-XSP-7 MONETISATION (a trading claim: top-level tier3a in its rows). Panel A, weekly decisions every Monday 00:00 UTC
+  #   2022-01-03 .. 2026-12-07 (last hold ends 12-14). Composite = weighted mean of cross-sectional ranks of the components
+  #   -S_IX, +LOWVOL and every H-XSP-k whose IS row supports (with its sign). Weights (primary, walk-forward): w_j proportional to
+  #   max(0, mean sign-adjusted weekly 7d rank IC of component j over the weeks whose targets ended before the decision), equal
+  #   weights until 26 weeks exist or if all are 0. Book: long the top quintile, short the bottom quintile, equal weight within a
+  #   leg, long gross 1, short gross beta_L / beta_S clipped to [0.5, 2] (beta = 0.5 x 60-day OLS beta of daily log returns on
+  #   the equal-weight eligible-universe return + 0.5). Held 7 days, marked daily close to close; a perp that stops trading
+  #   exits at its last close. Costs at each rebalance: sum |delta w| x (5.5 bp taker + half-spread_i), half-spread per the
+  #   Stage A rule (LIQ-1 proxy if H-LIQ-1 supports and Bybit 1h bars exist, else the TRENDX turnover model). Funding: the
+  #   panel's daily funding, long pays, short receives. Statistic: weekly net return (sum of the 7 daily net returns), NW t lag 4,
+  #   one-sided; Sharpe x sqrt(52). The book is self-financing in perps (collateral can hold T-bills in either case), so its net
+  #   return is already an excess-over-cash return (META2 rule 1); the T-bill rate is shown for context. Cost break-even
+  #   (registered): gross weekly spread >= 2 x one-way turnover x (5.5 bp + median half-spread) + net funding; nominal at 60 %
+  #   weekly one-way turnover per leg and a 2.1 bp median half-spread (5m floor): about 18 bp per week. VARIANTS (k = 8, reported,
+  #   DSR cross-variant variance): {WF, equal weights} x {quintile, tercile} x {5m, 20m floor}; primary WF / quintile / 5m.
+  #   tier3a = IS one-sided p < 0.15 net AND HO mean of the same sign.
+  H-XSP-7:
+    title: "A weekly beta-neutral long-short quintile book on the composite (-IX, low-vol, plus any XSP survivor; walk-forward weights) earns a positive net return at point-in-time costs and funding on the Bybit PIT panel"
+    statement: "Mean weekly net return of the primary H-XSP-7 book > 0."
+    rationale: "IX and XS1 are real rank ICs that failed as stand-alone books; weekly turnover with honest per-coin costs, beta neutrality and a composite has not been run (IX-5, XSD-3, XSX-S2, XSEW failed at cost)."
+    test: "Block H-XSP-7 MONETISATION; DSR at N = ledger.n_trials('XS') on the test date."
+    success: "IS row: supports iff mean > 0 with one-sided p < 0.05; contradicts iff mean < 0 with one-sided p < 0.05; else inconclusive. HO row (block rule): supports iff IS supports and the HO mean > 0 with p < 0.05; contradicts iff IS contradicts or HO significantly negative; else inconclusive. tier3a as defined."
+    prior: 0.05
+    family: xsect
+    status: proposed
+  H-XSP-B:
+    title: "GATED: adding the H-XSP-7 book to Book v1c raises the walk-forward book Sharpe (section 3a marginal contribution)"
+    statement: "Walk-forward v1c + XS (equal-risk allocator: weights inverse to the trailing 126-day vol of each stream, monthly rebalance, past data only) has a higher daily net Sharpe than v1c alone (data/research/bookv1/book_daily_v1c.parquet)."
+    rationale: "Section 3a: a candidate earns its place by improving the book, not by its stand-alone significance."
+    test: "Run ONLY if H-XSP-0's IS row supports and the passing characteristic's panel-A HO slope has the same sign (measurement first); otherwise one row per segment records 'gate closed, not run'. Paired stationary block bootstrap of the Sharpe difference (B 2,000, mean block 21 days, seed 20261229), one-sided."
+    success: "IS row: supports iff delta Sharpe > 0 with p < 0.05; tier3a iff p < 0.15 and HO delta of the same sign; HO row by the block rule; contradicts iff delta < 0 with p < 0.05."
+    prior: 0.045
+    family: xsect
+    status: proposed
