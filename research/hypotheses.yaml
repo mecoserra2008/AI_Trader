@@ -32105,3 +32105,155 @@ hypotheses:
     prior: 0.150
     family: FCAP
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FIX (agent FIX; registered 2026-12-29 BEFORE any statistic on a FIX target): Bybit funding-interval switches at
+  # the cap (IDEATION-3 2026-12-29c section 6.3; primary FIX-1). Measurement block plus one gated carry claim (H-FIX-4). No
+  # orders, no downloads, no book step; data/lake is only read; derived data go to data/research/fix/. The decision it
+  # informs: should the desk funding read-out, the funding guard (H-DESK-FG1) and the risk engine model interval switches?
+  # Nothing is applied.
+  #
+  # WHAT THE DESK AND THE RISK ENGINE COMPUTE TODAY (read in src/ before writing; this corrects the ideation's premise):
+  #   - desk/xs.py annualise() (lines 177-180) + funding_stats(): ann % = 100 x last settled rate x (24 / interval_h) x 365,
+  #     interval_h = the LIVE ticker's fundingIntervalHour (xs.py line 371), else instruments fundingInterval / 60, else the
+  #     spacing of the last two prints. tools/market_state.py _funding_block(): rate_ann = last x H_YEAR x 60 / iv, iv = the
+  #     instruments snapshot's funding_interval_min, else the last spacing. live/players.py funding(): interval_h = last
+  #     spacing. So the desk's daily run-rate is last print x settlements per day AT THE INTERVAL KNOWN AT t; after a
+  #     confirmed switch that is the NEW, short interval. Call it D = |r| x 1440 / m_new.
+  #   - The funding guard (research/live/DESK_POLICY.md section 1; players.pattern) uses the SIGN of the last print only.
+  #   - The risk engine (crates/at-risk) and the paper EV gate forecast NO funding: size comes from the stop distance and
+  #     funding is booked only as realised P&L (crates/at-risk/src/live.rs line 284). Its estimate is 0.
+  #   - No live component uses the ideation's "fixed-interval estimate" F = |r| x 1440 / m_prev (last print x the STANDING
+  #     interval's settlements per day). F is what a cost model that takes the instrument's standing interval as fixed
+  #     would assume. FIX-1 keeps F as registered in the ideation (the question asked); H-FIX-5 tests the desk's actual
+  #     run-rate D; the realised payment against the risk engine's 0 is reported descriptively in stop units.
+  #
+  # SEEN BEFORE WRITING (disclosed, META2 rule 8): the IDEATION-3 file; META2 (prior rule, cash benchmark, carry vs cash
+  #   about 0 in CARRYX / PAYSCAN / XFUND); the FCAP registration header (pin, 0.30 % excess threshold); POSFAC's clamp note;
+  #   the desk code above. D-FIX-0 counts (settlement times only, plus the rates AT and JUST BEFORE each onset, which are
+  #   conditioners known at t; no rate after an onset was computed): 778 altwk files, 2,190,465 settlements 2024-12-01 ..
+  #   2026-12-18; onsets (rule below, before the cap gate) 494, confirmed 483 (IS 375 / HO 108); by transition 480->240 188,
+  #   240->60 207, 480->60 57, 240->120 18, 120->60 13. The 480->240 onsets are mostly administrative: median |r_prev| 0.0001
+  #   (the pin), 141 of them on 2025-01-15 and 19 on 2025-04-11; every shortening to 60 / 120 min has |r_prev| >= 0.002 in
+  #   89-100 % of cases (median 0.02 per settlement). After the cap gate and the batch exclusion below: IS 210 events (166
+  #   UTC days, 161 perps, at most 4 per day), HO 108 (78 days, 76 perps); IS tiers by 30d median daily turnover: >= 50M 9,
+  #   5-50M 50, < 5M 142, no bars 9 (HO 2 / 9 / 96 / 1); only 4 IS events (PLUME, MAVIA, CARV) are lake perps and none is a
+  #   lake-23 / desk coin. The payer is the short side in 98.6 % of IS and 94.4 % of HO events (r_prev < 0). Source checks:
+  #   46 / 46 snapshot interval changes match the settlement spacing (27 shortenings, all detected); altwk = lake funding on
+  #   59,596 overlap prints (0 differences), lake known_ts = ts + 2,000 ms on every print; 12 / 12 PIT spot checks equal
+  #   (Lake.read_asof at ts + 60 s returns that print with the altwk rate). Sensitivity of the confirmed count to the
+  #   standing-interval rule: N_STAND 1 / 2 / 3 / 6 -> IS 392 / 378 / 375 / 369, HO 109 / 109 / 108 / 108.
+  #
+  # FAMILY: H-FIX-1, -2, -3, -5 and H-FIX-1L carry the registry label FIX (added to the FORECAST regex in
+  #   research/ledger/trials.yaml in this commit); H-FIX-4 carries FIX-C (added to the CARRY regex); D-FIX-0 carries
+  #   data_quality. The primary uses its raw p. Holm over the FIXED secondary set {H-FIX-2, H-FIX-3, H-FIX-4, H-FIX-5} (H-FIX-4
+  #   enters with p = 1 if its gate is closed). Sidak at ledger.n_trials('FORECAST') (and 'CARRY' for H-FIX-4) and at
+  #   n_trials('PROGRAM') on the test date as the harsh readings.
+  #
+  # ======================================= COMMON DEFINITIONS (all ids) =====================================================
+  # TIME: ms UTC. altwk funding ts are settlement times, known at ts + 2 s (lake check above). Data end T_END = 2026-12-18
+  #   16:00 UTC (the last settlement every trading perp has). by1h bar at ts covers [ts, ts + 1 h) and is known at ts + 1 h;
+  #   by1h OI row at ts is known at ts + 4 h (LIFE / CASCADE / FCAP convention).
+  # UNIVERSE: every file in data/research/altwk/raw/funding (778 Bybit USDT linear crypto perps incl. 276 closed).
+  # SPACING s_i = (ts_i - ts_{i-1}) / 60,000 min; GRID = {60, 120, 240, 480}.
+  # ONSET (fix.common.detect, N_STAND = 3): print i with s_{i-1} = s_{i-2} = s_{i-3} = m_prev in GRID and s_i in GRID,
+  #   s_i < m_prev; m_new = s_i. CONFIRMED iff s_{i+1} = s_i; the confirmation print j = i + 1 gives the entry time
+  #   tau = ts_j (two short spacings have printed; the switch is known at tau + 2 s).
+  # CAP GATE (the rule-driven state): |r_prev| >= 0.002, r_prev = the rate of print i - 1 (the last settlement at the
+  #   standing interval). BATCH EXCLUSION: drop every onset in a (UTC day of ts_i, m_prev, m_new) group with >= 10 onsets
+  #   (administrative re-gridding; removes 2025-01-15 and 2025-04-11 only). EVENT = confirmed, gated, not batch.
+  # PAYER: s = sign(r_tau), r_tau = the rate at tau (the last print known at entry): s = +1 longs pay, -1 shorts pay. Events
+  #   with r_tau = 0 are dropped (counted).
+  # SEGMENTS (by tau): llm_in_sample tau in [2024-12-01, 2026-07-01); clean_holdout tau in [2026-07-01, T_END - window].
+  #   Each id uses only events whose full window ends <= T_END (funding) or <= the perp's last by1h bar (prices / OI). A perp
+  #   that closed inside the window keeps the settlements / bars it has (paid until delisting; flagged and counted).
+  # DAY CLUSTERS: UTC day of tau (switches cluster on market-wide squeeze days).
+  # PIN per settlement = 0.0001 x m / 480 (FCAP / POSFAC clamp).
+  # STD VERDICT RULE: IS supports iff the registered direction holds with one-sided p < 0.05 (raw for the primary; Holm over
+  #   the secondary set for H-FIX-2/3/4/5); contradicts iff the opposite direction has raw one-sided p < 0.05; HO supports
+  #   iff IS supports and HO passes the same test (direction + p < 0.05; Holm-adjusted for secondaries); overall supports iff
+  #   both support, contradicts iff either contradicts, else inconclusive. One row per segment per id. tier3a: false except
+  #   H-FIX-4 (tier3a true: book candidate at one-sided p < 0.15, same sign HO).
+  # PRIORS: min(analyst / 3, META2 cell rate), as in the ideation file.
+  # REPRODUCE BEFORE REUSE (in D-FIX-0): (a) tailx.data.house_frame's sigma_rbc_next on lake 1h bars equals
+  #   risk.sigma.sigma_risk(spec 'robust_bc') at >= 3 points (TAILX D-TAILX-0's check); (b) trendx.common.half_spread /
+  #   exit_cost reproduce the TRX C model value at two turnovers by hand (0.5 exp(6.21 - 0.309 ln T24) bp); (c)
+  #   carryx.basis.tbill() returns the previous month's FRED TB3MS for >= 3 dates; (d) PIT spot checks >= 10 each: by1h
+  #   closes vs lake 1h bars (read_asof), by1h OI vs lake 4h OI (same symbol and ts). A failure is a diary mistake entry and
+  #   blocks the ids that depend on it until explained.
+  #
+  D-FIX-0:
+    title: "Descriptive: FIX switch counts by year, segment, transition, liquidity tier and lake membership; snapshot vs settlement-spacing agreement; altwk vs lake funding; reproductions and PIT spot checks (block header)"
+    statement: "The counts and source checks in the block header (computed before registration from settlement times and the rates at / just before each onset), plus items (a)-(d) of REPRODUCE BEFORE REUSE, run after registration and before any outcome."
+    rationale: "META2 rule 5 and the ideation's gate: FIX-4 runs only with >= 100 IS onsets; FIX reuses TAILX / TRENDX / CARRYX code and joins altwk funding with by1h bars and OI."
+    test: "As stated in the block header."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics). Gate: IS events >= 100 (header: 210, met)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-FIX-1 (PRIMARY) ---------------------------------------------------------------------------------------------
+  H-FIX-1:
+    title: "After a Bybit funding-interval switch at the cap, the funding the paying side pays over the next 24 h is at least twice the fixed-interval estimate (last print x the standing interval's settlements per day)"
+    statement: "Over EVENTS (block header), median y > ln 2, where y = ln(clip(P / F, 0.01, 100)); P = s x sum of r_j over the perp's settlements with tau < ts_j <= tau + 24 h (the funding a payer-side position opened at tau pays, signed so that paying is positive; P <= 0 gives y = ln 0.01); F = |r_tau| x 1440 / m_prev."
+    rationale: "Bybit shortens the interval (to 1 h / 2 h) when funding hits the contract's cap and keeps the per-settlement cap, so the maximum daily payment rises by m_prev / m_new (4-8x). If funding stays near the cap for a day, P / F is near m_prev / m_new; if Bybit's switch normalises funding within hours, P / F falls below 2."
+    test: "Median of y over IS (and HO) events; day-cluster bootstrap (resample UTC days of tau with replacement, B = 10,000, seed 20261229), centred: p_reg = (1 + #{med* - med >= med - ln 2}) / (B + 1), p_opp = (1 + #{med* - med <= med - ln 2}) / (B + 1). Check (reported, not the verdict): cluster_mean of (y - ln 2) by day (CR SE, t(G - 1)). Descriptive: 8 h and 72 h windows; y with r_prev in place of r_tau (the view of a position opened before the switch); by m_prev -> m_new, payer side, tier; share of events with P <= 0; realised P in % and in units of a 4 sigma_4h stop (sigma_4h = 2 x house robust_bc 1h sigma at tau) against the risk engine's 0."
+    success: "STD rule on median y > ln 2 (raw p)."
+    mde: "Median test, efficiency ~0.8: IS N_eff ~166 days -> ~0.24 sd of y; HO ~78 days -> ~0.35 sd."
+    prior: 0.087
+    family: FIX
+    status: proposed
+  # ---- H-FIX-5 (secondary): the desk's actual run-rate ------------------------------------------------------------------
+  H-FIX-5:
+    title: "After a funding-interval switch at the cap, the desk's run-rate estimate (last print x settlements per day at the NEW interval, desk/xs.py annualise) over-states the funding paid over the next 24 h"
+    statement: "Over EVENTS, median z < 0, where z = ln(clip(P / D, 0.01, 100)), D = |r_tau| x 1440 / m_new (P as in H-FIX-1)."
+    rationale: "Bybit restores the interval when funding leaves the cap; with mean reversion (XFUND half-life 3.6 days at normal levels, faster at the cap if the switch works) the post-switch run-rate should over-state the next day's payment. A null means the desk's read-out is unbiased and needs no switch term."
+    test: "As H-FIX-1 with z and threshold 0, registered direction median z < 0 (p_reg = (1 + #{med* - med <= med}) / (B + 1) with the centred bootstrap; p_opp the mirror); cluster_mean of z as the check."
+    success: "STD rule on median z < 0 with Holm over {H-FIX-2, H-FIX-3, H-FIX-4, H-FIX-5}."
+    mde: "As H-FIX-1: ~0.24 sd IS, ~0.35 sd HO."
+    prior: 0.087
+    family: FIX
+    status: proposed
+  # ---- H-FIX-2 (secondary) -------------------------------------------------------------------------------------------
+  H-FIX-2:
+    title: "After a funding-interval switch at the cap, open interest falls by more than after matched extreme-funding moments without a switch (the paying side deleverages)"
+    statement: "Mean over matched pairs of d = dOI_event - dOI_control < 0, dOI = ln OI(latest by1h OI row known at x + 24 h) - ln OI(latest known at x), x = tau for the event and the control settlement time for the control."
+    rationale: "The shortened interval multiplies the payer's daily cost; if it forces exits, OI should fall more than at equally extreme funding where the interval did not change."
+    test: "CONTROL POOL: settlements c of any universe perp q with (i) s_c equal to q's previous 3 spacings (standing interval m), (ii) no onset of q (detect(), any gate, confirmed or not) with ts in [c - 3 d, c + 2 d], (iii) trailing excess E24_c = sum over q's settlements in (c - 24 h, c] of (r - PIN) with |E24_c| >= 0.0030 (the FCAP threshold), payer sign sign(E24_c); c + 24 h <= T_END. MATCH (with replacement, information at x only): same payer sign; the same perp's nearest c with |c - tau| <= 30 d if any, else the nearest c among perps in the same 30d-median-turnover band (>= 50M, 5-50M, < 5M; by1h qv before x). Pairs need OI at both ends of both arms. Test: cluster_mean of d by event day, one-sided p_lt (H1 mean < 0). Descriptive: 8 h and 72 h; each arm's mean dOI."
+    success: "STD rule on mean d < 0 with Holm over {H-FIX-2, H-FIX-3, H-FIX-4, H-FIX-5}."
+    mde: "Pairs with OI ~180 IS / ~95 HO, ~150 / ~70 day clusters: d >= ~0.21 sd IS, ~0.30 sd HO."
+    prior: 0.073
+    family: FIX
+    status: proposed
+  # ---- H-FIX-3 (secondary) -------------------------------------------------------------------------------------------
+  H-FIX-3:
+    title: "After a funding-interval switch at the cap, price moves against the paying side over the next 24-72 h (the payer exits): the vol-standardised return signed against the payer is positive"
+    statement: "For h in {24, 72} hours, mean u_h > 0, u_h = -s x ln(C(e + h) / C(e)) / (sigma_e x sqrt(h)); e = tau + 1 h (close of the by1h bar starting at tau, the first full bar after the switch is known), C = by1h close, sigma_e = house robust_bc 1h sigma for the bar after e (tailx.data.house_frame on the perp's by1h bars: sigma_rbc_next of the bar ending at e)."
+    rationale: "With the payer squeezed by a 4-8x daily cost, its exit should move price against it (shorts pay in ~95 % of events, so 'against the payer' is mostly up)."
+    test: "cluster_mean of u_h by event day, one-sided p_gt per horizon; the id's p = min(1, 2 x min over horizons of p_gt) (Bonferroni = Holm for the minimum), using a horizon only if its mean is > 0; that p enters Holm over the secondary set. Events need sigma_e (finite, > 0; house burn-in) and a bar at e + h (a perp delisted inside the window keeps its last close). Descriptive: the same statistic at the H-FIX-2 matched controls (placebo: extreme funding without a switch, entry at c + 1 h) and the event-minus-control difference."
+    success: "STD rule on mean u_h > 0 at either horizon (within-id Bonferroni, then Holm over {H-FIX-2, H-FIX-3, H-FIX-4, H-FIX-5})."
+    mde: "IS ~195 events / ~155 days: ~0.20-0.23 sigma-units; HO ~100 / ~75: ~0.30-0.33."
+    prior: 0.049
+    family: FIX
+    status: proposed
+  # ---- H-FIX-4 (secondary, gated; trading claim, tier3a) ---------------------------------------------------------------
+  H-FIX-4:
+    title: "Taking the receiving side at a funding-interval switch (BTC-beta hedged, held 24 h or to the back-switch) earns a net return above the T-bill after taker costs and funding (monetisation, tier3a)"
+    statement: "Mean over EVENTS of X = net - tbill > 0, per episode, in log-return units of the alt notional."
+    rationale: "At the cap with 1 h settlement the daily payment is 10-100x the funding E2 studied; if it persists (H-FIX-1) the receiver may out-earn the squeeze risk. META2: carry vs cash was about 0 at normal levels, so the cash benchmark is in the success rule."
+    test: "GATE: runs only if D-FIX-0 IS events >= 100 (met: 210) AND H-FIX-1's IS median y > ln 2 (point estimate); else not run, recorded inconclusive with gate_closed, p = 1 in Holm. EPISODE: entry e = tau + 1 h (by1h close), side q = -s (receiver; long when shorts pay); exit x = min(e + 24 h, close of the by1h bar starting at the first settlement after tau whose spacing exceeds m_new (the back-switch, known at its ts + 2 s)); a perp delisted inside the window exits at its last close. Hedge beta = OLS slope of the alt's 1h log returns on BTCUSDT's over the 30 days before e (by1h, >= 7 days of pairs, else 1.0), clipped to [0, 3]; BTC leg side -q, size beta. net = q ln(C_x / C_e) - q beta ln(B_x / B_e) + s sum r_j (alt settlements in (e, x]) + q beta sum r_btc,j (BTC settlements in (e, x], altwk BTCUSDT) - 2 c(T24_alt) - 2 beta c(T24_btc), c(T) = TRENDX one-way taker cost 0.00055 + max(0.0002, half_spread(T)), T24 = by1h quote turnover over the 24 h before e. tbill = carryx.basis.tbill() of the entry day x hold days / 365. EXCLUSION: episodes on a perp that closed within 14 days after e (a proxy for a delisting notice at e: notices run ~1-2 weeks; uses the close date, disclosed; the unexcluded sample is a sensitivity). Test: mean X, day-cluster bootstrap of the mean (B = 10,000, seed 20261229, centred, one-sided); DSR of the per-episode Sharpe at ledger.n_trials('CARRY'). Squeeze tails kept, no winsorising. Descriptive: gross funding received per episode, price leg, hedge leg, costs; the same trade at the H-FIX-2 controls (placebo); by tier."
+    success: "STD rule on mean X > 0 with Holm over {H-FIX-2, H-FIX-3, H-FIX-4, H-FIX-5}; tier3a candidate iff IS one-sided raw p < 0.15 and the same sign in HO. COST BREAK-EVEN (registered): mean X >= 0 after 2 x (half-spread + taker fee) per leg as above; reported as the round-trip cost per episode (bp) at which mean X = 0, against the modelled mean cost."
+    mde: "Per-episode sd is large (squeeze tails): mean X >= ~0.25-0.35 sd IS, ~0.4-0.5 sd HO."
+    prior: 0.036
+    family: FIX-C
+    tier3a: true
+    status: proposed
+  # ---- H-FIX-1L (later read of the primary; passive) ------------------------------------------------------------------
+  H-FIX-1L:
+    title: "Later out-of-sample read of H-FIX-1 with frozen code on switches after the altwk data end (tau in [2026-12-18 16:00, 2027-06-30 00:00) UTC)"
+    statement: "H-FIX-1's statistic and test, unchanged (fix.common / fix.later frozen at the results commit), on EVENTS with tau in [2026-12-18 16:00 UTC, 2027-06-30 00:00 UTC) and tau + 24 h <= the refreshed data end."
+    rationale: "Every FIX event so far is in the altwk window; new time is the only clean test left once the HO is read. The rule is recent (from 2025), so the switch rate on illiquid alts should keep the count up."
+    test: "Read once, on or after 2027-07-15, by ai_trader.research.fix.later (refuses earlier, and refuses with fewer than 60 events; if short, it re-reads at 60 events or on 2027-12-31, whichever first, with the window extended to the last complete day). Segment clean_holdout. DATA DEPENDENCY: Bybit funding history for all USDT linear perps incl. closed ones (a refresh of data/research/altwk/raw/funding: ~15 MB now, ~1 MB per month; public REST). Downloading or collecting it is the user's decision; nothing is downloaded by this block. Closed perps may stop being served, so a continuous collector is the safe option (ideation data gap 2)."
+    success: "supports iff median y > ln 2 with one-sided p < 0.05 (centred day-cluster bootstrap); contradicts iff p_opp < 0.05; else inconclusive."
+    mde: "60 events / ~45 days: ~0.45 sd; 100 / ~70: ~0.36 sd."
+    prior: 0.087
+    family: FIX
+    status: proposed
