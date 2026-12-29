@@ -38,8 +38,9 @@ def raw_events() -> pl.DataFrame:
                     E["side"].to_numpy())
     sq = C.slip_bp(E["px_q"].to_numpy(), E["level"].to_numpy(), E["side"].to_numpy())
     t_trig = np.where(E["t_trig_us"].fill_null(-1).to_numpy() >= 0, E["t_trig_us"].fill_null(-1).to_numpy() // 1000, E["ms_j"].to_numpy())
-    return E.with_columns(pl.Series("S", S), pl.Series("slip_q", sq), pl.Series("t_trig", t_trig),
-                          (pl.col("ms_j") // C.DAY).alias("dayi"), pl.Series("part", C.part_of(E["ms_j"].to_numpy())))
+    E = E.with_columns(pl.Series("S", S), pl.Series("slip_q", sq), pl.Series("t_trig", t_trig),
+                       (pl.col("ms_j") // C.DAY).alias("dayi"), pl.Series("part", C.part_of(E["ms_j"].to_numpy())))
+    return E.drop("t_trig_us", "trig_rpi", "gap_bp", "worst_1000", "t_q_ms", "notional_3000")
 
 
 def exclusions(E: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, dict]:
@@ -110,7 +111,17 @@ def _c3_day(day_idx: int, syms: list[str]) -> pl.DataFrame | None:
     f = C.C3 / f"{d}.parquet"
     if not f.exists():
         return None
-    return (pl.scan_parquet(f).filter(pl.col("symbol").is_in(syms)).select("symbol", "ms", "low", "high", "db25", "da25").collect())
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    keep = pa.array(syms)
+    parts = []
+    for b in pq.ParquetFile(f).iter_batches(batch_size=200_000, columns=["symbol", "ms", "low", "high", "db25", "da25"]):
+        b = b.filter(pc.is_in(b.column("symbol"), value_set=keep))
+        if b.num_rows:
+            parts.append(pl.from_arrow(b))
+    return pl.concat(parts) if parts else None
 
 
 def upper_bracket(ev: pl.DataFrame, cross_m: np.ndarray, c3: pl.DataFrame) -> np.ndarray:

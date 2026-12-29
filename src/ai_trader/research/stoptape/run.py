@@ -273,21 +273,62 @@ def stoplat(cr: pl.DataFrame) -> dict:
             "illiquid_reported_not_scored": {p: {"pass": per["illiquid"][p]["p_dir"] < 0.05} for p in C.PARTS}}
 
 
+# ============================================================================ post hoc descriptives (NOT registered; no verdict)
+def posthoc(cr: pl.DataFrame, MB: pl.DataFrame) -> dict:
+    """Written after the registered results were seen; descriptive only, labelled post hoc in the report."""
+    out = {"note": "post hoc, descriptive; not part of any verdict"}
+    for t in (C.MID, C.ILL):
+        for p in C.PARTS:
+            g = cr.filter((pl.col("tier") == t) & (pl.col("part") == p))
+            key = f"{C.TIER_NAME[t]}_{p}"
+            # one event per (symbol, trigger second): the worst S of the second
+            u = g.with_columns((pl.col("t_trig") // 1000).alias("sec")).group_by("symbol", "sec").agg(pl.col("S").max(), pl.col("dayi").first())
+            dd = g.group_by("dayi").agg(pl.len().alias("n"), (pl.col("S") > 60).sum().alias("gt60")).sort("gt60", descending=True)
+            tail = g.filter(pl.col("S") > float(np.quantile(g["S"].to_numpy(), C.P99)))
+            m = MB.filter((pl.col("tier") == t) & (pl.col("part") == p))
+            out[key] = {
+                "dedup_symbol_second": {"n": u.height, "p99": C.q_of(u["S"].to_numpy(), C.P99), "p95": C.q_of(u["S"].to_numpy(), 0.95)},
+                "top3_days_share_of_gt60": float(dd["gt60"].head(3).sum() / max(int(dd["gt60"].sum()), 1)),
+                "top_days_gt60": [{"day": C.iso(int(r["dayi"]) * C.DAY), "n": int(r["n"]), "gt60": int(r["gt60"])} for r in dd.head(5).iter_rows(named=True)],
+                "tail_symbols_top": tail.group_by("symbol").len().sort("len", descending=True).head(8).to_dicts(),
+                "tail_symbols_n": int(tail["symbol"].n_unique()),
+                "markk_coins_all_events_p99": C.q_of(m["S"].to_numpy(), C.P99),
+                "markk_coins_cross_p99": C.q_of(m.filter(pl.col("mark_m") >= 0)["S"].to_numpy(), C.P99),
+                "markk_coins_no_cross_p99": C.q_of(m.filter(pl.col("mark_m") < 0)["S"].to_numpy(), C.P99),
+                "markk_coins_no_cross_n": int((m["mark_m"] < 0).sum()),
+                "non_markk_coins_p99": C.q_of(g.join(m.select("symbol", "i", "side", "k", "j"), on=["symbol", "i", "side", "k", "j"], how="anti")["S"].to_numpy(), C.P99),
+                "by_k_dedup": {f"k{int(k)}": C.q_of(g.filter(pl.col("k") == k).with_columns((pl.col("t_trig") // 1000).alias("sec"))
+                                                     .group_by("symbol", "sec").agg(pl.col("S").max())["S"].to_numpy(), C.P99) for k in (1.0, 2.0, 4.0)},
+            }
+    return out
+
+
 def run(only: list[str] | None = None) -> dict:
     pr = C.load("premise.json") if C.exists("premise.json") else {}
     if not pr.get("all_pass"):
         raise RuntimeError("RB-1: D-STOPTAPE-P has not passed (data/research/stoptape/premise.json)")
+    todo = only or ["mid_il", "tradfi", "scal", "stopk", "stoplat"]
+    if "mark" in todo:                       # its own process (memory): reads events_slim.parquet, writes mark_events.parquet
+        MB = D.mark_bracket(pl.read_parquet(C.OUT / "events_slim.parquet"))
+        MB.select("symbol", "i", "side", "k", "j", "tier", "part", "dayi", "S", "mark_m", "ub3", "S_up").write_parquet(
+            C.guard(C.OUT / "mark_events.parquet"), compression="zstd")
+        C.log("mark bracket", MB.height, int((MB["mark_m"] >= 0).sum()))
+        return {"done": ["mark"]}
     cr, tf, cnt = D.sample()
     if cnt != pr["counts"]["exclusions"]:
         raise RuntimeError(f"event counts differ from the premise: {cnt}")
     C.log("sample", cnt["final_crypto"], cnt["final_tradfi"])
-    todo = only or ["mid_il", "tradfi", "scal", "stopk", "stoplat"]
+    if "events" in todo:                     # the slim crypto event file the mark step reads
+        cr.select("symbol", "i", "side", "k", "j", "tier", "part", "dayi", "ms_j", "t_trig", "level", "q", "S").write_parquet(
+            C.guard(C.OUT / "events_slim.parquet"), compression="zstd")
+        return {"done": ["events"]}
     if "mid_il" in todo:
-        MB = D.mark_bracket(cr)
-        C.log("mark bracket", MB.height, int((MB["mark_m"] >= 0).sum()))
+        MB = pl.read_parquet(C.OUT / "mark_events.parquet")
         C.save("res_mid.json", mid(cr, MB))
         C.save("res_il.json", illiquid(cr, MB))
         del MB
+    if "posthoc" in todo:
+        C.save("res_posthoc.json", posthoc(cr, pl.read_parquet(C.OUT / "mark_events.parquet")))
     if "tradfi" in todo:
         C.save("res_tradfi.json", tradfi(tf))
     if "scal" in todo:
