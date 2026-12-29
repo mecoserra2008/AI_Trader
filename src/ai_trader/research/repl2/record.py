@@ -17,7 +17,9 @@ ledger.n_trials('FORECAST') / ('PROGRAM') are reported (harsh readings, not the 
 from __future__ import annotations
 
 import json
+import os
 import sys
+from pathlib import Path
 
 from ai_trader.research.repl2 import common as C
 
@@ -42,7 +44,9 @@ def verdicts() -> dict:
           "H-REP-D3SE-BN-CAL": {s: {"pass": d3[s]["cal_pass"], "fail": d3[s]["cal_fail"], "p": d3[s]["p_cal_ge1"]} for s in SEG},
           "H-TRT-JMP2": {s: {"pass": jm[s]["pass"], "fail": jm[s]["fail"], "p": jm[s]["p"]} for s in SEG}}
     holm = {s: C.holm({h: st[h][s]["p"] for h in st}) for s in SEG}
-    n_f, n_p = n_trials("FORECAST"), n_trials("PROGRAM")
+    env = os.environ.get("REPL2_LEDGER_ROOT")            # a copy of origin's ledger files (the working tree's can be stale)
+    root = Path(env) if env else None
+    n_f, n_p = n_trials("FORECAST", root=root), n_trials("PROGRAM", root=root)
     out = {}
     for h, d in st.items():
         v_is, v_ho, ov = seg_verdicts(d["IS"]["pass"], d["IS"]["fail"], d["HO"]["pass"], d["HO"]["fail"])
@@ -51,6 +55,20 @@ def verdicts() -> dict:
     res = {"verdicts": out, "n_trials": {"FORECAST": n_f, "PROGRAM": n_p}}
     C.save("verdicts.json", res)
     return res
+
+
+def normal_p(d: dict, h: str) -> float:
+    """Reading added after the results (the bootstrap floors p at 1 / 2001, which makes Sidak uninformative): one-sided
+    normal p with SE ln = (ln ub95 - ln lb95) / 3.29 from the bootstrap percentiles; R_el against 1, C against 1."""
+    from math import erfc, log, sqrt
+
+    if h == "H-REP-D3SE-BN":
+        est, lb, ub, z_sign = d["ratio_el"], d["lb95"], d["ub95"], 1.0
+    else:
+        est, lb, ub, z_sign = d["cal"], d["cal_lb95"], d["cal_ub95"], -1.0
+    se = (log(ub) - log(lb)) / 3.29
+    z = z_sign * log(est) / se
+    return 0.5 * erfc(z / sqrt(2.0))
 
 
 def _write(row: dict) -> None:
@@ -84,6 +102,9 @@ def record(registered: str, premise_commit: str) -> list[dict]:
             m = {**common, "source_survivor": ORIG[h]["id"], "source_numbers": ORIG[h]["numbers"], "family": FAM[h],
                  "p_registered_direction": v["p"][s], "holm3": v["holm3"][s], "sidak_forecast": v["sidak_forecast"][s],
                  "sidak_program": v["sidak_program"][s], "n_trials": V["n_trials"], "overall": v["overall"]}
+            if h.startswith("H-REP-D3SE"):
+                m["p_normal_approx_post_hoc"] = normal_p(src[s], h)
+                m["sidak_program_normal_approx_post_hoc"] = C.sidak(m["p_normal_approx_post_hoc"], V["n_trials"]["PROGRAM"])
             if h == "H-REP-D3SE-BN":
                 m.update({k: src[s][k] for k in ("ratio_el", "lb95", "ub95", "p_le1", "p_le_threshold", "jumps_el", "sum_mu_el", "elevated_bins",
                                                  "valid_bins", "days", "days_el", "ratio_non_el", "relative_risk", "by_component", "symbols")})
