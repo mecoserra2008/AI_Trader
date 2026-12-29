@@ -1,0 +1,149 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTMS (programme OPTMS: Deribit option market microstructure; registered 2026-12-29 BEFORE any statistic on its
+  # targets). Source: research/ideation/2026-12-29b_candidates.md section 5.4 (OPTMS-1 primary; secondaries OPTMS-6, -2,
+  # -7, -5 by EIV; OPTMS-3 / -4 not registered). META2 (research/reports/meta2_2026-12-27.md) lists option monetisation
+  # (E3) as LOW-YIELD with the reopen condition "a realised round-trip cost below the break-even: weekly straddle 0.40 %
+  # vs our 0.46 %". OPTMS-1 is that test. Measurement first; OPTMS-2 (a descriptive re-costing of the already-recorded
+  # PAYSCAN weekly straddle, no new strategy and no search) runs only if OPTMS-1's llm_in_sample segment supports.
+  # RESEARCH / PAPER ONLY; options are not authorised live. No downloads, nothing written to data/lake, config/ untouched.
+  # Code: src/ai_trader/research/optms/. Tests: tests/test_optms.py. Derived data: data/research/optms/ (git-ignored).
+  # The Deribit ticks (data/research/deribit_ticks) and data/research/options* are IRREPLACEABLE: read-only, one UTC day per
+  # coin at a time (peak < 0.5 GB), never moved, rewritten or compacted.
+  #
+  # WHAT WAS SEEN BEFORE REGISTERING (disclosed; none of it is OPTMS evidence): RESEARCH_PROTOCOL, META2, the ideation file,
+  #   the PAYSCAN and TCAL reports and code (published numbers: VRP-7D-ATM-BTC IS gross +0.397 %/wk, cost 0.464 % = mean of
+  #   the VOLX print-model proxy 0.372 % and the TCAL-quoted rebuild 0.556 %; HO n 24; TCAL calibrated half-spread model
+  #   betas and R2 in data/research/tcal/half_model.json). Data structure only: the tick files' schema and a 3-row head of
+  #   btc/2025-06-13 (no statistic); file counts (768 complete UTC days per coin, 2024-11-21 .. 2026-12-28, plus manifests);
+  #   the 13 Tardis first-of-month quote days inside the tick span (2024-12-01, 2025-01-01 .. 2025-09-01, 2025-11-01,
+  #   2026-01-01 = 12 IS days; 2026-10-01 = 1 HO day) and their column names; the recorder layout (data/research/deribit_rec
+  #   trades / tob / fwd, 2026-12-25 .. 2026-12-29, 60-day rolling retention) and column names; column names of
+  #   data/research/optw1/o12.parquet (cell counts B7 310) and data/research/tcal/b7_cal.parquet (363 rows). No effective
+  #   cost, ratio, mark gap, liquidation statistic or re-costed P&L was computed on any data before this registration.
+  #
+  # COMMON DEFINITIONS (fixed before any statistic; used by every id below):
+  #   Prints: data/research/deribit_ticks/{btc,eth}/YYYY-MM-DD.parquet. Per print: ts (ms), K, cp, exp_ms (08:00 UTC
+  #     settlement), price and mark (coin per option), iv (trade IV, %), index (USD), side (+1 aggressor buy, -1 aggressor
+  #     sell), amount (contracts; 1 contract = 1 coin), block, combo, liq. The mark is the print's own contemporaneous
+  #     Deribit mark (same row: no timestamp alignment needed, no look-ahead).
+  #   dte = (exp_ms - ts) / 86,400,000. Notional N = amount x index (USD). F = index (the expiry forward is not stored; used
+  #     only for delta / vega bucketing and vol-point scaling). Black-76 with sigma = iv / 100, T = dte / 365:
+  #     |delta| = |N(d1) - (cp < 0)|, vega_pt (USD per 1 vol point per contract) = F phi(d1) sqrt(T) / 100.
+  #   Effective half-spread of a print: e = side x (price - mark) (coin); in USD e x index; in % of premium e / mark; in vol
+  #     points e x index / vega_pt.
+  #   Quote-based cost model (the model the earlier option studies used): q_hat = the TCAL calibrated quoted half-spread,
+  #     tcal.analyse.cal_half(model[coin], mid = mark x index, S = index, K, dte, iv / 100) with the betas of
+  #     data/research/tcal/half_model.json (IS fit, inputs clamped as in TCAL, floored at half a tick). Ratio r = e x index /
+  #     q_hat. The VOLX proxy model (optx_core.half_from_model, optx_build.half_beta) and PAYSCAN's blend (mean of the two)
+  #     are reported as information rows (no verdict).
+  #   Fees: the registered Deribit schedule of every earlier option study (volx_core.option_fee): taker 0.03 % of the
+  #     underlying per leg, capped at 12.5 % of the option price; delivery 0.015 % (cap 12.5 %). The fee is identical in the
+  #     measured and the modelled cost, so the primary ratio is spread-only (as in the ideation); the all-in ratio
+  #     (e x index + fee) / (q_hat + fee) is reported per bucket as information.
+  #   Screen print (primary sample): not block, not combo, not liq, N <= USD 500,000 (2x the PAYSCAN per-leg notional of
+  #     ~USD 250k), finite iv > 0, mark > 0, dte > 0.02, q_hat finite. Stale-mark guard: a print is dropped if any print of
+  #     the same coin in [ts - 1000 ms, ts) has |ln(index / index_print)| > 0.0005 (an index jump within 1 s).
+  #   Blocks, combos and liquidation prints are counted (share of prints and of notional, per coin and segment) and
+  #     reported separately (their own median e and r), never mixed into the primary sample.
+  #   Buckets (reported for all screen prints, per coin and segment): tenor (0, 2], (2, 10], (10, 45], > 45 days (TCAL) and
+  #     the primary 5-9 days; |delta| 0.40-0.61, 0.25-0.40, 0.10-0.25, < 0.10, > 0.61 (ITM); size by N: < 25k, 25k-100k,
+  #     100k-500k (and > 500k outside the screen); side (buy / sell); hour 07:00-09:00 UTC. Bucket tables are descriptive.
+  #   Segments: llm_in_sample 2024-11-21 .. 2026-06-30 (587 days), clean_holdout 2026-07-01 .. 2026-12-28 (181 days); the
+  #     ticks cover both sides of research.knowledge_cutoff, so no internal split is used.
+  #   Daily statistics and HAC: each id reduces prints to one number per UTC day (per coin, then BTC / ETH averaged over
+  #     the coins present that day) and tests the mean of the daily series with a Newey-West SE (lag 5 unless stated),
+  #     Student t(n - 1): HAC clustered by day.
+  #   Verdict rule (std): per segment, supports iff the mean is on the H1 side with one-sided p < 0.05; contradicts iff it
+  #     is on the other side with one-sided p < 0.05; else inconclusive. The llm_in_sample segment verdict uses the
+  #     Holm-adjusted p across the ids tested in this pass (OPTMS-1, OPTMS-5, OPTMS-7, and OPTMS-2 if its gate opens);
+  #     clean_holdout uses the raw p (Holm reported). The id is supported iff both segments support. Harsh readings:
+  #     Sidak at ledger.n_trials('OPTIONS') and at ledger.n_trials('PROGRAM') on the test date.
+  #   Priors: META2 rule (min(analyst / 3, cell cap)), as in the ideation; family label OPTMS (ledger OPTIONS).
+  #   PIT: every input of a print is the print's own row or a fixed, IS-fitted model (TCAL betas fitted on IS days only);
+  #     OPTMS-2's cost ratio is walk-forward (days strictly before the entry day).
+  D-OPTMS-0:
+    title: "OPTMS reproductions and point-in-time checks before reuse (META2 rule 5): PAYSCAN's weekly-straddle cost, the TCAL half-spread model, tick-row PIT spot checks, Tardis and recorder mark-vs-quote checks"
+    statement: "(a) payscan.options.rows() reproduces VRP-7D-ATM-BTC IS gross 0.397 %, cost 0.464 %, proxy 0.372 %, quoted 0.556 % (max |diff| < 0.001 percentage points) and gives its decomposition per trade: C_ns = (gross - net_proxy) - half_usd(o12) / notional (fees, delivery, rounding, hedge cost, funding), H_cal = half_usd(tcal b7_cal) / notional, H_volx = half_usd(o12) / notional; the break-even ratio r* = (G - C_ns) / H_cal on IS means (the ratio at which the straddle's cost equals its gross). (b) The TCAL betas are refitted from data/research/tcal/panel.parquet with TCAL's own design (read-only) and match half_model.json to 1e-8. (c) At least 10 PIT spot checks on random tick rows (seeded): ts inside its UTC day file, exp_ms > ts, mark and index from the same row, Black-76 at the trade iv with F = index reproduces price x index within 3 % of premium for |delta| 0.1-0.9 and dte >= 1, q_hat recomputed by hand. (d) Tardis (12 IS days, 1 HO day): for screen prints within 60 s after an hour start, |mark x S - book mid at the hour start| / quoted half at the hour start (median, per coin); and for the primary cell the ratio e / (spr_med / 2) against the real hourly median quoted half-spread of the same instrument-hour. If the median |mark - mid| / half exceeds 0.3, OPTMS-1 is FLAGGED and the real-quote ratio on those days is reported beside it (the claim is then read with that flag). (e) Recorder overlap days 2026-12-25 .. 2026-12-28 (before OPTMS-6's window): the same two numbers against the 1-minute top of book."
+    test: "Reproductions and descriptive checks; no verdict. Recorded as one pooled row."
+    success: "descriptive (no verdict); a failed reproduction (a) or (b) stops OPTMS-1 until explained (diary mistake entry)."
+    prior: 0.9
+    family: OPTMS
+    status: proposed
+  H-OPTMS-1:
+    title: "PRIMARY: the traded taker cost of Deribit BTC/ETH options (effective half-spread to the contemporaneous mark, from 768 days of ticks) is at least 25 % below the TCAL quote-based cost model in the 7-day ATM cell (the META2 E3 reopen test)"
+    h0: "The mean over days of the daily median r = e x index / q_hat in the primary cell is >= 0.75."
+    h1: "It is < 0.75 (traded costs sit at least 25 % inside the quote-based model)."
+    statement: "Primary cell: screen prints with 5 <= dte <= 9 and 0.40 <= |delta| <= 0.60, both sides, BTC and ETH. Per coin and UTC day, m = median r over the cell's prints (>= 5 prints, else the coin-day is missing); the daily value is the mean of m over the coins present; its mean over days is below 0.75."
+    test: "Mean of the daily series minus 0.75, Newey-West SE lag 5, Student t(n - 1), one-sided H1 < 0. Per-coin rows (BTC, ETH) and arms with the same statistic, no verdict: |delta| 0.20-0.30 in 5-9 days; sell-initiated prints only (the side of the PAYSCAN straddle); 07:00-09:00 UTC; size 100k-500k; the log version (mean of ln m over days with m > 0, with the count of m <= 0 days) and the ratio of daily medians (median e x index / median q_hat). Information: r against the VOLX proxy model and against PAYSCAN's blend; the all-in ratio with fees; the bucket tables of the common definitions; HAR-style day-ahead persistence of the daily cost (AR(1) of m)."
+    segments: "llm_in_sample 2024-11-21 .. 2026-06-30; clean_holdout 2026-07-01 .. 2026-12-28 (std rule, IS Holm-adjusted)."
+    success: "supports iff both segments have mean < 0.75 with one-sided p < 0.05 (IS Holm-adjusted); contradicts iff a segment has mean > 0.75 with one-sided p < 0.05; else inconclusive. FLAG (no change of rule) if D-OPTMS-0 (d) shows median |mark - mid| / half > 0.3."
+    cost_break_even: "n/a for the ratio (measurement). Its use: the PAYSCAN weekly straddle breaks even at r* = (G - C_ns) / H_cal (computed in D-OPTMS-0 (a) from PAYSCAN's outputs); D-OPTMS-1 translates the measured ratio into the straddle's round-trip cost."
+    mde: "Assumed sd of the daily median ratio about 0.22 (the ideation's 0.3 in log units x 0.75), NW inflation x1.5; one-sided 5 %, power 80 %: IS 587 days MDE about 0.034 (a ratio <= ~0.72 detectable), HO 181 days about 0.061 (ratio <= ~0.69). The realised SE is reported."
+    look_ahead: "Same-row mark; IS-fitted model; stale-mark guard; aggressor side as recorded by Deribit."
+    null_teaches: "Traded costs are as wide as the quote model: E3 stays closed at VIP0 costs and no option monetisation is re-tested without a fee tier."
+    prior: 0.087
+    family: OPTMS
+    status: proposed
+  H-OPTMS-2:
+    title: "GATED descriptive re-costing (no new strategy): PAYSCAN's always-on BTC weekly ATM short straddle (OPTW1 cell B7, D24 taker perp hedge, held to expiry, as recorded) re-costed at OPTMS-1's walk-forward sell-side traded cost ratio earns a mean net return above the T-bill on its margin"
+    h0: "Mean weekly net excess return per trade <= 0."
+    h1: "> 0."
+    gate: "Runs only if H-OPTMS-1's llm_in_sample segment verdict is 'supports' (Holm-adjusted). If the gate stays closed, no statistic of this id is computed and one row per segment is recorded as inconclusive with gate_closed = true."
+    statement: "Per PAYSCAN VRP-7D-ATM-BTC trade (data/research/optw1/o12.parquet cell B7, joined to data/research/tcal/b7_cal.parquet on entry; exactly payscan.options's gross and decomposition): net_eff = G - C_ns - r_wf x H_cal - tbill(entry) x 7 / 365 x im_entry / notional, where r_wf = the expanding mean of OPTMS-1's BTC primary-cell SELL-side daily median ratio over tick days strictly before the entry day (>= 20 days), and for entries before 2024-12-21 the IS mean of that series (extrapolation; flagged); tbill = data/research/payscan/tbill.json (DGS3MO, last value <= entry). The ETH E7 row (SVI-priced, model risk) is information only."
+    test: "Weekly series, Newey-West lag 4, Student t, one-sided H1 > 0; 3a tier (tier3a: true): IS p < 0.15 and HO mean > 0; DSR at ledger.n_trials('OPTIONS'). Information: the same on entries from 2024-12-21 only (measured ratio, no extrapolation), and at the pooled-side ratio."
+    segments: "llm_in_sample 2021-01 .. 2026-06-30; clean_holdout 2026-07-01 .. last PAYSCAN entry (std rule, IS Holm-adjusted)."
+    success: "supports iff both segments have mean > 0 with one-sided p < 0.05; contradicts iff a segment has mean < 0 with one-sided p < 0.05; else inconclusive. 3a tier reported separately."
+    cost_break_even: "Round trip <= the PAYSCAN gross 0.397 % of notional (IS) net of cash, i.e. r_wf <= r*."
+    mde: "IS ~280 weeks: annualised Sharpe >= ~1.0; HO 24 weeks: >= ~3.5 (ideation)."
+    tier3a: true
+    prior: 0.019
+    family: OPTMS
+    status: proposed
+  H-OPTMS-5:
+    title: "Deribit liquidation-flagged option prints trade at an effective half-spread >= 2x that of matched non-liquidation prints, and at least half of the concession reverts within 1 h (a forced-flow payment)"
+    h0: "mean(e_liq - 2 e_match) <= 0 over days, or the reverted share < 0.5."
+    h1: "mean(e_liq - 2 e_match) > 0 and the reverted share >= 0.5."
+    statement: "Liquidation prints: liq true, not block, not combo, finite iv, vega_pt > 0 (the liq flag does not say whether the maker or the taker was liquidated; disclosed). e in vol points (side x (price - mark) x index / vega_pt). Match: non-liq, non-block, non-combo prints of the same instrument and side in [ts_liq - 2 h, ts_liq) (strictly before: unaffected by the liquidation); e_match = their median e; unmatched liq prints are counted and dropped. Ratio part: per UTC day (both coins pooled, >= 1 matched liq print) the mean of D = e_liq - 2 e_match. Reversion part: liq prints with c0 = e_liq > 0 and >= 1 non-liq, non-block, non-combo print of the same instrument in (ts_liq, ts_liq + 1 h]; iv1 = their amount-weighted mean trade iv; reverted share Rev = sum side x (iv_liq - iv1) / sum c0 (ratio of sums)."
+    test: "Ratio part: NW t (lag 5) on the daily means of D, one-sided > 0. Reversion part: day-block bootstrap of Rev (B 2000, seed 20261229), one-sided p = share of draws < 0.5. Intersection-union: p = max(p_ratio, p_rev). Information: the matched ratio sum e_liq / sum e_match, the size-matched subset (|ln N_liq / N_match| < ln 2), per coin, counts."
+    segments: "llm_in_sample / clean_holdout as the common definitions (std rule, IS Holm-adjusted)."
+    success: "supports iff both segments pass (p < 0.05, both parts on the H1 side); contradicts iff a segment has mean D < 0 with one-sided p < 0.05 (concession significantly below 2x) or Rev < 0.5 with bootstrap p (upper) < 0.05; else inconclusive."
+    cost_break_even: "n/a (measurement; harvesting it needs a maker tier)."
+    mde: "IS ~10k liq prints: a ratio of ~1.2x the bar detectable; HO ~1k: ~1.4x (ideation; orders of magnitude)."
+    prior: 0.087
+    family: OPTMS
+    status: proposed
+  H-OPTMS-6:
+    title: "FORWARD (real quotes): on the deribit_rec recorder, the effective / true quoted half-spread of 7-day ATM screen prints is <= 0.75, first 45 valid days from 2026-12-30 (forward replication of OPTMS-1 with real quotes)"
+    h0: "The mean over days of the daily median r_q is >= 0.75."
+    h1: "It is < 0.75."
+    statement: "Recorder trades (data/research/deribit_rec/trades, known at max(event_ts, recv_ts)) in the primary cell (5-9 dte, |delta| 0.40-0.60 from the trade iv and F = index_price, BTC and ETH) that are screen prints (block_trade_id, combo_id and liquidation null; amount x index_price <= USD 500k). Quote: the last tob snapshot of the same instrument with snap_ts < event_ts and snap_ts >= event_ts - 120 s, two-sided (0 < bid < ask). Mid adjusted for the mark move since the snapshot: mid* = (bid + ask) / 2 + (mark_price(trade) - mark_price(snapshot)). e_q = side x (price - mid*), half_q = (ask - bid) / 2, r_q = e_q / half_q. Per coin-day median (>= 5 prints), BTC / ETH averaged over coins present. A day is VALID iff it has >= 5 primary prints pooled and all 24 hourly tob and trades files of each coin with data exist and no gaps.jsonl gap of the recorder overlapping the day lasts > 30 min."
+    test: "Mean of the daily series minus 0.75 over exactly the first 45 valid days from 2026-12-30, Newey-West lag 5, Student t(44), one-sided H1 < 0. Information: per coin, the OPTMS-1 mark-based ratio on the same days (if the ticks are extended by the user; not required)."
+    read_rule: "The recorder keeps 60 days, so optms.f6.collect (frozen code) caches per-day aggregates of completed days in data/research/optms/f6_daily.parquet; it must be run at least once every 50 days (any agent or the desk may run it; idempotent, no loop added). optms.f6.read refuses before 45 valid days are cached; one read on exactly the first 45 (earliest about 2027-02-13). Backstop 2027-12-31: if days were lost to retention before caching, the window continues on the next valid days (disclosed) and the read happens at 45."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff mean < 0.75 with one-sided p < 0.05; contradicts iff mean > 0.75 with one-sided p < 0.05; else inconclusive. One read."
+    mde: "Assumed daily sd 0.25, NW x1.3: MDE about 0.12 (ratio <= ~0.63 detectable at n 45)."
+    forward_only: true
+    prior: 0.087
+    family: OPTMS
+    status: proposed
+  H-OPTMS-7:
+    title: "Deribit's mark is biased low for OTM put wings (|delta| 0.02-0.15): the two-sided traded mid of an instrument-hour sits >= 0.5 vol pt above the contemporaneous mark"
+    h0: "The mean over days of the mean instrument-hour gap (vol pts) for OTM puts is <= 0.5."
+    h1: "It is > 0.5."
+    statement: "OTM puts: cp put, K < index, 0.02 <= |delta| < 0.15, dte > 2, mark >= 0.0005 coin, screen prints. Per print d = (price - mark) x index / vega_pt (vol points, against its own contemporaneous mark). Per instrument-hour with >= 1 buy and >= 1 sell print: gap = (amount-weighted mean d of buys + amount-weighted mean d of sells) / 2 (the half-spread cancels; the mark bias remains), clipped to [-20, +20] vol pts. Per coin-day the equal-weight mean over instrument-hours (>= 3), BTC / ETH averaged."
+    test: "Mean of the daily series minus 0.5, Newey-West lag 5, one-sided H1 > 0. Information: OTM calls (K > index) with the same statistic, tenor buckets (2-10, 10-45, > 45 days), per coin, the unclipped mean."
+    segments: "llm_in_sample / clean_holdout as the common definitions (std rule, IS Holm-adjusted)."
+    success: "supports iff both segments have mean > 0.5 with one-sided p < 0.05; contradicts iff a segment has mean < 0.5 with one-sided p < 0.05; else inconclusive."
+    cost_break_even: "n/a (measurement; use: marking option P&L in svix_fwd and the desk)."
+    mde: "IS 587 days: ~0.15 vol pt; HO 181 days: ~0.3 vol pt (ideation)."
+    prior: 0.087
+    family: OPTMS
+    status: proposed
+  D-OPTMS-1:
+    title: "Descriptive: the PAYSCAN weekly ATM straddle's round-trip cost at OPTMS-1's measured traded costs vs its break-even (the META2 E3 reopen condition), cost side only"
+    statement: "For the PAYSCAN VRP-7D-ATM-BTC trades, mean cost_eff = C_ns + r x H_cal (% of notional) per segment at r = OPTMS-1's BTC primary-cell segment mean ratio, both sides and sell side, on all trades and on entries from 2024-11-21 only; compared with PAYSCAN's 0.464 % (blend), 0.556 % (quoted) and the IS gross 0.397 %. The gross is already published, so the implied margin is arithmetic; this row computes no T-bill, no NW test and no verdict, and does not replace OPTMS-2. META2 E3 reopen condition (declared here): met iff H-OPTMS-1's llm_in_sample segment supports AND the IS cost_eff at the sell-side ratio is below 0.397 %."
+    test: "Means per segment; no verdict."
+    success: "descriptive (no verdict)."
+    prior: 0.5
+    family: OPTMS
+    status: proposed
