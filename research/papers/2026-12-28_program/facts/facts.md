@@ -2,6 +2,8 @@
 
 Compiled 2026-12-28 (UTC) at git HEAD `a0115d0` for the academic paper `research/papers/2026-12-28_program/`. Read-only: no study was re-run, nothing was downloaded, nothing in `data/` was written. Every number carries its source: a report path and section, a result row (`L<n>` = line number in `research/hypotheses_results.jsonl`), a data file, or a commit hash. Segments: **IS** = `llm_in_sample` (before 2026-07-01), **HO** = `clean_holdout` (from 2026-07-01). Signs are copied as written; nothing is rounded beyond the source.
 
+**Correction (2026-12-29, after `review/paper_check.md` §0).** The counts above were first compiled from an uncommitted working-tree copy of `research/hypotheses_results.jsonl` that lacked one committed row (H-XT-7, HO, inconclusive, committed in `c3565fa`) and had about 240 lines reordered. The programme counts, Table 6.1 inputs, the XT block row and the ledger totals in this sheet and in `tables/` were re-derived from the committed file at `a0115d0` (3,863 rows; 1,798 tested; 1,652 with a segment verdict; ledger PROGRAM 13,268, RV 2,301). The `L<n>` line citations below still refer to the working-tree ordering and may be off by up to about 240 lines; cite rows by identifier and segment.
+
 Machine-readable tables (same folder, `tables/`):
 
 | file | content |
@@ -32,8 +34,8 @@ Machine-readable tables (same folder, `tables/`):
 | registered ids | **2,011** (1,901 `H-` hypotheses, 110 `D-` descriptive/decision ids) | `research/hypotheses.yaml` |
 | registry `family` labels | 503 | registry |
 | registration blocks | 239 id-prefix blocks (atlas rule `scripts/build_atlas.py:block_of`); 180 pending-draft files in `research/hypotheses_pending/` | `tables/blocks.csv` |
-| tested ids (≥ 1 result row) | **1,797**; untested 214 | results file |
-| result rows | **3,862**: IS 1,605; HO 1,754; pooled 493; non-standard segment labels 10 (`llm_in_sample+clean_holdout` 8, `exploratory (perps...)` 2) | `overview_counts.json` |
+| tested ids (≥ 1 result row) | **1,798**; untested 213 | results file |
+| result rows | **3,863**: IS 1,605; HO 1,755; pooled 493; non-standard segment labels 10 (`llm_in_sample+clean_holdout` 8, `exploratory (perps...)` 2) | `overview_counts.json` |
 | rows with a non-standard verdict or segment label | 30 (e.g. "descriptive", "supports (3a tier)", "information"); written outside `hypotheses.record()`, which only accepts supports / contradicts / inconclusive and segments IS / HO / pooled | `overview_counts.json: nonstandard_label_rows_list` |
 | research families (ledger) | 12 + residual OTHER | `research/ledger/trials.yaml` |
 
@@ -55,12 +57,12 @@ Note on the registry `status` field: 1,983 entries still say `proposed` and 28 `
 | segment | supports | supports (3a) | contradicts | inconclusive | other |
 |---|---|---|---|---|---|
 | IS | 292 | 2 | 409 | 786 | 8 |
-| HO | 252 | 2 | 359 | 1,016 | 8 |
+| HO | 252 | 2 | 359 | 1,017 | 8 |
 | pooled | 70 | | 138 | 218 | |
 
 **Per id, all segments combined** (agree → that verdict; disagree → "mixed"): supports 217, supports (3a) 2, contradicts 306, inconclusive 828, **mixed 436**, other 8, **no result 214** (sum 2,011). "Mixed" here means any disagreement between segments, including supports vs inconclusive.
 
-**IS × HO combinations** over the 1,797 tested ids (latest rows; `tables/is_ho_combinations.csv`): inconclusive/inconclusive 650; contradicts/contradicts 224; **supports/supports 155**; contradicts/inconclusive 149; (no IS or HO row, pooled only) 136; supports/inconclusive 120; HO only inconclusive 97; inconclusive/contradicts 81; inconclusive/supports 42; HO only contradicts 41; contradicts/supports 29; HO only supports 26; **supports/contradicts 13**; IS only inconclusive 13; IS only contradicts 7; IS only supports 4; others 8.
+**IS × HO combinations** over the 1,798 tested ids (latest rows; `tables/is_ho_combinations.csv`): inconclusive/inconclusive 650; contradicts/contradicts 224; **supports/supports 155**; contradicts/inconclusive 149; (no IS or HO row, pooled only) 136; supports/inconclusive 120; HO only inconclusive 97; inconclusive/contradicts 81; inconclusive/supports 42; HO only contradicts 41; contradicts/supports 29; HO only supports 26; **supports/contradicts 13**; IS only inconclusive 13; IS only contradicts 7; IS only supports 4; others 8.
 
 META's frozen sample (988 effect claims with both verdicts, at results commit `2c005f0`, 3,227 rows) had: inconclusive/inconclusive 389, contradicts/contradicts 170, contradicts/inconclusive 114, supports/supports 101, supports/inconclusive 81, inconclusive/contradicts 65, inconclusive/supports 31, contradicts/supports 27, supports/contradicts 10 [`meta_2026-12-26.md §2`].
 
@@ -122,7 +124,7 @@ Rule: N_family(as_of) = Σ declared component counts k dated ≤ as_of + tested 
 | DECISION | 3 | 3 | 3 | |
 | XS | 60 | 60 | 60 | |
 | residual OTHER | 142 | | | |
-| **PROGRAM** | **13,166** (1,689 tested ids + declared grids) | 13,265 | **13,267** | |
+| **PROGRAM** | **13,166** (1,689 tested ids + declared grids) | 13,266 | **13,268** | |
 
 The "recomputed" column differs from the report because ids recorded later on 2026-12-27 now count [`ledger_2026-12-27.md` summary]. 15 documented inconsistencies I1..I15 in programmes' own Ns (largest: TRENDSR's N 424 double-counts 189 trials, conservative) [`trials.yaml: inconsistencies`]. Programme lineage Ns: XTA 209; TRENDSR 424; BOOKX 216; INTAKE1 1,375; INTAKE2 1,497; COMPA 1,597; COMPB 1,932; INTAKE3 1,539; TRENDX 876; METALS 892; V11U 903; VOLTF 840; VOLMON 33; FUNDR 45/76; CASCADE 107/138; STRANGE1 65/105; CARRYX 60/64/70/74; OPTX 32; OPTW1 349/443/455; OPTW2 1,001; SVIX 1,020; OPTW3 1,140; O6FOMC 1,203; V1CH 13/424; PORT 1,000 (order of magnitude) [`trials.yaml: lineages`].
 
@@ -475,7 +477,7 @@ No forward read of a book or strategy has reached its read date; the forward evi
 
 Each lists the exact data and a sketch. Paths are relative to the repo root; all reads are read-only.
 
-1. **Figure 1: The research funnel.** Registered 2,011 → tested 1,797 → IS supports 294 (latest, incl. 3a) → IS∧HO supports 155 → strict survivors (META 104/988; META2 10/180) → one book. Data: `tables/overview_counts.json`, `tables/is_ho_combinations.csv`, `meta_2026-12-26.md §2`, `meta2 §1`. Sketch: matplotlib horizontal funnel (bars with counts).
+1. **Figure 1: The research funnel.** Registered 2,011 → tested 1,798 → IS supports 294 (latest, incl. 3a) → IS∧HO supports 155 → strict survivors (META 104/988; META2 10/180) → one book. Data: `tables/overview_counts.json`, `tables/is_ho_combinations.csv`, `meta_2026-12-26.md §2`, `meta2 §1`. Sketch: matplotlib horizontal funnel (bars with counts).
 2. **Table 1: IS × HO verdict contingency** (3 × 3 + missing). Data: `tables/is_ho_combinations.csv`. Sketch: pandas pivot, chi-square of independence as a descriptive.
 3. **Figure 2: Registrations and results over time.** Cumulative registered ids (first-add commit per id from `git log -p -- research/hypotheses.yaml` or `ledger.first_result_dates`) and cumulative result rows by `ts` from `research/hypotheses_results.jsonl`, coloured by verdict; mark the 2026-11-27 D7a rule change and the 2026-12-22 §3a decision. Sketch: `pd.read_json(lines=True)`, `cumcount` by date.
 4. **Figure 3: Survival by target × persistence × stage** (META/META2 base rates with Wilson CIs, old vs new). Data: `tables/meta_base_rates.csv`; per-id codes `research/reports/meta_2026-12-26_codes.csv`, `meta2_2026-12-27_codes_new.csv`. Sketch: dot-and-whisker plot, two markers per level.
