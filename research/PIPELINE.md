@@ -10,21 +10,24 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 04:46 UTC.
+Last updated: 2026-12-29 05:04 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | TAILX+FCAP | 2026-12-29 | IDEATION-2 #3 and #5, run as two blocks: per-coin 4σ exceedance persistence beyond a pooled Student-t (informs per-coin stop caps), then extreme-funding onsets forecastable beyond the coin's own funding state (informs the desk funding guard). Measurement only. Priors 0.10. |
-| IDEATION-3 | 2026-12-29 | Third screen: today's leads as new-data designs (LEADS-2: R9 exits continue down, OFI sign crossover, age-conditioned priors, cross-venue delisting notices) plus 20–30 fresh candidates aimed at mechanical, rule-driven targets with many post-cutoff events, execution/cost measurements and forward calibration audits of the desk's own forecasts. Candidates only. |
+| FIX | 2026-12-29 | IDEATION-3 #1 fresh: when Bybit shortens the funding interval at the cap, is realised 24 h funding at least 2x the desk's fixed-interval estimate (FIX-1), with OI and price responses and a gated carry trade vs T-bill; D-FIX-0 counts the switch events first. Prior 0.087. |
+| DESKCAL+PROC | 2026-12-29 | Forward-only registration before the 2027-01-01 sample start: do avoid rules block worse trades than taken (DCAL-1), a frozen conformal fix of the live NN bands (DCAL-2), stop-sigma bias by vol state, bias-ledger calibration; and process checks on future verdicts (priors, post hoc reads, shrinkage, power) in a new PROCESS family. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | The top programmes from IDEATION-3, in its recommended order | User: new hypotheses | - |
-| 2 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
+| 1 | LEADS-2 light half: L2-R9 (R9 exits continue down; forward arm + 46-futures arm), L2-AGE (age priors on Binance young perps 2021–24), L2-XVS (cross-venue notices -> Bybit spot delistings), register L2-XVD | IDEATION-3 | 0.05–0.13 |
+| 2 | One heavy flow_3s pass: L2-MKH (per-coin adverse selection as a trait), L2-OFIX (OFI sign crossover), MIN-1/2, TICK-1 | IDEATION-3 | 0.07–0.13 |
+| 3 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
+| 4 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -40,6 +43,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | IDEATION-3 | 128 raw ideas, 25 specified, 6 programmes: LEADS-2 (today's leads on new data), DESKCAL (forward calibration of the desk's own rules and bands), FIX (funding-interval switches), PROC (research-process checks), MICRO, SURV. Expected strict survivors about 1.4 (realistically 0–2); 10 of 25 are forward reads landing Feb–Aug 2027. Decisions: TRUMP folded into a per-coin adverse-selection trait; TCAL recalibration is a tool fix (D-TCAL-2), not a hypothesis; posting at the touch is already the rule (EXEC-V1C), no new id. Commit 9d5c6d3. |
 | 2026-12-29 | SCALE | Both inconclusive. Depth within 100 bp follows turnover and vol (Nov fit R² 0.85; Dec out of sample R² 0.79 [0.65, 0.86], slope 1.07; 0.88 on symbols in both months), just short of the registered bar; depth in stress hours is not below the model (H-SCALE-5 contradicts). Capacity: the v1c crypto sleeve keeps about 94–96 % of its Sharpe at USD 1M per trade under a square-root impact model calibrated on 8.9 M flow_3s candles (90 % kept up to ~USD 2.5M; 0.52M with the depth-free bound), whole v1c ~96–97 % at 1M; but every trade's depth is extrapolated from turnover. Recommendation for the server plan: cap near USD 0.5M per trade until real fills measure impact. Commits 57a6ed8, ac396b7. |
 | 2026-12-29 | OPTMS | Realised Deribit taker cost is far below the quote model against the mark (ratio 0.11 IS / 0.14 HO, H-OPTMS-1 supports), but its own registered flag fired: the mark is not the book mid, and against the real mid takers pay about the full half-spread (0.96–1.00×). The real gap is the TCAL quote model, which overstates 2024–26 spreads 1.6–2.2×. At honest costs a fixed-time straddle seller pays ~0.46 % vs 0.40 % gross: the META2 reopening condition is not met in substance; the gated re-costing (H-OPTMS-2) is inconclusive. Option monetisation stays closed; H-OPTMS-6 forward read from 12-30 (optms_f6 loop added, 95fe896). Commits a83abe9, 1b3fcab. |
 | 2026-12-29 | LIFE | No strict survivor. The richer delisting-hazard model does not beat turnover-only in sample (H-LIFE-1 IS t −1.02; the ridge penalty, tuned on only ~10 notices, was nearly flat), though it ranks the 28 holdout notices much better (AUC 0.87 vs 0.73, t 3.98). IS-only supports: OKX/KuCoin notices raise the Bybit delisting odds ×5.2; listing age improves the vol prior (QLIKE 0.517 -> 0.459) and the beta (SE 0.52 -> 0.38). Bybit delists about 2 days after the notice with normal volume, so survivorship cost is the price move, not illiquidity. Later read H-LIFE-1L on 2027-08-02 needs the notice scrape and closed-perp bars refreshed (the user's call). Commits ee63330, d6f045a. |
