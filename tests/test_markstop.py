@@ -99,7 +99,7 @@ def test_decide_rules():
     assert sv["MEC-MARKLAG"]["overall"] == "supports"
     assert sv["REP-WICK-1M"] == {"A": "supports", "B": "inconclusive", "overall": "inconclusive"}
     assert sv["MEC-RPI-TRIG"]["overall"] == "inconclusive"
-    assert sv["MEC-MARKTF"]["A"] == "contradicts"
+    assert sv["MEC-MARKTRADFI"]["A"] == "contradicts"
     R["trig"]["4s4h"] = {"A": _seg(0.5), "B": _seg(0.5)}
     assert RD.decide(R)["primary"]["overall"] == "inconclusive"
 

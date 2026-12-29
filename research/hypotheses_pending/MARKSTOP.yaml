@@ -1,0 +1,171 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block MARKSTOP (agent MARKSTOP; registered 2026-12-29 BEFORE any statistic on a MARKSTOP target): IDEATION-8 2026-12-29h
+  # programme 2. Should exchange-side stops trigger on MarkPrice (live: config/settings.yaml:16, config/risk.yaml:101; sent as
+  # slTriggerBy by crates/at-exec/src/bybit.rs:105 / :114 and crates/at-bybit/src/trading.rs:169; the scalper already uses
+  # LastPrice, config/scalp_kava.yaml:35, via the per-trade override crates/atx/src/live.rs:839) or on LastPrice, per class or
+  # per coin? Measurement only: no change to the trigger, config, the engine, crates or desk loops; the choice is the user's.
+  # Charter v3 (META3): kind caps (desk audit 0.30, mechanical 0.10; prior = min(analyst / 3, cap)); PS-1 premise step
+  # D-MARKSTOP-P committed BEFORE this block in 42a9cb8 (research/reports/markstop_premise_2026-12-29.md); TW-1 (nothing is
+  # tuned); SC-1 (tier3a false, tier3a_eligible false on every row; run false for the gated id); RB-1 (markstop.run refuses
+  # unless every premise part exists and passes and this file exists); AC-1. Code: src/ai_trader/research/markstop/ (common,
+  # extract, units, mae, rpi, premise, run, record) frozen at 42a9cb8; costaud.common (sparse_table, first_hit,
+  # next_gap_start), repl2b.wick.delta_stats, readaud.common.lake_bars, trend_sleeves (stop_sigma_4h, stream) and
+  # research.frame.market_frame imported read-only. Tests tests/test_markstop.py.
+  #
+  # PREMISE (seen before registering; 42a9cb8):
+  #   Reproductions exact: H-MEC-MARK crypto shares 0.058077 (A) / 0.073888 (B); H-MEC-WICK Delta 0.32547 / 0.26218 (13 / 13
+  #   statistics). Proxy: markk 1m mark aggregated to hours = lake 1h mark bars on 100 % of hours (25 coins), so the mark side
+  #   has no proxy error. The 3 s last-price extract (flow_3s archive) lies inside the 1h kline range on 99.6-100 % of near-full
+  #   hours but equals its extremes on only 93-97 % (the collector misses some extreme prints). The archive misses 2026-11-22
+  #   and only 23 of its 50 days are near-complete (collector outages). Hence the gap-robust design below. Counts after
+  #   exclusions, pilots and metric sanity: see the premise report. MEC-MAE-MARK: 7 eligible winners (6 / 1): gated.
+  #
+  # DATA (read-only). 1m mark klines data/research/markk/ (25 coins: 23 crypto = universe L, plus TSLAUSDT, XAUUSDT;
+  #   2026-11-01 00:00 .. 12-29 11:19 UTC, no gaps). The 25-coin 3 s extract data/research/markstop/x3/ of the flow_3s archive
+  #   (2026-11-07 .. 12-27; symbol, candle open ms, trade high / low, close). Lake 1h last bars (Lake.read_asof, as of
+  #   2026-12-29 12:00 UTC). The 4h market frame (trend_sleeves.stop_sigma_4h = sigma_risk_next, robust_bc). mstape events
+  #   (data/research/mstape/events) for MEC-RPI-TRIG only. No January data.
+  # GAP-ROBUST UNIT DESIGN (markstop.units, fixed in the premise):
+  #   - whether and in which hour last crosses a level L: lake 1h last klines (complete; exact trade extremes);
+  #   - where inside that hour and the last-price fill: the 3 s extract, used only if no 3 s row is missing from the hour's
+  #     start to the located crossing candle; otherwise the unit is EXCLUDED (status last_unlocated; last_missed if the 3 s data
+  #     hold no crossing in that hour);
+  #   - whether and in which minute mark crosses: markk;
+  #   - the last-price bracket inside the mark's crossing minute: the 3 s extract if that minute has >= 18 of its 20 rows
+  #     (status mark_fill_missing otherwise).
+  #   Exclusions follow collector downtime (exogenous to prices); counts are reported per id and part. Expected direction of
+  #   the 3 s proxy error: missed wick prints remove or delay LastPrice wick stop-outs, which biases Delta toward LastPrice.
+  # GRID AND PRICES: entry price E at a close T = the lake 1h last close of the bar ending at T; side +1 long (sell stop below
+  #   E), -1 short; L = E exp(-side k sigma). sigma_1h = sd of the previous 168 hourly last log returns (>= 120 finite;
+  #   readaud.mark / H-MEC-WICK); sigma_4h = the 4h frame's sigma_risk_next at the latest 4h close <= T. Search window
+  #   [T, T + 24 h). Last fill = the close of the first 3 s candle whose trade low (long) / high (short) crosses L. Mark fill
+  #   brackets in the mark's first crossing minute: conservative = the worst last trade price in that minute (its last close if
+  #   it had no trade), lenient = the close of its first 3 s candle with a row. Horizon exit = the lake 1h close at T + 24 h
+  #   (the same for both arms). R = side x ln(fill / E) / (k sigma) (stop units). Each arm exits once with a taker order, so
+  #   fees and the tier walk at a fixed notional cancel in the difference.
+  # SEGMENTS: clean only (all data after research.knowledge_cutoff). Internal split: Part A = November (entries / events before
+  #   2026-12-01 00:00 UTC; from 2026-11-07), Part B = December (to the archive's end, 2026-12-27; 24h windows end by then).
+  #   One regime (Christmas included), disclosed: not an LLM-cutoff holdout. One clean_holdout row per id, parts in the metrics.
+  # INFERENCE: day-cluster bootstrap (UTC day of the entry for AUD-TRIG-NET, of the crossing / event otherwise), 2000 draws,
+  #   seed 20261229; one-sided bootstrap p = (1 + #draws on the H0 side) / 2001 (floor 1 / 2001). Analytic companions (not
+  #   floored): CR1 day-clustered z for means, delta-method CR1 z for shares, differences and log ratios. Weighting: equal per
+  #   unit. A 3-day moving-block bootstrap is reported for AUD-TRIG-NET (overlapping 24 h windows), not used for the verdict.
+  # BLOCK VERDICT RULE: AUD-TRIG-NET is the primary (Holm over its three geometries inside the id). Secondaries MEC-MARKLAG,
+  #   REP-WICK-1M, MEC-RPI-TRIG, MEC-MARKTRADFI are Holm-adjusted over their decisive p (decisive p = the larger of the two parts'
+  #   registered p). A part passes iff its registered rule holds and the Holm-adjusted decisive p < 0.05; it fails iff its
+  #   fail rule holds; a data-short part is inconclusive. Per id: Part A supports iff it passes, contradicts iff it fails;
+  #   Part B supports iff A supports and B passes, contradicts iff B fails; overall supports iff both support, contradicts iff
+  #   either contradicts, else inconclusive. MEC-MAE-MARK is gated (run false) and is not in the Holm set.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') from origin's
+  #   ledger on the test date, on the decisive bootstrap p and on the analytic companion. No DSR (no Sharpe claim).
+  # FAMILY: DESKAUD (FORECAST), as H-MEC-MARK / H-MEC-WICK.
+  # LATER READS (IP-1): none registered. The minute mark data end 2026-12-29 11:19 and no daily markk feed exists (IDEATION-8
+  #   data gap 3, the user's call), so a minute-resolution later read has no feed. MEC-MAE-MARK could be read later on lake 1h
+  #   mark bars (an hour's extreme equals its minutes'): recommended in the report, not registered here.
+  # DECISIONS: the stop trigger is the user's decision; nothing changes live from this block by itself.
+  #
+  D-MARKSTOP-0:
+    title: "Descriptive: MARKSTOP premise outputs (live trigger cited, H-MEC-WICK / H-MEC-MARK reproductions, mark and last proxies, counts after exclusions, October pilots, metric sanity)"
+    statement: "Every D-MARKSTOP-P part passes (data/research/markstop/premise_{comparator,repro,proxy,counts,pilot,sanity}.json): stop_trigger_by MarkPrice at settings.yaml:16 and risk.yaml:101; H-MEC-WICK and H-MEC-MARK rebuilt exactly; markk 1m mark aggregated to 1h equals the lake 1h mark bars; the 3 s extract's agreement with the 1h last klines is reported; the per-id counts after the gap-robust exclusions; October 2026 standard-error pilots; synthetic extremes for every registered statistic."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparator and the published numbers before reusing the code."
+    test: "Pass / fail per item from the premise files."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- AUD-TRIG-NET (PRIMARY) -----------------------------------------------------------------------------------------------
+  AUD-TRIG-NET:
+    title: "PRIMARY desk audit: at the live stop geometries, a MarkPrice-triggered stop ends with a better exit than a LastPrice-triggered one, net of the mark's later trigger (mean Delta > 0 per stopped position, conservative bracket, November and December)"
+    h0: "mean Delta <= 0 in a part (per geometry)"
+    h1: "mean Delta > 0 in both parts (per geometry)"
+    statement: "Synthetic positions: every 4h close T (00, 04, ..., 20 UTC) from 2026-11-07 00:00 to 2026-12-27 00:00 on the 25 markk coins, long and short. Geometries: 4s4h = 4 sigma_4h (the live trend stop, trend_sleeves STOP_K x stop_sigma_4h); 1s1h = 1 sigma_1h and 2s1h = 2 sigma_1h (desk stops). Each position runs to the first stop of its arm or to T + 24 h (the same horizon in both arms, so only the stop decision differs). Last arm: last trigger and fill as in the block header; mark arm: mark trigger with the CONSERVATIVE fill bracket. Delta = R(mark arm) - R(last arm), stop units. Sample: positions where at least one arm stops and every needed price is located (status ok); Delta is exactly 0 where neither arm stops, so the per-position mean (reported) = mean Delta x the stopped share. Equal weight per position; all 25 coins pooled (the live trigger is one setting)."
+    rationale: "H-MEC-WICK: last-only crossings mostly revert (80 % back at +1h), so MarkPrice avoids wick stop-outs; H-MEC-MARK: last crosses first about 10x more often, so the mark's real-move stops are later. The net of the two is unmeasured; the 1m mark klines measure it."
+    test: "Per geometry and part: day-cluster bootstrap (UTC entry day) of mean Delta, p of Delta > 0 = (1 + #draws <= 0) / 2001 and the opposite p; decisive p per geometry = the larger of the two parts' p; Holm over the three geometries. Analytic companion: CR1 day-clustered z of mean Delta > 0 (decisive = the larger part p). Reported, not scored: the LENIENT bracket; the 3-day moving-block bootstrap p; the per-position mean; a TOST label (90 % bootstrap interval inside +/- 0.01 R = immaterial); the decomposition into last-only, mark-only and both-stop positions; crypto vs TradFi; per coin; exclusion counts."
+    success: "Per geometry: a part PASSES iff its p < 0.05 and the geometry's Holm-adjusted decisive p < 0.05; it FAILS iff its p of Delta < 0 is < 0.05. Per geometry: Part A supports iff it passes, contradicts iff it fails; Part B supports iff A supports and B passes, contradicts iff B fails; the geometry supports iff both, contradicts iff either. Overall: supports iff all three geometries support; contradicts iff all three contradict; otherwise inconclusive, with the three geometry verdicts in the metrics (a per-geometry reading is then the result)."
+    segment: "clean only; Part A = entries 2026-11-07 .. 11-30, Part B = 2026-12-01 .. 12-26"
+    mde: "October hour-resolution pilot (outside the window; n = 350 positions over 30 days per geometry): CR1 SE per position 0.0070 R (4s4h), 0.0586 (1s1h), 0.0372 (2s1h). Scaled to the stopped positions (premise counts: 335 / 616, 2,455 / 5,283, 1,934 / 4,020 ok in A / B), conditional SE about 0.02 R (4s4h) and 0.02-0.07 R (1s1h, between independent coins and full within-day correlation); MDE = 2.49 x SE: about 0.05 R (4s4h), 0.05-0.17 R (1s1h), 0.04-0.12 R (2s1h)."
+    decision: "The live stop trigger (config stop_trigger_by; the user's call). All geometries support: keep MarkPrice, its net benefit is measured. All contradict: the mark's later trigger costs more than the wicks it avoids, evidence for LastPrice. Mixed: a per-geometry trigger (trend stops vs desk stops) is defensible, and the per-trade override (atx live.rs:839) already exists. The crypto / TradFi and per-coin breakdowns are descriptive inputs to a per-class or per-coin choice (with H-TRT-MARKGAP)."
+    prior: 0.167
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- secondaries (Holm over MEC-MARKLAG, REP-WICK-1M, MEC-RPI-TRIG, MEC-MARKTRADFI) ---------------------------------------------
+  MEC-MARKLAG:
+    title: "Mechanical: when both prices cross a stop level, the mark-triggered fill (lenient bracket) is beyond the level by less than 5 bp more than the last-triggered fill (crypto, November and December)"
+    h0: "mean extra_l >= 5 bp in a part"
+    h1: "mean extra_l < 5 bp in both parts"
+    statement: "Units: every 1h close T from 2026-11-07 to 2026-12-27 00:00, levels 1, 2 and 4 sigma_1h and 4 sigma_4h, long and short, 24 h search; units where both the last (1h klines) and the mark cross, status ok. beyond(P) = side x (L - P) / L x 1e4 bp (> 0 = worse than the level); extra_l = beyond(mark fill, lenient) - beyond(last fill). The 23 crypto coins pooled, equal weight per unit. Reported: extra_c (conservative bracket), mean beyond of each fill, the lag distribution in minutes (mark earlier, 0, 1, 2, > 2), by level, per coin, TradFi."
+    rationale: "Sizes the cost side of MarkPrice for stops that both prices reach, and feeds STOPTAPE's mark bracket."
+    test: "Per part: crossing-day cluster bootstrap of mean extra_l, p of mean < 5 = (1 + #draws >= 5) / 2001 and the opposite p. Analytic companion: CR1 day-clustered z."
+    success: "A part passes iff p < 0.05 and the Holm-adjusted decisive p < 0.05; fails iff p of mean > 5 is < 0.05. Verdict by the block rule."
+    segment: "clean only; parts by entry hour (Part A before 2026-12-01)"
+    mde: "Premise counts 22,463 / 47,477 ok units (including TradFi); no out-of-window pilot exists (minute data start in the window); judged SE 0.5-1 bp from day clustering, MDE 1-2.5 bp."
+    decision: "Supports: keeping MarkPrice needs no stop-budget add-on for the mark's lag beyond 5 bp. Fails: the mark's lag needs its own budget term in risk.yaml (the user's call)."
+    deviation: "The ideation said 'per tier'; this block pools the 23 crypto coins (no tier assignment for them here) and reports per coin."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  REP-WICK-1M:
+    title: "Re-measurement of H-MEC-WICK at minute resolution: after a minute where last crosses a stop level and mark does not, last is back on the safe side 15 minutes later at least 60 % of the time, and more often than after both-crossed minutes by more than 0.10 (crypto, November and December)"
+    h0: "Delta <= 0.10 in a part"
+    h1: "Delta > 0.10 and P(safe15 | last_only) >= 0.60 in both parts"
+    statement: "Units: every 1h close T from 2026-11-07 to 2026-12-27 00:00, k = 1.5, 2.5, 4 sigma_1h (H-MEC-WICK's), long and short, 24 h search; qL = the minute of the located last crossing (status ok). ctype by the mark's first crossing minute qM: last_only (no mark crossing within the window, or qM > qL + 1), both (qM = qL); next_minute (qM = qL + 1) and mark_first (qM < qL) are excluded. safe15 = the last close of minute qL + 15 (that minute has >= 18 of 20 rows) strictly on the safe side of L. Delta = P(safe15 | last_only) - P(safe15 | both). The 23 crypto coins pooled. Reported: the median minutes to the first safe minute close (<= 240) per ctype, by k, TradFi."
+    rationale: "H-MEC-WICK measured the benefit side at +1h on hour bars; desk stops on 1h ideas need the minute scale."
+    test: "repl2b.wick.delta_stats unchanged (crossing-day cluster bootstrap, p of Delta > 0.10 = (1 + #draws <= 0.10) / 2001; analytic delta-method CR1 z vs 0.10)."
+    success: "A part passes iff p < 0.05, P(safe15 | last_only) >= 0.60 and the Holm-adjusted decisive p < 0.05; fails iff p of Delta < 0.10 is < 0.05. A part with fewer than 30 units in either class is data-short. Verdict by the block rule."
+    segment: "clean only; parts by crossing time"
+    mde: "Premise counts (crypto): last_only 2,098 / 5,897, both 12,430 / 28,186; H-MEC-WICK's published analytic SE 0.034 (A, 1,903 last-only) / 0.014 (B): about 0.03 / 0.015 here, MDE 0.08 / 0.04 above the bar."
+    decision: "Times the benefit side of AUD-TRIG-NET in minutes (desk stops on 1h ideas). Null: minute wicks are not the same events as hourly ones."
+    source_survivor: H-MEC-WICK
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-RPI-TRIG:
+    title: "Mechanical: among crypto tape stop triggers, the first through-print is an RPI print at least twice as often when the mark does not cross as when it crosses in the same minute (November and December)"
+    h0: "ratio <= 2 in a part"
+    h1: "ratio > 2 in both parts"
+    statement: "Events: mstape stop events (DATAOPS; mid and illiquid tiers) on the 19 crypto coins with 1m mark klines, found = true, mark minute present. Trigger minute m = floor(t_trig_us / 60 s); decision minute md from mstape's 3 s grid (DAY0 + 3 s x i). ctype: mark_first if the mark crosses the level in any minute md + 1 .. m - 1; else both if it crosses in m; else next_minute if in m + 1 (excluded); else last_only. RPI = trig_rpi != 0. ratio = share RPI (last_only) / share RPI (both). TradFi events (TSLA, XAU; D-ST-1) are excluded. Reported: per tier."
+    rationale: "A LastPrice stop that fires on a retail-price-improvement print the account cannot trade against argues for MarkPrice or IndexPrice."
+    test: "markstop.rpi.ratio_test: event-day cluster bootstrap of the ratio (a draw with no RPI both-event gives +inf, on the H1 side; 0 / 0 is dropped), p of ratio > 2 = (1 + #draws <= 2) / 2001 and the opposite p; analytic companion: delta-method CR1 z of ln ratio vs ln 2."
+    success: "A part passes iff p < 0.05 and the Holm-adjusted decisive p < 0.05; fails iff p of ratio < 2 is < 0.05. A part is data-short (inconclusive) if either class has fewer than 30 events or the both class has fewer than 10 RPI-triggered events. Verdict by the block rule."
+    segment: "clean only; parts by trigger candle time (mstape events 2026-11-09 .. 12-28)"
+    mde: "Premise: 316 RPI-triggered events of 161,526 (0.20 %, all classes, TradFi included); no pilot outside the window. Power judged low (expected RPI both-events about 30 / 200 per part)."
+    decision: "Supports: an RPI argument for MarkPrice / IndexPrice stops. Null: RPI prints do not drive wick triggers."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-MARKTRADFI:
+    title: "Mechanical: on XAUUSDT and TSLAUSDT, last-only stop crossings are at least twice as frequent (as a share of last-first crossings) outside US cash hours as inside (November and December)"
+    h0: "ratio <= 2 in a part"
+    h1: "ratio > 2 in both parts"
+    statement: "Units: REP-WICK-1M's units on TSLAUSDT and XAUUSDT (k 1.5 / 2.5 / 4 sigma_1h, status ok, ctype last_only or both; the outcome minute is not needed). Cash = the NYSE regular session in UTC (EST: Mon-Fri 14:30-21:00; 2026-11-26 and 12-25 closed; 11-27 and 12-24 to 18:00), by the crossing minute; off = every other minute. ratio = share last_only (off) / share last_only (cash), the two symbols pooled. Reported: per symbol."
+    rationale: "A per-class trigger for TradFi (RISKTRT's per-class option; TradFi disagreement shares 35-50 % on some names) before the first live stock entry."
+    test: "markstop.rpi.ratio_test with 'last_only' in place of RPI (crossing-day cluster bootstrap; analytic delta-method CR1 z of ln ratio vs ln 2)."
+    success: "A part passes iff p < 0.05 and the Holm-adjusted decisive p < 0.05; fails iff p of ratio < 2 is < 0.05. A part with fewer than 30 units in either hour class is data-short. Verdict by the block rule."
+    segment: "clean only; parts by crossing time"
+    mde: "Premise counts (both parts): TSLA 576 cash / 835 off units, XAU 331 / 1,543; no pilot (October TradFi mark bars absent); power judged about 0.3."
+    decision: "Supports: TradFi off-hours books are wickier, so MarkPrice matters most there (a per-class trigger keeps MarkPrice for TradFi at least). Null: off-hours are no wickier than cash hours on these two names."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- gated (does not run) -------------------------------------------------------------------------------------------------
+  MEC-MAE-MARK:
+    title: "Mechanical (GATED): for WS16 spec A / B trend winners, the maximum adverse excursion on the mark is at least 5 % smaller than on last (median ratio < 0.95)"
+    h0: "median MAE_mark / MAE_last >= 0.95"
+    h1: "median ratio < 0.95 in both parts"
+    statement: "Trades: trend_sleeves.stream (both sleeves, no peg check) on the 23 crypto markk coins, entries after 2026-11-01, closed by 2026-12-29 11:00; distinct (symbol, side, entry, exit). Winners (net R > 0) with complete bars and MAE_last >= 0.05 stop units. MAE over the trade's whole hours: lake 1h last extremes vs markk 1m mark extremes, log excursion from E, in stop units."
+    rationale: "If the stop cap is learnt from last-price MAE while stops trigger on mark, the posterior (GATEAUD's drift toward 6.0) is biased upward."
+    test: "markstop.mae.median_test (entry-day cluster bootstrap of the median, p of median < 0.95; analytic: share below 0.95 vs 1/2, CR1 z)."
+    success: "GATE: runs only if each part has >= 20 eligible winners. The premise counted 22 trades, 8 winners, 7 eligible (6 / 1), so the id does not run: it writes run false, tier3a false, verdict inconclusive. Not in the Holm set."
+    segment: "clean only; parts by entry time"
+    mde: "Not applicable (gated)."
+    decision: "None from this block. A later read on lake 1h mark bars (exact extremes) once 20+ winners per part exist is recommended."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed

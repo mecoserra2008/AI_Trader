@@ -5,7 +5,7 @@ two parts of the day-cluster bootstrap p of mean Delta > 0; Holm over the three 
 and the geometry's Holm-adjusted p < 0.05; fails iff its opposite-direction p < 0.05. Per geometry: two_seg. Overall:
 supports iff all three geometries support; contradicts iff all three contradict; else inconclusive (geometry labels in
 the metrics).
-Secondaries (Holm over the decisive p of MEC-MARKLAG, REP-WICK-1M, MEC-RPI-TRIG, MEC-MARKTF; MEC-MAE-MARK is gated and does
+Secondaries (Holm over the decisive p of MEC-MARKLAG, REP-WICK-1M, MEC-RPI-TRIG, MEC-MARKTRADFI; MEC-MAE-MARK is gated and does
 not run): a part passes iff its registered p < 0.05, the id's extra condition holds and the Holm-adjusted decisive p < 0.05;
 fails iff its opposite-direction p < 0.05; a data-short part is inconclusive. two_seg per id.
 
@@ -22,7 +22,7 @@ from pathlib import Path
 from ai_trader.research.markstop import common as C
 
 GEOMS = ("4s4h", "1s1h", "2s1h")
-SECONDARIES = ("MEC-MARKLAG", "REP-WICK-1M", "MEC-RPI-TRIG", "MEC-MARKTF")
+SECONDARIES = ("MEC-MARKLAG", "REP-WICK-1M", "MEC-RPI-TRIG", "MEC-MARKTRADFI")
 FAMILY_LABEL = "DESKAUD"
 
 
@@ -52,7 +52,7 @@ def decide(R: dict) -> dict:
     sp = {"MEC-MARKLAG": {p: _seg(R["lag"][p]) for p in ("A", "B")},
           "REP-WICK-1M": {p: _seg(w[p], extra=bool(not w[p].get("data_short") and w[p]["p_last_only"] >= 0.60)) for p in ("A", "B")},
           "MEC-RPI-TRIG": {p: _seg(R["rpi"][p]) for p in ("A", "B")},
-          "MEC-MARKTF": {p: _seg(R["tf"][p]) for p in ("A", "B")}}
+          "MEC-MARKTRADFI": {p: _seg(R["tf"][p]) for p in ("A", "B")}}
     dec_s = {h: max(v["p"] for v in d.values()) for h, d in sp.items()}
     an_s = {h: max(v["p_an"] for v in d.values()) for h, d in sp.items()}
     hs = C.holm(dec_s)
@@ -109,7 +109,7 @@ def record(registered: str, premise_commit: str) -> list[dict]:
     rows.append(C.record("AUD-TRIG-NET", "clean_holdout", P["overall"], m,
                          note=f"MARKSTOP AUD-TRIG-NET: {P['overall']} (" + ", ".join(f"{g} {P['geom_verdicts'][g]['overall']}" for g in GEOMS) + ")"))
     S = V["secondary"]
-    src = {"MEC-MARKLAG": R["lag"], "REP-WICK-1M": R["wick"], "MEC-RPI-TRIG": R["rpi"], "MEC-MARKTF": R["tf"]}
+    src = {"MEC-MARKLAG": R["lag"], "REP-WICK-1M": R["wick"], "MEC-RPI-TRIG": R["rpi"], "MEC-MARKTRADFI": R["tf"]}
     for h in SECONDARIES:
         v = S["verdicts"][h]
         mm = {**common, "part_verdicts": {"A": v["A"], "B": v["B"]}, "decisive_p": S["decisive"][h], "holm_p": S["holm"][h],
