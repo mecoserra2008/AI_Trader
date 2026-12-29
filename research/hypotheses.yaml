@@ -31939,3 +31939,169 @@ hypotheses:
     prior: 0.073
     family: TAILX
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FCAP (agent TAILX/FCAP; registered 2026-12-29 BEFORE any FCAP statistic): extreme-funding episodes on Bybit USDT
+  # linear perps (IDEATION-2 2026-12-29b section 5.5; primary FCAP-1). Measurement only: no orders, no downloads, no book
+  # step; data/lake is only read; derived data go to data/research/fcap/. The decision it informs is whether the desk
+  # funding guard (H-DESK-FG1, a delay-type guard on the latest settled rate) should read an onset forecast. Nothing is
+  # applied.
+  #
+  # THE CLAMP (POSFAC section 4): Bybit's rate is F = P + clamp(I - P, +-0.05 %) with I = 0.01 % per 8 h, so prints pin at
+  #   I whenever the premium sits inside the band. "Extreme" is therefore measured as the EXCESS OVER THE PIN, and the pin is
+  #   0.01 % x interval / 8 h per settlement, i.e. 0.03 % per day for every interval. A day exactly at the pin has excess 0
+  #   and can never be extreme; the 0.30 % threshold is 10 pin-days away from neutral. FCAP-2's regime (deciles of the coin's
+  #   own funding) applies a pin rule as well (below), because a coin pinned for weeks can otherwise sit in a top decile.
+  #
+  # SEEN BEFORE WRITING (disclosed, META2 rule 8): the IDEATION-2 file, META2, FUNDR (F1 / F2 design and numbers: H-FUNDR-F1
+  #   / F2 support, HO DM t 3.1), POSFAC (F1 reproduced exactly; the clamp dead zone), LIFE (the trendx `fund` column is
+  #   windowed: 0 on 63-78 % of days before 2024-12; altwk/raw/funding is complete from 2024-12-01; by1h OI known at ts + 4 h).
+  #   Availability counts: lake funding 92 symbols, 173,144 settlements, 2020-03-25 .. 2026-12-29; intervals 8 h (73 symbols),
+  #   4 h (23 symbols, from 2025-01), 2 h / 1 h (2 symbols); 23 crypto perps have lake funding before 2026-11 (the rest are
+  #   TradFi or were added 2026-11-06); lake OI 4h for the same 23 from 2020-08 / their listing; altwk funding 778 files,
+  #   2,190,465 settlements, 2024-12-01 .. 2026-12-18; by1h 775 perps to 2026-12-18. Data-contract check of the pin: the modal
+  #   print per interval is 0.0001 (8 h), 0.00005 (4 h), 0.000025 (2 h), 0.0000125 (1 h). Target-event counts (computed with
+  #   a near-identical onset rule on all symbols of each source, before this file; no feature or relationship): onsets at
+  #   |daily excess| >= 0.30 % after 7 clear days: lake-23 61 in 2022-01..2026-06 and 2 in 2026-07..12; altwk 3,759 in
+  #   2024-12..2026-06 and 787 in 2026-07..12-18 (0.15 %: 241 / 8 and 5,371 / 1,261; 0.60 %: 14 / 0 and 2,380 / 496). Because
+  #   the lake-23 holdout has 2 events, the primary panel combines the lake-23 coins (lake funding from 2020, as the brief
+  #   asks) with the broad Bybit panel (altwk funding + by1h, the ideation's broad-panel design; the trendx `fund` column is not
+  #   used because it is windowed).
+  #
+  # FAMILY: every H-FCAP id carries the registry label FCAP, added to the FORECAST regex in research/ledger/trials.yaml in
+  #   this commit. D-FCAP-0 carries data_quality. Holm within the block over the two secondaries (H-FCAP-2, H-FCAP-3); the
+  #   primary uses its raw p. Sidak at ledger.n_trials('FORECAST') on the test date as the harsh program-wide reading.
+  #
+  # ======================================= COMMON DEFINITIONS (all ids) =====================================================
+  # TIME: ms UTC. Funding settlement at s is known at s (lake rows carry known_ts = s + ~2 s; decisions are taken 60 s after
+  #   the origin). Funding day of a settlement = (s - 1) // DAY (the 00:00 print closes the previous day). Lake bars known at
+  #   their known_ts; by1h hourly bar at ts known at ts + 1 h; by1h OI row at ts known at ts + 4 h (LIFE / CASCADE convention).
+  # PANEL (FCAP-1, FCAP-3): (a) LAKE-23 = BTC ETH LINK LTC BCH ADA DOT UNI XRP AAVE DOGE SOL BNB ETC FIL TRX XLM AVAX NEAR ATOM
+  #   SUI ENA HYPE (USDT): lake funding, lake 1d bars, lake 4h OI (read_asof at 2026-12-29T06:00Z), all dates; (b) BROAD = every
+  #   other altwk funding perp that is a crypto perp (lake instruments symbol_type '' / 'innovation' or absent, LIFE's
+  #   tradfi_symbols) with by1h bars: altwk funding, by1h UTC-day bars (o first, h max, l min, c last, turnover = sum qv), by1h
+  #   4h OI. Data end: lake 2026-12-29, broad 2026-12-18 (last complete funding day 2026-12-17).
+  # DAILY EXCESS: r8_s = rate_s x 8 / interval_s (FUNDR's r8_series: interval = gap to the previous settlement rounded to
+  #   1 / 2 / 4 / 8 h, else 8); E_d = 3 x mean over the settlements of day d of (r8_s - 0.0001): the day's funding over the pin,
+  #   in daily units. A day is observed iff it has >= 1 settlement. EXTREME DAY: observed and |E_d| >= 0.0030.
+  # ORIGIN: day D, decision at D 00:01 UTC; features use days <= D - 1 and rows known by then. ELIGIBLE coin-origin: first
+  #   funding day <= D - 90; >= 60 observed days in D-90 .. D-1; >= 5 observed and no extreme day in D-7 .. D-1 (an onset is a
+  #   new episode); a daily bar on D - 1; >= 1 observed day in D .. D+6 (by the source's data end).
+  # TARGET: y = 1 iff some observed day in D .. D+6 is extreme.
+  # SEGMENTS: llm_in_sample = origins 2022-01-01 .. 2026-06-24 (targets end <= 2026-06-30; 1,636 days); clean_holdout = origins
+  #   2026-07-01 .. 2026-12-11 (164 days; targets end <= 2026-12-17, the broad data end).
+  # STANDARD VERDICT RULE (STD): as block TAILX: IS supports iff the registered direction holds with one-sided p < 0.05 (raw for
+  #   the primary, Holm over {H-FCAP-2, H-FCAP-3} for the secondaries) and the thresholds hold; contradicts iff the opposite
+  #   direction has raw one-sided p < 0.05; HO supports iff IS supports and HO passes the same test; overall supports iff both
+  #   support, contradicts iff either contradicts. One row per segment per id; tier3a false; Sidak at ledger.n_trials('FORECAST').
+  # PRIORS: min(analyst / 3, META2 cell rate), as in the ideation file.
+  #
+  # REPRODUCE BEFORE REUSE (D-FCAP-0): (a) FUNDR's F1 / F2 (fundr.persist.forecast(panel())) reproduce data/research/fundr/
+  #   persist.json (n, Brier, DM t, AUC, log loss; max |diff| <= 1e-12), as POSFAC did; (b) the reused FUNDR feature functions
+  #   (r8_series, latest_known, window_mean, trailing_pct) rebuild FUNDR's committed f24 and pct_f24_90 for >= 3 L20 coins at
+  #   FUNDR's closes from the lake (exact up to float rounding, <= 1e-12); (c) PIT spot checks, >= 10 each: lake funding rates vs
+  #   Lake.read_asof at their known_ts; altwk rates vs lake funding rows of the same symbol and settlement (lake-23 coins,
+  #   2024-12+); by1h OI vs lake 4h OI (same symbol and ts); by1h closes vs lake 1h; lake 1d closes vs read_asof at the bar's
+  #   known_ts; (d) an assertion in the origin builder that every feature row used at D has known time <= D 00:01.
+  #
+  D-FCAP-0:
+    title: "Descriptive: FCAP reproductions and point-in-time checks (FUNDR F1 / F2 exact, FUNDR feature functions rebuild f24 / pct exactly, >= 10 PIT spot checks per source, origin-builder timing assertion)"
+    statement: "Items (a)-(d) of the block header REPRODUCE BEFORE REUSE, plus counts per segment and panel: coin-origins, onsets, base rates, episodes."
+    rationale: "META2 rule 5: reproduce before reuse. FCAP reuses FUNDR's feature code and joins three funding / bar / OI sources."
+    test: "As stated in the block header."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics). A failure is a diary mistake entry and blocks the ids that depend on it until explained."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-FCAP-1 (PRIMARY) --------------------------------------------------------------------------------------------
+  #   BASE features (own funding state, 8): e1 = E_{D-1}; |e1|; e3 = mean E over the observed days of D-3 .. D-1; |e3|;
+  #     de = E_{D-1} - E_{D-4}; pct90 = share of observed E over D-90 .. D-2 below E_{D-1} (ties 1/2; FUNDR convention, daily);
+  #     n_ext = ln(1 + extreme days in D-90 .. D-1); max30 = max |E| over D-30 .. D-1.
+  #   FULL = BASE + 9: dturn = ln(mean daily turnover D-7 .. D-1 / mean D-37 .. D-8); doi = ln OI(latest known at D 00:01) -
+  #     ln OI(latest known 72 h earlier) and doi_na; r7 = ln(c_{D-1} / c_{D-8}); |r7|; dd30 = ln(c_{D-1} / max high D-30 .. D-1);
+  #     ru30 = ln(c_{D-1} / min low D-30 .. D-1); lage = ln(1 + days since the perp's first bar in lake / trendx / by1h) and
+  #     lage_cens (first bar within 7 days of that source's start: 2020-03-25 lake / trendx, 2024-12-01 by1h).
+  #   MODEL: L2 logit (sklearn lbfgs, C = 1.0 fixed: FUNDR's setting, no tuning), features standardised with the training mean /
+  #     sd, missing values imputed with the training median. WALK-FORWARD: expanding; refits on 1 Jan / Apr / Jul / Oct from
+  #     2022-01-01 to 2026-10-01; a refit at R trains on every eligible coin-origin with D + 7 d <= R (purged) and scores the
+  #     origins in [R, next R).
+  #   LOSS AND TEST: log loss (p clipped to [1e-6, 1 - 1e-6]); d_D = mean over the coins at D of [LL(BASE) - LL(FULL)]; DM
+  #     one-sided on mean d_D > 0, Newey-West lag 7, HLN, t(n - 1).
+  #   SECONDARY READS (reported; no verdict): paired DeLong delta-AUC; Brier; reliability tables (10 bins); base rates and
+  #     onsets per segment; coefficient paths.
+  #   SENSITIVITIES (reported, each with its own DM; no verdict): thresholds 0.15 % and 0.60 % (the eligibility cool-off uses the
+  #     same threshold); LAKE-23 only; BROAD only; positive-side and negative-side onsets as separate targets.
+  #   POWER: IS 1,636 origin days, N_eff ~234 after the 7-day overlap: MDE mean d >= ~0.16 sd(d). HO 164 days, N_eff ~23: MDE
+  #     >= ~0.52 sd(d).
+  #   Prior: analyst 0.30 / 3 = 0.100, cap persistent 0.156 -> 0.100.
+  H-FCAP-1:
+    title: "PRIMARY: the onset of an extreme-funding episode (|daily funding over the clamp pin| >= 0.30 %) within 7 days is forecast with lower out-of-sample log loss by own funding state plus turnover change, OI build-up, 7d return, 30d drawdown / run-up and listing age than by own funding state alone"
+    statement: "On daily origins, for every eligible Bybit USDT crypto perp of the combined LAKE-23 + BROAD panel with no extreme day in the previous 7 days, the FULL walk-forward ridge logit forecasts y = 1{some day in D .. D+6 has |E_d| >= 0.30 %} with lower mean log loss than the BASE logit on the eight own-funding-state features; mean over origins of d_D = mean_i [LL(BASE) - LL(FULL)] > 0."
+    rationale: "Extreme funding is paid by the crowded side (shorts in squeezes, longs in manias). If flow and price state forecast onsets beyond the coin's own funding, the desk's funding guard could read an onset forecast; a null says a funding-risk filter needs no flow or price inputs (charter lesson: own history usually wins)."
+    test: "Expanding walk-forward L2 logits (C 1.0), quarterly refits from 2022-01-01, purged by 7 d; DM one-sided on d_D, NW lag 7, HLN, t(n - 1). llm_in_sample = origins 2022-01-01 .. 2026-06-24; clean_holdout = origins 2026-07-01 .. 2026-12-11. Secondary reads and sensitivities reported without verdict."
+    success: "STD rule on mean d_D > 0 (raw p). One llm_in_sample and one clean_holdout row with origins, coin-origins, onsets, base rate, log loss, Brier, delta-AUC, reliability and the Sidak p at ledger.n_trials('FORECAST')."
+    mde: "IS N_eff ~234: mean d >= ~0.16 sd(d); HO N_eff ~23: mean d >= ~0.52 sd(d)."
+    prior: 0.100
+    family: FCAP
+    status: proposed
+  # ---- H-FCAP-2 (secondary) ------------------------------------------------------------------------------------------
+  #   UNIVERSE: BROAD-panel crypto perps NOT among FUNDR's L20 (new assets for F1), with >= 45 days of funding before the
+  #     origin. Bars: by1h aggregated to 4h blocks (close = last hourly close of the block, all 4 hours present, closing at
+  #     00/04/08/12/16/20 UTC). ORIGINS: the 4h closes at settlement times 00, 08, 16 UTC.
+  #   FEATURES (F1-lite: FUNDR F1 without the account buy ratio, the trend signal replaced by a trend sign), at close t with
+  #     funding rows event_ts <= t: f24 = mean r8 over settlements in (t - 24 h, t] (FUNDR window_mean); pct = FUNDR
+  #     trailing_pct of f24 over the trailing 90 days of 4h closes (NaN until 45 days); in_bot = pct <= 0.10, in_top = pct >=
+  #     0.90; dpct24 = pct - pct 24 h earlier; dloi24 = ln OI(latest known at t) - ln OI(latest known at t - 24 h) and its NA
+  #     flag; r24z = clip(ln(c_t / c_{t-24h}) / (vol sqrt 6), +-5), vol = rolling sd of 4h log returns over 180 closes (>= 90);
+  #     tsign = sign(ln c_t - ln c_{t-30d}) (0 if missing). PIN RULE: if f24 is the pin to 1e-12 (every settlement in the window
+  #     printed exactly the pin), the state is middle: in_bot = in_top = 0, and likewise for the target.
+  #   TARGETS: bottom = pct at t + 72 h <= 0.10; top = pct at t + 72 h >= 0.90 (pin rule applied).
+  #   MODELS per side (FUNDR _design order): logit on [pct, in_side, dpct24, dloi24, dloi24_na, r24z, tsign], C = 1.0, standardised
+  #     on the training rows; MARKOV per side = P(y | in_side) from the training rows.
+  #   WALK-FORWARD: refits 2025-07-01, 2025-10-01, 2026-01-01, 2026-04-01, 2026-07-01, 2026-10-01; training rows with t + 72 h <=
+  #     R; scored origins in [R, next R).
+  #   LOSS AND TEST: regime-class Brier = Brier(bottom) + Brier(top) (POSFAC); d_t = mean over the perps at t of [Brier(MARKOV) -
+  #     Brier(F1-lite)]; DM one-sided on mean d_t > 0, NW lag 9 (72 h at 8 h steps), HLN, t(n - 1).
+  #   SEGMENTS (this id): llm_in_sample = origins 2025-07-01 00:00 .. 2026-06-27 16:00 (t + 72 h <= 2026-06-30 16:00); clean_holdout
+  #     = origins 2026-07-01 00:00 .. 2026-12-15 16:00 (t + 72 h <= the broad data end).
+  #   REPORTED (no verdict): per-side Brier skill and AUC; the raw F1 target without the pin rule; the FUNDR L20 coins' share of
+  #     the broad panel's skill is not tested here.
+  #   DEPARTURE FROM THE IDEATION (declared): the ideation asked for >= 400 perps incl. delisted from trendx; trendx funding is
+  #     windowed, so the panel is the altwk + by1h broad panel (2024-12+, delisted perps kept while alive). IS is one year.
+  #   POWER: IS ~1,090 origins, N_eff ~120: mean d >= ~0.23 sd(d); HO ~500 origins, N_eff ~56: >= ~0.33 sd(d).
+  #   Prior: analyst 0.60 / 3 = 0.200, cap persistent 0.156 -> 0.156.
+  H-FCAP-2:
+    title: "Secondary (replication on new assets): a reduced FUNDR-F1 logit beats Markov persistence for the 72h funding regime (own-decile bottom / top, pin-aware) on broad-panel Bybit perps that FUNDR never used"
+    statement: "Mean over 8h origins of d_t = mean_i [regime-class Brier(MARKOV) - regime-class Brier(F1-lite)] > 0 for perps outside FUNDR's L20, walk-forward, 72 h ahead."
+    rationale: "FUNDR's F1 / F2 survived on 20 liquid coins. If the forecastability of the funding regime is a property of perps in general, it should replicate on hundreds of smaller perps; a null says it is a liquid-coin property and the guard should not be extended to small caps."
+    test: "As the block comment: quarterly walk-forward from 2025-07-01, DM one-sided NW lag 9, HLN, t(n - 1); Holm over {H-FCAP-2, H-FCAP-3} per segment."
+    success: "STD rule on mean d_t > 0 (Holm-adjusted p)."
+    mde: "IS N_eff ~120: mean d >= ~0.23 sd(d); HO N_eff ~56: >= ~0.33 sd(d)."
+    prior: 0.156
+    family: FCAP
+    status: proposed
+  # ---- H-FCAP-3 (secondary) ------------------------------------------------------------------------------------------
+  #   EPISODES on the FCAP-1 daily panel (LAKE-23 + BROAD): onset day d0 = an extreme day with >= 5 observed and no extreme day in
+  #     d0-7 .. d0-1. Age k = days since onset (k = 1 is the day after). The episode ENDS at the first observed day k >= 1 with
+  #     |E| < 0.0015; it is CENSORED after its last observed day when two consecutive days are unobserved, at the perp's last
+  #     funding day, or at its segment end (llm_in_sample: onsets <= 2026-06-30, censored at 2026-06-30; clean_holdout: onsets
+  #     2026-07-01 .. the source's last complete day, censored there).
+  #   MODEL: discrete-time proportional hazard with gamma frailty (Meyer 1990 / Han-Hausman form): increment psi_k = exp(b0 +
+  #     b_age ln k + x'g), S(k) = (1 + v sum_{j <= k} psi_j)^(-1/v); an episode ending at k contributes ln(S(k-1) - S(k)), one
+  #     censored after k contributes ln S(k). x = [1{E_onset > 0}, ln |E_onset|, 1{LAKE-23}, ln mean daily turnover of the 30
+  #     days before onset (standardised)]. MLE (L-BFGS) on (b0, b_age, g, ln v). b_age < 0 <=> Weibull shape p = 1 + b_age < 1
+  #     (the hazard of ending falls with age).
+  #   TEST: one-sided Wald on b_age < 0 with a cluster-robust sandwich SE (clusters = ISO week of onset; per-episode scores and
+  #     the Hessian by finite differences); z reference. REPORTED (no verdict): the fit without frailty; Kaplan-Meier median
+  #     duration per segment; shape by sign of funding.
+  #   POWER: IS ~3,900 episodes: SE(b_age) ~0.03, detects shape <= ~0.92; HO ~790 episodes: SE ~0.06, shape <= ~0.85.
+  #   Prior: analyst 0.45 / 3 = 0.150, cap persistent 0.156 -> 0.150.
+  H-FCAP-3:
+    title: "Secondary: extreme-funding episodes show positive duration dependence: the hazard of an episode ending falls with its age (Weibull shape < 1) after gamma frailty"
+    statement: "In the gamma-frailty discrete-time hazard of episode ends (first day with |daily excess| < 0.15 % after an onset at >= 0.30 %), the coefficient on ln(age) is negative: b_age < 0."
+    rationale: "If old episodes are stickier than young ones, the exit timing of funding-paying positions should depend on episode age; a null says episodes are memoryless (or wear out) and age carries no exit information. Frailty guards against the classic artefact where heterogeneity alone produces a falling hazard."
+    test: "MLE as the block comment; one-sided Wald on b_age < 0, cluster-robust by onset week; Holm over {H-FCAP-2, H-FCAP-3} per segment."
+    success: "STD rule on b_age < 0 (Holm-adjusted p)."
+    mde: "IS SE(b_age) ~0.03; HO ~0.06."
+    prior: 0.150
+    family: FCAP
+    status: proposed
