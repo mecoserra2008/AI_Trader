@@ -33632,3 +33632,256 @@ hypotheses:
     source_survivor: H-FCAP-2
     family: FCAP
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DCHK5 (agent DCHK-5; registered 2026-12-29 BEFORE any check is run): the 26 exact consistency checks of
+  # IDEATION-5 (research/ideation/2026-12-29e_candidates.md section 7). Every id is a DESCRIPTIVE D-id: deterministic
+  # counts, no prior, no trial count, no DSR, no tier 3a. Charter v3 (META3): AC-1 git rule, SC-1 (no trading claim).
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-ids enter no DSR and no Sidak / Holm set.
+  # VERDICT SCHEME: as D-CELL-1 / D-XS-1 (READAUD): one `pooled` row per id, verdict field `inconclusive` as a placeholder;
+  #   the outcome is metrics.result in {match, mismatch, gap, descriptive} with metrics.bug true / false, frequency counts
+  #   and the affected outputs. A mismatch is documented with file:line, its rate and a recommended fix in the report.
+  # NOTHING IS FIXED BY THIS BLOCK. No edits to config/, crates/, data/lake, desk loops, the decision packet or pinned code
+  #   (research.regimes.label, research.biases, risk.sigma_shadow, scripts/meta_study.py); no downloads, no deletes.
+  #   Code: src/ai_trader/research/dchk5/ (read-only imports of live code). Derived data: data/research/dchk5/.
+  #   Tests: tests/test_dchk5.py. Report: research/reports/dchk5_2026-12-29.md.
+  # LINE NUMBERS are those of origin/main 7a1b862 (checked with grep before writing).
+  # SEEN BEFORE WRITING (code and file listings only; no check statistic computed): IDEATION-5 section 7 and its evidence
+  #   column; READAUD and GATEAUD reports; DESKFIX 12ced86 (desk/snapshot.py funding paging); 102 challenge card docs
+  #   (data/desk/challenge/2026*.json, 1,345 cards) and 1,337 forward.jsonl rows exist; one card shows window_days 66.3;
+  #   193 session folders; data/models/risk/trend_sleeves/monitor.json (spec A 8 closed stream trades, peg 13 / 0;
+  #   spec B 7, peg 9 / 0); the AI paper book holds 3 closed trades; one journaled BTCUSDT live risk decision
+  #   (2026-12-27 13:52, clusters [sector:btc, btc_beta]) which the desk had already cited; COSTAUD's TRX 0.72 / 0.71.
+  D-CH-1:
+    title: "The challenge card's funding percentile ('of its window', meant as 90 days) is computed on a 90-day window, as its calibration is"
+    statement: "Claim: P_funding on every recorded card uses the same 90-day funding window as the calibration. Side A (live): desk/challenge.py:549-551 Data.funding = funding_history(s, 200) (one 200-print REST page); :284-299 funding_features (pct = share of prints <= last in (as_of - 90 d, as_of], interval_h = median spacing, ann_pct = last-print run-rate, mean_ann_pct_72h annualised at the median interval); :157-160 P_funding = 1 iff (short and pct <= 0.10) or (long and pct >= 0.90); :83 P_funding is a CORE key. Side B (calibration): :1447-1460 _fund_pct_series (trailing 90 days of lake prints by known_ts) used by calibrate (:1572-1573)."
+    rationale: "DESKFIX 12ced86 paged desk/snapshot.py's REST funding to 91 days but left the challenge card on one page. H-CH3D-1 (ledger challenge3d) reads these cards forward."
+    test: "Data: the 102 card docs data/desk/challenge/2026*.json, every card with positioning.funding.pct set. Funding source for the rebuild: lake funding (data/lake/funding, rows with known_ts <= card as_of) merged with altwk raw funding (data/research/altwk/raw/funding, to 2026-12-18) and the DESKFIX REST cache (data/desk/funding_rest_cache.parquet), de-duplicated by event_ts. Step 0 (comparator): rebuild the printed block from the last 200 prints <= as_of and count exact pct equality with the printed pct. Step 1: funding_features (imported, not edited) on the merged series' full 90 days; recompute P_funding and the CORE verdict (challenge.verdict_of on the card's points with only P_funding replaced). Counts: cards with printed window_days < 80; cards whose rebuilt window reaches >= 85 d; P_funding flips; CORE verdict changes; cards whose 72 h window spans an interval change (mean_ann_pct_72h mis-annualised)."
+    success: "Descriptive. Mismatch (bug) iff the printed window is < 80 d on more than 10 % of cards where >= 85 d of prints existed at as_of; frequency of P_funding flips and CORE verdict changes reported."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PKT-1:
+    title: "The decision packet's family-cap sentence equals config/risk.yaml max_positions_per_cluster"
+    statement: "Claim: the packet sentence 'one trend position in the book at a time (risk.yaml max_positions_per_cluster)' (agent/decision.py:718) matches config/risk.yaml:7 (max_positions_per_cluster: 3, user 2026-12-27, commit 188c8d1 06:40 UTC) and HARNESS v5 (decision.py:58: family cap 3, risk split by 3)."
+    rationale: "The packet is part of the LLM's track record (CLAUDE.md principle 8); a wrong rule statement may change its decisions."
+    test: "Data: data/sessions/*/PACKET.md and session.json (as_of, packet_version, harness); decisions.json / decision.json reasons. Counts: packets prepared after 2026-12-27 06:40 UTC (harness v5) that carry the sentence; of those, sessions whose LLM decisions cite one-position / family-cap reasoning (regex 'one trend|one position|family (cap|full)|cluster'), and the take / skip counts."
+    success: "Descriptive. Mismatch iff any packet prepared under max_positions_per_cluster 3 carries the 'one trend position' sentence."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-SECT-1:
+    title: "GATEAUD's alarm 'config/sectors.yaml files BTCUSDT under meme' is false for the live engine: the effective live sector of BTCUSDT is btc"
+    statement: "Claim: the live engine's sector map applies overrides after sectors, so BTCUSDT maps to btc and never shares a sector cluster with meme coins. Side A: config/sectors.yaml:37 (sectors BTCUSDT: meme) and :133-134 (overrides BTCUSDT: btc). Side B: crates/atx/src/live.rs:976-990 sectors() inserts `sectors` then `overrides` into one map (later wins); crates/at-risk/src/live.rs:97 (sector_file doc 'overrides > sectors'); :645-654 clusters_of (sector:<s> plus btc_beta). GATEAUD's reader research/gateaud/corr.py:168-173 (sector_overlap) reads `sectors` only."
+    rationale: "GATEAUD's premise and PIPELINE item 5 claim 11 meme coins share BTC's cluster; if false, item 5(a) should be withdrawn or reworded."
+    test: "Data: config/sectors.yaml; every journaled live risk_decision (data/journal/live*/*/risk_decision.jsonl and data/journal/*/risk_decision.jsonl) on BTCUSDT and its decision.clusters; a Python re-implementation of sectors() + clusters_of applied to the BTC facts, compared with the journaled clusters; the same for every journaled symbol whose overrides label differs from its sectors label."
+    success: "Descriptive. The alarm is TRUE (mismatch with the claim) iff any journaled BTCUSDT decision carries sector:meme or the re-implemented effective map gives BTCUSDT -> meme; otherwise the alarm is false (result match)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-SECT-2:
+    title: "The sector the desk prints in xs.json equals the live engine's effective sector"
+    statement: "Claim: for every crypto token row, xs.json `sector` equals the live map (overrides > sectors). Side A: desk/xs.py:108-116 sector_of (TradFi type, BTC -> btc, else the v3 sector, else the yaml map), :119-125 load_sectors reads `sectors` only. Side B: crates/atx/src/live.rs:976-990 (sectors then overrides)."
+    rationale: "The printed sector feeds xs.md, the sector aggregates (xs.py:435-445) and the desk's correlation statements."
+    test: "Data: every recorded research/desk/*/*/xs.json token row with asset_class crypto. Effective = overrides.get(s) or sectors.get(s) (None if absent). Counts: rows and symbols where printed != effective (effective not None); split by cause (yaml label where an override exists; v3 sector differs; other); rows where effective is None (printed 'other' or a v3 label)."
+    success: "Descriptive. Mismatch iff printed != effective on any row with an effective label."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-SECT-3:
+    title: "config/sectors.yaml covers every crypto symbol the desk prints"
+    statement: "Claim: each crypto symbol in the recorded xs.json has a label in sectors or overrides (config/sectors.yaml:17-, :133-; updated 2026-11-08), so the live rule (at-risk live.rs:645-654) gives it a sector cluster."
+    rationale: "An unmapped symbol gets only btc_beta, so two same-sector new tokens are not treated as one bet."
+    test: "Data: recorded xs.json crypto token rows; config/sectors.yaml; journaled live risk decisions. Counts: distinct printed crypto symbols absent from both maps; their row share; journaled live decisions on unmapped symbols."
+    success: "Descriptive (coverage). Gap iff any printed crypto symbol is unmapped; counts reported."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-SECT-4:
+    title: "The session cluster map (agent/session.py CLUSTER) equals the live sector map"
+    statement: "Claim: agent/session.py:45-46 CLUSTER (written as symbol_cluster at agent/decision.py:567 and as the candidate cluster at session.py:251) equals the live effective sector (sectors.yaml overrides > sectors) for each of its symbols. The paper family cap uses the intent family (crates/at-risk/src/intent.rs:413, :505), not this map."
+    rationale: "A third sector map in the code base; a label drift is harmless only if no rule reads it."
+    test: "Data: the CLUSTER dict, config/sectors.yaml; data/sessions/*/candidates.json symbol_cluster values. Counts: symbols whose label differs (names compared after the obvious alias majors = {btc, l1}); grep for readers of symbol_cluster / candidate cluster."
+    success: "Descriptive (label). Mismatch iff any label differs; impact = the readers found."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-FEE-2:
+    title: "The paper / replay fee class equals the live fee class for every symbol type"
+    statement: "Claim: crates/atx/src/exec_intents.rs:380-385 (paper / replay: a non-empty lake symbol_type -> tradfi) and crates/atx/src/live.rs:1084-1086 (live: '' or 'innovation' -> crypto, else tradfi) assign the same class. config/fees.yaml: crypto maker 2.0 / taker 5.5 bp, tradfi 0.0 / 2.75 bp; symbols overrides empty."
+    rationale: "A class mismatch under-costs paper / replay trades on innovation-zone perps."
+    test: "Data: every lake instruments snapshot (data/lake/instruments/venue=bybit, category linear), its symbol_type per symbol; config/fees.yaml; at-exec fills in data/exec/**/fills.jsonl and paper intents data/exec/paper_book/intents/*.jsonl. Counts: symbols (newest snapshot and ever) whose two classes differ; paper / replay fills and intents on them; fee gap in bp per round trip."
+    success: "Descriptive. Mismatch iff any symbol gets different classes; latent iff no recorded fill is affected."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PB-1:
+    title: "Paper-book R includes funding"
+    statement: "Claim: crates/at-exec/src/paper.rs books funding on open positions, so trades.jsonl r_multiple is net of funding. Comparison: the Python stream behind the H-WS16-15 monitor (agent/trend_sleeves.py:304-310 net_r) is checked for the same omission."
+    rationale: "H-WS10-4 measured about 0.037 R of funding per trend trade; paper R feeds H-AI1 / H-AI2, edge_posterior and stop_posterior."
+    test: "Data: grep of crates/at-exec/src for funding; closed trades data/exec/paper_book/paper/ai/trades.jsonl and data/exec/paper/*/trades.jsonl; open positions (positions.json); the H-WS16-15 stream's closed trades (trend_sleeves.monitor or its walk at the latest as_of, read-only). Funding: lake funding prints of the symbol with event_ts in (opened, closed]; funding P&L = -side x qty x rate x price at settlement (lake 1h close) for the paper book; for the stream, -side x sum(rate) x entry / R-denominator of net_r. Counts: trades, funding R per trade (mean, sum), share of trades with |funding R| > 0.05."
+    success: "Descriptive. Mismatch iff the paper engine has no funding term (code fact); magnitude reported."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-FEE-1:
+    title: "Realised fee rates on mainnet fills equal config/fees.yaml per class"
+    statement: "Claim: every mainnet fill's realised fee rate equals fees.yaml (crypto maker 2.0 / taker 5.5 bp; tradfi 0.0 / 2.75 bp; config/fees.yaml:14-22), class by the live mapping (crates/atx/src/live.rs:1085)."
+    rationale: "Sizing and E[R] cost lines use fees.yaml (raised to the account rate when the venue reports one, live.rs:1083-1092)."
+    test: "Data: data/journal_mainnet/*/fill.jsonl, data/journal/live/*/fill.jsonl and data/journal/*/fill.jsonl rows with environment mainnet (or the mainnet journal); realised = exec_fee / (exec_price x exec_qty) in bp (fee_rate field where present); maker / taker from is_maker; class from the lake instruments symbol_type at the fill time. Counts: fills where |realised - yaml| > 0.1 bp, by class, side of the gap and symbol."
+    success: "Descriptive. Mismatch iff any fill differs by > 0.1 bp; above-yaml gaps (under-costing) reported separately."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PKT-2:
+    title: "settings.yaml's session schedule and prompt_version match what the harness runs and logs"
+    statement: "Claim (a): config/settings.yaml:87-88 sessions_utc ['00:05', '08:05', '16:05'] equals the slots the harness runs (agent/decision.py:64 SLOT_HOURS = (0, 4, 8, 12, 16, 20)). Claim (b): config/settings.yaml:141 prompt_version (logged per session, decision.py:149-153) changes whenever the packet or harness changes."
+    rationale: "Principle 8: the track-record split relies on pinned versions."
+    test: "Data: config/settings.yaml; data/sessions/*/session.json (slot, prompt_version, packet_version, harness). Counts: distinct slot hours; distinct (packet_version, harness) pairs per prompt_version."
+    success: "Descriptive (label). Mismatch (a) iff the slot sets differ; (b) iff one prompt_version spans more than one (packet_version, harness) pair."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PKT-3:
+    title: "Each session's candidates are built on the 4h close at the session slot"
+    statement: "Claim: for every session, each candidate's signal_close equals the session slot (the latest 4h close at or before as_of; updater settings.yaml:236-237 poll 20 s, grace 5 s)."
+    rationale: "A stale signal_close means the LLM decided on a 4-hour-old signal."
+    test: "Data: data/sessions/*/session.json (slot, as_of, pipeline_test) and candidates.json (signal_close). Counts: sessions and candidates with signal_close != slot (null signal_close counted apart); of those, sessions with a take."
+    success: "Descriptive. Mismatch iff any candidate's signal_close != slot."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PKT-4:
+    title: "The candidate stop sigma (sigma_per_bar) equals the logged risk sigma for the same symbol and bar"
+    statement: "Claim: candidates.json sigma_per_bar (agent/session.py:236 sig4 = sg.sigma4[-1], :251; the packet's 'risk sigma/4h', session.py:289) equals sigma_shadow's robust_bc 4h forecast (risk/sigma_shadow.py log, h.4h.robust_bc) for the bar starting at the candidate's signal_close."
+    rationale: "Two code paths for the stop sigma; if they differ, paper stops use a sigma nobody logs or scores."
+    test: "Data: data/sessions/*/candidates.json rows with freq 4h, sigma_per_bar and signal_close; data/journal/sigma_shadow/*.jsonl, first non-late line per (symbol, 4h bar_start). Counts: matched pairs; |ratio - 1| > 1e-9; distribution of the ratio."
+    success: "Descriptive. Mismatch iff any matched pair differs by more than 1e-9 relative."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PKT-5:
+    title: "The packet's WS16 line matches WS16 and the sleeve config"
+    statement: "Claim: agent/decision.py:310 '(entry |s| >= 0.30; WS16: fragile edge, IC ~0.03)' matches agent/trend_sleeves.py:69 THETA = 0.30 and WS16's pooled IC for zoo_ew (+0.028, research/reports/ws16_2026-11-27.md:14, :216)."
+    rationale: "Pass expected; listed for completeness."
+    test: "Data: the two source files and the WS16 report. tsmom_30d's IC (+0.056) is reported, not judged (the line sits under both signals)."
+    success: "Descriptive. Mismatch iff THETA != 0.30 or the zoo_ew IC rounds to a value other than 0.03."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PNR-1:
+    title: "Spec A's sent net E[R] clears the live EV gate, and by how much"
+    statement: "Claim: agent/trend_sleeves.py:78 PRIOR_NET_R = 0.10 is sent as net_er_r and passes the live gate min_net_expected_r 0.10 (config/risk.yaml:13 and :70, inclusive: crates/at-risk/src/live.rs:903 rejects x < min)."
+    rationale: "Margin zero: any downward revision of the prior blocks every live spec A entry."
+    test: "Data: the code lines; every journaled live risk_decision (data/journal/live*/*/risk_decision.jsonl) with a trend intent: net_er_r and whether net_er_below_min fired."
+    success: "Descriptive (fragility). Mismatch iff a 0.10 intent was rejected for EV; margin reported."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-INST-1:
+    title: "Instrument rules are stable between the lake snapshots the paper book rounds with"
+    statement: "Claim: crates/atx/src/exec_intents.rs:372-387 (read_instruments at 'now', crates/atx/src/lake_read.rs:271-299) rounds paper orders with rules that did not change between consecutive snapshots for universe L (agent/trend_sleeves.py:80-81)."
+    rationale: "A tick or step change inside a snapshot gap mis-rounds paper orders."
+    test: "Data: every lake instruments snapshot (bybit linear) for the 23 universe L symbols. Counts: changes of tick_size, qty_step, min_notional, min_qty between consecutive snapshots per symbol; snapshot gaps > 36 h."
+    success: "Descriptive. Mismatch iff any rule changed for an L symbol (each change listed)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-D3-1:
+    title: "Share of pool minutes where the D3 jump gate is elevated by the stale-flow fail-safe rather than by the model"
+    statement: "Claim (descriptive): live/gates.py:300-302 sets elevated when the last valid minute is older than FLOW_STALE_MS (gates.py:91, 20 min; docstring :38-41) or the model ratio >= THRESHOLD; the fail-safe share is measured."
+    rationale: "Entries need >= 2 sigma stops while elevated; the fail-safe's cost after laptop wake-ups."
+    test: "Data: data/live/gates_cache/flow1m_*.parquet (symbol, minute, close, n3; pool gates.py:85-87); gates.replay (:653, read-only) for the model flag on the minutes it covers, with lake liquidations and events.parquet releases; journaled live risk decisions' gates.jump.reason. Per pool symbol and minute of the cache span: stale = minute - last valid minute (n3 >= 17) > 20; counts of stale-only, model-only, both, neither; by day; journaled decisions with 'flow stale'."
+    success: "Descriptive (no mismatch definition): shares reported."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-CAL-1:
+    title: "events.parquet release times are DST-correct, known before release and cover 2027"
+    statement: "Claim: data/research/news/events/events.parquet (live/gates.py:60) has CPI / NFP at 08:30 ET and FOMC at 14:00 ET (DST-correct UTC), schedule_known_ts < scheduled_ts, coverage to at least 2027-12, and each 2026-H2 release shows a BTC volume spike at the scheduled minute."
+    rationale: "D2 and the packet's release flags read this table."
+    test: "Data: events.parquet; Binance BTCUSDT 1m bars from the lake (data/lake/bars/venue=binance/price_type=last/freq=1m). Counts: rows by kind; rows off the ET time; known >= scheduled; last scheduled date per kind; for releases 2026-07-01 .. 2026-12-29: volume at the scheduled minute / median volume of the previous 60 minutes (flag < 2)."
+    success: "Descriptive. Mismatch iff any wrong ET time, known >= scheduled or coverage ending before 2027-12-01; a missing spike is a soft flag listed for review."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-CAL-2:
+    title: "NYSE full-day closures in 2025-2026 that the TradFi weekend rule does not block"
+    statement: "Claim (documented gap): research/calendar.py:10-12 and :29 (weekend = Fri 17:00 ET .. Sun 18:00 ET; holidays not modelled) treat NYSE holidays as open days."
+    rationale: "R-PX-9(a) and the TradFi off-hours stop budget do not cover holidays (e.g. Friday 2026-12-25)."
+    test: "Data: the NYSE full-day closure list 2025-2026 (rule-derived, no download: 2025-01-01, 01-09, 01-20, 02-17, 04-18, 05-26, 06-19, 07-04, 09-01, 11-27, 12-25; 2026-01-01, 01-19, 02-16, 04-03, 05-25, 06-19, 07-03, 09-07, 11-26, 12-25); add_calendar (imported) on hourly timestamps of those days; data/sessions/*/candidates.json TradFi candidates on those days. Counts: closure days and hours not flagged weekend; TradFi candidates and takes on them."
+    success: "Descriptive (gap): counts reported."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-CAL-3:
+    title: "The challenge card's recurring catalysts match the 2026-12 .. 2027-01 schedules including holiday shifts"
+    statement: "Claim: desk/challenge.py:430-459 tradfi_schedule and desk/news.py:182-217 recurring_events (both 'no holiday calendar') print only events that happen at the printed time. Reference rules (no download; from published holiday rules): R1 NYSE / CME full closures 2026-12-25 and 2027-01-01 and NYSE 2027-01-18: no US cash close, NYMEX close, NYSE open / close, Baker Hughes or opex print on those days; R2 early closes 2026-12-24 (NYSE 13:00 ET, CME equity / energy early halt): the 16:00 / 17:00 weekend-close prints are wrong that week; R3 weeks with a Monday federal holiday (2027-01-18): API moves to Wednesday, EIA to Thursday; R4 CME Bitcoin futures last-Friday expiry moves to the prior business day when that Friday is a holiday (Dec 2026 -> Thu 12-24); Deribit expiries are unaffected."
+    rationale: "The card lists catalysts for the next 72 h; a wrong time misleads the reader."
+    test: "Data: run both functions (imported) hourly over 2026-12-01 .. 2027-01-31 UTC; collect distinct events; compare with R1-R4. Counts: printed events violating a rule, by rule."
+    success: "Descriptive. Mismatch iff any printed event violates R1-R4."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-LIVE-1:
+    title: "Every live forward read has a feed that the liveness check monitors"
+    statement: "Claim: each research/ledger/forward_reads.yaml read with status running (or waiting) has feed desk_sessions / passive / count, or a loop present in research/ledger/loops.yaml, so ops/liveness.py (:18-24) can flag a dead feed."
+    rationale: "H-GX and H-LIVE / H-CONF recorders stopped without an alarm."
+    test: "Data: forward_reads.yaml, loops.yaml. Counts: running / waiting reads with feed none or null, or feed loop whose loop is not a key of loops.yaml; listed by id."
+    success: "Descriptive (coverage). Gap iff any such read exists."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-LIVE-2:
+    title: "Detection lag of the liveness RED output rule, backdated on outages since 2026-12-04"
+    statement: "Claim (descriptive): ops/liveness.py:22, :471-483 turns RED when an output is older than 2 x cadence + lag (lag default min(timeout, cadence) or min(cadence / 2, 30 min)). Backdated on the outage episodes found in declared append-only outputs with timestamps since 2026-12-04 (fpt_fwd status_history.jsonl, biases hourly_passes.jsonl, and every other loops.yaml jsonl output carrying ts), plus the named uncovered episodes (GX recorder, live_claude logs)."
+    rationale: "How fast the rule would have caught past outages."
+    test: "Data: loops.yaml; the jsonl outputs' timestamps; liveness's resolved cadence / lag per loop (imported). Episode = a gap between consecutive output timestamps > 2 x cadence + lag after 2026-12-04. Per episode: last output, gap, rule fire time = last + 2c + lag, lag from the first missed output (= c + lag), and whether the output is declared at all."
+    success: "Descriptive (no mismatch definition)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-UNI-1:
+    title: "The four universe L copies are identical in set and order"
+    statement: "Claim: config/settings.yaml:117-118 (regimes.symbols), config/settings.yaml:249-250 (ls_ratio 4h symbols), live/gates.py:85-87 (POOL) and agent/trend_sleeves.py:80-81 (UNIVERSE_L) are the same 23 symbols in the same order."
+    rationale: "Pass expected."
+    test: "Data: the four sources parsed (yaml.safe_load; imports)."
+    success: "Descriptive. Mismatch iff any set or order differs."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-PEG-1:
+    title: "False-alarm rate of the peg alert (fill rate < 0.70 over >= 20 checks) given measured fill rates"
+    statement: "Claim (design): agent/trend_sleeves.py:85 PEG_ALERT_RATE 0.70, PEG_ALERT_MIN 20, :541-545 peg_stats (pooled per sleeve over all coins) alerts only when fills are really poor. Measured: COSTAUD 15-min fill rates at 4h closes per coin."
+    rationale: "A coin filling 0.72 sits next to the threshold; with 20 checks the alert is a coin flip."
+    test: "Data: data/research/costaud/meas/full/peg4h/<symbol>.parquet for the 23 L coins (rows with cov >= 0.8), split at 2026-12-01 (Nov / Dec); data/models/risk/trend_sleeves/monitor.json (actual peg counts). Per coin: fill rate, P(alert) = P(Binomial(20, p) <= 13); pooled sleeve: equal-weight mean p over L and its P(alert) at n = 20, 50, 100."
+    success: "Descriptive (design flaw iff a coin or the pool with true p >= 0.70 has P(alert at n = 20) > 0.05)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-KILL-1:
+    title: "Power of the H-WS16-15 mean kill rule (mean < -0.30 R over the first 100 trades)"
+    statement: "Claim (descriptive): agent/trend_sleeves.py:82 KILL_MEAN_N 100, KILL_MEAN_R -0.30 (:519-529)."
+    rationale: "The rule's false-kill and missed-kill probabilities given WS16's per-trade sd."
+    test: "Data: the per-trade R of the H-WS16-15 stream's historical walk on universe L (trend_sleeves.walk, read-only, closed trades before FORWARD_START) for the sd and shape; normal approximation and a bootstrap of the de-meaned historical R shifted to +0.10 and -0.10 (seed 20261229, B 20,000). Report P(kill | +0.10), P(no kill | -0.10), P(kill | 0)."
+    success: "Descriptive (no mismatch definition)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-SIG-2:
+    title: "How often the live stop sigma's input (sigma_shadow robust_bc) was null or late"
+    statement: "Claim (descriptive): risk/sigma_shadow.py:12-13 (robust_bc null when the lake's newest bar is not the one before bar_start) and :38 (LATE_MIN 15)."
+    rationale: "A null or late robust_bc means the stop sigma came from a stale input or a fallback."
+    test: "Data: data/journal/sigma_shadow/*.jsonl. Per horizon (1h, 4h, 1d): lines, robust_bc null, late; first line per (symbol, horizon, bar_start) null / late; by day and symbol."
+    success: "Descriptive (no mismatch definition)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-FLD-1:
+    title: "The BTC field card's touch prices are anchored to a current price"
+    statement: "Claim: desk/geometry.py:257-279 field_card prints touch prices as the live_nn line's close x (1 + x %); the line is the newest with as_of <= snapshot as_of (up to about 60 min old), so the anchor may differ from the snapshot price."
+    rationale: "Stale anchors move every printed touch level."
+    test: "Data: every research/desk/*/*/geometry.json field block (line_as_of, close) with its snapshot as_of; the snapshot BTC price from the same folder's xs.json (BTCUSDT last) or tape.json. Counts: snapshots with line age > 70 min; with |ln(snapshot price / line close)| > 0.5 %."
+    success: "Descriptive. Mismatch iff any snapshot has age > 70 min or an anchor gap > 0.5 %; counts reported."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
