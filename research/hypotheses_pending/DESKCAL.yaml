@@ -1,0 +1,213 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DESKCAL (programmes DESKCAL + PROC; registered 2026-12-29, before 2026-12-29 12:00 UTC and before any forward
+  # observation exists; IDEATION-3 research/ideation/2026-12-29c_candidates.md sections 6.2, 6.4, 8 and 13). Forward-only,
+  # fixed-size or fixed-date reads of the desk's own live rules and forecasts (H-DCAL-1..4) and of the research programme's
+  # own process (H-PROC-1..4), with frozen code that refuses to read before its condition. Measurement only: no orders, no
+  # downloads, no new loop, no change to config/, data/lake, desk loops, books or PIPELINE.md.
+  # Code: src/ai_trader/research/deskcal/ (common, dcal1, dcal2, dcal3, dcal4, proc; frozen_dcal1.json, frozen_proc1.json).
+  # Tests: tests/test_deskcal.py. Derived data: data/research/deskcal/ (git-ignored); nothing is written to data/lake.
+  #
+  # FEEDS (exact files and writers; liveness checked 2026-12-29 05:05 UTC, all being written):
+  #   H-DCAL-1  data/sessions/S*/{session.json, candidates.json}: scripts/decision_session.py -> ai_trader.agent.decision.prepare
+  #             (harness decision_session.v5, every 4 h at hh:09 in the desk cycle; last S20261229-0409). The same candidates
+  #             feed research.biases.veto_events -> data/research/biases/vetoes.parquet and research.bias_shadow
+  #             -> data/research/biases/shadow/ (the blocked-trade records).
+  #   H-DCAL-2  data/journal/live_nn_v2/<date>.jsonl and scores.jsonl: scripts/live_nn.py -> ai_trader.live.nn_v2.run_line /
+  #             write_outputs (desk_start.sh loop live_nn, hourly hh:03; last line 05:04 UTC).
+  #   H-DCAL-3  data/journal/sigma_shadow/<date>.jsonl: scripts/sigma_shadow.py --loop -> ai_trader.risk.sigma_shadow
+  #             (desk_start.sh loop sigma_shadow, hourly hh:02:30; last line 05:05 UTC); realised variance from the sigma
+  #             store (ai_trader.risk.sigma_store, risk.sigma_shadow.realised).
+  #   H-DCAL-4  data/research/biases/history.jsonl: scripts/ops/biases_hourly.py -> ai_trader.research.biases.update
+  #             (desk_start.sh loop biases, hourly hh:05; last pass 05:05 UTC); plus research/hypotheses_results.jsonl and
+  #             the decision sessions above.
+  #   H-PROC-*  research/hypotheses_results.jsonl (research.hypotheses.record), research/hypotheses.yaml,
+  #             research/ledger/forward_reads.yaml (frozen snapshot).
+  #   STOPPED LOGS (no id here depends on them): live_claude forecast log (H-LIVE1/2, stopped 2026-12-04), the confluence log
+  #   (H-CONF1), the GX recorder (stopped after 2026-12-18).
+  #
+  # WHAT WAS SEEN BEFORE REGISTERING (disclosed, META2 rule 8; none of it is DESKCAL evidence):
+  #   * From IDEATION-3 (its disclosure): the live NN log's alarm strings (24h 90 % issued-band coverage 0.994-1.000 over the
+  #     last 72-168 h); research/live/BIASES.md blocked-candidate outcome columns (e.g. R-PX-9 636 blocked, +0.02 R, hit 0.48;
+  #     R-PX-2 41, -0.16 R); round 1's realised yield. META2's report (prior rule, survivor rates).
+  #   * Structure and counts only (this block): decision-session candidate categories over all pre-registration sessions
+  #     (unique candidates: 1,180 passed, 505 blocked by avoid rules only, 178 avoid rule + other block, 233 other blocks;
+  #     avoid-only blocks by rule R-PX-9 466, R-PX-2 41; 6 of 33 signal days and 10 of 188 sessions hold both kinds, which
+  #     is why H-DCAL-1 compares days, not sessions); live NN v2.1 journal (955 lines, one config hash 2d4ba801a6363fe9, flag
+  #     counts); sigma shadow (18,513 lines from 2026-11-27, spec_in_force robust_bc on every line, version risk.sigma.v1,
+  #     23 symbols) and its gate.jsonl line (H-SIGMA-1 switch gate failed on 2026-12-11; its published gate statistics were
+  #     displayed); forward_reads.yaml label counts (post_hoc no 108, selection 54, yes 46; 180 with a p_success_null);
+  #     hypotheses_results.jsonl segment / verdict counts.
+  #   * The H-DCAL-2 calibration parameters below, fitted once on pre-registration NN logs (a fixed parameter, not a test;
+  #     c < 1 implies the raw issued band over-covered before registration at that horizon and level). No result row.
+  #   No statistic was computed on any observation dated on or after 2027-01-01 (none exists), nor on any results row
+  #   written at or after 2026-12-29 12:00 UTC.
+  #
+  # COMMON RULES (fixed before any statistic):
+  #   Forward stamps: every DCAL observation has its origin / signal time at or after 2027-01-01 00:00 UTC; every PROC sample
+  #     id has its FIRST row in research/hypotheses_results.jsonl with ts >= 2026-12-29 12:00 UTC (T0_PROC; the `ts` field
+  #     written by research.hypotheses.record at append time, ISO 8601 UTC; rows whose ts does not parse are ignored). The
+  #     registration commit precedes both stamps.
+  #   STOPPING RULE: one read per id, at its registered count (on exactly the FIRST units in time) or on its registered date.
+  #     No interim look: before the condition read() refuses and returns no statistic; status() returns counts only.
+  #     BACKSTOP for count-based ids: at the backstop date, one read on what exists if every count is at least the stated
+  #     minimum (flag backstop_read), otherwise the id closes unread (ledger status window_closed_unread, no row).
+  #   PINNED OBJECTS: DESKCAL audits moving objects. If the audited object changes (NN model / config hash, sigma version,
+  #     pinned research.biases / risk.sigma_shadow / regimes / META coder source hashes, v0 regime settings), the read
+  #     refuses or the changed units are ineligible as stated per id; a new object needs a new id (principle 8). A refusal
+  #     is a diary mistake entry; it cannot change a definition here.
+  #   VERDICT (one clean_holdout row per id, ai_trader.research.hypotheses.record at the read, tier3a false): supports iff the
+  #     registered direction with one-sided p < 0.05 (Holm-adjusted where an id has two horizons); contradicts iff the
+  #     opposite direction with one-sided p < 0.05 (Holm-adjusted); else inconclusive.
+  #   MULTIPLE TESTING at each read (information, no effect on the verdict): Sidak p at N = ledger.n_trials(family) on the
+  #     read date, and Holm over the DESKCAL reads made that day.
+  #   FAMILIES: H-DCAL-1 `DESK-BLK` (ledger TREND_OVERLAY, beside DESK-FG / GATEX: desk gate audits); H-DCAL-2..4 `DESKCAL`
+  #     (ledger FORECAST); H-PROC-1..4 `PROC` (new ledger family PROCESS: process claims, outside every market family's N;
+  #     the PROGRAM-wide N includes them once recorded, so a market-only programme N is PROGRAM - PROCESS).
+  #   PRIORS (META2 rule 10: min(analyst / 3, cell rate)): DCAL-1 0.30 / 3 = 0.10, overlay cap 0.045 -> 0.045; DCAL-2
+  #     0.45 / 3 = 0.15, vol-forecast cell 0.199 -> 0.150; DCAL-3 0.30 / 3 = 0.10, but META2 rule 9 codes a state-conditional
+  #     vol claim as near-martingale (0.049), x 1.5 for extending a strict survivor on the same venue (H-RL2 supports in both
+  #     segments) -> 0.074 (departs from IDEATION-3's 0.100, declared); DCAL-4 0.30 / 3 = 0.10, shaded persistent cap 0.156
+  #     -> 0.100; PROC-1..4: process claims have no empirical cell, capped at 0.100 and FLAGGED UNCALIBRATED.
+  #   MDE convention: one-sided 5 %, power 0.80, 2.49 / sqrt(N_eff) in sd units, sds ASSUMED from spans or published SEs,
+  #     never estimated from data.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-DCAL-1:
+    title: "Forward read: the desk's avoid rules block worse trades than the desk takes: from 2027-01-01, days of candidates blocked only by avoid rules earn a lower counterfactual net R than days of candidates the gate passed"
+    h0: "mean over blocked-days of the day-mean counterfactual net R of avoid-only-blocked candidates minus the mean over taken-days of the day-mean net R of passed candidates is >= 0."
+    h1: "it is < 0: the avoid rules block worse trades than the desk takes."
+    statement: "Over unique decision-session candidates with signal time t0 >= 2027-01-01 00:00 UTC, the equal-weighted mean of B_d (day-mean net R of candidates blocked only by frozen avoid rules) is below the equal-weighted mean of T_d (day-mean net R of candidates the gate passed), on the first 24 blocked-days and first 24 taken-days."
+    data: "data/sessions/S*/session.json and candidates.json (desk decision sessions, harness decision_session.v5; writer scripts/decision_session.py -> ai_trader.agent.decision.prepare); Bybit 1h bars via research.frame.market_frame read point in time at the read stamp."
+    definition: "Candidate: a gated row with side long / short, t0 = signal_close or shock_ts, numeric entry and stop (entry != stop); unique by (symbol, side, sleeve, t0), first session in time wins (as research.biases.veto_events and research.bias_shadow.score); pipeline-test sessions skipped. Taken: empty `blocked` string. Blocked: split_blocked (verbatim copy of research.bias_shadow.split_blocked) finds >= 1 avoid-rule block (gate blocked_by R-..., or the S4 TradFi-weekend block = R-PX-9) and no E[R] block and no other block piece, every blocking rule in the frozen list of the 237 research/rules.yaml ids at registration (frozen_dcal1.json, rules.yaml sha256 59600dbd...), sleeve in the frozen sleeve list (bookv1_specA, shock_regime, trend_4h, trend_tsmom30, trend_zoo_ew). Candidates blocked by rules added later or from new sleeves are descriptive rows only. Outcome: score_event (verbatim copy of research.biases.score_event, the bias ledger's blocked-trade scorer): entry at the candidate's price, its stop, exit at the stop (worst case inside a bar) or at the close 24 h after t0, net of 10.8 bp. Unit: the UTC day of t0. Frozen code: ai_trader.research.deskcal.dcal1 (candidates, sample, decide, read)."
+    test: "Welch t of mean(B_d) - mean(T_d) over the sample days (Welch-Satterthwaite df), one-sided H1 < 0. Information (no verdict): per-rule arms for rules with >= 30 blocked candidates (Welch vs all taken days, Holm over rules), per sleeve, candidate-level means, descriptive rows."
+    read_rule: "Let D_B and D_T be the dates of the 24th blocked-day and the 24th taken-day (days with >= 1 scored candidate of the kind, t0 >= 2027-01-01); E = max(D_B, D_T); the sample is every blocked-day and taken-day with date <= E. Read once when both counts are complete (deskcal.dcal1.read refuses before; status() gives day counts only, no outcome). Backstop 2027-12-31 with >= 10 / 10 days. Expected around late March 2027 (blocked days are mostly TradFi weekends)."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff mean(B_d) - mean(T_d) < 0 with one-sided Welch p < 0.05; contradicts iff > 0 with one-sided p < 0.05; else inconclusive. A contradicts or a point estimate >= 0 is the case for retiring or relaxing the rules (decision for the desk, not automatic)."
+    mde: "Assumed candidate sd 1 R and within-day correlation 0.6 (the ledger's VETO_RHO): day-mean sd about 0.78 R. 24 blocked-days vs 24 taken-days: SE 0.225 R, MDE 0.56 R (48 taken-days: SE 0.195, MDE 0.49 R). Power 0.88 at R-PX-9's registered effect_R of 0.63 R (research.bias_shadow DEFAULTS, from H-WKD-3), 0.30 at 0.25 R. IDEATION-3's session-clustered MDE of 0.25 R is not attainable: blocked and passed candidates rarely share a session."
+    forward_only: true
+    prior: 0.045
+    family: DESK-BLK
+    lead_source: "research/ideation/2026-12-29c_candidates.md DCAL-1 (C01); H-DESK-FG1 audits the funding guard only"
+    status: proposed
+  H-DCAL-2:
+    title: "Forward read: a frozen split-conformal rescaling of the live NN v2.1 issued bands (BTC, 80 % and 90 %) lowers the interval score against the raw bands at 1h or 24h, first 1,440 hourly and 60 daily forecasts from 2027-01-01"
+    h0: "at each horizon h in {1h, 24h}, the mean over forecasts of d = mean(IS80, IS90) of the raw issued bands minus mean(IS80, IS90) of the conformal bands is <= 0."
+    h1: "at some horizon the mean d is > 0 (the conformal bands score better), after Holm over the two horizons."
+    statement: "For live NN v2.1 forecasts with forecast_hour >= 2027-01-01 00:00 UTC, rescaling each issued band about its midpoint by the frozen factor c[h][L] lowers the mean Gneiting-Raftery interval score (average of the 80 % and 90 % bands) at 1h or 24h."
+    data: "data/journal/live_nn_v2/<date>.jsonl (net[h].band[L].lo_pct / hi_pct, the ISSUED band) and data/journal/live_nn_v2/scores.jsonl (r_pct, the realised BTC log return in percent over the window, written by ai_trader.live.nn_v2.score_line); writer scripts/live_nn.py (desk loop live_nn)."
+    definition: "Eligible line: schema live_nn.v2.1, config_hash 2d4ba801a6363fe9, pnn_1h pt_sha256 e7c756d55281b7c0 / frozen_json_sha256 56ae1e478f50efbd, pnn_1d pt_sha256 0f22c2a234114985 / frozen_json_sha256 76037c1f8f01223c, no 'replay' or 'rerun' flag, id without an -r suffix (a refit or config change makes later lines ineligible; models.code_sha256 at registration 4b49f3be1bd32c7e is reported, not a gate); first scores row per (id, horizon). Conformal band: m = (lo + hi) / 2, w = (hi - lo) / 2, band [m - c w, m + c w]. FROZEN CALIBRATION (split conformal, rank ceil((n + 1) L / 100) of s = |r - m| / w over every eligible line with a scores row scored_at <= 2026-12-29 05:30 UTC; 24h uses every hourly origin): 1h c80 = 0.9283339851078883, c90 = 0.9439798613515435 (n 751, ids sha256 0eb7d735...); 24h c80 = 0.98311481393081, c90 = 0.8174042314935837 (n 728, ids sha256 49f7522d...). Interval score IS_L = (hi - lo) + (2 / alpha)(lo - r)+ + (2 / alpha)(r - hi)+, alpha 0.20 / 0.10, percent log-return units. Frozen code: ai_trader.research.deskcal.dcal2 (pairs, calibrate, loss_diff, decide, read)."
+    test: "Per horizon: mean d with Newey-West t (Bartlett lag 24 for 1h, 3 for 24h), Student t(n - 1), one-sided; Holm over the two horizons, separately for each direction. Information (no verdict): coverage of raw and conformal bands (Kupiec), widths. Before reading, read() re-derives the calibration from the logs and refuses if any c, n or ids hash differs (reproduce before reading)."
+    read_rule: "1h: the first 1,440 eligible hourly forecasts with forecast_hour >= 2027-01-01 00:00 UTC; 24h: the first 60 eligible forecasts with forecast_hour at 00:00 UTC on or after 2027-01-01 (non-overlapping windows). Read once when both counts are complete (deskcal.dcal2.read refuses before; status() counts only). Backstop 2028-06-30 with >= 480 / 20. Expected early March 2027 with full uptime (laptop sleep delays it)."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff some horizon has mean d > 0 with Holm-adjusted one-sided p < 0.05 and none contradicts; contradicts iff some horizon has mean d < 0 with Holm-adjusted one-sided p (opposite) < 0.05 and none supports; else inconclusive. The desk would apply the rescaling only at a horizon that passes."
+    mde: "In sd units of d: 1h n 1,440, iid 0.066 (0.074 at the first Holm step); with serial dependence (N_eff 3-5x smaller) about 0.11-0.15. 24h n 60 (non-overlapping): 0.32 (0.36 at the first Holm step)."
+    forward_only: true
+    prior: 0.15
+    family: DESKCAL
+    lead_source: "research/ideation/2026-12-29c_candidates.md DCAL-2 (C02); the NN log's coverage alarms (disclosed). H-NNX-6 tested NNX-Q coverage on the backtest holdout only. The live NN has 1h and 24h horizons only (no 4h, unlike the ideation text)."
+    status: proposed
+  H-DCAL-3:
+    title: "Forward read: the in-force stop sigma (robust_bc) is biased by v0 vol state: mean ln(RV / sigma^2) is higher in low-vol states than in high-vol states, 1h and 4h bars, 2027-01-01 to 2027-03-01, read 2027-03-03"
+    h0: "at each horizon (1h, 4h), b_low - b_high <= 0 in the pooled regression of y = ln(RV / sigma^2) on [1, low, high] (normal = base)."
+    h1: "at some horizon b_low - b_high > 0 (low-vol states under-forecast, high-vol states over-forecast, the H-RL2 signs), after Holm over the two horizons."
+    statement: "On the 23-symbol sigma-shadow universe, for bars starting in [2027-01-01, 2027-03-02) UTC, the log ratio of the bar's 5m realised variance to the robust_bc stop sigma squared is higher when the origin's v0 vol state is low than when it is high."
+    data: "data/journal/sigma_shadow/<date>.jsonl (writer scripts/sigma_shadow.py --loop -> ai_trader.risk.sigma_shadow, desk loop sigma_shadow); realised variance from risk.sigma_shadow.realised (the 5m RV store, the H-SIGMA-1 target); v0 vol state from research.regimes.label(research.frame.market_frame(symbol, '1h', as_of), 1.0) at the last 1h bar closed at the origin; all read point in time at the read stamp."
+    definition: "Forecast rows: first non-late line per symbol x horizon x bar_start by run_ts (risk.sigma_shadow.forecast_table's rule, copied), version risk.sigma.v1 only, sigma = robust_bc (in force on every line since the loghar_cr_range switch gate failed on 2026-12-11; IDEATION-3 named loghar_cr_range in error). y = ln(RV / sigma^2) for RV > 0, sigma > 0 and a vol state at the origin. Pinned source hashes (common.src_hash): risk.sigma_shadow.realised 1fb25bef7156587c, risk.sigma.grid 221f741144677c74, risk.sigma_store.load 94c7c564db05abaf, research.regimes.label be02979407ea2c55; v0 settings frozen (confirm_bars 3, direction_threshold 0.5, horizons 24/72/240 h, vol window 4,320 h, quantiles 0.33 / 0.67). Frozen code: ai_trader.research.deskcal.dcal3."
+    test: "Per horizon: pooled OLS of y on [1, low, high] with Driscoll-Kraay covariance (scores summed per bar_start, Bartlett lag 24 for 1h, 6 for 4h); contrast b_low - b_high, Student t(T - 1); Holm over 1h / 4h for each direction. Information (no verdict): state means and counts, joint Wald of both state dummies, spec_in_force counts."
+    read_rule: "Read once on or after 2027-03-03 (UTC date; read_date 2027-03-03); deskcal.dcal3.read refuses before that date, if a pinned source hash changed, or if the v0 settings changed. status() counts forecast rows only."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff some horizon has b_low - b_high > 0 with Holm-adjusted one-sided p < 0.05 and none contradicts; contradicts iff some horizon has b_low - b_high < 0 with Holm-adjusted one-sided p (opposite) < 0.05 and none supports; else inconclusive. A null says the stop sigma needs no vol-state multiplier."
+    mde: "Assumed day-level sd 0.3 of a state-mean log ratio over 60 days: SE of the contrast about 0.055, MDE about 0.14 log points (0.15 at the first Holm step); not estimated from data."
+    forward_only: true
+    prior: 0.074
+    family: DESKCAL
+    lead_source: "research/ideation/2026-12-29c_candidates.md DCAL-3 (C03); H-RL2 (EWMA sigma state bias, supports both segments) on the old sigma; H-SIGMA-1..3 compare specs, not state-conditional bias"
+    status: proposed
+  H-DCAL-4:
+    title: "Forward read: the bias ledger's P(claim) forecasts the sign of each rule's next-30-day new evidence better than its grade prior (Brier), monthly origins 2027-01-01 to 2027-06-01, read 2027-07-02"
+    h0: "mean over rule-windows of d = (P0 - y)^2 - (P - y)^2 is <= 0 (P(claim) does not beat the grade prior)."
+    h1: "mean d > 0."
+    statement: "At origins t = the first day of each month 2027-01..2027-06 (00:00 UTC), for every rule live at t that receives new evidence in (t, t + 30 d], the ledger's P(claim) at t has a lower Brier score than the grade prior Phi(z0) for y = 1 if the net z of that new evidence is > 0."
+    data: "data/research/biases/history.jsonl (writer scripts/ops/biases_hourly.py -> ai_trader.research.biases.update, desk loop biases); research/hypotheses_results.jsonl; data/sessions/* (blocked candidates); Bybit 1h bars via research.biases.lake_reader read at t + 30 d."
+    definition: "P = p_claim of the rule in the newest history row with as_of <= t and version biases.v1; P0 = Phi(z0) with z0 from biases.build_targets(biases.rules_at(t)) (grade A 2.5, B 1.5, C 0.75, retired 0); rules only (no tracked hypotheses). New evidence: (a) biases.result_items(all results rows, targets at t, biases.load_links(), t + 30 d, biases.load_orient()) with item ts in (t, t + 30 d], summed as w x z; (b) blocked candidates of the rule with t0 in (t, t + 30 d - 24 h] (biases.veto_events at t + 30 d, biases.score_vetoes on bars read at t + 30 d), z of biases.outcome_track on those candidates only (weight 1). y = 1 iff the net z > 0; rule-windows without a new item are dropped. Pinned source hashes of research.biases rules_at, build_targets, result_items, orientations, row_z, veto_events, score_vetoes, score_event, outcome_track, lake_reader, posterior, strength, plus VERSION biases.v1 and the _params() hash 8613e6b4b433393e (forgetting half-lives, weights, caps). Forward evidence items (interim status snapshots) are excluded because they re-count evidence known at t. Frozen code: ai_trader.research.deskcal.dcal4."
+    test: "Mean d with a rule-clustered bootstrap (10,000 resamples of rules, seed 20261229), null-centred one-sided p. Information: Brier of each, Brier skill, per-origin counts."
+    read_rule: "Read once on or after 2027-07-02 (read_date 2027-07-02, after the last window closes 2027-07-01); deskcal.dcal4.read refuses before that date or if a pinned object changed. Fewer than 20 rule-windows -> inconclusive with flag underpowered. status() counts origins and ledger rows only."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff mean d > 0 with one-sided bootstrap p < 0.05 (and >= 20 rule-windows); contradicts iff mean d < 0 with one-sided p (opposite) < 0.05; else inconclusive. A null says the desk should read grades, not P(claim)."
+    mde: "Perhaps 40-80 rule-windows in 15-30 rule clusters; with an assumed sd of d of 0.15 and N_eff about 30, MDE about 0.07 Brier points (Brier skill about 0.05-0.08 at a prior Brier near 0.25)."
+    forward_only: true
+    prior: 0.1
+    family: DESKCAL
+    lead_source: "research/ideation/2026-12-29c_candidates.md DCAL-4 (C04); BIASES-REPLAY checked the point-in-time replay, not calibration"
+    status: proposed
+  H-PROC-1:
+    title: "Forward read (process): post hoc forward reads succeed less often than pre-registered forward reads, among reads first resolved after 2026-12-29 12:00 UTC (first 40 post hoc)"
+    h0: "success rate of resolved post hoc reads >= that of resolved pre-registered reads."
+    h1: "it is lower."
+    statement: "Among forward reads in the frozen ledger snapshot whose first results row is written at or after 2026-12-29 12:00 UTC, the share with a supports verdict is lower for post hoc reads (post_hoc yes or selection) than for pre-registered reads (post_hoc no)."
+    data: "research/ledger/forward_reads.yaml snapshot at registration (origin/main 895b3d1, 208 reads; frozen_proc1.json with sha256 of the file), research/hypotheses_results.jsonl."
+    definition: "Population: reads with a non-null p_success_null whose FIRST results row has ts >= 2026-12-29 12:00 UTC. Resolved: the read has a clean_holdout (or combined llm_in_sample+clean_holdout) row; success = its latest such row's verdict starts with 'supports'; resolution time = ts of its first such row. Labels frozen at registration (later ledger edits do not move an id between groups). Frozen code: ai_trader.research.deskcal.proc (proc1_records, proc1_sample, proc1_decide)."
+    test: "Fisher exact, one-sided (post hoc rate lower). Information: exact binomial of post hoc successes against their mean p_success_null."
+    read_rule: "Sample: the first 40 resolved post hoc reads and every resolved pre-registered read with resolution time <= the 40th's. Read once when 40 post hoc reads have resolved (deskcal.proc.read refuses before; status() counts only); backstop 2027-12-31 with >= 10 post hoc and >= 10 pre-registered."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff post hoc rate - pre-registered rate < 0 with one-sided Fisher p < 0.05; contradicts iff > 0 with one-sided p (opposite) < 0.05; else inconclusive."
+    mde: "40 vs about 40 resolved reads: a rate difference of about 20 pp (power 0.75 at 5 % vs 25 %, 0.89 at 5 % vs 30 %; simulated, no data)."
+    forward_only: true
+    prior: 0.1
+    prior_note: "process claim: no empirical cell; capped at 0.10; UNCALIBRATED"
+    family: PROC
+    lead_source: "research/ideation/2026-12-29c_candidates.md PROC-1 (P01); LEDGER, META2 rule 2"
+    status: proposed
+  H-PROC-2:
+    title: "Forward read (process): priors are still optimistic after META2: among effect ids registered after META2's prior rule and first resolved after 2026-12-29 12:00 UTC, strict survivors number fewer than half the sum of their registered priors (first 300 resolved)"
+    h0: "S >= 0.5 x sum of priors (true strict-survivor probabilities at least half the registered priors)."
+    h1: "S < 0.5 x sum of priors."
+    statement: "Over the first 300 resolved effect ids registered after META2's prior rule whose first results row is at or after 2026-12-29 12:00 UTC, the number of strict survivors S is below half the sum of their registered priors."
+    data: "research/hypotheses.yaml (append-only), research/hypotheses_results.jsonl."
+    definition: "Registered after META2: the id's key line starts at byte offset >= 2,678,915 of research/hypotheses.yaml, the file's length at cf785f2 (META2 results, 2026-12-27 18:43 UTC); read() refuses unless the first 2,678,915 bytes still hash to ee3333a30c5d85be... (append-only). Effect id: META's frozen codebook (scripts/meta_study.py code_one + MANUAL via research.meta2.common.code_ids): claim_type 'effect', target not 'descriptive', numeric prior, an H- id. Strict survivor and resolution: META's resolve_outcomes (research.meta2.common.resolve; y_strict = IS and HO supports, or the 3a tier) on the id's rows; resolution time = ts of the first row at which y_strict is defined; y from all rows at the read. Pinned file sha256: scripts/meta_study.py 4c2734b1..., src/ai_trader/research/meta2/common.py f4dbd28a... Forward-only ids with an HO row only stay unresolved under META's rule. Frozen code: ai_trader.research.deskcal.proc (proc2_records, proc2_decide)."
+    test: "Exact Poisson-binomial with success probabilities prior_i / 2: lower-tail p = P(S <= s), upper-tail P(S >= s). Information: AUC of the priors."
+    read_rule: "Read once when 300 such ids have resolved (deskcal.proc.read refuses before; status() counts only); backstop 2027-12-31 with >= 100."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff S < 0.5 x sum of priors with lower-tail p < 0.05; contradicts iff S > 0.5 x sum with upper-tail p < 0.05; else inconclusive."
+    mde: "Poisson approximation with mean prior 0.09: sum about 27, null mean 13.5, critical S <= 7; power 0.82 at a true ratio S / sum(prior) of 0.20, 0.64 at 0.25, 0.19 at META2's 0.385. Only gross remaining optimism (priors >= 4-5x too high) is detectable."
+    forward_only: true
+    prior: 0.1
+    prior_note: "process claim: no empirical cell; capped at 0.10; UNCALIBRATED"
+    family: PROC
+    lead_source: "research/ideation/2026-12-29c_candidates.md PROC-2 (P02); META2 D-META2-7 (priors 2.6x too high), D-META2-12 rule 10"
+    status: proposed
+  H-PROC-3:
+    title: "Forward read (process): winner's curse in the registry: for ids first resolved after 2026-12-29 12:00 UTC that support in-sample, the holdout effect averages less than half the in-sample effect (first 20)"
+    h0: "mean HO / IS effect ratio >= 0.5."
+    h1: "mean ratio < 0.5."
+    statement: "Over the first 20 ids (in order of their first clean_holdout row) whose first results row is at or after 2026-12-29 12:00 UTC, whose latest llm_in_sample verdict supports and that have a clean_holdout row, the mean winsorised ratio of the HO effect to the IS effect is below 0.5."
+    data: "research/hypotheses_results.jsonl metrics."
+    definition: "Effect: the first key of (effect, estimate, est, delta, diff, D, mean_d, mean, b, slope, sharpe, gain) present as a finite number in the top-level metrics of both the latest IS row and the latest HO row with a non-zero IS value; else t / sqrt(n) with the first of (t, nw_t, t_nw, t_stat, tstat, hln_t, dm_t, dk_t, t_diff, z) and of (n, n_obs, N, n_days, n_events, n_origins, n_trades, days) present in both; ids with neither are out. ratio = sign(IS) x HO / |IS|, winsorised to [-3, 3]. Frozen code: ai_trader.research.deskcal.proc (effect_ratio, proc3_records, proc3_decide)."
+    test: "Null-centred bootstrap of the mean over ids (10,000 resamples, seed 20261229), one-sided. Information: sign test of ratios < 0.5, keys used."
+    read_rule: "Read once when 20 such ids exist (deskcal.proc.read refuses before; status() counts only); backstop 2027-12-31 with >= 10."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff mean ratio < 0.5 with one-sided bootstrap p < 0.05; contradicts iff > 0.5 with one-sided p (opposite) < 0.05; else inconclusive."
+    mde: "20 ids with an assumed sd(ratio) of 0.8: MDE 0.45 below the 0.5 bar (a true mean ratio near 0.05)."
+    forward_only: true
+    prior: 0.1
+    prior_note: "process claim: no empirical cell; capped at 0.10; UNCALIBRATED"
+    family: PROC
+    lead_source: "research/ideation/2026-12-29c_candidates.md PROC-3 (P03)"
+    status: proposed
+  H-PROC-4:
+    title: "Forward read (process): registered power predicts verdicts: ids first resolved after 2026-12-29 12:00 UTC whose stated HO MDE is at least twice the realised IS effect end inconclusive in more than 80 % of cases (first 40 low-power ids)"
+    h0: "the inconclusive share of HO verdicts among low-power ids is <= 0.8."
+    h1: "it is > 0.8."
+    statement: "Among ids whose first results row is at or after 2026-12-29 12:00 UTC, whose registry mde text states an IS and an HO MDE and whose latest IS row carries a t statistic, those with (MDE_HO / MDE_IS) x 2.49 / |t_IS| >= 2 end with an inconclusive HO verdict in more than 80 % of cases."
+    data: "research/hypotheses.yaml (mde field), research/hypotheses_results.jsonl."
+    definition: "MDE parse rule (proc.parse_mde, frozen): for each tag (IS, HO) at its first occurrence as a word: a number after 'tag:' or 'tag=' within 15 non-digit characters; else the nearest number before the tag with at most 15 non-digit, non-';' characters between; else the nearest number after within 15 non-digit characters; non-positive or missing -> excluded. t_IS: the first of (t, nw_t, t_nw, t_stat, tstat, hln_t, dm_t, dk_t, t_diff, z) in the latest IS row's top-level metrics. The realised IS effect in MDE units is t_IS x MDE_IS / 2.49, so low power means the stated HO MDE is >= 2x that effect. Outcome: the latest HO verdict is inconclusive. Order: first HO row. Frozen code: ai_trader.research.deskcal.proc (parse_mde, proc4_records, proc4_decide)."
+    test: "Exact binomial against 0.8, one-sided. Information: logistic slope of inconclusive on ln(ratio) over all parsed ids up to the 40th low-power id's HO time."
+    read_rule: "Read once when 40 low-power ids have HO verdicts (deskcal.proc.read refuses before; status() counts only); backstop 2027-12-31 with >= 15."
+    segments: "clean_holdout only (one row)."
+    success: "supports iff the share > 0.8 with one-sided binomial p < 0.05 (k >= 37 of 40); contradicts iff < 0.8 with one-sided p (opposite) < 0.05; else inconclusive."
+    mde: "n 40: critical k >= 37 (exact size 0.028); power 0.60 at a true share of 0.92, 0.86 at 0.95."
+    forward_only: true
+    prior: 0.1
+    prior_note: "process claim: no empirical cell; capped at 0.10; UNCALIBRATED"
+    family: PROC
+    lead_source: "research/ideation/2026-12-29c_candidates.md PROC-4 (P04)"
+    status: proposed
