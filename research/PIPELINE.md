@@ -12,21 +12,21 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 21:08 UTC.
+Last updated: 2026-12-29 21:26 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | D2GATE | 2026-12-29 21:08 | AUD-D2-TAIL: is the 5m jump rate still >= 1.5x in (+30, +90] min after CPI/NFP/FOMC (does the D2 window close too early)? Light, 800 MB. |
-| TFREP | 2026-12-29 20:45 | REP-AS1-TF, REP-WS05-10-TF (TradFi liquidation clusters -> own jump hazard), MEC-TFOPEN-SLIP (US-open stop slip), REP-LQPX-TF. Light, 1.2 GB. |
+| LQFOLLOW | 2026-12-29 21:26 | AUD-LQMAP-MMR: does each symbol's own maintenance margin locate liquidations better than the map's flat 0.5 %? (no MMR tables on disk; max_leverage + observed offsets). Light, 1.2 GB. |
 | MICROREP | 2026-12-29 20:33 | REP-AS1-SPOT, REP-AS1-MID, REP-RV4-XV7, TRT-BASISSD, TRT-RV4HL (RB-1 reproductions first; flow_3s one day at a time; must end by 12-30 20:30 or REP-AS1-MID moves after 01-01 02:00). Light, 1.2 GB. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 0 | IDEATION-10 next (research/ideation/2026-12-29j_candidates.md, 411227f): LQFOLLOW | IDEATION-10 | 0.10-0.20 |
+| 0 | IDEATION-10: all programmes launched (411227f); next: IDEATION-11 when slots free | IDEATION-10 | 0.10-0.20 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -61,6 +61,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | TFREP | On TradFi perps: REP-AS1-TF supports (30 s markout +0.36 / +0.21 bp, 34 symbols, survives program-wide; off-hours arm supports, cash inconclusive) -> H-AS1 is venue-wide. REP-LQPX-TF supports (prints 44-50 bp beyond the mid; offset ≈ half of 1/L = the maintenance margin; survives). REP-WS05-10-TF supports (RR 2.1-3.1, off-hours only; does not survive deflation; TradFi was already 11-18 % of the parent sample). MEC-TFOPEN-SLIP inconclusive (US-open p99 26.8 vs 19.0 bp, R 1.41 < 2x; no case for an open-session max_loss term). Later reads 2027-03-02/03-08. Commits 681fa7c, 3e0c38a, de86bb4, 8f69892. |
 | 2026-12-29 | SIGAUD | TRT-SIGBIAS supports both segments (partial rho 0.34 / 0.51; analytic Sidak 3.6e-10) but its level arm does not persist (0.08 / -0.10): the house sigma gets each coin's variance level right; what persists is vol-of-vol -> no per-coin stop-sigma scale (a tail allowance = H-TAILX-1). AUD-XSV3-Q90 contradicts: the printed v3 q90 band holds as a 90 % bound when fresh (exceedance 0.117 / 0.099; stale lines 0.17-0.19, keep DESKFIX-8's suppression). AUD-SIG-YOUNG inconclusive (never shrink right after burn-in). Later reads: XSV3-Q90-L 2027-03-02; SIG-YOUNG-L blocked (BY1H refresh = download, user). Commits 03e0aa3, 31400bb, cafb286, dfd14e8. |
 | 2026-12-29 | DESKFIX-8 | Tape card players column v2 (players.v2): USD 5k floor before liquidation words, 'liquidations unknown (collector down)' in uncovered 24h windows, 'OI rising/falling (price change unknown)' when the 24h return is missing (5,979 of 19,635 archived lines had printed a direction); xs card hides v3 bands older than 120 min (108 of 791 cards). Funding words unchanged (funding guard H-DESK-FG1); F_liq / H-CH3D-1 untouched (e2897e0). User: switch the hourly LATEST.md players block read by live_claude.v2 to v2 (changes the LLM prompt; track-record question). |
 | 2026-12-29 | TFRISK | **AUD-SIG-TFSESS supports both segments** (survives program-wide, analytic): the house 1h sigma under-states cash-hour variance on stock/ETF perps 2.50x IS / 2.05x HO (closed hours 0.48-0.64x, weekend 0.26x, all hours 1.01x) — a k-sigma TradFi stop placed in cash hours is ~0.7k in cash terms. AUD-CORR-TF contradicts (TradFi perps not flat off-hours; keep the same-bet rule). AUD-D3-TFPX contradicts: BTC-elevated D3 states DO raise TradFi jump rates (MH 1.91 Nov / 1.68 Dec) — keep the fallback. AUD-SIGRANGE-TF not registered (no range term in use). 11 exact checks: TSLA 12-04 live intent sigma was hand-made (4h bars NaN); players card bugs; stale v3 lines; xvenue alerts unread; LQ2 cache OI exactly lake OI 1h later halved. User: session factor for TradFi stop sigma (cash x sqrt 2.0, closed x sqrt 0.65, weekend x sqrt 0.3) or a cash-session sigma. Commits d1371e6..32b7efc. |
