@@ -1,0 +1,118 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SIGAUD (agent SIGAUD; registered 2026-12-29 BEFORE any statistic on a SIGAUD target): IDEATION-10 2026-12-29j
+  # (411227f) programme SIGAUD: primary TRT-SIGBIAS, secondaries AUD-XSV3-Q90 and AUD-SIG-YOUNG, D-SIGAUD-0 and the IP-1
+  # later reads AUD-XSV3-Q90-L and AUD-SIG-YOUNG-L.
+  # Question: is the house stop sigma's error a coin trait, are the printed v3 vol bands calibrated, and should a young
+  # coin's sigma be shrunk toward its listing-age pool? Charter v3 (META3): kind caps trait 0.15, desk audit 0.30,
+  # 'X improves the forecast of Y beyond Y's history' 0.02; prior = min(analyst / 3, cap). PS-1 premise D-SIGAUD-P
+  # committed in 03e0aa3 (research/reports/sigaud_premise_2026-12-29.md); TW-1 (nothing tuned: 0.2, 0.10 / 0.13, the 0.01
+  # floor, 30 origins per half, w = n_h / (n_h + 168), 5-coin pool, 120 min, blocks of 3 / 7 days and NW lag 7 are fixed
+  # a priori); SC-1 (tier3a false, tier3a_eligible false); IP-1 (AUD-XSV3-Q90 two-part power 0.48, AUD-SIG-YOUNG HO power
+  # 0.34: the two -L reads below); RB-1 (sigaud.run refuses unless every data/research/sigaud/premise_<step>.json exists
+  # with its checks passed); AC-1. Measurement only: no orders, no downloads, nothing started, stopped or restarted, no
+  # config / crate / lake / engine / desk-loop / card writes; outputs go to data/research/sigaud/. Code:
+  # src/ai_trader/research/sigaud/ (common, data, stats, run, record, later), frozen at 03e0aa3; tests tests/test_sigaud.py.
+  # SPYUSDT is excluded everywhere (it is in neither universe).
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): the house 1h sigma (risk.sigma.sigma_risk, spec robust_bc) is
+  #   reproduced exactly by tailx.data.house_frame on lake bars and to 4e-10 on BY1H bars (BTC, SOL, HYPE; BY1H closes =
+  #   lake closes); the printed v3 q90 equals the journal line on 3 snapshots (51 / 51); close_ref = the lake 1h close at S
+  #   (23 / 23 on 3 lines); counts (BY1H 775 crypto perps, 364,257 full coin-origins; SIGBIAS eligible 439 IS / 494 HO
+  #   coins; YOUNG 47,068 IS / 4,953 HO coin-origins, ages 30-180 d because the house has no sigma during the 30-day burn-in;
+  #   xs journal 674 first lines, A 259 / B 414; 108 / 791 snapshots print a line older than 120 min); off-target pilots
+  #   (established-coin placebo for YOUNG, pre-journal trailing-q90 placebo share 0.119 for XSV3); two coins' 1h 4-sigma
+  #   counts printed in a code test (HYPE, 1000000PEIPEI). Not seen: any coin's b or its persistence, any band exceedance,
+  #   any young-coin QLIKE.
+  # COMMON DEFINITIONS (sigaud.data; BY1H = data/research/casclong/by1h, last bar opens 2026-12-18 20:00 UTC):
+  #   house sigma: tailx.data.house_frame (research.frame's price-sanity filter, listing burn-in from the coin's first bar,
+  #     enrich_bars, add_robust_vol with no symbol = robust_bc = risk.sigma.sigma_risk at 1h); s1(t) = the 1h sigma of the
+  #     bar opening at t (sigma_rbc_next of the row before; known at t); valid bar as TAILX (finite ret and sigma, sigma > 0,
+  #     contiguous); s24(t)^2 = 24 s1(t)^2;
+  #   daily origins t = 00:00 UTC with a valid bar at t; RV(t) = sum of the 24 squared 1h log returns of [t, t + 24 h),
+  #     only when all 24 bars are valid ('full'); qv = BY1H quote volume of the window; age = (t - listing time) / 1 d with
+  #     listing time from stoptail.common.launch_sources (lake instruments launch_ts, else allperp universe.json, else the
+  #     first Bybit listing announcement); coins without a listing time are excluded (63);
+  #   segments: llm_in_sample origins 2025-01-01 .. 2026-06-30, clean_holdout 2026-07-01 .. 2026-12-17 (windows inside);
+  #   xs v3: data/journal/live_xs_v3, the first logged line per forecast hour S, lines with data_max_ts <= S + 5 min;
+  #     realised |r_h| = 100 |ln(C(S + h) / close_ref)| from lake 1h LAST closes (live_xs_v3.score_line's definition),
+  #     windows ending at or before 2026-12-29 20:00 UTC; printed q90 = element 5 (q90) of the line's 7 |r| quantiles in %.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials(FORECAST) and n_trials('PROGRAM') on the decisive
+  #   p (the larger segment / part p) and on the analytic p; Holm over the two secondaries; programme Holm over all three.
+  # FAMILIES: TRT-SIGBIAS TRAIT (FORECAST); AUD-* DESKAUD (FORECAST); D-SIGAUD-0 data_quality.
+  #
+  D-SIGAUD-0:
+    title: "Descriptive: SIGAUD premise outputs (comparators, counts, metric sanity, power)"
+    statement: "Every D-SIGAUD-P check passes: the house sigma reproduced on lake and BY1H bars, the printed v3 q90 equal to the journal line, close_ref equal to the lake close; both segments / parts reachable; synthetic extremes behave; power computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and count the data before registering and running."
+    test: "Pass / fail per item from data/research/sigaud/premise_{comparator,counts,sanity,power}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  TRT-SIGBIAS:
+    title: "PRIMARY per-coin trait: a coin's realised-vs-house-sigma bias persists half to half beyond turnover, sigma level and listing age"
+    h0: "partial Spearman rho <= 0 (half 1 vs half 2 residual bias across coins), in a segment"
+    h1: "rho >= 0.2 with permutation p < 0.05, in both segments"
+    statement: "On the BY1H panel, a coin's mean log ratio of realised 24 h variance to the house 24 h sigma squared, b = mean over full daily origins of ln(RV / s24^2 + 0.01), is persistent: the Spearman correlation across coins of the half-1 and half-2 residuals of b on [1, ln mean daily quote volume, mean ln s24, ln mean age] (cross-sectional OLS within each half) is >= 0.2 with a one-sided coin-permutation p < 0.05, in llm_in_sample and in clean_holdout."
+    rationale: "The house sigma is a robust EWMA with a slow bias correction and no coin term; MRA-SIG-2 found its level unbiased in total. If its error is a coin trait (jumpy or illiquid coins systematically under- or over-forecast), a per-coin scale would make a k-sigma stop mean the same across coins. H-TAILX-1 measured tail rates, not the scale bias; H-TRT-WKND (per-coin weekend factors) contradicted. IDEATION-10 rank 7."
+    test: "sigaud.run.sigbias (frozen at 03e0aa3). Halves: llm_in_sample 2025-01-01 .. 09-30 / 2025-10-01 .. 2026-06-30; clean_holdout 2026-07-01 .. 09-23 / 09-24 .. 12-17 (origins whose window ends inside the half). Eligible coins: >= 30 full origins in each half, listing time known, positive turnover. stats.partial_spearman: residuals by OLS within each half, Spearman of residuals, p_perm = (1 + #{rho(permuted) >= rho}) / 10,001 (10,000 coin shuffles, seed 20261229); analytic companion: Fisher z with SE sqrt(1.06 / (n - 3 - 3)). ARMS (reported, not the verdict): the Jensen-free level arm b_level = ln(sum RV / sum s24^2) with the same test (the mean log ratio falls with a coin's vol-of-vol even when its level is right; disclosed at the premise); the raw (unresidualised) Spearman; the pooled mean b per half; VAR arm: Spearman across coins of the segment b (>= 60 origins) with the coin's segment 1h 4-sigma rate on house-standardised returns (jumpy coins under-forecast by a robust estimator), permutation p."
+    success: "Segment rule: passes iff p_perm < 0.05 and rho >= 0.2; fails iff the Fisher one-sided p of rho < 0.2 is < 0.05. llm_in_sample supports iff it passes, contradicts iff it fails; clean_holdout supports iff IS supports and HO passes, contradicts iff HO fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive. BLOCK VERDICT RULE (primary; decisive p = the larger segment p_perm)."
+    segments: "llm_in_sample origins 2025-01-01 .. 2026-06-30 (439 eligible coins, median 272 / 273 origins per half); clean_holdout 2026-07-01 .. 2026-12-17 (494 coins, 85 / 85)."
+    mde: "Fisher SE(z) 0.049 IS / 0.047 HO from the eligible counts; power to pass at a true partial rho 0.3: 0.98 / 0.99 (0.86 / 0.87 at 0.25)."
+    decision: "Supports: a per-coin sigma scale for stops (a risk-engine parameter, the user's call) or a printed per-coin bias next to the sigma on the desk. Contradicts: the house sigma's errors are common, not coin-specific; one pooled calibration is right."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  AUD-XSV3-Q90:
+    title: "Desk audit: the xs card's v3 4h |r| q90 band under-covers (realised |r| exceeds it in more than 13 % of token-windows)"
+    h0: "exceedance share e <= 0.10, in a part"
+    h1: "e >= 0.13 with lb95 > 0.10, in both parts"
+    statement: "Scoring each first-logged xs v3 journal line on its own window, the share of (line, token) 4h windows whose realised |r_4h| (100 |ln(C(S + 4 h) / close_ref)|, lake 1h LAST closes) exceeds the line's v3 vol_4h q90 is >= 0.13 with a one-sided 95 % lower bound above 0.10 and p < 0.05, in Part A and in Part B."
+    rationale: "The desk reads the printed q90 as a 90 % move bound. MODELRISK found sigma low just before vol returns; MRA-NN-3's band under-covers in high sigma; the frozen xs_v3 (trained through 2026-09-30) has never been audited as printed. D-XS3-PIN found 108 / 789 snapshots printing a line older than 120 min, so the model's calibration (primary, on the line's own window) and the as-printed reading (arm) are scored separately. IDEATION-10 rank 10."
+    test: "sigaud.run.xsv3 (frozen at 03e0aa3). y = 1{|r_4h| > v3 q90_4h} per (line, present token) with the 4h close by 2026-12-29 20:00; stats.share_rule: stationary bootstrap of days (mean block 3 days, B 2,000, seed 20261229) on sum(y) / n, one-sided bounds lb95 / ub95 = the 5 / 95 % quantiles, p = (1 + #{e* - e >= e - 0.10}) / (B + 1); analytic companion: binomial with the day-cluster design effect (CR1 day-cluster SE, normal p against 0.10). ARMS (reported, own labels by the same rule, not the verdict): the 1h band; the 'har' head printed in the same line (comparison) and the paired v3 - har difference; the v3 q50 exceedance (nominal 0.5); lines logged within 60 min of S; Christoffersen independence LR on 1h windows and on non-overlapping 4h windows (00, 04, .. UTC); VAR arm: the 4h relative-return ACI80 band (miss share vs nominal 0.20, all lines and the 4h ACI origins) and the raw q10-q90 band; PRINTED arm: each desk snapshot's printed q90 (xs.json, rounded to 3 decimals) for the line it printed, against |ln(C(Tf + h) / C(Tf))| from the snapshot's bar close Tf, rows unique by (token, Tf, line), split fresh (line age <= 120 min) / stale (> 120 min), per part and pooled."
+    success: "A part passes iff lb95 > 0.10, e >= 0.13 and p < 0.05; it fails iff ub95 < 0.13. Part A supports iff it passes, contradicts iff it fails; Part B supports iff A supports and B passes, contradicts iff B fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive."
+    segments: "clean_holdout only (post-cutoff, one regime). Part A forecast hours 2026-11-15 .. 12-06 (259 lines, 5,956 token-lines, 21 days); Part B 2026-12-07 .. 12-29 20:00 (414 lines, 9,453 token-lines with the 4h close, 19 days). Internal split, not an LLM-cutoff holdout."
+    mde: "Off-target pilot (the 23 tokens, 2026-08-15 .. 11-14, trailing-30-day q90 placebo, share 0.119): day-cluster SE 0.023 (A) / 0.024 (B); power to pass at a true e 0.15: 0.71 / 0.68, both parts 0.48 -> IP-1 later read AUD-XSV3-Q90-L."
+    decision: "Supports: an ACI step on the v3 vol head before printing, or a label that the band is a q90 of the frozen model and under-covers (desk card, display only). Contradicts: the printed band is calibrated; the desk can read it as a 90 % move bound. (Suppressing stale lines past 120 min is already applied: DESKFIX-8 e2897e0.)"
+    prior: 0.150
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-SIG-YOUNG:
+    title: "Desk audit (pooled-forecast kind): in a perp's first 180 days, a sigma shrunk toward its listing-age pool forecasts next-24h variance better (QLIKE) than the house sigma"
+    h0: "mean QLIKE(house) - QLIKE(shrunk) <= 0, in a segment"
+    h1: "mean d > 0 with day-bootstrap p < 0.05, in both segments"
+    statement: "For coin-origins with age in [0, 180) days (in practice 30-180: the house has no sigma during the 30-day burn-in) and a full window, the shrunk forecast ln s_s = w ln s24 + (1 - w) ln s_pool, w = n_h / (n_h + 168) with n_h the coin's valid house-sigma hours before t, s_pool = the median s24 at t of the other coins with a valid house sigma at t in the same age bucket (0-30 / 30-90 / 90-180 d; < 5 others -> all other coins aged < 180 d; still < 5 -> dropped), beats the house: mean d = QLIKE(house) - QLIKE(shrunk) > 0 with QLIKE(h) = x - ln x - 1, x = (RV + 0.01 s24^2) / h (the floor common to both), day-bootstrap p < 0.05, in llm_in_sample and in clean_holdout."
+    rationale: "H-L2-AGE-B found shrinkage, not age, carried LIFE-9's gain; STOPTAIL found recent listings dominate stop tails. A young coin's own EWMA has little history behind its bias correction. Prior: META3 classes 'X improves the forecast of Y beyond Y's history' at cap 0.02 (0 / 55 strict); a pooled age-bucket sigma beyond the coin's own sigma is that form, so the cap is 0.02 (the ideation's 'own structural vs alternative' would give 0.10). IDEATION-10 rank 16."
+    test: "sigaud.run.young (frozen at 03e0aa3) on data.young_panel. stats.mean_rule: d per coin-origin; stationary bootstrap of days (mean block 7 days, B 2,000, seed 20261229) on sum(d) / n; p_pos = (1 + #{m* - m >= m}) / (B + 1), p_neg = (1 + #{m* - m <= m}) / (B + 1); analytic companion: Newey-West (lag 7) t on the daily cross-sectional mean of d. ARMS (reported, own labels, not the verdict): per age bucket; early origins with w < 0.5; coins whose first BY1H bar is within 2 days of the listing time (80 % of young coins; the premise found a tail where the panel starts months after launch_ts); a clock arm with w from hours since the first BY1H bar; relative gain mean d / mean QLIKE(house); share of d > 0."
+    success: "Segment rule: passes iff p_pos < 0.05 and mean d > 0; fails iff p_neg < 0.05. llm_in_sample supports iff it passes, contradicts iff it fails; clean_holdout supports iff IS supports and HO passes, contradicts iff HO fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive."
+    segments: "llm_in_sample origins 2025-01-01 .. 2026-06-30 (47,068 coin-origins, 381 coins, 545 days); clean_holdout 2026-07-01 .. 2026-12-17 (4,953, 66 coins, 170 days)."
+    mde: "Off-target placebo (coins aged 180-330 d, clock moved by 150 d, same machinery): SE of mean d 0.0079 IS / 0.0124 HO at the target counts (mean house QLIKE 0.73); power at a 2 % QLIKE gain: 0.58 / 0.34 -> IP-1 later read AUD-SIG-YOUNG-L."
+    decision: "Supports: shrink young coins' stop sigma toward the listing-age pool (risk engine; the user's call), linked to AUD-STL-AGE's forward read. Contradicts: a coin's own few weeks of hours already carry its scale; no shrinkage."
+    prior: 0.020
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads (AUD-XSV3-Q90 two-part power 0.48; AUD-SIG-YOUNG HO power 0.34) -------------------------------------
+  AUD-XSV3-Q90-L:
+    title: "Later read of AUD-XSV3-Q90 on January-February 2027 journal lines (the frozen statistic, one part)"
+    statement: "AUD-XSV3-Q90's frozen statistic on the first-logged xs v3 journal lines with forecast hour in 2027-01-01 .. 2027-02-28 (lake 1h LAST closes with windows ending by 2027-03-01, known by the read): 4h exceedance share of the v3 q90."
+    rationale: "IP-1: the two-part power of AUD-XSV3-Q90 is 0.48 at a true exceedance 0.15; two more months of hourly lines carry the read."
+    test: "sigaud.later.run (frozen at 03e0aa3; refuses before 2027-03-02): data.journal_lines / token_lines / realised and stats.share_rule (stationary day bootstrap, mean block 3 days, B 2,000, seed 20261229); 1h and har arms reported. Needs the live_nn loop to keep writing the xs v3 journal."
+    success: "Supports iff lb95 > 0.10, e >= 0.13 and p < 0.05; contradicts iff ub95 < 0.13; else inconclusive (also if the journal holds no lines in the window). Read on or after 2027-03-02. One id, no Holm."
+    prior: 0.150
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-SIG-YOUNG-L:
+    title: "Later read of AUD-SIG-YOUNG on 2027-H1 young coin-origins (blocked until the BY1H panel is refreshed)"
+    statement: "AUD-SIG-YOUNG's frozen statistic on daily origins 2027-01-01 .. 2027-06-30 (windows ending by 2027-07-01), on the BY1H panel rebuilt through 2027-07-01 by the same casclong builder."
+    rationale: "IP-1: AUD-SIG-YOUNG's holdout power is 0.34 at a 2 % QLIKE gain. The lake keeps 1h bars for 92 fixed symbols only, so new listings need a BY1H refresh: a download, the user's decision. Blocked until then."
+    test: "sigaud.later.young (frozen at 03e0aa3; refuses unless the BY1H panel reaches 2027-07-01): data.build_daily into data/research/sigaud/later_young/, data.young_panel, run.young_eval (stats.mean_rule as registered)."
+    success: "Supports iff p(mean d > 0) < 0.05 and mean d > 0; contradicts iff p(mean d < 0) < 0.05; else inconclusive. One id, no Holm."
+    prior: 0.020
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
