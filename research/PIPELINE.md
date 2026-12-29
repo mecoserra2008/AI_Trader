@@ -12,20 +12,21 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 20:33 UTC.
+Last updated: 2026-12-29 20:34 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| TFRISK (+ IDEATION-10 exact checks) | 2026-12-29 19:30 | 12 exact checks, then AUD-SIG-TFSESS (house 1h sigma vs cash/closed hours on stock/ETF perps), AUD-CORR-TF, AUD-D3-TFPX (TradFi perps inherit BTC's D3 state), AUD-SIGRANGE-TF. Light, 1 GB. |
+| SIGAUD | 2026-12-29 20:34 | TRT-SIGBIAS (per-coin realised-vs-house sigma bias persistent?), AUD-XSV3-Q90 (xs v3 q90 band coverage, staleness-aware), AUD-SIG-YOUNG. Light, 1 GB. |
+| DESKFIX-8 | 2026-12-29 20:34 | Card display fixes from TFRISK checks: players column 5k floor + 'unknown' in collector downtime (D-PLY-LIQ), no price direction when the 24h return is missing (D-PLY-2), stale v3 line suppressed > 120 min (D-XS3-PIN); F_liq / H-CH3D-1 untouched. |
 | MICROREP | 2026-12-29 20:33 | REP-AS1-SPOT, REP-AS1-MID, REP-RV4-XV7, TRT-BASISSD, TRT-RV4HL (RB-1 reproductions first; flow_3s one day at a time; must end by 12-30 20:30 or REP-AS1-MID moves after 01-01 02:00). Light, 1.2 GB. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 0 | IDEATION-10 next (research/ideation/2026-12-29j_candidates.md, 411227f): SIGAUD, TFREP, D2GATE, LQFOLLOW | IDEATION-10 | 0.10-0.20 |
+| 0 | IDEATION-10 next (research/ideation/2026-12-29j_candidates.md, 411227f): TFREP, D2GATE, LQFOLLOW | IDEATION-10 | 0.10-0.20 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -60,6 +61,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | TFRISK | **AUD-SIG-TFSESS supports both segments** (survives program-wide, analytic): the house 1h sigma under-states cash-hour variance on stock/ETF perps 2.50x IS / 2.05x HO (closed hours 0.48-0.64x, weekend 0.26x, all hours 1.01x) — a k-sigma TradFi stop placed in cash hours is ~0.7k in cash terms. AUD-CORR-TF contradicts (TradFi perps not flat off-hours; keep the same-bet rule). AUD-D3-TFPX contradicts: BTC-elevated D3 states DO raise TradFi jump rates (MH 1.91 Nov / 1.68 Dec) — keep the fallback. AUD-SIGRANGE-TF not registered (no range term in use). 11 exact checks: TSLA 12-04 live intent sigma was hand-made (4h bars NaN); players card bugs; stale v3 lines; xvenue alerts unread; LQ2 cache OI exactly lake OI 1h later halved. User: session factor for TradFi stop sigma (cash x sqrt 2.0, closed x sqrt 0.65, weekend x sqrt 0.3) or a cash-session sigma. Commits d1371e6..32b7efc. |
 | 2026-12-29 | V1CCOST | Trend trades pay funding that live R leaves out (no funding term in net_r, stream R, at-exec): AUD-ER-FUND IS supports 0.050 R/trade [0.029, 0.076], HO 0.0185 R [0.004, 0.033] just under the 0.02 margin -> inconclusive; longs pay (+0.04 R HO), shorts receive ~0; the drag shrank yearly (2023 0.078 -> 2026 0.008-0.019). TRT-TRENDFUND contradicts (no per-coin trait). User: PRIOR_NET_R 0.10 is ex-funding with no margin (net of funding ~0.04-0.08); label R 'ex funding' or add funding as a new version (touches H-WS16-15/16/17, H-CH3D-1, H-AI1/2); if added, per side. Commits 65fe28a, b7542ac, f0638f0. |
 | 2026-12-29 | IDEATION-10 | 87 raw ideas, 20 specified in 7 programmes (TFRISK, V1CCOST, MICROREP, SIGAUD, TFREP, D2GATE, LQFOLLOW) plus 12 exact checks; priors sum 3.28. Found: 342 TradFi perps inherit BTC's D3 jump state (at-risk live.rs fallback, never tested on TradFi); net_r has no funding term. Pilot closed: liquidation stream not throttled to 1/s; D2 calendar DST-correct. Commit 411227f. |
 | 2026-12-29 | DESKFIX-7 | Governor logs free RAM at admission/exit and reserves --mb for 10 s after admission; liveness checks collector freshness per connection (BTC/SOL/ADA active 3 s candle vs the 300 s flush; AMBER > 120 s, RED > 720 s) and updater stream staleness from the cursor, ignoring delisted symbols (MAVIAUSDT had pinned it at 439.8 h). 0 RED live; 23 tests (7f9afef). User: remove MAVIAUSDT from live.symbols / flow.streams; collector silence-limit fix (rebuild + restart). |
