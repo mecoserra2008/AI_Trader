@@ -10,23 +10,23 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 05:20 UTC.
+Last updated: 2026-12-29 05:37 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| FIX | 2026-12-29 | IDEATION-3 #1 fresh: when Bybit shortens the funding interval at the cap, is realised 24 h funding at least 2x the desk's fixed-interval estimate (FIX-1), with OI and price responses and a gated carry trade vs T-bill; D-FIX-0 counts the switch events first. Prior 0.087. |
-| DESKCAL+PROC | 2026-12-29 | Forward-only registration before the 2027-01-01 sample start: do avoid rules block worse trades than taken (DCAL-1), a frozen conformal fix of the live NN bands (DCAL-2), stop-sigma bias by vol state, bias-ledger calibration; and process checks on future verdicts (priors, post hoc reads, shrinkage, power) in a new PROCESS family. |
 | LEADS-2 (light) | 2026-12-29 | Today's leads on new data: L2-R9 (R9 exits continue down; 46-futures arm now, forward arm from 2027-01-01), L2-AGE (age priors on Binance young perps 2021–24), L2-XVS (cross-venue notices -> Bybit spot delistings); L2-XVD registered as a forward read. |
+| MICRO | 2026-12-29 | One heavy flow_3s pass (post-cutoff, Nov/Dec split): minute-of-hour cost (MIN-1), liquidation-driven flow, basis around funding settlement, tick-size cuts; per-coin adverse selection as a trait (L2-MKH, absorbs the TRUMP lead) and the OFI sign crossover 3 s -> 5 min (L2-OFIX). |
+| META3 | 2026-12-29 | Charter update from today's ~20 programmes: survival by claim type and prior calibration, new base rates and exhausted-list additions, git/process rules after today's commit races, live implications, one consolidated data-gap table. Proposals only. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | One heavy flow_3s pass: L2-MKH (per-coin adverse selection as a trait), L2-OFIX (OFI sign crossover), MIN-1/2, TICK-1 | IDEATION-3 | 0.07–0.13 |
-| 2 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
-| 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
+| 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
+| 2 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
+| 3 | IDEATION-4, steered by META3's proposed base rates (favour mechanical/rule-driven targets, replications on new universes, audits of desk numbers) | User: new hypotheses | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -42,6 +42,8 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | FIX | Funding-interval switches at the cap happen almost only on illiquid alts (IS 210 / HO 108 events; none on desk coins). The 24 h payment is real (median ~5 % of notional) but not 2x the old-interval estimate (H-FIX-1 contradicts); the desk's run-rate over-states it ~2.5x (**H-FIX-5 supports** both segments). After a switch OI rises and price moves with the payer (FIX-2, FIX-3 contradict). No guard/risk change for the coins traded; if the desk ever trades perps under ~USD 50M/day: don't hold the paying side right after a switch. Later read H-FIX-1L 2027-07-15 (needs closed-perp funding, the user's call). An agent commit briefly reverted DESKCAL's (fixed in 13d9675). Commits 8f5ec88, 895b3d1, 6a38f52, 13d9675. |
+| 2026-12-29 | DESKCAL+PROC | Eight forward reads registered before the 2027-01-01 sample start (d821f1e, 895dc48): avoid-rule blocks vs taken trades (H-DCAL-1), a frozen conformal rescaling of the live NN bands (H-DCAL-2; c90 0.944 at 1h, 0.817 at 24h), stop-sigma bias by vol state (H-DCAL-3), bias-ledger calibration (H-DCAL-4); and four process checks on future verdicts in a new PROCESS family (H-PROC-1..4). Pinned code (meta_study.py, research.biases, sigma_shadow.realised, regimes.label) must not be refactored, or those reads refuse. |
 | 2026-12-29 | TAILX+FCAP | Two supports. **H-TAILX-1**: coins differ persistently in how often they breach 4σ on 1h bars (log score +0.057/coin-origin, t 3.82 IS; +0.077, t 4.51 HO), but the difference vanishes at the desk's 4h stop unit and on daily bars, so the pooled 4σ prior stays for 4h stops; a coin's own up/down tail share forecasts worse than the pooled share (H-TAILX-4 contradicts). **H-FCAP-2**: FUNDR's funding-regime forecast carries over to 685 small perps (Brier −1 % IS and HO, survives program-wide deflation), much weaker than on liquid coins. Extreme-funding onsets are not forecastable beyond the coin's own funding (H-FCAP-1); extreme episodes get more likely to end as they age once frailty is modelled (H-FCAP-3 contradicts; median 2 days). No desk change. Commits 246a2f1, 9a25df4, 00a45f7, 454ac32. |
 | 2026-12-29 | IDEATION-3 | 128 raw ideas, 25 specified, 6 programmes: LEADS-2 (today's leads on new data), DESKCAL (forward calibration of the desk's own rules and bands), FIX (funding-interval switches), PROC (research-process checks), MICRO, SURV. Expected strict survivors about 1.4 (realistically 0–2); 10 of 25 are forward reads landing Feb–Aug 2027. Decisions: TRUMP folded into a per-coin adverse-selection trait; TCAL recalibration is a tool fix (D-TCAL-2), not a hypothesis; posting at the touch is already the rule (EXEC-V1C), no new id. Commit 9d5c6d3. |
 | 2026-12-29 | SCALE | Both inconclusive. Depth within 100 bp follows turnover and vol (Nov fit R² 0.85; Dec out of sample R² 0.79 [0.65, 0.86], slope 1.07; 0.88 on symbols in both months), just short of the registered bar; depth in stress hours is not below the model (H-SCALE-5 contradicts). Capacity: the v1c crypto sleeve keeps about 94–96 % of its Sharpe at USD 1M per trade under a square-root impact model calibrated on 8.9 M flow_3s candles (90 % kept up to ~USD 2.5M; 0.52M with the depth-free bound), whole v1c ~96–97 % at 1M; but every trade's depth is extrapolated from turnover. Recommendation for the server plan: cap near USD 0.5M per trade until real fills measure impact. Commits 57a6ed8, ac396b7. |
