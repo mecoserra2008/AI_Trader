@@ -263,9 +263,12 @@ def digest_geometry(g: dict) -> list[str]:
     f = g.get("btc_field")
     if f:
         h1, h4 = f["horizons"].get("1h", {}), f["horizons"].get("4h", {})
-        L.append(f"BTC field ({f['line']}, cell {f['cell']}): touch 1h +-1% {h1.get('p_touch', {}).get('+1%', 0):.0%}/{h1.get('p_touch', {}).get('-1%', 0):.0%}, "
+        age = f", {f['line_age_min']:.0f} min old" if f.get("line_age_min") is not None else ""
+        anc = f", anchor {_px(f.get('close'))}" + (f" ({f['anchor_off_pct']:+.2f}% vs now)" if f.get("anchor_off_pct") is not None else "")
+        L.append(f"BTC field ({f['line']}, as of {str(f.get('line_as_of', ''))[11:16]}Z{age}{anc}, cell {f['cell']}): touch 1h +-1% "
+                 f"{h1.get('p_touch', {}).get('+1%', 0):.0%}/{h1.get('p_touch', {}).get('-1%', 0):.0%}, "
                  f"4h +-1% {h4.get('p_touch', {}).get('+1%', 0):.0%}/{h4.get('p_touch', {}).get('-1%', 0):.0%}, +-2% {h4.get('p_touch', {}).get('+2%', 0):.0%}/"
-                 f"{h4.get('p_touch', {}).get('-2%', 0):.0%} (R-FLD-3: not direction)")
+                 f"{h4.get('p_touch', {}).get('-2%', 0):.0%} of the anchor (R-FLD-3: not direction)" + (f" STALE: {'; '.join(f['stale'])}" if f.get("stale") else ""))
     room = (DIGEST_MAX - len(L) - 1) // 2
     for t in g["tokens"][:room]:
         if "error" in t:
@@ -497,7 +500,8 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
         if s in gb:
             last = float(tk[s]["lastPrice"])
             gtoks[s] = {"price": last, "bars": {**gb[s], "1h": b1h.get(s)}, "oi": oi.get(s)}
-    field = G.field_card(root / "data" / "journal" / "live_nn", as_of)
+    btc_px = float(tk["BTCUSDT"]["lastPrice"]) if tk.get("BTCUSDT", {}).get("lastPrice") else None
+    field = G.field_card(root / "data" / "journal" / "live_nn", as_of, price=btc_px)
     geo = G.build_geometry(as_of, gtoks, field=field, reasons=reasons)
     geo["zones"] = _zone_cards(watch[:4], as_of)
     lap("geometry")

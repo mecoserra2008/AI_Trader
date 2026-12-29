@@ -42,8 +42,9 @@ from ai_trader.research.frame import market_frame
 from ai_trader.research.regimes import CELL_LABELS, label
 
 DEFAULT = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT", "XRPUSDT", "DOGEUSDT"]
+# Logged label only (candidates / intents / proposals). LINK 'oracle' = the live engine's sectors.yaml override (DCHK5 D-SECT-4).
 CLUSTER = {"BTCUSDT": "majors", "ETHUSDT": "majors", "SOLUSDT": "l1", "ADAUSDT": "l1", "AVAXUSDT": "l1",
-           "LINKUSDT": "defi", "XRPUSDT": "payments", "DOGEUSDT": "meme", "ENAUSDT": "defi", "SUIUSDT": "l1"}
+           "LINKUSDT": "oracle", "XRPUSDT": "payments", "DOGEUSDT": "meme", "ENAUSDT": "defi", "SUIUSDT": "l1"}
 # Documented prior edges over the driftless null (probability points), from the scoreboard; deliberately small.
 # Since 2026-11-14 these are the PRIORS of ai_trader.risk.edge_posterior (30 pseudo-trades, weekly update from closed
 # paper trades). Bracket sleeves only: since D4 / D5 (2026-11-27) only the legacy trend_4h remains (open positions;

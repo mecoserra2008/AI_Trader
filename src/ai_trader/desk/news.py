@@ -179,8 +179,59 @@ def _last_friday(y: int, m: int) -> date:
     return d - timedelta(days=(d.weekday() - 4) % 7)
 
 
+# ---------------------------------------------------------------- US holiday table (display only; DCHK5 D-CAL-3)
+# NYSE full-day closures and 13:00 ET early closes for 2026-2027, from the NYSE's published holiday schedule (written
+# in from the published list, not downloaded; the closures equal features.seasonality.NYSE_HOLIDAYS for these years,
+# which a test checks). NYSE rules: a Saturday holiday is observed on the Friday (Juneteenth 2027-06-18, Christmas
+# 2027-12-24), a Sunday holiday on the Monday (Independence Day 2027-07-05); New Year's Day 2028 falls on a Saturday
+# and is NOT observed on Fri 2027-12-31. No early close before a Friday-observed holiday that replaces a Saturday
+# (2027-12-23 is a full day). Federal-only holidays (Columbus Day, Veterans Day) are not applied.
+# Used only for the desk's printed catalysts (recurring_events here, desk.challenge.tradfi_schedule). The research
+# calendar features (research/calendar.py) are unchanged: holidays there need a new version (DCHK5 D-CAL-2).
+HOLIDAY_YEARS = (2026, 2027)
+NYSE_CLOSED = frozenset(date.fromisoformat(d) for d in (
+    "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03", "2026-09-07",
+    "2026-11-26", "2026-12-25",
+    "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06",
+    "2027-11-25", "2027-12-24"))
+NYSE_EARLY_CLOSE = frozenset(date.fromisoformat(d) for d in ("2026-11-27", "2026-12-24", "2027-11-26"))  # 13:00 ET
+# CME Globex full closures applied to the CME / NYMEX prints: Christmas and New Year's Day only. Good Friday is left
+# out on purpose: CME has run abbreviated sessions on Good Fridays that coincide with NFP (2026-04-03 does). Holiday-eve
+# early-halt times vary by product and are not modelled: the prints say "at or before" the regular time.
+CME_CLOSED = frozenset(date.fromisoformat(d) for d in ("2026-12-25", "2027-01-01", "2027-12-24"))
+
+
+def nyse_closed(d: date) -> bool:
+    return d.weekday() >= 5 or d in NYSE_CLOSED
+
+
+def nyse_close_et(d: date) -> tuple[int, int] | None:
+    """NYSE cash close (ET wall time) on d; None when the exchange is closed."""
+    if nyse_closed(d):
+        return None
+    return (13, 0) if d in NYSE_EARLY_CLOSE else (16, 0)
+
+
+def prev_nyse_session(d: date) -> date:
+    """The last NYSE session strictly before d."""
+    d -= timedelta(days=1)
+    while nyse_closed(d):
+        d -= timedelta(days=1)
+    return d
+
+
+def monday_holiday_week(d: date) -> bool:
+    """The Monday of d's week is an NYSE (federal) holiday: API / EIA weekly oil reports slip one day."""
+    return (d - timedelta(days=d.weekday())) in NYSE_CLOSED
+
+
+def _no_table(d: date) -> str:
+    return "" if d.year in HOLIDAY_YEARS else f" (no holiday table for {d.year})"
+
+
 def recurring_events(as_of: datetime, hours: int = 24, funding_times: list[tuple[str, int]] | None = None) -> list[dict]:
-    """Deterministic schedule: funding settlements, CME Globex BTC futures (CT), NYSE cash (ET), Deribit expiries 08:00 UTC."""
+    """Deterministic schedule: funding settlements, CME Globex BTC futures (CT), NYSE cash (ET), Deribit expiries 08:00 UTC.
+    NYSE / CME prints follow the 2026-2027 holiday table above (closures dropped, 13:00 ET early closes, CME holiday eves)."""
     end = as_of + timedelta(hours=hours)
     out = []
     for ts, n in funding_times or []:
@@ -192,16 +243,31 @@ def recurring_events(as_of: datetime, hours: int = 24, funding_times: list[tuple
         d = d0 + timedelta(days=k)
         wd = d.weekday()
         ev = []
+        nxt = d + timedelta(days=1)
         if wd == 6:
             ev.append((datetime(d.year, d.month, d.day, 17, tzinfo=CT), "CME Globex reopen (BTC / ETH futures, Sunday 17:00 CT)"))
-        if wd in (0, 1, 2, 3):
-            ev.append((datetime(d.year, d.month, d.day, 16, tzinfo=CT), "CME daily break 16:00-17:00 CT (BTC futures)"))
-        if wd == 4:
+        if wd in (0, 1, 2, 3) and d not in CME_CLOSED:
+            if nxt in CME_CLOSED and nxt.weekday() == 4:
+                ev.append((datetime(d.year, d.month, d.day, 16, tzinfo=CT), "CME last session before the Friday holiday: ends at or before 16:00 CT "
+                           "(early halt per the CME holiday calendar, not modelled): weekend CME gap risk"))
+            elif nxt in CME_CLOSED:
+                ev.append((datetime(d.year, d.month, d.day, 16, tzinfo=CT), "CME holiday eve: session ends at or before 16:00 CT "
+                           "(early halt per the CME holiday calendar, not modelled; no regular 16:00-17:00 break)"))
+            else:
+                ev.append((datetime(d.year, d.month, d.day, 16, tzinfo=CT), "CME daily break 16:00-17:00 CT (BTC futures)"))
+        if wd == 4 and d not in CME_CLOSED:
             ev.append((datetime(d.year, d.month, d.day, 16, tzinfo=CT), "CME weekly close (Friday 16:00 CT): weekend CME gap risk"))
         de = as_of.astimezone(ET_).date() - timedelta(days=1) + timedelta(days=k)
         if de.weekday() < 5:
-            ev.append((datetime(de.year, de.month, de.day, 9, 30, tzinfo=ET_), "NYSE cash open 09:30 ET (no holiday calendar applied)"))
-            ev.append((datetime(de.year, de.month, de.day, 16, 0, tzinfo=ET_), "NYSE cash close 16:00 ET"))
+            cl = nyse_close_et(de)
+            if cl is None:
+                ev.append((datetime(de.year, de.month, de.day, 9, 30, tzinfo=ET_), "NYSE holiday closure: no cash session today"))
+            else:
+                ev.append((datetime(de.year, de.month, de.day, 9, 30, tzinfo=ET_), "NYSE cash open 09:30 ET" + _no_table(de)))
+                if cl == (13, 0):
+                    ev.append((datetime(de.year, de.month, de.day, 13, 0, tzinfo=ET_), "NYSE cash early close 13:00 ET (holiday schedule)"))
+                else:
+                    ev.append((datetime(de.year, de.month, de.day, 16, 0, tzinfo=ET_), "NYSE cash close 16:00 ET"))
         du = as_of.date() + timedelta(days=k - 1)
         exp = datetime(du.year, du.month, du.day, 8, tzinfo=UTC)
         kind = "daily"

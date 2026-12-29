@@ -254,7 +254,14 @@ def round_levels(price: float) -> dict:
 
 # ---------------------------------------------------------------- BTC field
 
-def field_card(live_nn_dir: Path, as_of: datetime, days: int = 1) -> dict | None:
+FIELD_STALE_MIN = 70      # the field line is hourly: older than 70 min = a missed line (DCHK5 D-FLD-1)
+FIELD_OFF_PCT = 0.5       # anchor more than 0.5 % (log) off the snapshot price: touch prices are not levels around now
+
+
+def field_card(live_nn_dir: Path, as_of: datetime, days: int = 1, price: float | None = None) -> dict | None:
+    """Newest BTC field line <= as_of. touch_prices stay anchored on the line's close (that is what p_touch means);
+    the card also carries the line's age, the anchor's offset from the snapshot `price` and each touch price's distance
+    from that price, so a stale or drifted anchor is visible (DCHK5 D-FLD-1). Display only."""
     lines = []
     for k in range(days, -1, -1):
         p = live_nn_dir / f"{(as_of - timedelta(days=k)).date().isoformat()}.jsonl"
@@ -271,12 +278,25 @@ def field_card(live_nn_dir: Path, as_of: datetime, days: int = 1) -> dict | None
     ln = max(ok, key=lambda x: x["as_of"])
     f = ln["field"]
     close = f.get("close") or ln.get("close")
+    px = price if price and price > 0 and close else None
     hz = {}
     for h, v in f.get("horizons", {}).items():
-        hz[h] = {"p_touch": v.get("p_touch"), "touch_prices": {k: _r(close * (1 + float(k.rstrip("%")) / 100), 1) for k in v.get("p_touch", {})},
+        tp = {k: _r(close * (1 + float(k.rstrip("%")) / 100), 1) for k in v.get("p_touch", {})}
+        hz[h] = {"p_touch": v.get("p_touch"), "touch_prices": tp,
                  "q05_q95_pct": [v["quantiles_pct"].get("q05"), v["quantiles_pct"].get("q95")]}  # no field P(jump) (D3, H-WS05-6)
-    return {"line": ln["id"], "line_as_of": ln["as_of"], "close": close, "cell": f.get("cell"), "horizons": hz,
-            "note": "touch = P(price reaches close x (1 + x%) within the horizon); not a direction call (R-FLD-3)"}
+        if px:
+            hz[h]["touch_dist_now_pct"] = {k: _r(100 * math.log(p / px), 2) for k, p in tp.items() if p}
+    age_min = _r((as_of - datetime.fromisoformat(ln["as_of"])).total_seconds() / 60, 1)
+    off = _r(100 * math.log(px / close), 2) if px else None
+    stale = []
+    if age_min is not None and age_min > FIELD_STALE_MIN:
+        stale.append(f"line {age_min:.0f} min old (> {FIELD_STALE_MIN})")
+    if off is not None and abs(off) > FIELD_OFF_PCT:
+        stale.append(f"anchor {off:+.2f}% off the snapshot price (> {FIELD_OFF_PCT}%)")
+    return {"line": ln["id"], "line_as_of": ln["as_of"], "line_age_min": age_min, "close": close, "price_now": px,
+            "anchor_off_pct": off, "stale": stale, "cell": f.get("cell"), "horizons": hz,
+            "note": "touch = P(price reaches close x (1 + x%) within the horizon); not a direction call (R-FLD-3). touch_prices are anchored on "
+                    "the line's close at line_as_of, not on price_now; touch_dist_now_pct = 100 ln(touch price / price_now)"}
 
 
 # ---------------------------------------------------------------- assembly

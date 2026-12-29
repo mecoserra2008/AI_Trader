@@ -428,35 +428,58 @@ def _nth_weekday(y: int, m: int, wd: int, n: int) -> date:
 
 
 def tradfi_schedule(as_of: datetime, hours: int = HORIZON_H) -> list[dict[str, Any]]:
-    """Deterministic US schedule in ET (no holiday calendar): API / EIA / Baker Hughes, monthly opex, NYMEX / cash weekend."""
+    """Deterministic US schedule in ET: API / EIA / Baker Hughes, monthly opex, NYMEX / cash weekend.
+
+    Holidays follow the 2026-2027 NYSE / CME table in desk.news (display only, DCHK5 D-CAL-3): nothing is printed on a
+    closure; API / EIA slip one day in a Monday-holiday week (EIA to Thu 11:00 ET); Baker Hughes, the cash weekend
+    close and monthly opex move to the last session before a Friday closure (Baker Hughes also before Thanksgiving);
+    the cash close is 13:00 ET on early-close days; NYMEX's Friday close moves to the Thursday when CME is shut."""
     from zoneinfo import ZoneInfo
+
+    from ai_trader.desk.news import CME_CLOSED, NYSE_CLOSED, monday_holiday_week, nyse_close_et, prev_nyse_session
 
     et = ZoneInfo("America/New_York")
     end = as_of + timedelta(hours=hours)
     out = []
     d0 = as_of.astimezone(et).date() - timedelta(days=1)
-    for k in range(6):
+    for k in range(8):  # two days beyond the 72 h window: Friday events can move back to an in-window day
         d = d0 + timedelta(days=k)
         wd = d.weekday()
-        ev = []
-        if wd == 1:
-            ev.append((16, 30, "API weekly crude inventories", "oil"))
-        if wd == 2:
-            ev.append((10, 30, "EIA Weekly Petroleum Status Report", "oil"))
+        ev = []  # (date, hh, mm, name, class)
+        mh = monday_holiday_week(d)
+        if (wd == 1 and not mh) or (wd == 2 and mh):
+            ev.append((d, 16, 30, "API weekly crude inventories" + (" (holiday-delayed: Monday holiday)" if mh else ""), "oil"))
+        if wd == 2 and not mh:
+            ev.append((d, 10, 30, "EIA Weekly Petroleum Status Report", "oil"))
+        if wd == 3 and mh:
+            ev.append((d, 11, 0, "EIA Weekly Petroleum Status Report (holiday-delayed: Monday holiday, Thu 11:00 ET)", "oil"))
         if wd == 4:
-            ev.append((13, 0, "Baker Hughes rig count", "oil"))
-            ev.append((17, 0, "NYMEX weekend close (CL / BZ underlyings stop until Sun 18:00 ET): TradFi-perp weekend gap risk", "oil"))
-            ev.append((16, 0, "US cash weekend close (QQQ / SPXL underlyings stop until Mon 09:30 ET): TradFi-perp weekend gap risk", "equity"))
+            thu = d - timedelta(days=1)
+            hol = [x for x in (thu, d) if x in NYSE_CLOSED]
+            bh = prev_nyse_session(hol[0]) if hol else d
+            ev.append((bh, 13, 0, "Baker Hughes rig count" + (" (holiday-shifted; day and time approximate)" if hol else ""), "oil"))
+            if d in CME_CLOSED:
+                ev.append((thu, 17, 0, "NYMEX last session before the Friday holiday: ends at or before 17:00 ET (early halt per the CME holiday calendar; "
+                           "CL / BZ underlyings stop until Sun 18:00 ET): TradFi-perp weekend gap risk", "oil"))
+            else:
+                ev.append((d, 17, 0, "NYMEX weekend close (CL / BZ underlyings stop until Sun 18:00 ET): TradFi-perp weekend gap risk"
+                           + (" (NYSE holiday; CME holiday hours may apply)" if d in NYSE_CLOSED else ""), "oil"))
+            cd = d if d not in NYSE_CLOSED else prev_nyse_session(d)
+            hh, mm = nyse_close_et(cd) or (16, 0)
+            reopen = "Tue" if (d + timedelta(days=3)) in NYSE_CLOSED else "Mon"
+            tag = " (Friday is an NYSE holiday)" if cd != d else (" (early close)" if (hh, mm) == (13, 0) else "")
+            ev.append((cd, hh, mm, f"US cash weekend close (QQQ / SPXL underlyings stop until {reopen} 09:30 ET): TradFi-perp weekend gap risk{tag}", "equity"))
             if d == _nth_weekday(d.year, d.month, 4, 3):
                 q = d.month in (3, 6, 9, 12)
-                ev.append((16, 0, "US monthly options expiry" + (" (quarterly: index futures / options, 'quad witching')" if q else ""), "equity"))
+                ev.append((cd, hh, mm, "US monthly options expiry" + (" (quarterly: index futures / options, 'quad witching')" if q else "")
+                           + (" (moved: Friday is an NYSE holiday)" if cd != d else ""), "equity"))
         if wd == 6:
-            ev.append((18, 0, "NYMEX Sunday reopen (first CL / BZ futures print after the weekend)", "oil"))
-        for hh, mm, name, cls in ev:
-            t = datetime(d.year, d.month, d.day, hh, mm, tzinfo=et).astimezone(UTC)
+            ev.append((d, 18, 0, "NYMEX Sunday reopen (first CL / BZ futures print after the weekend)", "oil"))
+        for dd, hh, mm, name, cls in ev:
+            t = datetime(dd.year, dd.month, dd.day, hh, mm, tzinfo=et).astimezone(UTC)
             if as_of < t <= end:
                 out.append({"ts": t.isoformat(), "name": name, "kind": "schedule", "class": cls})
-    return out
+    return sorted(out, key=lambda e: e["ts"])
 
 
 def catalysts(root: Path, as_of: datetime, cls: str, hours: int = HORIZON_H) -> list[dict[str, Any]]:

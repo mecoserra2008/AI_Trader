@@ -117,12 +117,15 @@ def sector_of(sym: str, inst: dict | None, v3_sector: str | None, yaml_sectors: 
 
 
 def load_sectors(root: Path) -> dict[str, str]:
+    """Effective sector map = `sectors` with `overrides` on top, as the live engine builds it
+    (crates/atx/src/live.rs sectors(): overrides > sectors; DCHK5 D-SECT-2). Display only."""
     import yaml
 
     p = root / "config" / "sectors.yaml"
     if not p.is_file():
         return {}
-    return dict((yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("sectors", {}))
+    doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    return {**(doc.get("sectors") or {}), **(doc.get("overrides") or {})}
 
 
 # ---------------------------------------------------------------- relative strength
