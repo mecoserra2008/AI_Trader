@@ -218,6 +218,8 @@ def trtpeg() -> dict:
 
 
 def run() -> dict:
+    if not C.load("repro_all.json").get("pass"):
+        raise RuntimeError("RB-1: D-COSTAUD-0 has not passed")
     T = taker()
     res = {"H-AUD-SLIPT": slipt(T), "H-AUD-SLIPT-S": slipt_s(T), "H-AUD-SLIPT-P": slipt_p(T), "H-AUD-TFSLIP": tfslip(T), "H-TRT-PEG": trtpeg()}
     # Holm over the four secondaries (decisive p per id)
