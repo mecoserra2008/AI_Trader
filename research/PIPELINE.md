@@ -12,7 +12,7 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 11:16 UTC.
+Last updated: 2026-12-29 11:23 UTC.
 
 ## Running
 
@@ -21,7 +21,6 @@ Last updated: 2026-12-29 11:16 UTC.
 | RULELIVE | 2026-12-29 | IDEATION-7 #1: the rules the desk uses live under the live 1h v0 cell (R-RB-1/2, R-BOS-3/4, R-PX-8, R-STRESS-4 were evidenced on 4h/daily/start-of-day labels), R-PX-2 blocking 4h trend entries on 1h mean-reversion evidence, the playbook parse bug (R-PX-10 filed under cell R1), R-MAP-3..7 never binding; 13 exact checks. Recommendations only. |
 | FWDREP | 2026-12-29 | Forward replications on January 2027 data, registered before 01-01: mark-price wick avoidance, mark/last gap trait, TradFi peg cost, spot-book cost trait. |
 | DATAOPS | 2026-12-29 | User-approved data work: verified archive of Nov–Dec flow_3s outside the lake (no loss), stale .tmp moved to the archive, free-cloud comparison (no upload until the user picks a provider), GX recorder restart as a loop, data refreshes (notice scrape, all-perp collector, 1m mark klines, Binance, streamed Bybit ms tape aggregated). |
-| D3X + XVREP | 2026-12-29 | Does the jump gate's BTC proxy state lift jump rates in non-pool alts (REP-D3PX-BN, untested fallback); funding run-rate overstatement on TradFi perps; take-profit on last price. |
 
 ## Queue (next first)
 
@@ -56,6 +55,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | D3X + XVREP | **The jump gate's BTC fallback for non-pool coins holds** (H-REP-D3PX-BN supports both segments, survives program-wide): BTC-elevated bins carry 2.5–2.6x the coin's baseline jump rate across ~150 non-pool Binance perps, including the least liquid; intensity is over-read (realised ~45 % of predicted; label it an upper reading). A coin's own state is sharper (~5x) — a possible gate upgrade, needs its own id. **Take-profits on last price are vulnerable to wicks too** (H-MEC-TPWICK supports, survives program-wide): last-only TP touches revert 78–85 % within 1 h. TradFi funding replication void (too few new extremes; later read 2027-07-15); OKX/Hyperliquid data-blocked. Commits aaaeb47, 37be4c4, 505c16f, 493cfa5, 0900e65, 0353db7, c4b259d. |
 | 2026-12-29 | IDEATION-7 | 74 raw ideas, 20 specified in 4 programmes (RULELIVE, SIGREP, FWDREP, OLDREAD) plus 13 exact checks. Main lead: every live path uses the 1h v0 cell, while the rules shown next to it (R-RB-1/2, R-BOS-3/4, R-PX-8, R-STRESS-4) were evidenced on 4h/daily/start-of-day labels; a playbook parse bug files grade-A R-PX-10 under cell R1; R-MAP-3..7 never bind live sleeves. Commit 9d86deb. |
 | 2026-12-29 | DESKFIX-3 | DCHK-6's safe reader fixes (20ed23b): fills deduped by exec_id in live_scorecard (results byte-identical), NN score readers deduped downstream (live/nn*.py not edited: they hash their own source), RULE-arm label, docs on PaperBook and 'trades per day', ISO as_of in rvx/acfr cycle lines (additive). 176 tests pass. |
 | 2026-12-29 | MODELRISK | The 24h sigma (1h robust sigma × √24) is unbiased in level (total RV / total forecast ≈ 1.00) but 'sigma units' readouts run ~15 % large because sigma is low just before vol returns (MRA-SIG-2 supports; do not rescale stops); strong hour-of-day pattern (peak at 12 UTC origins, survives program-wide). 1h and 4h v0 labels disagree on 21 % of closes (MRA-REG-2 supports, survives program-wide): rules evidenced on 4h labels may not transfer to live 1h cells. The challenge card uses a 168-h sample sd, not robust_bc. NN v1 bands need no high-vol caveat; v2.1 vs v1 inconclusive (keep v1). Four later reads 2027-04..07. Commits ba6a054, 40ec75e, b167d46, 8c60be8. |
