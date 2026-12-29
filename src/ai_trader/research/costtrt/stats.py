@@ -173,14 +173,17 @@ def pegwin_table() -> pl.DataFrame:
     fs = sorted((C.DATA / "pegwin").glob("*.parquet"))
     rows = []
     for f in fs:
-        d = pl.read_parquet(f, columns=["symbol", "i", "t", "tier", "side", "W", "cost", "common"]).filter(pl.col("common"))
+        d = pl.read_parquet(f, columns=["symbol", "i", "t", "tier", "side", "W", "cost", "common"])
+        if d.height == 0:                                   # a symbol with no decision valid for the 60-min window
+            continue
+        d = d.filter(pl.col("common").cast(pl.Boolean))
         d = d.filter(pl.col("cost").is_not_nan() & pl.col("cost").is_not_null())
         g = d.group_by("symbol", "i", "t", "tier", "W").agg(pl.col("cost").mean(), pl.len().alias("ns")).filter(pl.col("ns") == 2).drop("ns")
         w = g.pivot(on="W", index=["symbol", "i", "t", "tier"], values="cost")
         cols = [str(x) for x in C.PEGWIN_W]
         if not all(c in w.columns for c in cols):
             continue
-        rows.append(w.drop_nulls(cols).rename({c: f"c{c}" for c in cols}))
+        rows.append(w.drop_nulls(cols).rename({c: f"c{c}" for c in cols}).select(["symbol", "i", "t", "tier"] + [f"c{c}" for c in cols]))
     T = pl.concat(rows) if rows else pl.DataFrame()
     return T.with_columns(pl.Series("part", C.part_of(T["t"].to_numpy())), (pl.col("t") // C.MS_D).alias("day"))
 
