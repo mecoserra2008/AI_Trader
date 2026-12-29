@@ -11,6 +11,7 @@ state is ok and not elevated, on both day types) per segment, and the arms -> re
 
 from __future__ import annotations
 
+import gc
 import sys
 
 import polars as pl
@@ -75,21 +76,34 @@ def stats() -> dict:
     from .premise import verdict_coins
 
     rb1()
-    B = btc_state_flags(pl.read_parquet(C.OUT / "bins.parquet"))
+    # memory (deviation logged 2026-12-29, implementation only): the first run hit the 800 MB cap inside stats, so the
+    # bins are read with the columns used, strings as categoricals, and arms below run on the segment's rows only
+    pl.enable_string_cache()
+    cols = ["symbol", "release_ms", "kind", "k", "off_min", "bin_ms", "ok", "y", "d3_ok", "d3_el", "d3_y"]
+    B = pl.read_parquet(C.OUT / "bins.parquet", columns=cols).with_columns(pl.col("symbol").cast(pl.Categorical),
+                                                                          pl.col("kind").cast(pl.Categorical))
     # the y flag of a bin must agree with the window replay's own flag wherever the state exists (same definition)
-    chk = B.filter(pl.col("d3_ok").is_not_null() & pl.col("ok") & pl.col("d3_ok"))
+    chk = B.filter(pl.col("d3_ok").is_not_null() & pl.col("ok") & pl.col("d3_ok")).select("y", "d3_y")
     agree = float((chk["y"] == chk["d3_y"]).mean()) if chk.height else None
+    del chk
+    B = btc_state_flags(B.drop("d3_y"))
     vc = verdict_coins()
-    V = B.filter(pl.col("symbol").is_in(vc))
+    V = B.filter(pl.col("symbol").cast(pl.String).is_in(vc))
     base = ST.pair_sums(V, *C.TARGET)
     elig = base.filter((pl.col("N") >= C.MIN_N_REL) & (pl.col("M") >= C.MIN_N_BASE)).select("symbol", "release_ms")
 
     def ps_of(tab: pl.DataFrame, lo: int, hi: int, extra=None) -> pl.DataFrame:
         return ST.pair_sums(tab, lo, hi, extra).join(elig, on=["symbol", "release_ms"], how="semi")
 
+    VA = V
     res: dict = {"y_vs_window_flag_agreement": agree, "verdict_coins": vc, "segments": {}}
     unc = pl.col("d3_ok").fill_null(False) & ~pl.col("d3_el").fill_null(True)
+    BA = B
     for s in ("IS", "HO"):
+        a_, b_ = C.SEG[s]
+        V = VA.filter((pl.col("release_ms") >= a_) & (pl.col("release_ms") < b_))
+        B = BA.filter((pl.col("release_ms") >= a_) & (pl.col("release_ms") < b_))
+        gc.collect()
         P = seg_filter(ps_of(V, *C.TARGET), s)
         R: dict = {"primary": ST.rule(P)}
         R["fomc"] = ST.rule(P.filter(pl.col("kind") == "fomc"))
