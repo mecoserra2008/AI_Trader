@@ -1,0 +1,64 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block INFRAUD-D (agent INFRAUD; registered 2026-12-29 BEFORE any of these checks was computed): IDEATION-9 2026-12-29i
+  # section 7.4, the exact checks section 8 assigns to programme INFRAUD: D-LIV-5, D-GOV-3, D-UPD-1, D-COL-1. D-GOV-4 was
+  # registered and recorded by DCHK9 (f0428aa / 2db2dec: 72 unmatched starts, 68 finished, none of them a timeout-wrapped
+  # desk loop) and fixed in f64fa1c (the governor logs rc 'killed' and reaps dead starts), so it is not re-registered here.
+  # D-LIV-1..4 and the loops.yaml entries for the 15 unmapped loops are DCHK9's (fixed f64fa1c; desk_start 21c717c). The
+  # premise step D-INFRAUD-P and the hypothesis MEC-COL-STALL follow in later commits (charter v3 PS-1 / RB-1 order).
+  # Every id is a DESCRIPTIVE D-id: deterministic counts, no prior, no trial count, no DSR, no tier 3a. Nothing is fixed by
+  # this block. Read-only: logs/collector_*.log, logs/updater_*.log, data/run/governor.jsonl, lake bars (last 1h),
+  # flow_bars (1h), flow_1m (linear), instruments; origin's src/ai_trader/ops/liveness.py, research/ledger/loops.yaml and
+  # scripts/ops/desk_start.sh (liveness replays run origin's module on synthetic log roots under
+  # data/research/infraud/liv_sim/). Outputs: data/research/infraud/. Code: src/ai_trader/research/infraud/ (dchecks.py).
+  # DATA CUT: lake rows with known_ts < 2026-12-29 00:00 UTC; logs and the governor log as they are at the run.
+  # Seen before writing (disclosed): the lake 1h LAST bars carry known_ts = close_ts + 2 s on every 2026 row (a fixed
+  #   latency, so known_ts cannot tell live writes from backfills; the part-file name carries the write time in ms);
+  #   flow_1m linear 2026-12-20 holds 238 symbols x 1,440 minutes exactly; flow_bars 1h holds 51 symbols from 2026-11-10;
+  #   the updater's 20 s heartbeat line prints 'max staleness 439.3h (bars/last/1h/MAVIAUSDT)' and a clock warning
+  #   'local clock is -2878 ms off Bybit'; governor start lines carry no free-RAM field.
+  # VERDICT SCHEME (as DCHK9 / SENTAUD-D): one `pooled` row per id, verdict `inconclusive` as the D-id placeholder; the
+  #   outcome is metrics.result in {match, mismatch, gap, descriptive}, metrics.bug, metrics.premise (confirmed / moved /
+  #   wrong), the rate (count / denominator), the impact and metrics.fix_class in {safe-to-fix-now, needs-new-version,
+  #   user-decision} or null.
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-ids enter no DSR and no Sidak / Holm set.
+  #
+  D-LIV-5:
+    title: "Exact check: liveness judges the collector and the updater by their log mtimes, so silent feeds and stale streams show OK"
+    statement: "Side A: research/ledger/loops.yaml:19-20 (updater / collector outputs = newest mtime of logs/updater_*.log / logs/collector_*.log, cadence 600 s); scripts/ops/desk_start.sh:8-9 (the log name is fixed at each restart, so a long-running process keeps writing an old-dated file). Side B: what the processes write: the collector logs one heartbeat line per connection every 60 s (crates/at-flow/src/collector.rs heartbeat: quiet_syms, silent_s) whether or not data flows; the updater logs a heartbeat line every cycle (about 20 s) carrying 'max staleness <h> (<stream>)'. Claim checked: liveness turns RED or AMBER when (i) one collector connection delivers nothing for 30 min while the process keeps logging heartbeats, (ii) every connection is silent for 30 min, (iii) an updater stream is stale for more than 2 h while the updater keeps cycling, (iv) the log file name is older than today."
+    rationale: "IDEATION-9 R77: a collector with silent symbols shows OK. MEC-COL-STALL sizes how often a symbol goes silent while the collector looks healthy; this check shows whether liveness can see it at all."
+    test: "infraud.dchecks.d_liv_5 (frozen). Origin's liveness module (parse_desk_start, check_loop) on synthetic roots: scenario (i) a fresh collector log whose last 30 heartbeat lines show one connection with msgs 0, silent_s 60..1800 and quiet_syms = its size; (ii) every connection so; (iii) a fresh updater log whose last 360 heartbeat lines print max staleness 439 h; (iv) a fresh log named for 2026-12-19. Real-log counts: over logs/collector_*.log the longest interval between consecutive timestamped lines inside one process run (start .. exit); over logs/updater_*.log heartbeat lines and the share with max staleness > 2 h, by stream named, in the last 7 days."
+    success: "Result = mismatch iff any of (i)-(iii) replays to state OK; rate = scenarios OK / 3. (iv) is a match iff OK with the old-dated name (the glob takes the newest mtime). Decides a lake-freshness output per table (MEC-COL-STALL sizes it) and a staleness WARN line for the updater."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-GOV-3:
+    title: "Exact check: governor admissions within 10 s of each other both see the same free RAM (no reservation)"
+    statement: "Side A: scripts/ops/governor.py:116-125 acquire_slot admits a job iff free_mb() - mb >= HEADROOM_MB (1,500), polling every 5 s; nothing reserves the admitted job's mb before it allocates. Side B: data/run/governor.jsonl start lines (ts, name, pool, mb); free RAM is not logged at admission."
+    rationale: "Two jobs admitted seconds apart can both pass the headroom test on the same free RAM, so together they can take the machine below the headroom that protects the desk and the user's applications."
+    test: "infraud.dchecks.d_gov_3 (frozen). Over all start lines: admissions whose previous admission (any pool) was within 10 s; clusters of admissions chained by gaps <= 10 s; per admission, S = the summed mb of the earlier admissions in its cluster (admitted <= 10 s before it, so possibly not yet allocated). Without free RAM the worst case for the later job is free = 1,500 + its own mb at its check, so the remaining headroom after all of them allocate is 1,500 - S: count admissions with S > 1,500 (worst case below zero headroom) and S > 750 (worst case below half). Companion: committed caps at each admission (summed mb of jobs started and not ended, from start / end pairs by gpid, or by name and slot for lines without gpid) against the machine's physical RAM; end rc of the jobs in clusters with S > 1,500 (killed, nonzero) vs the rest."
+    success: "Result = gap (free RAM is not logged, so the overshoot cannot be measured exactly); rate = admissions with S > 1,500 / admissions. Decides logging free RAM at admission and a short admission lock that reserves mb until the job's first peak sample."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-UPD-1:
+    title: "Exact check: live-written lake 1h LAST bars against trade-built truth (provisional bars that are never re-fetched)"
+    statement: "Side A: crates/atx/src/updater.rs:7-13 (cursor-forward: only rows strictly newer than the cursor are written, a bar is never rewritten); config/settings.yaml:237 (bar_grace_secs 5: a bar is fetched once it closed at least 5 s ago on the local clock). Side B: (1) trade-built 1h high / low / close from the collector's flow_1m (linear, latest revision per minute, known_ts < 2026-12-29), on hours where all 60 minutes have a row with trades or book updates on the symbol; (2) Bybit's public trade archive via flow_bars 1h (buy_volume + sell_volume, n_trades)."
+    rationale: "A kline fetched seconds after the close can still be provisional on the exchange side; with cursor-forward writes a short or wrong bar stays in the lake for good, under every 1h feature and stop sigma."
+    test: "infraud.dchecks.d_upd_1 (frozen). Bars: lake bars price_type last, freq 1h, event_ts 2026-11-07 .. 2026-12-28, symbols also in flow_1m linear; live-written iff the part file's write time (the ms in its name) is within [close_ts, close_ts + 15 min] (else backfill, reported apart); one row per (symbol, event_ts) (the newest known_ts, then the newest file). Tick = instruments tick_size from the newest snapshot at or before the bar (else the oldest snapshot). (1) Count compared bars with |H - H_trades|, |L - L_trades| or |C - C_trades| > 1 tick (C_trades = the last minute's carried-forward close), by field and by symbol; (2) on flow_bars symbols, count bars whose volume differs from buy_volume + sell_volume by more than max(qty_step, 1e-6 x volume), and the sign (bar below the archive = provisional). Both on live-written bars (the registered rate) and backfills (companion)."
+    success: "Result = mismatch iff >= 1 % of compared live-written bars differ by > 1 tick on H, L or C against the trades, or >= 1 % of live-written bars on flow_bars symbols differ from the archive volume; rate = the larger of the two shares. Else match. Decides a one-bar re-fetch on the next cycle."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-COL-1:
+    title: "Exact check: collector connections whose silence limit doubled to 8x (240 s) or more"
+    statement: "Side A: crates/at-flow/src/collector.rs:120-121 next_silence_limit: after a session that delivered no more than 4 messages per topic the limit doubles, capped at 16 x silence_secs (30 s, config/settings.yaml:153) = 480 s; a healthy session resets it. Side B: the 'stream silent: reconnecting' WARN lines in logs/collector_*.log (conn, url, silent_s, session_msgs, next_limit_s), from the D8 build of 2026-11-27 on."
+    rationale: "A liquid connection whose limit has doubled to 4-8 min can sit silent that long before a reconnect, with the log still advancing (heartbeats), so a stall on BTC or the Tier A perps would go unseen for minutes."
+    test: "infraud.dchecks.d_col_1 (frozen). Parse every collector log by process run ('### start' .. next start); connection labels from the run's first heartbeat line per conn (stream=<category>/<depth> <first symbol>+<n>). Counts: silent-reconnect lines; per (run, conn) the maximum next_limit_s; connections (run x conn) reaching >= 240 s and 480 s, by label; total seconds of silence logged in reconnects at a limit >= 240 s; the same for liquid connections, defined before the count as linear/1000 BTCUSDT+1, linear/200 SOLUSDT+17 (Tier A) and the two spot connections (spot/1000 BTCUSDT+1, spot/200 SOLUSDT+17)."
+    success: "Result = mismatch iff any liquid connection reached >= 240 s; else match; rate = liquid (run x conn) reaching >= 240 s / liquid (run x conn) with at least one heartbeat. Decides a lower cap for liquid connections."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
