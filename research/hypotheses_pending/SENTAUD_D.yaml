@@ -1,0 +1,81 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SENTAUD-D (agent SENTAUD; registered 2026-12-29 BEFORE any of these checks was computed): IDEATION-9 2026-12-29i
+  # section 7.2, the exact checks section 8 assigns to programme SENTAUD: D-SENT-1, D-SENT-2, D-SENT-4, D-NEWS-1, D-NEWS-2,
+  # D-NEWS-3. D-SENT-3 was registered and recorded by DCHK9 (f0428aa / 2db2dec: 781 / 781 cards named Reddit while it was
+  # 'pending keys') and its label was fixed in f64fa1c, so it is not re-registered here. The premise step D-SENTAUD-P and
+  # the hypotheses AUD-SENT-CLOCK / AUD-TONE-LLM follow in later commits (charter v3 PS-1 / RB-1 order).
+  # Every id is a DESCRIPTIVE D-id: deterministic counts, no prior, no trial count, no DSR, no tier 3a. Nothing is fixed by
+  # this block. Read-only: research/desk/<date>/<hhmm>/{sentiment,news}.json, data/research/sentiment/{news/*.jsonl,
+  # status.json}, logs/desk_collect.log, data/research/sent_llm/tuples, data/desk/challenge/2026*.json,
+  # data/research/deribit_rec/fwd. Outputs: data/research/sentaud/. Code: src/ai_trader/research/sentaud/ (dchecks.py),
+  # importing ai_trader.desk.sentiment (hourly_panel, trend), ai_trader.desk.challenge (news_features, drivers_for,
+  # asset_class, NEWS_MIN, NEWS_AGAINST) read-only.
+  # DATA CUT: snapshots and cards with as_of < 2026-12-29 00:00 UTC; store items with seen_ts <= the snapshot's as_of.
+  # Note (counted before writing, disclosed): the archive holds 6 snapshots on 2026-11-15 and the rest from 2026-12-06
+  #   (nothing archived 11-16 .. 12-05); the LLM tuple store holds 1,715 tuples (knowledge_ts 12-08 .. 12-21).
+  # VERDICT SCHEME (as DCHK9): one `pooled` row per id, verdict `inconclusive` as the D-id placeholder; the outcome is
+  #   metrics.result in {match, mismatch, gap, descriptive}, metrics.bug, metrics.premise (confirmed / moved / wrong), the
+  #   rate (count / denominator), the impact and metrics.fix_class in {safe-to-fix-now, needs-new-version, user-decision}
+  #   or null.
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-ids enter no DSR and no Sidak / Holm set.
+  #
+  D-SENT-1:
+    title: "Exact check: the sentiment card's rising / falling labels replayed with an hour-of-week baseline (same items)"
+    statement: "Replay every archived sentiment.json (as_of < 2026-12-29) from the RSS store with the live functions (desk.sentiment.hourly_panel, trend; collected_since from the snapshot) and with two alternative baselines for the same 6 recent complete hours: (ii) hour-of-week: the same 6 hours shifted back k x 168 h, k = 1..4, hours at or after the first full collection hour, >= 12 baseline hours (2 weeks) else 'insufficient'; (iii) hour-of-day companion: shifted back k x 24 h, k = 1..7, >= 18 baseline hours. Each alternative: x = ln(1 + mentions per hour), z = (mean x_recent - mean x_base) / sd(x_base, ddof 1), rising iff z >= 1, falling iff z <= -1, flat if sd = 0."
+    rationale: "The card compares the last 6 h with a 7-day all-hours baseline (sentiment.py:236-263), so a ticker can read 'rising' every busy publishing hour (a clock). AUD-SENT-CLOCK tests the label's information; this check counts how many labels an hour-of-week baseline would change."
+    test: "sentaud.dchecks.d_sent_1 (frozen). Counts: snapshots, ticker rows; replay agreement of the live label with the printed label (rows); printed rising / falling rows; of those with a non-insufficient alternative label, the share whose label differs under (ii) and (iii); labels newly created under (ii) / (iii); rows insufficient under (ii)."
+    success: "Descriptive: result = descriptive; rate = share of printed rising rows whose label differs under the hour-of-week baseline (ii). Decides, with AUD-SENT-CLOCK, whether the card's baseline should become hour-of-week."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-SENT-2:
+    title: "Exact check: share of the card's 'rising' labels triggered by 2 or fewer items in the last 6 hours"
+    statement: "On every archived sentiment.json (as_of < 2026-12-29), for each ticker row printed 'rising': n6 = round(6 x mentions_recent_per_h) (items in the 6 recent complete hours; sentiment.py:250). Count the rows with n6 <= 2, and the same on deduplicated events (the first rising row per ticker, then none within 6 h)."
+    rationale: "60 tickers, many near zero mentions: the sd of ln(1 + x) over a mostly-zero baseline is small, so one or two headlines can make z >= 1 (sentiment.py:250-262)."
+    test: "sentaud.dchecks.d_sent_2 (frozen). Counts: printed rising rows and deduplicated rising events; their n6 distribution (0, 1, 2, 3-5, 6+); share with n6 <= 2 by ticker group (BTC / ETH / others)."
+    success: "Descriptive: result = descriptive; rate = share of printed rising rows with n6 <= 2. Decides a minimum-count rule for the label."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-SENT-4:
+    title: "Exact check: SENT LLM tuple latency (knowledge_ts minus the source publication time)"
+    statement: "Over the tuple store data/research/sent_llm/tuples (one row per doc_id, its first k): latency = knowledge_ts - source_ts in hours (and extracted_ts - source_ts). Median, p90, share above 6 h and 24 h; by source_kind; for all docs and for docs with knowledge_ts >= 2026-12-09 00:00 (forward_from in data/research/sent_llm/forward_from.json)."
+    rationale: "The challenge card's N_net buckets tuples by knowledge_ts (challenge.py:412-416). If extraction lags publication by many hours, the 0-24 h bucket holds older news than its label says."
+    test: "sentaud.dchecks.d_sent_4 (frozen); D-NEWS-2's card replay reports the companion share of 0-24 h bucket weight from tuples with source_ts < as_of - 24 h."
+    success: "Descriptive: result = descriptive; rate = share of forward docs (knowledge_ts >= forward_from) with latency > 24 h. Decides whether N_net's 0-24 h bucket is recent news."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-NEWS-1:
+    title: "Exact check: the news card's 'stale' flag fires while the collector is polling"
+    statement: "news.py:382 flags the collector stale when the newest item seen is older than 45 min, which mixes quiet feeds with a dead collector. On every archived news.json (as_of < 2026-12-29): stale flagged; of those, alive = the same snapshot's sentiment.json last_collect within 20 min before as_of; polled_ok = a desk_collect.log poll line in (as_of - 45 min, as_of] with fewer than 7 feed-error lines in its pass (the log is block-buffered and loses lines on restarts: its coverage is counted and disclosed)."
+    rationale: "A stale flag that fires on quiet feeds trains the reader to ignore it, and then a real collector stop is missed."
+    test: "sentaud.dchecks.d_news_1 (frozen). Counts: snapshots, stale, stale and alive, stale and polled_ok, stale and not alive (a real stop), not stale and last_collect older than 45 min; log poll lines and their share of the archive's snapshot hours."
+    success: "Result = mismatch iff at least one stale snapshot has an alive collector; rate = stale-and-alive / stale. Decides 'stale from poll success, not item arrival' (a display fix)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-NEWS-2:
+    title: "Exact check: weight share of the challenge card's N_net from macro-scope tuples that do not name the asset"
+    statement: "Replay challenge.news_features on every archived challenge card (data/desk/challenge/2026*.json, as_of < 2026-12-29) with tuples read as challenge.Data.tuples reads them (day directories as_of - 0..4 days, knowledge_ts in (as_of - 72 h, as_of], unique (doc_id, k)); check the replay against the printed n_24h / net_24h. For cards with a non-empty 0-24 h bucket: the weight share (w = magnitude x certainty x novelty, as news_features) of tuples that enter only by scope (their assets name neither the symbol nor its drivers), split into scope 'macro' and 'crypto_wide'; N_net recomputed without the macro scope-only tuples (NEWS_MIN 3, NEWS_AGAINST -0.25, challenge.py:83, :184-187) and the points that change; the share of 0-24 h weight from tuples with source_ts < as_of - 24 h (D-SENT-4 companion)."
+    rationale: "N_net multiplies 'polarity for the tuple's target' by the position side (challenge.py:181-187, :397-417). A macro tuple's target is USD, yields or the Fed, so its polarity has no fixed sign for the asset."
+    test: "sentaud.dchecks.d_news_2 (frozen). Counts: cards, cards with tuples, replay agreement, N_net points evaluated (n_24h >= 3), the weight-share distribution, points that flip."
+    success: "Result = mismatch iff at least one N_net point changes when the macro scope-only tuples are excluded; rate = changed points / evaluated N_net points. Decides a target-aware sign map (a new challenge version)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-NEWS-3:
+    title: "Exact check: option_expiries prices every expiry's OI with the first book row's underlying price"
+    statement: "news.py option_expiries sets und from the first non-expired book row and uses it for every expiry's oi_usd (news.py:315, :331). On archived news.json (BTC, ETH; as_of in [2026-12-25, 2026-12-29), where data/research/deribit_rec/fwd records each expiry's underlying_price per minute): error = printed underlying / fwd underlying_price(expiry) - 1 at the latest fwd snap_ts <= as_of within 10 min, per printed expiry (= the relative error of the printed oi_usd)."
+    rationale: "Deribit's book summary carries each expiry's own underlying (its future or synthetic); one price for all expiries misstates the farther ones."
+    test: "sentaud.dchecks.d_news_3 (frozen). Counts: snapshots, snapshot-expiries matched; median and largest |error| (bp); share above 10 bp; printed oi_coins vs fwd open_interest (informational)."
+    success: "Result = mismatch iff the largest |error| exceeds 1 bp; rate = share of snapshot-expiries with |error| > 10 bp. Decides a display fix (per-expiry underlying)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
