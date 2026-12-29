@@ -4202,6 +4202,169 @@ reads:
   p_source: 'nominal: one-sided test at 5 % in the registered success rule'
   result_rows: 0
   note: 'registered with block FIX before any FIX outcome; needs a refresh of Bybit funding history for all USDT perps incl. closed ones (altwk/raw/funding, ~15 MB now, ~1 MB a month; the user decides whether to download or collect it; closed perps may stop being served, so a collector is safer)'
+# ---- DESKCAL (2026-12-29): forward reads of the desk's own rules and forecasts (H-DCAL-1..4) and process reads (H-PROC-1..4),
+# frozen code in src/ai_trader/research/deskcal/ (read() refuses before its condition; status() counts only). PROC samples:
+# ids whose first results row has ts >= 2026-12-29 12:00 UTC.
+- id: H-DCAL-1
+  program: DESKCAL
+  ledger_family: TREND_OVERLAY
+  registry_family: DESK-BLK
+  kind: gate
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2027-01-01'
+  read_date: null
+  read_basis: count
+  read_rule: first 24 blocked-days and 24 taken-days (t0 >= 2027-01-01; sample = days <= max of the two 24th dates); avoid-rule-only blocked vs passed decision-session candidates, day-mean counterfactual net R (24 h or stop, 10.8 bp), Welch H1 < 0 (deskcal.dcal1.read; backstop 2027-12-31, min 10 / 10)
+  feed: desk_sessions
+  loop: null
+  post_hoc: 'selection'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: one-sided test at 5 % in the registered success rule'
+  result_rows: 0
+  note: 'feed data/sessions (decision_session.v5, every 4 h in the desk cycle; last S20261229-0409); BIASES.md blocked-outcome columns seen by IDEATION-3; blocks are mostly R-PX-9 weekends, so days not sessions; around late March 2027; MDE 0.49-0.56 R'
+- id: H-DCAL-2
+  program: DESKCAL
+  ledger_family: FORECAST
+  registry_family: DESKCAL
+  kind: forecast
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2027-01-01'
+  read_date: null
+  read_basis: count
+  read_rule: first 1,440 eligible 1h and 60 eligible 00:00-UTC 24h live NN v2.1 forecasts from 2027-01-01; frozen split-conformal rescaling (1h c80 0.928 / c90 0.944, 24h c80 0.983 / c90 0.817, fitted on pre-registration logs) vs raw issued bands, interval-score difference, NW t, Holm over 2 horizons (deskcal.dcal2.read; backstop 2028-06-30, min 480 / 20)
+  feed: loop
+  loop: live_nn
+  post_hoc: 'selection'
+  status: running
+  p_success_null: 0.05
+  p_source: 'nominal: Holm over two one-sided 5 % tests (family-wise; an upper bound)'
+  result_rows: 0
+  note: 'NN coverage alarms seen by IDEATION-3 (24h 90 % band over-covering); model pinned by config / checkpoint hashes, a refit ends eligibility; early March 2027 with full uptime; MDE 0.07-0.15 sd (1h), 0.32 sd (24h)'
+- id: H-DCAL-3
+  program: DESKCAL
+  ledger_family: FORECAST
+  registry_family: DESKCAL
+  kind: calibration
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2027-01-01'
+  read_date: '2027-03-03'
+  read_basis: stated
+  read_rule: bars starting 2027-01-01 .. 2027-03-01 (60 days), 1h and 4h, 23 sigma-shadow symbols; ln(RV / robust_bc sigma^2) on v0 vol-state dummies, Driscoll-Kraay, contrast low - high > 0, Holm over 2 horizons (deskcal.dcal3.read refuses before 2027-03-03 or on a pinned-hash / settings change)
+  feed: loop
+  loop: sigma_shadow
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: 'in-force spec is robust_bc (loghar_cr_range gate failed 2026-12-11); forward replication of the H-RL2 state bias on the live spec; MDE about 0.14 log points'
+- id: H-DCAL-4
+  program: DESKCAL
+  ledger_family: FORECAST
+  registry_family: DESKCAL
+  kind: calibration
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2027-01-01'
+  read_date: '2027-07-02'
+  read_basis: stated
+  read_rule: monthly origins 2027-01-01 .. 2027-06-01; bias-ledger P(claim) vs grade prior Phi(z0), Brier on the sign of the next-30-day new evidence (result items + window blocked-candidate outcomes), rule-clustered bootstrap, H1 P(claim) better; < 20 rule-windows -> inconclusive (deskcal.dcal4.read refuses before 2027-07-02 or if a pinned research.biases object changed)
+  feed: loop
+  loop: biases
+  post_hoc: 'no'
+  status: running
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: 'history.jsonl written hourly by the biases loop; pinned biases.v1 functions and parameters; MDE about 0.07 Brier points'
+- id: H-PROC-1
+  program: DESKCAL
+  ledger_family: PROCESS
+  registry_family: PROC
+  kind: calibration
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2026-12-29'
+  read_date: null
+  read_basis: count
+  read_rule: first 40 resolved post hoc forward reads (frozen labels, forward_reads.yaml at 895b3d1) and every pre-registered read resolved by then, among reads whose first results row is at or after 2026-12-29 12:00 UTC; Fisher exact H1 post hoc success rate lower (deskcal.proc.read; backstop 2027-12-31, min 10 / 10)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: 'process claim (PROCESS family, not a market trial); prior 0.10 capped, uncalibrated; MDE about 20 pp'
+- id: H-PROC-2
+  program: DESKCAL
+  ledger_family: PROCESS
+  registry_family: PROC
+  kind: calibration
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2026-12-29'
+  read_date: null
+  read_basis: count
+  read_rule: first 300 resolved effect ids (META frozen codebook and outcome rule) registered after META2 (registry byte offset >= 2,678,915) whose first results row is at or after 2026-12-29 12:00 UTC; Poisson-binomial H1 S < half the sum of priors (deskcal.proc.read; backstop 2027-12-31, min 100)
+  feed: passive
+  loop: null
+  post_hoc: 'selection'
+  status: running_passive
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: 'process claim; round 1 yield and META2 seen before registering; prior 0.10 capped, uncalibrated; power 0.82 at a true ratio 0.20'
+- id: H-PROC-3
+  program: DESKCAL
+  ledger_family: PROCESS
+  registry_family: PROC
+  kind: calibration
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2026-12-29'
+  read_date: null
+  read_basis: count
+  read_rule: first 20 ids (by first HO row) with an IS supports verdict and an HO row whose first results row is at or after 2026-12-29 12:00 UTC; mean winsorised HO / IS effect ratio < 0.5, bootstrap (deskcal.proc.read; backstop 2027-12-31, min 10)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: 'process claim; prior 0.10 capped, uncalibrated; MDE 0.45 below the bar'
+- id: H-PROC-4
+  program: DESKCAL
+  ledger_family: PROCESS
+  registry_family: PROC
+  kind: calibration
+  registered:
+    commit: 'd821f1e'
+    date: '2026-12-29'
+  start: '2026-12-29'
+  read_date: null
+  read_basis: count
+  read_rule: first 40 low-power ids ((MDE_HO / MDE_IS) x 2.49 / |t_IS| >= 2, frozen mde parse rule) with HO verdicts, first results row at or after 2026-12-29 12:00 UTC; inconclusive share > 0.8, exact binomial (deskcal.proc.read; backstop 2027-12-31, min 15)
+  feed: passive
+  loop: null
+  post_hoc: 'no'
+  status: running_passive
+  p_success_null: null
+  p_source: null
+  result_rows: 0
+  note: 'process claim; prior 0.10 capped, uncalibrated; power 0.60 at a true share 0.92'
 not_forward:
 - id: H-F1
   reason: historical order-flow hypothesis (id pattern only)
