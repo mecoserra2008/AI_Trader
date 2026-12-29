@@ -31768,3 +31768,174 @@ hypotheses:
     prior: 0.05
     family: SCALE-B
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TAILX (agent TAILX; registered 2026-12-29 BEFORE any TAILX statistic): per-coin tail heaviness of vol-scaled
+  # returns on Bybit USDT linear perps, measured against one pooled Student-t (IDEATION-2 2026-12-29b section 5.3; primary
+  # TAILX-1). Measurement only: no orders, no downloads, no book step; data/lake is only read; derived data go to
+  # data/research/tailx/. The decision it informs is the per-coin stop cap (H-STOP1: a 4 sigma prior updated from paper
+  # trades, in per-bar risk sigmas). A per-coin cap may be PROPOSED in the report; nothing is applied.
+  #
+  # WHAT THIS BLOCK IS NOT (novelty, ideation section 10): it does not re-test temporal clustering of exceedances (H-VB4,
+  #   panel Hawkes vs HAR-t: contradicts; H-JD2) and does not re-test stop slippage (H-WS05-13: median 1.7 bp, p99 40 bp;
+  #   cited, not re-measured). TAILX-1 asks whether coins DIFFER persistently in how often they breach 4 sigma once the house
+  #   vol model has scaled them. The baseline therefore carries a walk-forward pooled calibration (pooled t offset plus a
+  #   pooled intercept), so the own term can only win through cross-sectional heterogeneity, not by fixing the pooled level;
+  #   sensitivity S4 drops the most recent 30 days from the own window to separate persistence from recent clustering.
+  #
+  # SEEN BEFORE WRITING (disclosed, META2 rule 8): the IDEATION-2 file (spec, priors, MDEs, the H-VB4 / H-WS05-13 caution),
+  #   META2 (rules, prior table), FUNDR and POSFAC reports (conventions), the stop-cap code (ai_trader.risk.stop_posterior:
+  #   4.0 sigma prior, posterior-predictive q90; trend sleeves place stops at 4 x sigma_risk of the 4h bar) and
+  #   ai_trader.risk.sigma (spec in force robust_bc; shadow loghar_cr_range; nu 1h 3.80, 4h 3.53, 1d 3.57 from WS04), and
+  #   WS05's stop-slip summary lines. Availability counts only, no exceedance count, rate, fit or loss: lake 1h / 4h Bybit
+  #   last bars hold 92 symbols (1,275,791 / 308,060 rows, 2020-03-25 .. 2026-12-29), of which 23 are crypto perps with history
+  #   before 2026-11 (first bars 2020-03-25 BTC .. 2024-12-05 HYPE), 16 are TradFi perps added 2025-01 .. 2026-06 and 53 were
+  #   added on 2026-11-05 (about 54 days of bars); trendx daily_panel 614 perps, 576,084 rows, 2020-03-25 .. 2026-12-17;
+  #   by1h 775 perps 2024-12-01 .. 2026-12-18.
+  #
+  # FAMILY: every H-TAILX id carries the registry label TAILX, added to the FORECAST regex in research/ledger/trials.yaml in
+  #   this commit. D-TAILX-0 carries data_quality. Holm within the block over the two secondaries (H-TAILX-3, H-TAILX-4);
+  #   the primary uses its raw p. Sidak and DSR at ledger.n_trials('FORECAST') on the test date as the harsh program-wide
+  #   reading (reported, not a verdict input).
+  #
+  # ======================================= COMMON DEFINITIONS (all ids) =====================================================
+  # TIME: ms UTC. Bars keyed by open time event_ts, known at close_ts (+ the lake known_ts lag). Origin t = Monday 00:00 UTC.
+  #   Own window = bars with event_ts in [t - 180 d, t); target window = bars with event_ts in [t, t + 30 d).
+  # BARS (primary panel P1): Lake.read_asof('bars', as_of 2026-12-29T06:00Z, venue bybit, price_type last, freq 1h) for the
+  #   23 crypto perps with lake history before 2026-11 (BTC ETH LINK LTC BCH ADA DOT UNI XRP AAVE DOGE SOL BNB ETC FIL TRX XLM
+  #   AVAX NEAR ATOM SUI ENA HYPE, all USDT). TradFi perps (PAXG XAUT XAG XAU CL TSLA INTC GOOGL AAPL MSTR NVDA MU QQQ BZ SOXL
+  #   SPCX and every 2026-11-05 addition) are excluded: the 2026-11 additions never reach the 210-day history requirement.
+  # HOUSE SIGMA: the house frame path, unchanged: research.frame's price-sanity filter and listing burn-in (14 days; 30 for
+  #   listings from 2023), enrich_bars (ret = diff of ln close over consecutive rows), then add_robust_vol WITHOUT a symbol, so
+  #   the stop column is robust_bc (features.vol_models robust EWMA, bias-corrected, use_weekend False: the H-V1b model and
+  #   the spec in force for stops). sigma_b = sigma_rbc_next of the row before bar b (the forecast for b made at b's open).
+  # STANDARDISED RETURN AND EXCEEDANCE: z_b = ret_b / sigma_b. A bar is VALID iff ret_b and sigma_b are finite, sigma_b > 0
+  #   and the previous row closes at b's open (no gap). Exceedance e_b = 1{|z_b| > 4} on valid bars; up = 1{z_b > 4},
+  #   down = 1{z_b < -4}. Gap bars still feed the vol model (as in the house frame) but are never counted.
+  # UNIVERSE AT t (P1): coin with first bar <= t - 210 d (30-day sigma warm-up + 180-day own window), >= 3,600 valid bars in
+  #   the own window and >= 600 valid bars in the target window (target windows must be complete in the data).
+  # POOLED STUDENT-t (walk-forward): at each refit date R, a location-0 Student-t with free scale s and nu is fitted by MLE
+  #   to the pooled z of all P1 coins on valid bars with event_ts < R (systematic subsample: every k-th bar, k chosen so that
+  #   <= 300,000 values enter). p0(R) = 2 * T_nu(-4 / s): the pooled probability of |z| > 4. Origins in [R, next R) use p0(R).
+  # TAILX-1 FEATURE: O = own-window exceedances, n_own = own-window valid bars, E = n_own * p0; x = ln((O + 1) / (E + 1)).
+  # MODELS (negative binomial NB2, Var = mu + alpha mu^2, MLE by L-BFGS on (a, b, ln alpha)): N = target exceedances,
+  #   n_tgt = target valid bars. BASE: ln mu = ln(n_tgt p0) + a. FULL: ln mu = ln(n_tgt p0) + a + b x.
+  # WALK-FORWARD: expanding; refits at 2022-01-03 and every 13 weeks after; a refit at R trains on every coin-origin with
+  #   origin + 30 d <= R (purged: no training target overlaps the scored period); it scores origins in [R, R + 13 w). The
+  #   pooled t is refitted at the same dates.
+  # LOSS AND TEST: log score = NB log pmf of the observed N. d_t = mean over the coins at t of [logS(FULL) - logS(BASE)]
+  #   (positive = own term helps). DM one-sided on mean d_t > 0: Newey-West (Bartlett) variance, lag 4 (30-day targets on
+  #   weekly origins), Harvey-Leybourne-Newbold correction with h = 5, Student t(n - 1) reference.
+  # SEGMENTS: llm_in_sample = origins 2022-01-03 .. 2026-06-01 (231 Monday origins; every target ends <= 2026-07-01);
+  #   clean_holdout = origins 2026-07-06 .. 2026-11-23 (21 origins; targets end <= 2026-12-23). Origins whose target straddles
+  #   2026-07-01 are not scored.
+  # STANDARD VERDICT RULE (STD): llm_in_sample supports iff the registered direction holds with one-sided p < 0.05 (raw for
+  #   the primary; Holm-adjusted over {H-TAILX-3, H-TAILX-4} for secondaries) and every registered threshold is met;
+  #   contradicts iff the opposite direction has raw one-sided p < 0.05; else inconclusive. clean_holdout supports iff
+  #   llm_in_sample supports and the holdout keeps the sign with one-sided p < 0.05 (Holm over the two secondaries' holdout p
+  #   for secondaries); contradicts iff the opposite direction has raw one-sided p < 0.05; else inconclusive. Overall supports
+  #   iff both segments support; contradicts iff either segment contradicts; else inconclusive. One row per segment per id;
+  #   every row carries tier3a false (measurements), the Holm p (secondaries), and the Sidak p at ledger.n_trials('FORECAST').
+  # PRIORS: min(analyst / 3, META2 cell rate), as in the ideation file.
+  #
+  # REPRODUCE BEFORE REUSE (D-TAILX-0): (a) the house sigma path reproduces ai_trader.risk.sigma.sigma_risk(symbol, '1h',
+  #   as_of, spec 'robust_bc') at >= 10 (symbol, as_of) points (P1 coins, as_of = a bar open; |rel diff| <= 1e-9 expected,
+  #   because it is the same code on the same lake rows; larger differences are reported with their cause), and >= 5 points at
+  #   4h; (b) >= 10 lake 1h closes and >= 10 lake 4h closes used here equal Lake.read_asof('bars', as_of = that bar's
+  #   known_ts) (|rel diff| <= 1e-9); >= 10 trendx daily closes equal the lake 1d bar of the same symbol and day read as of its
+  #   close (|rel diff| <= 1e-6), and >= 10 by1h hourly closes equal the lake 1h bar (|rel diff| <= 1e-6); no read returns
+  #   known_ts > as_of; (c) an assertion in the origin builder that every own-window bar has close_ts <= t and that the pooled
+  #   t used at t was fitted on bars with event_ts < its refit date <= t.
+  #
+  D-TAILX-0:
+    title: "Descriptive: TAILX reproductions and point-in-time checks (house robust_bc sigma vs risk.sigma at >= 10 points, >= 10 lake / trendx / by1h spot checks per source, origin-builder timing assertion)"
+    statement: "Items (a)-(c) of the block header REPRODUCE BEFORE REUSE, plus counts: coins and coin-origins per segment and panel, valid-bar shares, refit dates and the pooled (nu, s, p0) per refit."
+    rationale: "META2 rule 5: reproduce before reuse. TAILX reuses the house frame's sigma code and three bar sources; each must be checked before the tail counts are trusted."
+    test: "As stated in the block header."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics). A failure is a diary mistake entry and blocks the ids that depend on it until explained."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-TAILX-1 (PRIMARY) -------------------------------------------------------------------------------------------
+  #   As the COMMON DEFINITIONS (panel P1, 1h bars, 4 sigma, 180-day own window, 30-day target, weekly origins).
+  #   SECONDARY READS (reported; no verdict): the FULL slope b and alpha per refit; Clark-West adjusted t on the same d_t;
+  #     per-coin mean x and the implied rate multiplier exp(a + b x) at the last origin of each segment; calibration of both
+  #     models (observed / expected exceedances by decile of the FULL forecast); a descriptive per-coin 'cap equivalent' k_i
+  #     (the k at which coin i's implied tail, modelled as the pooled t with a coin scale s_i solved from its multiplier, has
+  #     the pooled P(|z| > 4)): report only, never applied.
+  #   SENSITIVITIES (reported, each with its own DM; no verdict): S1 the same design on lake 4h bars (the trend sleeves' stop
+  #     unit; own window 180 d, target 30 d, >= 600 / >= 100 valid 4h bars); S2 by1h 775-perp panel (survivorship-safe: perps
+  #     that stopped trading are kept while alive; TradFi perps by lake instruments symbol_type dropped; first refit at the
+  #     first Monday with >= 13 weeks of purged training origins; HO origins with t + 30 d <= 2026-12-18); S3 trendx daily
+  #     panel, 614 perps incl. delisted (daily bars through the same house sigma path; own window 180 d with >= 150 valid days,
+  #     target 30 d with >= 25 valid days; HO origins with t + 30 d <= 2026-12-18); S4 P1 with the own window shortened to
+  #     [t - 180 d, t - 30 d) (no overlap with the most recent month: separates per-coin persistence from recent clustering);
+  #     S5 thresholds 3 and 5 sigma on P1.
+  #   POWER (ideation convention, 2.49 / sqrt(N_eff)): llm_in_sample 231 origins, N_eff ~54 after the 30-day overlap: MDE mean
+  #     d >= ~0.34 sd(d). clean_holdout 21 origins, N_eff ~5: MDE >= ~1.1 sd(d), so an inconclusive holdout is the likely
+  #     outcome and is weak evidence either way.
+  #   Prior: analyst 0.30 / 3 = 0.100, cap vol / risk measure 0.199 -> 0.100.
+  H-TAILX-1:
+    title: "PRIMARY: a coin's own trailing-180d rate of 1h |z| > 4 sigma exceedances (house robust_bc sigma) improves its next-30d exceedance-count forecast over a walk-forward calibrated pooled Student-t rate"
+    statement: "On weekly Monday origins, for every P1 crypto perp in the universe, the FULL negative-binomial model (pooled-t offset + pooled intercept + slope on x = ln((own exceedances + 1) / (own expected under the pooled t + 1))) has a higher mean log score for the next-30-day count of |z| > 4 bars than the BASE model (pooled-t offset + pooled intercept); mean over origins of d_t = mean_i [logS(FULL) - logS(BASE)] > 0."
+    rationale: "The stop cap is one number in risk sigmas for every coin. If coins differ persistently in how often the house sigma is breached at 4 sigma, a per-coin cap (or size haircut) is justified; if not, one pooled tail is enough after vol scaling and the H-STOP1 prior needs no per-coin term. Temporal clustering already failed (H-VB4); this asks about cross-sectional heterogeneity."
+    test: "Expanding walk-forward NB2 models refitted every 13 weeks from 2022-01-03 (purged), pooled Student-t refitted at the same dates; DM one-sided on d_t, NW lag 4, HLN, t(n - 1). llm_in_sample = origins 2022-01-03 .. 2026-06-01; clean_holdout = origins 2026-07-06 .. 2026-11-23. Secondary reads and sensitivities S1-S5 reported without verdict."
+    success: "STD rule on mean d_t > 0 (raw p for the primary). One llm_in_sample row and one clean_holdout row, each with n origins, coin-origins, exceedances observed vs expected, the slope b, Clark-West t, DSR and the Sidak p at ledger.n_trials('FORECAST')."
+    mde: "IS 231 origins, N_eff ~54: mean d >= ~0.34 sd(d). HO 21 origins, N_eff ~5: mean d >= ~1.1 sd(d) (inconclusive likely)."
+    prior: 0.100
+    family: TAILX
+    status: proposed
+  # ---- H-TAILX-3 (secondary) -----------------------------------------------------------------------------------------
+  #   PART A (persistence threshold): for each P1 coin except BTC, the co-exceedance share s_i = (number of its exceedance
+  #     hours in which BTC has a valid |z| >= 2) / (number of its exceedance hours). Computed separately on the two halves of
+  #     the llm_in_sample bar span, H1 = bars 2020-10-01 .. 2023-09-30 and H2 = bars 2023-10-01 .. 2026-06-30, over coins with
+  #     >= 10 exceedances in each half. Threshold: Spearman rho(s_i H1, s_i H2) >= 0.5 (point estimate; a symbol-bootstrap 90 %
+  #     interval, 2,000 draws, seed 20261229, reported). The threshold applies to the llm_in_sample row only; for the holdout,
+  #     rho between each coin's full-IS share and its holdout share (coins with >= 5 holdout exceedances) is reported.
+  #   PART B (joint arm, the test): coins C6 = BTC ETH AVAX SOL ENA SUI (the v1c crypto coins), each included at t iff it is in
+  #     the P1 universe at t. J = number of target-window hours in which >= 2 included coins have valid |z| > 4 (hours where
+  #     every included coin has a valid bar). Correlation-implied joint rate: a multivariate Student-t with the refit's pooled
+  #     nu and scale s and correlation matrix R_t = Pearson correlation of the included coins' z (clipped to +-6) over the
+  #     own-window hours where all are valid; p2_t = P(>= 2 components with |s X_i| > 4) by Monte Carlo (200,000 draws, seed
+  #     20261229 + origin index). E_tgt = p2_t x target joint-valid hours; E_own = p2_t x own-window joint-valid hours;
+  #     J_own = own-window joint hours. BASE: lambda0 = c E_tgt, c = sum J / sum E_tgt over the training origins of the refit
+  #     in force (walk-forward, purged as above; c = 1 before the first refit has >= 13 origins). FULL: lambda1 = E_tgt (J_own +
+  #     c) / (E_own + 1). Loss: Poisson log score of J. d_t = logS(FULL) - logS(BASE) (one series). DM one-sided on mean d_t > 0,
+  #     NW lag 4, HLN, t(n - 1); segments and refits as H-TAILX-1.
+  #   DEPARTURE FROM THE IDEATION (declared): the ideation's baseline was independence. Independence ignores correlation and
+  #     would lose trivially in crash hours, so the baseline here is the correlation-implied t-copula with a pooled walk-forward
+  #     calibration: the claim is that joint 4-sigma hours are persistent beyond what correlation and a common t tail imply.
+  #   POWER: Part A ~20 coins: SE(rho) ~0.2 (the threshold is a point estimate); Part B IS 231 origins, N_eff ~54: mean d >=
+  #     ~0.34 sd(d); HO ~1.1 sd(d).
+  #   Prior: analyst 0.30 / 3 = 0.100, cap vol / risk 0.165 -> 0.100.
+  H-TAILX-3:
+    title: "Secondary: a coin's share of 4-sigma exceedances that coincide with a BTC 2-sigma hour is persistent (split-half Spearman >= 0.5), and the trailing joint 4-sigma hour rate of the v1c coins beats a calibrated t-copula correlation baseline for the next-30d joint count"
+    statement: "Part A threshold: Spearman rho of per-coin BTC co-exceedance shares across the two llm_in_sample halves >= 0.5. Part B test: mean over origins of d_t = logS(FULL) - logS(BASE) > 0 for the Poisson forecast of J, the next-30-day count of hours with >= 2 of the included C6 coins beyond 4 sigma, where FULL scales the correlation-implied expectation by the shrunk trailing ratio of observed to implied joint hours and BASE by the walk-forward pooled ratio."
+    rationale: "The 3-open-positions limit and the daily stop assume joint stops are rare (H-WS05-17: the live limits contain the measured joint tail). If tail co-movement is persistent beyond correlation, joint stop risk needs its own term; a null says correlation plus one t tail is enough."
+    test: "Part A as the block comment; Part B DM one-sided NW lag 4, HLN, t(n - 1), walk-forward as H-TAILX-1. Holm over {H-TAILX-3, H-TAILX-4} per segment on the Part B p."
+    success: "STD rule on mean d_t > 0 (Holm-adjusted p) with the Part A threshold rho >= 0.5 for the llm_in_sample row."
+    mde: "Part A SE(rho) ~0.2 on ~20 coins; Part B IS N_eff ~54: mean d >= ~0.34 sd(d); HO ~1.1 sd(d)."
+    prior: 0.100
+    family: TAILX
+    status: proposed
+  # ---- H-TAILX-4 (secondary) -----------------------------------------------------------------------------------------
+  #   Coin-origins of H-TAILX-1 with N_tgt >= 1. U_tgt = target up-exceedances. Own: U_own, N_own (own-window up and all
+  #     exceedances). Pooled up-share pi = sum U / sum N over the training coin-origins' TARGET windows of the refit in force
+  #     (walk-forward, purged as H-TAILX-1; before the first refit, pi from all own windows before 2022-01-03).
+  #   BASE: p = pi. FULL: p = (U_own + 20 pi) / (N_own + 20) (shrunk own up-share, 20 pseudo-exceedances, fixed now).
+  #   Loss: binomial log likelihood of U_tgt given N_tgt. d_t = mean over coins at t with N_tgt >= 1 of [logL(FULL) -
+  #     logL(BASE)]; origins with no such coin are skipped. DM one-sided on mean d_t > 0, NW lag 4, HLN, t(n - 1).
+  #   THRESHOLD (llm_in_sample row only): split-half Spearman rho of per-coin up-shares (halves H1 / H2 as H-TAILX-3, coins with
+  #     >= 10 exceedances in each half) >= 0.3 (point estimate; bootstrap interval reported). Holdout: rho between full-IS and
+  #     holdout up-shares reported.
+  #   POWER: as H-TAILX-1 but fewer informative coin-origins (N_tgt >= 1): IS mean d >= ~0.34 sd(d); HO ~1.1 sd(d).
+  #   Prior: analyst 0.25 / 3 = 0.083, cap mixed persistence 0.073 -> 0.073.
+  H-TAILX-4:
+    title: "Secondary: signed tail asymmetry is persistent per coin: the shrunk trailing-180d share of up-moves among 4-sigma exceedances beats the pooled share for the next-30d up-share, with split-half Spearman >= 0.3"
+    statement: "Mean over origins of d_t = mean_i [binomial logL(FULL) - logL(BASE)] > 0 for the up count among next-30-day 4-sigma exceedances, FULL = own up-share shrunk with 20 pseudo-exceedances to the walk-forward pooled share, BASE = the pooled share; and split-half Spearman of per-coin up-shares >= 0.3 in llm_in_sample."
+    rationale: "If some coins break up more often than down (squeezes) or the reverse (dumps), long and short stops could sit at different distances per coin. A null says tails are symmetric up to noise and one stop distance per coin is right."
+    test: "DM one-sided NW lag 4, HLN, t(n - 1); walk-forward and segments as H-TAILX-1; Holm over {H-TAILX-3, H-TAILX-4} per segment."
+    success: "STD rule on mean d_t > 0 (Holm-adjusted p) with the threshold rho >= 0.3 for the llm_in_sample row."
+    mde: "IS mean d >= ~0.34 sd(d); HO ~1.1 sd(d)."
+    prior: 0.073
+    family: TAILX
+    status: proposed
