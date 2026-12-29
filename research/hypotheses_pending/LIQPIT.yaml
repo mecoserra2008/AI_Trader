@@ -1,0 +1,159 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LIQPIT: point-in-time liquidity and cost measurement on flow_3s (IDEATION 2026-12-29 section 4.4: LIQ-3 primary,
+  # LIQ-4, LIQ-5; sections 6 and 7). Written 2026-12-29 ~02:40 UTC BEFORE any LIQPIT statistic. MEASUREMENT
+  # ONLY: no orders, no downloads, no monetisation id, no book step; nothing in the desk, loops, live configs or PIPELINE.md
+  # changed; data/lake and config/schema.yaml are only read. Derived data go to data/research/liqpit/ and scratchpad/liqpit/.
+  # LIQ-1 (H-LIQ-1, H-LIQ-1a, D-LIQ-1c, D-LIQ-1r) belongs to block XSPIT (392e71f) and is NOT re-registered or recorded here.
+  # LIQ-6 is not registered (it needs the Binance 180 panel and a survivorship rebuild first: not nearly free).
+  # LIQ-2 (re-score TRENDX / XS at LIQ-1 per-coin costs) is not registered: H-LIQ-1 contradicts (7f24710) and the cost proxy XSPIT
+  # kept is the TRENDX turnover model the TRENDX books already use, so there is no new cost model to re-score with.
+  # Family label LIQ for every new id; the ledger maps LIQ to FORECAST since 6c92a31 (IDEATION section 7), so N for this
+  # block is ledger.n_trials('FORECAST').
+  #
+  # ALL DATA ARE POST-CUTOFF (flow_3s starts 2026-11-07; research.knowledge_cutoff 2026-07-01). Every claim here is a
+  # clean_holdout-only claim with an INTERNAL DATE SPLIT; there is no llm_in_sample segment and none is recorded. One
+  # clean_holdout row per id; the two parts are reported inside it:
+  #   PART A (first half, development) = target hours / windows in 2026-11-07 00:00 .. 2026-11-30 23:59 UTC (104 symbols
+  #     collected, many collector gaps: laptop sleep);
+  #   PART B (second half, confirmation) = 2026-12-01 00:00 .. 2026-12-28 23:59 UTC (238 symbols from 2026-12-05).
+  # One regime (Nov-Dec 2026, including Christmas): read every verdict as such.
+  #
+  # SEEN BEFORE WRITING (disclosed; META2 rule 8): the IDEATION spec (no outcomes); H-MS5 (own spread -> own 5/15m vol,
+  #   recorded contradicts in the holdout) and the book_spillover finding behind H-MS5b (free-spread symbols CARV, KAS, NVDA had
+  #   small positive OOS gains); H-GEO8 (contradicts); the OF-CHUNK diary and LAKE-DUP report (H-OF6 ratio 1.426 recorded;
+  #   1.42585 / 1.42593 under the more / less complete tie pick; 39,964 ambiguous flow_3s keys on 12-09 .. 12-18; stale .tmp
+  #   files); XSPIT's LIQ-1 registration and, while this block was being written, XSPIT's results commit 7f24710 (its message
+  #   and its report's cost lines only: H-LIQ-1 and H-LIQ-1a contradict, Abdi-Ranaldo is zero for 73 % of perps, Spearman
+  #   0.016; the TRENDX turnover model 0.5 exp(6.21 - 0.309 ln T24) bp ranks the measured spread at 0.72 with slope 1.41 and
+  #   stays the cost proxy; that is the model TRENDX already uses, trendx/common.py HS_A / HS_B), and the XMACRO results
+  #   commit message (unrelated). Data checks before writing, availability only:
+  #   per-day flow_3s row counts, symbol counts (104 per day on 11-08 .. 12-04, 238-239 from 12-05), hours with any candle per
+  #   day (gaps on 11-10/11/12/16-21/23/27/30, 12-01/02/03/07/08/18/19; 11-22 absent), parquet schema, and the funding
+  #   intervals in the lake instruments snapshots (60 / 240 / 480 min). No spread, RV, turnover, flow, depth or return
+  #   statistic was computed, and no relation between any of them was looked at.
+  #
+  # READER (D-LIQ-0; the OF-CHUNK + LAKE-TIEBREAK path): lake flow_3s, venue bybit, category linear, files *.parquet only (stale
+  #   *.parquet.tmp files skipped, not deleted). Each UTC day 2026-11-07 .. 2026-12-28 is read from its own partition directory
+  #   (forward_tests._DayPartition) with Lake.read_asof (known_ts <= AS_OF = 2026-12-29 02:00:00 UTC; latest revision per
+  #   (symbol, event_ts) in the storage.pit_order order, READER_VERSION asof-v2: known_ts, completeness, content), 8 symbols
+  #   per call, DuckDB memory 192 MB, under the governor. 3 s candles finalised > 60 s after their end are dropped (fa.MAX_LAG_S,
+  #   the OF-CHUNK convention). Each day is rolled up at once to a per-symbol MINUTE CACHE (data/research/liqpit/min/), and no
+  #   later step rereads 3 s data. Minute m = [m, m + 60 s): mid = last non-null mid; buy/sell notional, buy/sell volume,
+  #   n_buy, n_sell, ofi = sums; book features as sums of (x * book_cov) and of book_cov over candles where x is non-null:
+  #   spread_bps; obi_l1; obi_10 (candles with book_span_bps >= 10); obi_25 and depth25 = depth_bid_25 + depth_ask_25 (candles
+  #   with book_span_bps >= 25: bands beyond the span are truncated); n3s and cov = sum(book_cov).
+  # REPRODUCE BEFORE REUSE (META2 rule 5; STEP 0, before any LIQPIT statistic; recorded in D-LIQ-0):
+  #   (a) H-OF6 through forward_tests' chunked reader at the recorded as_of 2026-12-28 00:55 UTC: reproduced iff the ratio is
+  #       within 5e-5 of 1.42585 or 1.42593 (the LAKE-DUP tie-pick band) and the event count within 60 of 42,900;
+  #   (b) the minute cache equals features.flow_anomaly.rollup_1m(grid=False) exactly on their shared columns (buy/sell
+  #       notional, trades, mid, spread_bps, n3s) for BTCUSDT, ETHUSDT and one thin alt on 2026-11-15, 2026-12-13 (duplicate
+  #       window) and 2026-12-27;
+  #   (c) >= 10 spot checks: hourly log spread, turnover and RV of random symbol-hours from the cache vs the same quantities
+  #       from a whole-glob Lake.read_asof of that symbol-hour (|diff| < 1e-9);
+  #   (d) point in time: no read row with known_ts > AS_OF (Lake raises LookAheadError); unit tests that every feature at
+  #       origin o uses minutes < o only and that targets start at o.
+  #   If (a), (b) or (c) fails, the block stops before any LIQPIT statistic and reports.
+  #
+  # HOURLY PANEL (from the minute cache; hour t = [t, t + 1h) UTC):
+  #   S(i,t) = sum(spread_bps * cov) / sum(cov) over the hour's candles; valid iff sum(cov) >= 600 (>= 30 min of valid book).
+  #   y(i,t) = ln S(i,t) (log time-weighted quoted spread, bp).
+  #   1-min log mid returns r(i,m) = ln mid(m) - ln mid(m - 1 min) (both present); RV(i,t) = (60 / n) * sum r^2 over the
+  #   hour's minutes with a return, valid iff n >= 30; lnRV = ln(RV + 1e-8) (floor (1 bp)^2 for tick-bound quiet hours).
+  #   lnT(i,t) = ln(1 + sum buy+sell notional in USDT). |imb|(i,t) = |buy - sell notional| / (buy + sell notional), 0 if none.
+  #   Funding clock at origin o (= start of the target hour): interval I(i) from the latest lake instruments snapshot known at o
+  #   (funding_interval_min; 0 or missing -> 480); settlements at UTC times that are multiples of I from 00:00; m = minutes
+  #   from o to the next settlement (0 if one is at o). Features f0 = 1{m = 0}, f60 = 1{m = 60}, fl = ln(1 + m / 60).
+  #   HoW(t + 1) = 168 hour-of-week cells of the target hour (Mon 00 = 0), 167 dummies plus intercept.
+  #
+  # BLOCK VERDICT RULE (all ids with a part-wise test). Per part: supports iff the registered sign with one-sided p < 0.05
+  #   (H-LIQ-3 raw p; the four secondaries H-LIQ-3a, H-LIQ-4, H-LIQ-4f, H-LIQ-5 use Holm-adjusted p over those four, within the
+  #   part); contradicts iff the opposite sign with raw one-sided p < 0.05; inconclusive otherwise. Overall (the recorded
+  #   verdict): supports iff Part A and Part B both support; contradicts iff either part contradicts; inconclusive otherwise.
+  #   Nested forecast comparisons also report the Clark-West t (a DM 'contradicts' between nested models can be estimation noise).
+  #   Program-wide: each id reports p_defl = 1 - (1 - p_B)^N (Sidak at N = ledger.n_trials('FORECAST') on the test date, plus
+  #   the not-yet-recorded ids of this block) and H-LIQ-3 the deflated Sharpe ratio of its Part B loss differences.
+  #   Every row carries top-level tier3a: false (measurement ids, META2 rule 3).
+  # PRIORS: min(analyst / 3, cell rate): 'cost' 0.087 for spread / shortfall measurement; 'vol forecast' 0.199 for LIQ-5.
+  D-LIQ-0:
+    title: "LIQPIT step 0 (descriptive): reproduction of H-OF6 through the chunked flow_3s reader, minute-cache equivalence with flow_anomaly.rollup_1m, >= 10 whole-glob spot checks, point-in-time checks, coverage counts"
+    statement: "Block READER and REPRODUCE BEFORE REUSE items (a)-(d), plus per-part coverage (symbols, symbol-hours, valid hours, minute-cache rows) and the ADF / KPSS stationarity of the hourly log spread and log market RV (house rule)."
+    rationale: "META2 rule 5: the OF-CHUNK reader and the asof-v2 tie-break are imported; one published number is reproduced and the PIT property is tested before any LIQPIT statistic."
+    test: "As stated; a failure of (a), (b) or (c) stops the block."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.087
+    family: LIQ
+    status: proposed
+  H-LIQ-3:
+    title: "PRIMARY: a HAR-spread model with log RV, turnover and the funding clock forecasts each perp's next-hour log quoted spread better (MSE on logs) than HAR-spread + hour-of-week, in both halves of Nov-Dec 2026"
+    statement: "Pooled over the Bybit linear perps in flow_3s, adding lnRV(i,t), lnT(i,t) and the funding-clock features (f0, f60, fl) to a pooled HAR-spread with hour-of-week dummies lowers the squared error of the forecast of y(i,t+1)."
+    rationale: "Inventory and adverse-selection models make the quoted spread rise with volatility and fall with activity; the funding settlement is a known clock event for perps. If true, the desk / execution cost model can use a spread forecast instead of a flat or clock-only cost. A null says spreads are a clock profile plus noise."
+    test: "BASELINE y(i,t+1) = a + b1 y(i,t) + b2 ybar24(i,t) + b3 ybar168(i,t) + HoW(t+1) dummies; ybar24 / ybar168 = mean of the valid y over hours t-23..t / t-167..t (>= 12 / >= 72 valid). FULL = BASELINE + lnRV(i,t) + lnT(i,t) + f0 + f60 + fl. Pooled OLS (no symbol effects: the HAR lags carry the level, so symbols added on 12-05 are forecastable), minimum-norm least squares (np.linalg.lstsq; HoW cells or funding columns absent or collinear in a training set get the min-norm solution). Rows: target hour valid, y(i,t), ybar24, ybar168 and lnRV(i,t) valid; the same rows for both models. PART A: walk-forward, refit at 00:00 UTC of each day D on rows with target hour < D, forecasts for day D; first OOS day = first D whose training rows span >= 4 distinct UTC days. PART B: coefficients frozen = fit on all rows with target hour < 2026-12-01 (the IDEATION design). Loss = squared error of the log-spread forecast. d(t+1) = cross-sectional mean over symbols of [e_base^2 - e_full^2] per target hour; one-sided DM, Newey-West (Bartlett) lag 24, normal p (HLN t(n-1) p reported); Clark-West t reported. ROBUSTNESS (no verdict): Part B with daily expanding refits; Part B without 2026-12-09 .. 12-18; Part B on the symbols present in November only; share of symbols with mean d > 0; per-hour-of-day d profile."
+    success: "Block BLOCK VERDICT RULE (registered sign: mean d > 0)."
+    prior: 0.087
+    family: LIQ
+    status: proposed
+  H-LIQ-3a:
+    title: "Arm of H-LIQ-3: hourly absolute taker imbalance |imb|(i,t) lowers the next-hour log-spread MSE beyond the H-LIQ-3 full model"
+    statement: "FULL + |imb|(i,t) beats FULL (same rows, same design and parts as H-LIQ-3)."
+    rationale: "One-sided taker flow signals informed or inventory pressure; makers widen after it (IDEATION F06 arm)."
+    test: "As H-LIQ-3 with BASELINE := FULL and FULL := FULL + |imb|(i,t); DM NW lag 24; Clark-West reported."
+    success: "Block BLOCK VERDICT RULE with Holm over the four secondaries (registered sign: mean d > 0)."
+    prior: 0.083
+    family: LIQ
+    status: proposed
+  H-LIQ-4:
+    title: "Bar-close crowding: the implementation shortfall of a trend-direction taker in the 10 minutes after each 4h close is higher than in the matched mid-bar 10 minutes"
+    statement: "For each Bybit linear perp and 4h bar starting at C in {00, 04, 08, 12, 16, 20} UTC, the trend-side shortfall over [C, C+10m) exceeds that over [C+2h, C+2h+10m) of the same bar, on average over bars."
+    rationale: "Trend followers and bar-close systems trade at 4h closes; if they crowd the same side, a trend-direction market order pays more right after the close. A null says execution timing can ignore bar closes (EXEC-V1C already bounds the book payoff at +/-0.02 Sharpe)."
+    test: "Window starting at tau: s = sign(ln mid(tau) - ln mid(tau - 4h)), mid(x) = the minute-cache mid of the minute ending at x (both present, s != 0). Trend-side VWAP = sum notional / sum volume of the taker prints on side s (buys if s = +1, sells if s = -1) in [tau, tau + 10m), >= 3 such prints. Shortfall IS = s * (VWAP / mid(tau) - 1) * 1e4 bp. Close window tau = C, mid-bar window tau = C + 2h, each with its own s. Pair (symbol, bar): dIS = IS_close - IS_mid (both windows valid). Per bar: mean of dIS over symbols (>= 5 symbols). Test: mean over bars > 0, one-sided, Newey-West lag 6 (one day of bars), normal p; bars clustered by construction (one value per close). Universe: every linear symbol in flow_3s. ROBUSTNESS (no verdict): per-bar median instead of mean; crypto universe U66 (as H-LIQ-5); without 12-09 .. 12-18; by close hour; signed 10-minute mid drift in each window (descriptive break-even input)."
+    success: "Block BLOCK VERDICT RULE with Holm over the four secondaries (registered sign: mean dIS > 0)."
+    prior: 0.087
+    family: LIQ
+    status: proposed
+  H-LIQ-4f:
+    title: "Bar-close crowding, flow arm: taker flow aligned with the prior 4h move is larger in the 10 minutes after each 4h close than in the matched mid-bar 10 minutes"
+    statement: "Aligned imbalance A = s * (buy - sell notional) / (buy + sell notional) over the window is higher in [C, C+10m) than in [C+2h, C+2h+10m), on average over bars."
+    rationale: "The flow half of the IDEATION LIQ-4 claim (crowding = same-side taker flow at the close)."
+    test: "As H-LIQ-4 with IS replaced by A (window valid iff buy + sell notional > 0 and s defined); dA = A_close - A_mid; per-bar mean over >= 5 symbols; one-sided NW lag 6."
+    success: "Block BLOCK VERDICT RULE with Holm over the four secondaries (registered sign: mean dA > 0)."
+    prior: 0.087
+    family: LIQ
+    status: proposed
+  H-LIQ-5:
+    title: "Liquidity commonality: the first principal component of hourly log-spread changes across crypto perps lowers the QLIKE of the next-hour equal-weight market RV forecast beyond a HAR"
+    statement: "Adding the walk-forward PC1 score of standardised hourly log-spread changes (U66) to a log-HAR of the U66 equal-weight index's hourly RV lowers QLIKE of the next-hour RV forecast."
+    rationale: "Market makers widen together before or as volatility rises (liquidity commonality, Chordia-Roll-Subrahmanyam); a common spread shock may carry vol information that own lagged vol does not."
+    test: "U66 = the linear perps of settings.yaml flow streams BTC/ETH, Tier A, Tier B and sector coverage (2026-11-08) minus XAUTUSDT: BTC ETH SOL XRP HYPE NEAR 1000PEPE ENA DOGE SUI TRUMP WLD UNI LINK BNB AAVE LIT BEAM PUMPFUN ADA AVAX LTC BCH DOT TRX ATOM ETC FIL XLM ZEC XMR ONDO INJ ARB TAO ZRO GRAM MON CARV MAVIA RENDER VIRTUAL WIF 1000BONK SHIB1000 CRV PENDLE LDO ETHFI OP STRK MNT TIA APT SEI KAS HBAR ALGO ICP PLUME GALA JUP PYTH RUNE ASTER WLFI (all USDT). Index minute return R(m) = mean of r(i,m) over U66 symbols with a return, valid iff >= 33 do; RVm(t) = (60 / n) * sum R^2 over valid minutes, valid iff n >= 45; target ln RVm(t+1). HAR: ln RVm(t+1) = a + b1 ln RVm(t) + b2 mean ln RVm(t-23..t) (>= 12 valid) + b3 mean ln RVm(t-167..t) (>= 72 valid). Spread changes dy(i,t) = y(i,t) - y(i,t-1) (both valid). Walk-forward at 00:00 UTC of each day D (expanding, hours < D): z(i,t) = (dy - mean) / sd with the training mean / sd of symbol i (symbols with < 50 valid training hours get loading 0); PCA hours = training hours with >= 53 of 66 dy valid (missing z = 0); loadings = top eigenvector of the z covariance, sign so the loadings sum > 0; score P(t) = sum_i w_i z(i,t) (missing z = 0), defined iff >= 53 dy valid. AUGMENTED = HAR + c P(t). OLS on training rows (target hour < D) where both models' inputs are defined (same rows); forecast variance h = exp(yhat + s2 / 2), s2 = that model's training residual variance. Loss QLIKE(RV, h) = RV / h - ln(RV / h) - 1. d(t+1) = QLIKE_HAR - QLIKE_AUG. Both parts walk-forward (first OOS day = first D with >= 4 training days and >= 72 training rows). One-sided DM NW lag 24, normal p; Clark-West reported; c and the loadings per refit reported. ROBUSTNESS (no verdict): Part B frozen at the end of Part A; MSE on ln RV; without 12-09 .. 12-18."
+    success: "Block BLOCK VERDICT RULE with Holm over the four secondaries (registered sign: mean d > 0)."
+    prior: 0.117
+    family: LIQ
+    status: proposed
+  # REGISTERED IDS FOLDED IN (IDEATION section 6), tested exactly as registered; the operational choices below fill only what
+  # their registrations leave open and are fixed here before any statistic. Their own family labels stay (H-AS2
+  # adverse_selection -> ledger MM; H-F2 flow -> FORECAST); they are outside this block's Holm set. One clean_holdout row each.
+  #   H-AS2 (liquidity withdrawal precedes moves; registered test: flow_3s events, ratio of realised |return| to the trailing
+  #     vol expectation, >= 14 days; success: median ratio > 1.2 with CI excluding 1). OPERATIONALISED on the minute cache (the
+  #     exact rollup of flow_3s): D(m) = ln depth25(m) (minute valid iff its span >= 25 candles carry cov >= 10), Sp(m) =
+  #     ln spread(m); trailing window m-60 .. m-1 (>= 45 valid): mean / sd of D, mean of Sp. EVENT at minute m: (D(m) -
+  #     mean_D) / sd_D <= -2 AND Sp(m) > mean_Sp; declustered (no new event of the symbol within 5 minutes after one).
+  #     sigma1 = sqrt(mean r^2) over the 1-min returns of minutes m-59 .. m (>= 45, > 0). Outcome r_h = ln mid(m + h) - ln
+  #     mid(m) for h = 1 and 5 minutes; ratio R_h = |r_h| / (sigma1 sqrt(h) sqrt(2 / pi)). Statistic: median R_h over events,
+  #     95 % CI by bootstrap over UTC-hour clusters (B 2,000, seed 20261229). Control (descriptive, and the contradicts bar):
+  #     median R_h over every 10th non-event minute with the same validity. RULE: supports iff at h = 1 AND h = 5 the median >
+  #     1.2 and the CI lower bound > 1; contradicts iff at both h the CI upper bound < the control median; inconclusive
+  #     otherwise. Universe: every linear symbol; full window 2026-11-07 .. 12-28 (the registration has no split); Part A / B
+  #     reported.
+  #   H-F2 (depth beyond the touch adds to L1; registered test: nested OLS (L1 vs L1 + banded), out-of-sample by day;
+  #     success: incremental OOS R2 > 0 on > 60 % of days for Tier-A symbols). OPERATIONALISED: Tier A = BTCUSDT, ETHUSDT and
+  #     the 18 settings.yaml Tier A perps (20). 'Banded OBI within 10-25 bps' = the stored band imbalances obi_10 and obi_25
+  #     (cumulative within 10 / 25 bp of mid: a 10-25 bp ring cannot be formed without depth within 10 bp, which flow_3s does
+  #     not store; this ambiguity is disclosed). Minute features: obi_l1, obi_10 (span >= 10), obi_25 (span >= 25), ofi_n =
+  #     ofi(m) / mean base volume per minute over m-60 .. m-1 (>= 45 valid, > 0). Target r_h = 1e4 (ln mid(m + h) - ln mid(m)),
+  #     h = 1 and 5. L1: r_h ~ 1 + obi_l1 + ofi_n; BANDED: + obi_10 + obi_25. Per symbol and test day D (>= 360 rows), both
+  #     fitted on the symbol's rows whose target ends before D 00:00 (expanding, >= 720 rows); gain(D) = (SSE_L1 - SSE_B) /
+  #     sum (r - training mean)^2 on day D. Statistic: pooled share of Tier-A symbol-days with gain > 0; test: day-level shares
+  #     minus 0.5, one-sided t with NW lag 1. RULE: supports iff at h = 1 AND h = 5 the pooled share > 0.60 and p < 0.05;
+  #     contradicts iff at both h the share < 0.50 with the opposite one-sided p < 0.05; inconclusive otherwise.
+  #   H-MS5b is NOT executable on flow_3s as written (it needs the book_100ms pilot series: the 100 ms tick-state share for
+  #     the free-spread screen, 1 s mid returns and depth within 10 bp). It stays with the forward_tests loop; nothing is
+  #     recorded here.
