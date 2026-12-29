@@ -38564,3 +38564,108 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TFRISK (agent TFRISK; registered 2026-12-29 BEFORE any statistic on a TFRISK target): IDEATION-10 2026-12-29j
+  # (411227f) programme TFRISK: primary AUD-SIG-TFSESS, AUD-CORR-TF, AUD-D3-TFPX, D-TFRISK-0 and the IP-1 later read
+  # AUD-CORR-TF-L. AUD-SIGRANGE-TF is NOT registered: D-TF-SIGFN (845e4f7) found no in-force path that reads the kline
+  # high / low for a TradFi stop (the range terms live only in the shadow spec loghar_cr_range, gate failed 2026-12-11,
+  # and need a 5m store no TradFi perp has), so the audit has no live target (premise wrong; D-TFRISK-P f257fc7).
+  # Question: do the risk numbers built on 24/7 crypto (the house stop sigma, the same-bet correlation, the BTC D3 state)
+  # mean the same on TradFi perps? Charter v3 (META3): kind cap 'audit of a number the desk uses' 0.30, prior =
+  # min(analyst / 3, cap); PS-1 premise D-TFRISK-P committed in f257fc7 (research/reports/tfrisk_premise_2026-12-29.md);
+  # exact checks TFRISK-D d1371e6 / 845e4f7; TW-1 (nothing tuned: ln 1.2 / ln 1.5 / ln 0.67, 0.05 / 0.15, 1.25 / 1.5,
+  # 300 / 60 returns, the 0.85 book coverage and every list are fixed a priori); SC-1 (tier3a false, tier3a_eligible
+  # false); IP-1 (AUD-CORR-TF Part A is one symbol: AUD-CORR-TF-L below); RB-1 (tfrisk.run refuses unless every
+  # data/research/tfrisk/premise_<step>.json exists with its checks passed); AC-1. Measurement only: no orders, no
+  # downloads, nothing started, stopped or restarted, no config / crate / lake / engine / desk-loop writes; outputs go to
+  # data/research/tfrisk/. Code: src/ai_trader/research/tfrisk/ (data, stats, run, record, later), frozen at f257fc7;
+  # tests tests/test_tfrisk.py. SPYUSDT is excluded everywhere.
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): the exact checks of 845e4f7 (the TradFi stop sigma is robust_bc,
+  #   close-to-close, no session or range term; the only TradFi live decisions (TSLA 12-04) read the raw BTC fallback while
+  #   BTC was elevated; TradFi zero-return shares are small, median 2.0 %; corr_cache is a lazy 15-row dict); comparators
+  #   reproduced (sigma 3 / 3 exact; correlation 0.3398 vs 0.3403; BTC ratios 4 / 4 within 0.03 %); proxy book_cov >= 0.85
+  #   vs n3 >= 17 agrees 99.88 %; counts (stock / ETF us_cash bars IS 1,193 from 9 symbols, HO 10,657 from 30; CORR Part A
+  #   = MSTR, 123 origins, Part B 6 symbols, 258; BTC elevated on 40.6 % / 45.9 % of valid 5m bins in Nov / Dec);
+  #   off-target power pilots (crypto placebos). Not seen: any TradFi session variance ratio, TradFi rho_cash - rho_live or
+  #   TradFi jump rate split by BTC state.
+  # COMMON DEFINITIONS (tfrisk.data, tfrisk.stats; data cut: event_ts < 2026-12-29 00:00 UTC, known at 01:00):
+  #   session(t): costaud.premise.session_of with the full 2026 NYSE closures and 13:00 ET early closes
+  #     (tfrisk.common.session_of): weekend (Fri 17:00 ET .. Sun 18:00 ET) first; on NYSE days us_cash 09:30-16:00 ET,
+  #     extended 04:00-09:30 and close-20:00 ET; else closed_weekday. A 1h bar's session = session at its midpoint;
+  #   house sigma: robust_bc 1h (features.vol_models.run(VolModel(bias_correct=True, use_weekend=False)) on lake 1h LAST
+  #     bars after market_frame's sanity filter and listing burn-in = risk.sigma.sigma_risk under the spec in force);
+  #   TradFi: instruments symbol_type in {stock, ETF, commodity, forex}; arms stock / ETF (primary), commodity (XAU, XAG,
+  #     CL, BZ), forex (reported); crypto-linked = MSTR, MARA, IREN, CRCL, COIN, HOOD (the ideation's list on Bybit; RIOT
+  #     not listed; sectors.yaml has no crypto-equity group), plus IBIT and CORZ in the D3 crypto arm (settings.yaml's
+  #     crypto-equity comment), named before any outcome.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials(FORECAST) and n_trials('PROGRAM') on the decisive
+  #   p and the analytic p; programme Holm over the three primaries' decisive p. No DSR.
+  # FAMILIES: AUD-* DESKAUD (FORECAST); D-TFRISK-0 data_quality.
+  #
+  D-TFRISK-0:
+    title: "Descriptive: TFRISK premise outputs (comparators, validity proxy, counts, metric sanity, power)"
+    statement: "Every D-TFRISK-P check passes: house sigma, live correlation and BTC D3 state reproduced; book_cov validity proxy >= 95 % agreement; both segments / parts reachable; synthetic extremes behave; power computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and count the data before registering and running."
+    test: "Pass / fail per item from data/research/tfrisk/premise_{comparator,proxy,counts,sanity,power}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  AUD-SIG-TFSESS:
+    title: "PRIMARY desk audit: the house 1h stop sigma under-states US cash-hour variance on stock / ETF perps by at least 1.5x"
+    h0: "L_cash = ln(sum r^2 / sum sigma^2) over stock / ETF us_cash bars <= ln 1.2, in a segment"
+    h1: "L_cash > ln 1.2 with lb95 > ln 1.2 and L_cash >= ln 1.5, in both segments"
+    statement: "For stock and ETF perps, realised 1h variance in US cash hours is at least 1.5x the variance the house stop sigma assigns to the bar: L_cash = ln(sum over symbol-hours of r^2 / sum of sigma^2) with r = ln(C / O) of the 1h LAST bar and sigma the house 1h sigma known at the bar's open, pooled over stock / ETF symbol-hours whose bar midpoint is in us_cash; lb95 > ln 1.2, L >= ln 1.5 and Holm-adjusted p < 0.05 in llm_in_sample and in clean_holdout."
+    rationale: "The house sigma (robust_bc, D-TF-SIGFN) pools all hours with no session term; US equities concentrate variance in the cash session, and TradFi perps trade all day (zero-return share median 2 %), so a k-sigma stop in cash hours is tighter in real terms than the same k on crypto. IDEATION-10 rank 2."
+    test: "tfrisk.run.tfsess (frozen at f257fc7). Panel tfrisk.data.tfsess_symbol over every TradFi symbol with lake 1h LAST bars (symbols with a valid sigma in the segment). Per segment and arm: stats.tfsess (symbol-day cluster bootstrap, B 2,000, seed 20261229; analytic companion: delta-method SE of ln(sum A / sum B) over symbol-day cluster totals, normal p) and stats.tfsess_rule. CLOSED ARM (Holm with the primary, within each segment): L_closed over closed_weekday + weekend bars <= ln 0.67 (pass iff ub95 < ln 0.67 and Holm p < 0.05; fail iff lb95 > ln 0.67). DESCRIPTIVE: commodity arm (same rule, own label), forex arm, extended / weekend / closed_weekday arms, all hours, per-symbol L by session, the floor arm mean of ln(r^2 + (0.1 sigma)^2) - ln sigma^2."
+    success: "Segment rule: passes iff lb95 > ln 1.2, L >= ln 1.5 and the Holm-adjusted p (over the cash and closed arms of that segment) < 0.05; fails iff ub95 < ln 1.2. llm_in_sample supports iff it passes, contradicts iff it fails; clean_holdout supports iff IS supports and HO passes, contradicts iff HO fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive. p = (1 + #{L* - L >= L - ln 1.2}) / (B + 1). BLOCK VERDICT RULE (primary; decisive p = the larger segment Holm p)."
+    segments: "llm_in_sample 2026-03-09 .. 2026-06-30 (9 stock / ETF symbols after the burn-in); clean_holdout 2026-07-01 .. 2026-12-28 (30)."
+    mde: "Off-target pilot (crypto us_cash hours): SE of L 0.066 IS (263 symbol-days), 0.023 HO (2,235); power to pass at a true ratio 1.5: 0.96 IS, 1.00 HO."
+    decision: "Supports: a session factor in the TradFi stop sigma (so a k-sigma stop means the same in cash hours as on crypto), or cash-hour TradFi entries use a cash-session sigma: a risk-engine parameter, the user's call. Contradicts: the robust estimator adapts within the day; sessions need no own sigma."
+    prior: 0.233
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-CORR-TF:
+    title: "Desk audit: the live same-bet correlation is at least 0.15 lower than the cash-hour correlation for crypto-linked equity perps"
+    h0: "median D = rho_cash - rho_live <= 0.05, in a part"
+    h1: "median D >= 0.15 with lb95 > 0.05, in both parts"
+    statement: "For the crypto-linked equity perps (MSTR, MARA, IREN, CRCL, COIN, HOOD), at daily origins the live 720 h 1h correlation to BTC (atx live btc_corr arithmetic on closed lake bars) is at least 0.15 below the same correlation on us_cash bars only: median D >= 0.15 with day-block bootstrap lb95 > 0.05 and p < 0.05 in Part A and Part B."
+    rationale: "The same-bet rule (corr > 0.7 -> btc_beta) was validated on crypto perps; off-hours TradFi moves could dilute the co-movement a crypto equity has with BTC while its market is open, so a BTC-beta position and a crypto-equity position may be the same bet the rule does not see. Prior lowered from the ideation's 0.183 because the premise found TradFi perps are not flat off-hours (median zero-return share 2 %)."
+    test: "tfrisk.run.corr (frozen at f257fc7): data.corr_symbol at daily origins 00:00 UTC (bars with open < origin - 1 h; rho_live iff >= 300 aligned returns; rho_cash on the returns whose bar midpoint is us_cash iff >= 60); stats.corr_rule: median D over (symbol, origin) rows with both values; moving-block bootstrap of origin days (blocks of 30; all symbols of a day together; B 2,000, seed 20261229); analytic companion: mean D over the daily cross-sectional means with a Newey-West (lag 30) SE, normal p against 0.05. DESCRIPTIVE: control arm (QQQ, IWM, SMH, XAU, XAG), per-symbol medians, shares of rho_live and rho_cash above 0.7."
+    success: "A part passes iff lb95 > 0.05, median D >= 0.15 and p < 0.05; it fails iff ub95 < 0.05. Part A supports iff it passes, contradicts iff it fails; Part B supports iff A supports and B passes, contradicts iff B fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive."
+    segments: "clean_holdout only (post-cutoff, one regime). Part A origins 2026-07-01 .. 10-31 (MSTR only, 123); Part B 2026-11-01 .. 12-28 (6 symbols, 258 rows). Internal split, not an LLM-cutoff holdout."
+    mde: "Off-target pilot (six crypto pairs): SE of the median D 0.018 (A) / 0.009 (B) at the target's rows; nominal power about 1.0 at D 0.15, optimistic for Part A (one symbol, overlapping 30-day windows: about 4 independent windows); IP-1 later read AUD-CORR-TF-L."
+    decision: "Supports: compute TradFi correlations on co-trading hours (a corr_cache version) and count a crypto equity held with a BTC-beta position as the same bet: the user's call (risk engine). Contradicts: closed hours do not deflate the measure; the rule stands for crypto equities."
+    prior: 0.133
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-D3-TFPX:
+    title: "Desk audit: BTC's D3 jump state is uninformative for non-crypto TradFi perps (their own 5m jump rate in BTC-elevated bins is at most 1.25x)"
+    h0: "RR >= 1.5, in a part"
+    h1: "RR <= 1.25 with ub95 < 1.5, in both parts (TOST style); contradicts iff lb95 > 1.25"
+    statement: "For non-crypto TradFi perps (the 36 TradFi perps in flow_1m minus the crypto-linked arm), the Mantel-Haenszel rate ratio of their own 5m Lee-Mykland jumps in bins where BTC's replayed D3 state is elevated, against other bins of the same symbol, session class and UTC hour, is at most 1.25 with symbol-day bootstrap ub95 < 1.5 and p_tost < 0.05, in November and in December."
+    rationale: "atx live gives every symbol the gates file does not list BTCUSDT's jump state (live.rs gate_check), and symbols with liquidation flags a BTC-plus-own-liquidation proxy (gates.py). Every replication of that fallback was on crypto perps; BTC was elevated on 41-46 % of Nov / Dec bins, so the floor binds TradFi entries about half the time."
+    test: "tfrisk.run.d3 (frozen at f257fc7). BTC state: data.btc_state (gates.replay via gateaud.d3.panel on data/live/gates_cache and lake BTC liquidations; elevated = ratio >= gates.THRESHOLD on bins whose state is valid ('ok'); bins with an invalid state are excluded: the live gate is elevated there by fail-closed rule, which is not BTC information). TradFi jumps: data.tradfi_jumps on flow_1m (valid minute iff book_cov >= 0.85 and close > 0; 5m grid as gates.five_minute; x = r / f with data.session_hour_factor (session class x UTC hour, past days only); spot bipower over the previous 288 bars, min share 0.3; jump iff |z| > 4.3046). stats.d3_rule: RR = Mantel-Haenszel over symbol x session class x UTC hour strata; symbol-day cluster bootstrap (B 2,000, seed 20261229); p_tost = (1 + #{ln RR* - ln RR <= ln RR - ln 1.5}) / (B + 1); analytic companion: Greenland-Robins SE of ln RR, normal p against ln 1.5. DESCRIPTIVE: plain O / E over the same strata, the crypto-linked arm (MSTR, MARA, IREN, CRCL, COIN, HOOD, IBIT, CORZ; expected above 1.5)."
+    success: "A part supports iff ub95 < 1.5, RR <= 1.25 and p_tost < 0.05; it contradicts iff lb95 > 1.25. Part A supports iff it passes, contradicts iff it fails; Part B supports iff A supports and B passes, contradicts iff B fails; overall supports iff both support, contradicts iff either contradicts, else inconclusive."
+    segments: "clean_holdout only. Part A 2026-11-07 .. 11-30 (BTC state valid on 2,952 bins), Part B 2026-12-01 .. 12-28 (6,774). Internal split, not an LLM-cutoff holdout."
+    mde: "Counts ignoring the BTC state: 1,313 (A) / 2,647 (B) non-crypto TradFi jumps; BTC elevated 41 / 46 %; SE(ln RR) about 0.08 / 0.055 at design effect 2; TOST power > 0.99 at a true RR of 1."
+    decision: "Supports: TradFi perps get no D3 floor from BTC (own-flow state, a TradFi proxy, or none): a gates version, the user's call. Contradicts: BTC jump states spill into TradFi perps (crypto-margined traders on one venue); keep the fallback."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later read (AUD-CORR-TF Part A is one symbol) ----------------------------------------------------------------
+  AUD-CORR-TF-L:
+    title: "Later read of AUD-CORR-TF on January-February 2027 daily origins (the frozen statistic, one part)"
+    statement: "AUD-CORR-TF's frozen statistic on daily origins 2027-01-01 .. 2027-02-28 (lake 1h LAST bars with event_ts < 2027-03-01, known by the read): median D = rho_cash - rho_live over the registered crypto-linked symbols (those still listed), day-block bootstrap as registered."
+    rationale: "IP-1: AUD-CORR-TF's Part A rests on one symbol with overlapping windows; two more months of all six symbols carry the read."
+    test: "tfrisk.later.run (frozen at f257fc7; refuses before 2027-03-02): data.corr_symbol and stats.corr_rule (B 2,000, seed 20261229); control arm reported."
+    success: "Supports iff lb95 > 0.05, median D >= 0.15 and p < 0.05; contradicts iff ub95 < 0.05; else inconclusive (also if the lake lacks the bars). One id, no Holm."
+    prior: 0.133
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
