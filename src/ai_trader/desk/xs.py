@@ -20,6 +20,9 @@ Conventions (user convention: every spread or relative measure is a log price ra
   decay-adjusted cost of the next 24 h in % of notional: sum over n = 24 / interval_h settlements of
   mu + 0.85^(j interval_h / 8) (last - mu), mu = the window mean (READAUD's fixed AR(1) formula, fread.origin_features);
   ann_pct_decay_24h = decay_24h_pct x 365.
+  v3 context: the latest data/journal/live_xs_v3 line known at as_of, with its age; a line older than V3_STALE_MIN
+  (120 min) is marked stale and its per-token bands are not printed (DESKFIX-8, TFRISK D-XS3-PIN: 108 / 789 snapshots
+  printed a line older than 120 min); id / line_as_of / age_min stay in the block (the journal keeps the bands).
   OI changes are log changes (%) of the 1h OI series. Basis = 1e4 ln(mark / index) and 1e4 ln(last / index).
   None of this is a signal: R-XS-2 / R-XS-3 (relative momentum ranks backwards and the quintile spread loses after costs),
   R-AVOID-1 (funding contrarian and OI-price divergence failed), R-CARRY-1 (carry premium has decayed).
@@ -51,6 +54,7 @@ FLAG_RULES = {  # deterministic reasons for the geometry agent to look at a toke
     "oi_24h_abs_pct": 10.0,
     "basis_abs_bp": 25.0,
 }
+V3_STALE_MIN = 120.0    # DESKFIX-8 D-XS3-PIN: older v3 lines print no bands (display only)
 NOT_A_SIGNAL = "context, not a signal: R-XS-2 / R-XS-3 / R-AVOID-1 / R-CARRY-1"
 
 
@@ -354,7 +358,8 @@ def v3_context(lines: list[dict], as_of: datetime) -> dict | None:
             "vol_4h_q50_pct": _r(v.get("4h", {}).get("v3", [None] * 7)[3], 3), "vol_4h_q90_pct": _r(v.get("4h", {}).get("v3", [None] * 7)[5], 3),
         }
     age = (as_of - datetime.fromisoformat(ln["as_of"])).total_seconds() / 60
-    return {"id": ln["id"], "line_as_of": ln["as_of"], "age_min": round(age, 1), "note": ln.get("note"), "tokens": toks,
+    return {"id": ln["id"], "line_as_of": ln["as_of"], "age_min": round(age, 1), "stale": age > V3_STALE_MIN, "stale_after_min": V3_STALE_MIN,
+            "note": ln.get("note"), "tokens": toks,
             "vol_units": "|r| quantiles in % (1h / 4h); rel = return minus the EW basket of the 23 universe-L tokens, bp"}
 
 
@@ -393,6 +398,7 @@ def build_xs(as_of: datetime, universe: list[dict], bars1h: dict[str, pl.DataFra
     rs_c = relative_strength({s: grid[s] for s in grid if s in crypto}, crypto)
     rs_t = relative_strength({s: grid[s] for s in grid if s in tradfi}, tradfi) if len(tradfi) >= 3 else {"basket_ret": {}, "tokens": {}}
     v3t = (v3 or {}).get("tokens", {})
+    v3_stale = bool((v3 or {}).get("stale"))
     toks = []
     for u in universe:
         s, t, i = u["symbol"], u["ticker"] if tick_ok else {}, u["instrument"]
@@ -413,7 +419,7 @@ def build_xs(as_of: datetime, universe: list[dict], bars1h: dict[str, pl.DataFra
             "oi": oi_change(oi.get(s), as_of, mark),
             "basis_bp": basis_bp(last, mark, index),
             "regime": regimes.get(s, {"status": "not in lake"}),
-            "v3": v3t.get(s),
+            "v3": ({"sector": v3t[s].get("sector"), "stale": True} if v3_stale and v3t.get(s) else v3t.get(s)),   # stale: no bands
         }
         tok["flags"] = flags_for(tok)
         toks.append(tok)

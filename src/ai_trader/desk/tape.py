@@ -17,9 +17,15 @@ Per token, everything known at as_of:
   flow       lake `flow_3s` (atx collect): taker buy / sell notional and imbalance (b - s) / (b + s) over the 5 / 15 / 60 min
              ending at the last flushed candle (flushes every 5 min; `lag_s` = as_of minus that end), the share of 3 s
              candles present (coverage), mean spread and 25 bp depth over its last 5 minutes
-  players    the live.players read: players.pattern (unchanged) on the same inputs loaded in bulk (lake funding 90d,
-             OI at 4h boundaries of the 1h REST series, lake liquidations 4h / 24h, DVOL via players.dvol) and the v0 cell
-             of desk.xs.regime_cells
+  players    the live.players read on the same inputs loaded in bulk (lake funding 90d, OI at 4h boundaries of the 1h
+             REST series, lake liquidations 4h / 24h, DVOL via players.dvol) and the v0 cell of desk.xs.regime_cells.
+             The printed words are players.v2 (DESKFIX-8, display only; TFRISK exact checks D-PLY-LIQ / D-PLY-2):
+             live.players.pattern with (a) a USD 5k floor per side and window before a liquidation word, (b) 'liquidations
+             unknown (collector down)' instead of the 24h / 4h liquidation words when the window holds a collector-down
+             minute (liq_coverage < 1; coverage unknown keeps the words), (c) 'OI rising / falling (price change unknown)'
+             when ret_24h_pct is missing. The funding words are pattern()'s, unchanged (the desk's funding guard reads
+             'funding negative'). live.players.pattern itself is unchanged (hourly LATEST.md, frozen research replays);
+             its line is kept as pattern_v1.
 """
 
 from __future__ import annotations
@@ -234,19 +240,90 @@ def _players_liq(liq: pl.DataFrame | None, as_of: datetime) -> dict:
     return out
 
 
+PLAYERS_VERSION = "players.v2"         # DESKFIX-8 (display only)
+LIQ_WORD_FLOOR_USD = 5000.0             # D-PLY-LIQ: a side's window sum below this prints no liquidation word
+LIQ_UNKNOWN_WORDS = "liquidations unknown (collector down)"
+
+
+def _covered(cov: dict | None, k: str) -> bool:
+    """Window k fully covered by the collector (coverage unknown = covered: the old reading, as liq_summary)."""
+    return cov is None or (cov.get(k) is not None and cov[k] >= 1.0)
+
+
+def players_pattern(p: dict, coverage: dict | None = None) -> str:
+    """players.v2 words (descriptive only): live.players.pattern's rules and thresholds (PATTERN_RULES) with the three
+    DESKFIX-8 display fixes of the module docstring. coverage: liq_coverage() shares by window (None = unknown)."""
+    from ai_trader.live.players import PATTERN_RULES as R
+
+    words = []
+    lq, fu, oi, dv, rg = p["liq"], p["funding"], p["oi"], p["dvol"], p["regime"]
+
+    def side(k: str) -> float:
+        v = lq.get(k)
+        return float(v) if v is not None and v >= LIQ_WORD_FLOOR_USD else 0.0
+
+    l24, s24, l4, s4 = side("long_24h_usd"), side("short_24h_usd"), side("long_4h_usd"), side("short_4h_usd")
+    if not _covered(coverage, "24h"):
+        words.append(LIQ_UNKNOWN_WORDS)
+    elif l24 > 0 and l24 >= R["liq_dominance"] * s24:
+        words.append("long flush")
+    elif s24 > 0 and s24 >= R["liq_dominance"] * l24:
+        words.append("short squeeze")
+    elif l24 + s24 > 0:
+        words.append("two-sided liquidations")
+    if fu.get("status") == "ok":               # = pattern(): the funding guard reads 'funding negative'
+        if fu["rate_pct"] < 0:
+            words.append("funding negative")
+        elif (fu["pct_90d"] or 0) >= R["funding_rich_pct"]:
+            words.append("funding rich")
+        else:
+            words.append("funding normal")
+    if oi.get("status") == "ok" and oi.get("chg_24h_pct") is not None:
+        c24, c72, r24 = oi["chg_24h_pct"], oi.get("chg_72h_pct"), rg.get("ret_24h_pct")
+        lo, up = oi.get("low_72h_pct"), oi.get("from_low_pct")
+        if lo is not None and up is not None and lo <= -R["oi_rebuild_pct"] and up >= R["oi_rebuild_pct"] and c24 > 0:
+            words.append("OI rebuilding after a drop" + (" while price fell (new shorts)" if r24 is not None and r24 < 0 else ""))
+        elif abs(c24) < R["oi_flat_pct"]:
+            words.append("OI flat")
+        elif c24 > 0 and c72 is not None and c72 < c24:
+            words.append("OI rebuilding" + (" while price fell (new shorts)" if r24 is not None and r24 < 0 else ""))
+        elif c24 > 0:
+            words.append("OI rising" + (" (price change unknown)" if r24 is None else
+                                        " with price (new longs)" if r24 >= 0 else " into the drop (new shorts)"))
+        else:
+            words.append("OI falling" + (" (price change unknown)" if r24 is None else
+                                         " with price (deleveraging)" if r24 < 0 else " into the rise (short covering)"))
+    if _covered(coverage, "4h"):               # 4h inside 24h: an uncovered 4h window already printed the unknown words
+        if s4 > 0 and s4 >= R["liq_dominance"] * l4:
+            words.append("short-liquidation burst (4h)")
+        elif l4 > 0 and l4 >= R["liq_dominance"] * s4:
+            words.append("long-liquidation burst (4h)")
+    if dv.get("status") == "ok" and dv["pct_90d"] is not None:
+        if dv["pct_90d"] >= R["dvol_high_pct"]:
+            words.append("implied vol high")
+        elif dv["pct_90d"] <= R["dvol_low_pct"]:
+            words.append("implied vol low")
+    return ", ".join(words) or "no clear pattern"
+
+
 def player_read(as_of: datetime, regime: dict | None, *, funding: pl.DataFrame | None, oi: pl.DataFrame | None, liq: pl.DataFrame | None,
-                dvol: dict | None = None) -> dict:
-    """The live.players read (pattern words from players.pattern, unchanged) on inputs already loaded in bulk."""
+                dvol: dict | None = None, alive_min=None) -> dict:
+    """The live.players read on inputs already loaded in bulk; `pattern` = players.v2 words (players_pattern), `pattern_v1`
+    = live.players.pattern on the same inputs. alive_min: collector-alive epoch minutes (liq_coverage; None = unknown)."""
     from ai_trader.live.players import pattern
 
     p = {"regime": regime or {"status": "none"}, "funding": _players_funding(funding, as_of), "oi": _players_oi(oi, as_of),
          "liq": _players_liq(liq, as_of), "dvol": dvol or {"status": "no index"}}
-    try:
-        words = pattern(p)
-    except Exception as e:  # noqa: BLE001
-        words = f"error: {type(e).__name__}"
-    return {"pattern": words, "cell": (regime or {}).get("cell"), "funding": p["funding"], "oi": p["oi"], "dvol": p["dvol"],
-            "liq_4h_24h_usd": {k: round(v) for k, v in p["liq"].items() if k.endswith("_usd")}}
+    cov = liq_coverage(alive_min, as_of)
+    out: dict = {}
+    for k, fn in (("pattern", lambda: players_pattern(p, cov)), ("pattern_v1", lambda: pattern(p))):
+        try:
+            out[k] = fn()
+        except Exception as e:  # noqa: BLE001
+            out[k] = f"error: {type(e).__name__}"
+    return {**out, "players_version": PLAYERS_VERSION, "cell": (regime or {}).get("cell"), "funding": p["funding"], "oi": p["oi"],
+            "dvol": p["dvol"], "liq_4h_24h_usd": {k: round(v) for k, v in p["liq"].items() if k.endswith("_usd")},
+            "liq_coverage": {k: cov[k] for k in ("4h", "24h")} if cov is not None else None}
 
 
 def build_tape(as_of: datetime, tokens: dict[str, dict], *, reasons: dict[str, list[str]] | None = None, alive_min=None) -> dict:
@@ -272,4 +349,4 @@ def build_tape(as_of: datetime, tokens: dict[str, dict], *, reasons: dict[str, l
             "note": "descriptive: R-FLOW-1/2/3, R-SIM-2/3; moves are log %, spreads / bands in bp, notional in USD", "tokens": rows}
 
 
-__all__ = ["book_stats", "build_tape", "flow_summary", "liq_coverage", "liq_summary", "moves", "player_read"]
+__all__ = ["book_stats", "build_tape", "flow_summary", "liq_coverage", "liq_summary", "moves", "player_read", "players_pattern"]

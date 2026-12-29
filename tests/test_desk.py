@@ -334,9 +334,10 @@ def test_player_read_uses_players_pattern():
     ev = [AS_OF - timedelta(hours=8 * k) for k in range(40, 0, -1)]
     fund = pl.DataFrame({"event_ts": ev, "rate": np.r_[np.full(39, 1e-4), -1e-4], "known_ts": ev}).with_columns(pl.col("event_ts", "known_ts").cast(US))
     le = [AS_OF - timedelta(hours=1)] * 2
-    liq = pl.DataFrame({"event_ts": le, "side": ["long", "long"], "price": [100.0, 100.0], "size": [10.0, 5.0], "known_ts": le}).with_columns(pl.col("event_ts", "known_ts").cast(US))
+    liq = pl.DataFrame({"event_ts": le, "side": ["long", "long"], "price": [100.0, 100.0], "size": [100.0, 50.0], "known_ts": le}).with_columns(pl.col("event_ts", "known_ts").cast(US))
     p = T.player_read(AS_OF, {"status": "ok", "cell": "R9", "ret_24h_pct": -3.0}, funding=fund, oi=None, liq=liq)
     assert p["pattern"].startswith("long flush, funding negative") and "long-liquidation burst (4h)" in p["pattern"]
+    assert p["pattern_v1"] == p["pattern"] and p["players_version"] == "players.v2"     # USD 15k: above the DESKFIX-8 floor
 
 
 # ---------------------------------------------------------------- news

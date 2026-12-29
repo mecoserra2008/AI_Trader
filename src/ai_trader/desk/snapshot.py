@@ -233,7 +233,9 @@ def digest_xs(x: dict) -> list[str]:
         r = s["rs_bp_mean"]
         L.append(f"- {s['sector']} (n {s['n']}): {_p(r.get('4h'), 0)} / {_p(r.get('24h'), 0)} / {_p(r.get('7d'), 0)}; fund {_p(s['funding_ann_pct_median'])}; OI {_p(s['oi_24h_pct_mean'])}%")
     v3 = x.get("v3")
-    if v3:
+    if v3 and v3.get("stale"):           # DESKFIX-8 D-XS3-PIN: a line past the stale cut prints no bands
+        L.append(f"## v3 context: line stale ({v3['id']}, {v3['age_min']:.0f} min old > {v3.get('stale_after_min', X.V3_STALE_MIN):.0f}); bands suppressed")
+    elif v3:
         r4 = sorted((t for t in toks if t.get("v3") and t["v3"].get("rank_4h")), key=lambda t: t["v3"]["rank_4h"])
         L.append(f"## v3 context ({v3['id']}, {v3['age_min']:.0f} min old; low-vol ranking, not a signal, R-XS-2/3)")
         L.append("4h rel median top: " + ", ".join(f"{t['symbol'][:-4]} {_p(t['v3']['rel_4h_q50_bp'], 0)}" for t in r4[:5])
@@ -523,7 +525,8 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
             dv[s] = dvol(s, as_of, lake)
         except Exception as e:  # noqa: BLE001
             errors.append(f"dvol {s}: {e}"[:120])
-    players = {s: T.player_read(as_of, regimes.get(s), funding=fund.get(s), oi=oi.get(s), liq=liq.get(s), dvol=dv.get(s)) for s in tape_syms}
+    players = {s: T.player_read(as_of, regimes.get(s), funding=fund.get(s), oi=oi.get(s), liq=liq.get(s), dvol=dv.get(s), alive_min=alive_min)
+               for s in tape_syms}
     lap("lake_tape")
 
     tk = {u["symbol"]: u["ticker"] for u in universe}
