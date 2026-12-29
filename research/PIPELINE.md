@@ -12,14 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 17:50 UTC.
+Last updated: 2026-12-29 18:20 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | SENTAUD | 2026-12-29 17:48 | IDEATION-9: exact checks D-SENT-1..4, D-NEWS-1..3; AUD-SENT-CLOCK (is the card's 'rising' label a clock?), AUD-TONE-LLM (only with labels already on disk). Light slot, 400 MB. |
-| XVTF | 2026-12-29 17:48 | IDEATION-9: premise D-XVTF-P (cTrader cadence/overlap), REP-WICK-TF-X (are Bybit TradFi-perp wicks local?), REP-RV4-TF-X, MEC-XT-LEAD; existing xt/live data only, recorder not restarted. Light slot, 1.2 GB. |
+| INFRAUD | 2026-12-29 18:18 | IDEATION-9: exact checks D-LIV-5, D-GOV-3/-4, D-UPD-1, D-COL-1; MEC-COL-STALL (silent symbol stalls while the collector looks healthy). Read-only, light slot, 600 MB. |
 
 ## Queue (next first)
 
@@ -59,6 +59,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | XVTF | The planned xt/live data held only 6 weekend quotes (poller failed 11-28..12-14), so the replications ran on the XT pilot's cTrader 1m bars (11-16..27). **REP-WICK-TF-X contradicts** (survives program-wide): sharp 1-minute moves on Bybit TradFi perps are moves of the underlying (local share 0.04 / 0.03 vs bar 0.6; micro-wicks at 0.5 sigma, no 2 sigma wicks occurred). REP-RV4-TF-X inconclusive (24/11 spikes, collector up 39 %). MEC-XT-LEAD void (no sub-60 s data). Later reads blocked unless the cTrader QUOTE recorder is restarted (user). No support for a separate TradFi stop trigger. Commits c8da6dc, f05c3c2, b458777, 22fc457. |
 | 2026-12-29 | LIQCOST | MEC-LQPX **supports**: Bybit's liquidation print is the bankruptcy price, median 45-49 bp beyond the 3 s mid (BTC/ETH 28-30, others 65-90; 2-16 % inside the traded range) — label the tape card's largest-print price as a bankruptcy price. MEC-LQ-STOPSLIP inconclusive (mid-tier p99 stop slip inside own-coin cascade windows 57.5 vs 22.8 bp Nov, 176 vs 31 bp Dec; Dec alone passes, Nov has 9 days); later read MEC-LQ-STOPSLIP-L on 2027-03-08. MEC-LQ-PEGCOST contradicts (no extra peg cost after a cascade): keep the execution rule. Cascade-aware stop budget is the user's call. Commits a305ced, 1508b28, c3ca60d, 0e5846a. |
 | 2026-12-29 | DESKFIX-5 | LIQMAP display: printed liq_map USD labelled as an upper bound; LQ3 card hide cut 7 -> 20 days with an age warning (eecc304). |
 | 2026-12-29 | LQ2 site | Liquidation Map artifact refreshed (27 symbols, frozen 12-09 fit): model section, calibration since the freeze (recorded ÷ modelled 1.72x [1.49, 2.05] vs 1.39x in sample; rank corr. 0.54, positive in 22/22), LIQGATE jump note, cluster caution, bankruptcy-price note (c9cd729, 244ddb0, 0807cfa). |
