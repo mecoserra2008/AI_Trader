@@ -9,6 +9,11 @@
     python scripts/ops/governor.py status
         free RAM, slots in use, running jobs.
 
+Free physical RAM (MB) is logged at admission (`free_mb` on the 'start' line, with `reserved_mb`) and again when the job
+exits (`free_mb` on its 'end' line) (INFRAUD D-GOV-3). Admission holds the `governor-admit` mutex and keeps a short
+reservation: a job admitted within RESERVE_S (10 s) of earlier admissions also subtracts their --mb (they may not have
+allocated yet), so jobs started together cannot all pass on the same free-RAM reading. Caps and slots are unchanged.
+
 A job that is killed or times out also gets an 'end' line with rc "killed" (DCHK-9 D-GOV-4): the governor logs it itself
 on Ctrl-C / Ctrl-Break / SIGTERM and on console close, logoff or shutdown; a governor terminated outright (TerminateProcess,
 e.g. a `timeout` wrapper) cannot log, so every later `run` and `status` reaps such starts: a start whose governor pid
@@ -39,6 +44,7 @@ RUN = ROOT / "data" / "run"
 SLOTS = {"heavy": 4, "light": 8}
 HEADROOM_MB = 1500
 LOG = RUN / "governor.jsonl"
+RESERVE_S = 10.0               # an admitted job's --mb counts against later admissions for its first 10 s (D-GOV-3)
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -113,14 +119,48 @@ def _try_lock(path: Path):
         return None
 
 
+def load_reservations(now: float) -> list[dict]:
+    """Admissions of the last RESERVE_S seconds ({ts, mb, gpid, name}); a missing or unreadable file is no reservation."""
+    try:
+        recs = json.loads((RUN / "governor_reserve.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for r in recs if isinstance(recs, list) else []:
+        try:
+            if 0 <= now - float(r["ts"]) < RESERVE_S and int(r["mb"]) > 0:
+                out.append(r)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def save_reservations(recs: list[dict]) -> None:
+    p = RUN / "governor_reserve.json"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(recs), encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError:
+        pass                   # a lost reservation only falls back to the old free-RAM rule
+
+
 def acquire_slot(pool: str, mb: int, name: str):
+    """Wait for a free slot and free RAM - reserved - mb >= HEADROOM_MB. Returns (lock file, slot, waited s, free MB, reserved MB)."""
     waited = 0.0
     while True:
-        if free_mb() - mb >= HEADROOM_MB:
-            for i in range(SLOTS[pool]):
-                f = _try_lock(RUN / "slots" / f"{pool}{i}.lock")
-                if f is not None:
-                    return f, i, waited
+        with mutex("governor-admit"):
+            now = time.time()
+            res = load_reservations(now)
+            held = sum(int(r["mb"]) for r in res)
+            free = free_mb()
+            if free - held - mb >= HEADROOM_MB:
+                for i in range(SLOTS[pool]):
+                    f = _try_lock(RUN / "slots" / f"{pool}{i}.lock")
+                    if f is not None:
+                        save_reservations(res + [{"ts": now, "mb": mb, "gpid": os.getpid(), "name": name}])
+                        return f, i, waited, free, held
         time.sleep(5)
         waited += 5
         if waited % 300 == 0:
@@ -226,7 +266,7 @@ class EndOnce:
             if self.done:
                 return False
             self.done = True
-        log({"ts": time.time(), "event": "end", **self.base, **kw})
+        log({"ts": time.time(), "event": "end", **self.base, "free_mb": free_mb(), **kw})
         return True
 
 
@@ -284,7 +324,7 @@ def run(a) -> int:
         reap()
     except OSError:
         pass
-    f, i, waited = acquire_slot(a.slots, a.mb, a.name)
+    f, i, waited, free0, held = acquire_slot(a.slots, a.mb, a.name)
     env = dict(os.environ)
     t = str(a.threads)
     for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
@@ -295,7 +335,8 @@ def run(a) -> int:
     job = make_job(a.mb)
     t0 = time.time()
     gpid = os.getpid()
-    log({"ts": t0, "event": "start", "name": a.name, "pool": a.slots, "slot": i, "mb": a.mb, "waited_s": waited, "cmd": a.cmd[:12], "gpid": gpid})
+    log({"ts": t0, "event": "start", "name": a.name, "pool": a.slots, "slot": i, "mb": a.mb, "waited_s": waited, "cmd": a.cmd[:12], "gpid": gpid,
+         "free_mb": free0, "reserved_mb": held})
     ender = EndOnce({"name": a.name, "slot": i, "gpid": gpid})
     cmd = list(a.cmd)
     exe = cmd[0] if ("/" in cmd[0] or "\\" in cmd[0]) and Path(cmd[0]).exists() else shutil.which(cmd[0])
@@ -338,7 +379,8 @@ def status() -> None:
             print(f"reaped: {r['name']} (slot {r['slot']}, governor pid {r['gpid']}) logged as killed")
     except OSError:
         pass
-    print(f"free RAM {free_mb()} MB (headroom kept {HEADROOM_MB} MB)")
+    held = sum(int(r["mb"]) for r in load_reservations(time.time()))
+    print(f"free RAM {free_mb()} MB (headroom kept {HEADROOM_MB} MB; reserved for jobs admitted in the last {RESERVE_S:.0f} s: {held} MB)")
     for pool, n in SLOTS.items():
         busy = []
         for i in range(n):

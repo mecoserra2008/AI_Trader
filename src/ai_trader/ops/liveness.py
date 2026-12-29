@@ -22,6 +22,20 @@ What it checks, per `start <name> '<body>'` line of desk_start.sh:
   optionally only inside a [from, until] window, and which live forward reads (research/ledger/forward_reads.yaml,
   feed: loop) each loop feeds.
 
+- data freshness for the two always-on Rust feeds (INFRAUD D-LIV-5), enabled per loop in loops.yaml: their log mtime
+  only sees the process die or hang (heartbeats keep the log fresh whatever flows).
+  * collector `flow_fresh: {symbols, category, max_silence_s}`: one probe symbol per websocket connection (BTCUSDT,
+    SOLUSDT, ADAUSDT). The lake is flushed every flow.flush_secs (300 s), so silence is measured at the newest flush:
+    newest flush time - end of the symbol's newest active 3 s candle (trades or book updates). AMBER above
+    max_silence_s (120 s); RED above 2 x flush_secs + max_silence_s or when every probe is silent; RED when there was
+    no flush for 2 x flush_secs + max_silence_s.
+  * updater `stream_staleness: {factor}`: per-stream overdue from the updater's cursor file, as its heartbeat's
+    `max staleness` (now - (cursor + step + lag)), flagged above factor x step. Symbols missing from the newest
+    instrument snapshot (delisted) are ignored and listed; removing them from live.symbols is the user's call.
+    AMBER on 1-2 symbols / feeds, RED on 3 or more or on 10 % of the judged streams.
+  Both judge from the later of the data, the last `### start` / pidfile start and the last resume (the first log line
+  after a gap > RESUME_GAP_S: a sleeping laptop), like the output rule below; a stopped loop is left to the pid rule.
+
 RED: pid dead (loop not ENDED), >= 2 consecutive failed passes (scheduled) or >= 2 failed exits in 24 h (restart
 loop), >= 2 overdue slots, output older than 2 x cadence + lag (judged from the loop start when the loop is younger),
 a `### WARN` line in the last 24 h, more than one copy of the loop. AMBER: one failure, a missed slot in 24 h, a pass
@@ -53,6 +67,10 @@ GRACE_S = 180            # a pass start is echoed <= 60 s after its slot; 3 min 
 TAIL_BYTES = 1 << 20     # read at most the last 1 MiB of each log
 N_LOG_FILES = 3
 DAY = 86400
+SETTINGS = Path("config/settings.yaml")
+DATASOURCES = Path("config/datasources.yaml")
+RESUME_GAP_S = 180       # a log silent this long (collector heartbeats every 60 s, updater cycles every 20 s): suspended
+FLOW_LOOKBACK_S = 1800   # flow_3s flushes searched for a symbol's newest active candle
 
 _START = re.compile(r"^start\s+([A-Za-z0-9_]+)\s+'(.*)'\s*$", re.MULTILINE)
 _SLOT = re.compile(r"next=\$\(\(\s*\(?\s*now/(\d+)(?:\+1)?\s*\)?\s*\*\s*(\d+)\s*\+\s*(\d+)\s*\)\)")
@@ -289,6 +307,7 @@ class Status:
     outputs: list = field(default_factory=list)        # {path, newest, age_s, cadence_s, state}
     reads: list = field(default_factory=list)
     exit_source: str | None = "log"                    # log (### exit N) | traceback (inferred) | None
+    checks: dict = field(default_factory=dict)         # data-freshness checks (flow_fresh, stream_staleness)
     state: str = "OK"                                  # OK | AMBER | RED | ENDED
     red: list = field(default_factory=list)
     amber: list = field(default_factory=list)
@@ -531,6 +550,296 @@ def check_loop(loop: Loop, root: Path, now: float, procs: dict[int, tuple[int, s
     return st
 
 
+# --------------------------------------------------------------------------------------------------------- data freshness
+def _yaml(p: Path) -> dict:
+    try:
+        return yaml.load(p.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
+    except OSError:
+        return {}
+
+
+def log_times(p: Path, nbytes: int = 256 << 10) -> list[float]:
+    """Timestamps (epoch s) of the timestamped lines in the last `nbytes` of a log, in file order."""
+    with p.open("rb") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - nbytes))
+        data = f.read()
+    if size > nbytes:
+        data = data[data.find(b"\n") + 1:]
+    out = []
+    for ln in data.decode("utf-8", errors="replace").splitlines():
+        m = _ISO.search(ln[:80])
+        if m:
+            out.append(_epoch(m.group(1)))
+    return out
+
+
+def last_resume(times: list[float], gap_s: float = RESUME_GAP_S) -> float | None:
+    """The first line after the newest gap > gap_s between consecutive log lines (a resume from standby, or a hang)."""
+    for a, b in zip(reversed(times[:-1]), reversed(times[1:])):
+        if b - a > gap_s:
+            return b
+    return None
+
+
+def _part_ms(p: Path) -> int | None:
+    m = re.match(r"part-(\d{12,14})-", p.name)          # at-store names parts part-<write ms>-<id>.parquet
+    return int(m.group(1)) if m else None
+
+
+def flow_freshness(root: Path, now: float, cfg: dict, settings: dict | None = None, ref: float | None = None) -> dict:
+    """Per-connection activity of the collector at its newest flow_3s flush (see the module docstring)."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    settings = settings or {}
+    syms = [str(x).upper() for x in (cfg.get("symbols") or [])]
+    cat, venue = cfg.get("category", "linear"), cfg.get("venue", "bybit")
+    max_sil = float(cfg.get("max_silence_s", 120))
+    flush_s = float(((settings.get("flow") or {}).get("flush_secs")) or 300)
+    lake = root / ((settings.get("paths") or {}).get("lake") or "data/lake")
+    base = lake / "flow_3s" / f"venue={venue}" / f"category={cat}"
+    ref = ref if ref is not None else -math.inf
+    limit = 2 * flush_s + max_sil
+    out = {"category": cat, "max_silence_s": max_sil, "flush_s": flush_s, "ref": None if ref == -math.inf else ref,
+           "flush": None, "flush_age_s": None, "symbols": {}, "red": [], "amber": []}
+    dates = sorted(d for d in base.glob("date=*") if d.is_dir())[-2:] if base.is_dir() else []
+    files = sorted(((ms, p) for d in dates for p in d.glob("part-*.parquet") if (ms := _part_ms(p))), reverse=True)
+    if not files:
+        if now - ref > limit:
+            out["red"].append(f"no flow_3s file for category={cat} in the lake")
+        return out
+    flush = files[0][0] / 1000
+    out.update(flush=flush, flush_age_s=now - flush)
+    if now - max(flush, ref) > limit:
+        out["red"].append(f"no flow_3s flush ({cat}) for {_age(now - flush)} (> 2 x {_age(flush_s)} + {_age(max_sil)}; "
+                          f"newest {_hm(flush)})")
+    lo_ms = files[0][0] - FLOW_LOOKBACK_S * 1000
+    todo = set(syms)
+    found: dict[str, float] = {}
+    for ms, p in files:
+        if not todo or ms < lo_ms:
+            break
+        try:
+            t = pq.read_table(p, columns=["symbol", "event_ts", "n_buy", "n_sell", "book_updates"])
+        except Exception:  # noqa: BLE001  (a part being written or unreadable: older parts decide)
+            continue
+        t = t.filter(pc.is_in(t["symbol"], value_set=pa.array(sorted(todo))))
+        if not t.num_rows:
+            continue
+        trades = pc.add(pc.fill_null(t["n_buy"], 0), pc.fill_null(t["n_sell"], 0))
+        t = t.filter(pc.or_(pc.greater(trades, 0), pc.greater(pc.fill_null(t["book_updates"], 0), 0)))
+        for sym in set(t["symbol"].to_pylist()) & todo:
+            ts = pc.max(t.filter(pc.equal(t["symbol"], sym))["event_ts"]).cast(pa.int64()).as_py()
+            found[sym] = ts / 1000 + 3.0          # the 3 s candle's end
+            todo.discard(sym)
+    stale = []
+    for sym in syms:
+        end = found.get(sym)
+        sil = max(0.0, flush - max(end if end is not None else lo_ms / 1000, ref))
+        out["symbols"][sym] = {"active_end": end, "silence_s": sil, "age_s": (now - end) if end is not None else None,
+                               "lower_bound": end is None}
+        if sil > max_sil:
+            stale.append((sym, sil, end is None))
+    if stale:
+        txt = ", ".join(f"{s} {'>= ' if lb else ''}{_age(x)}" for s, x, lb in stale)
+        msg = (f"flow_3s ({cat}) connection(s) silent at the {_hm(flush)} flush: {txt} since the last candle with a trade or "
+               f"book update (limit {_age(max_sil)})")
+        if len(stale) == len(syms):
+            out["red"].append(msg + "; every probe connection is silent")
+        elif any(x > limit for _s, x, _lb in stale):
+            out["red"].append(msg)
+        else:
+            out["amber"].append(msg)
+    return out
+
+
+def _dur_ms(s) -> int | None:
+    m = re.fullmatch(r"(\d+)\s*(min|m|h|d|s|w)", str(s).strip().lower())
+    if not m:
+        return None
+    return int(m.group(1)) * {"s": 1, "m": 60, "min": 60, "h": 3600, "d": DAY, "w": 7 * DAY}[m.group(2)] * 1000
+
+
+def _symbols(v, root: Path) -> list[str]:
+    if isinstance(v, str):               # live.symbols may name a universe file
+        try:
+            txt = (root / v).read_text(encoding="utf-8")
+        except OSError:
+            return []
+        return [x.upper() for ln in txt.splitlines() for x in re.split(r"[\s,]+", ln.split("#", 1)[0]) if x]
+    return [str(x).upper() for x in (v or [])]
+
+
+def updater_streams(live: dict, root: Path, latency: dict | None = None) -> dict[str, tuple[str | None, int, int]]:
+    """Stream key -> (symbol or None, step ms, lag ms) as crates/atx/src/updater.rs builds and schedules them (funding
+    is polled on a timer, has no due time and is left out). The instrument snapshot has lag -1: due 00:05 UTC next day."""
+    lat = latency or {}
+    grace = int(live.get("bar_grace_secs", 5)) * 1000
+    out: dict[str, tuple[str | None, int, int]] = {}
+
+    def alt(k: str) -> int:
+        return int(lat.get(k, DAY * 1000))           # the Rust default: a day
+
+    def add(key: str, sym: str | None, step: int | None) -> None:
+        if step:
+            out[key] = (sym, step, step + grace)
+
+    oi = live.get("open_interest")
+    iv = oi.get("interval") if isinstance(oi, dict) else (oi if isinstance(oi, str) else None)
+    for sym in _symbols(live.get("symbols"), root):
+        for pt in live.get("price_types") or []:
+            for fq in live.get("bar_freqs") or []:
+                add(f"bars/{pt}/{fq}/{sym}", sym, _dur_ms(fq))
+        if iv:
+            add(f"open_interest/{iv}/{sym}", sym, _dur_ms(iv))
+    res = int(live.get("dvol_resolution", 3600)) * 1000
+    for c in live.get("dvol") or []:
+        out[f"dvol/{str(c).upper()}"] = (None, res, res + alt("deribit_dvol") + grace)
+    if live.get("fng"):
+        out["fng"] = (None, DAY * 1000, alt("alternative_me_fng"))
+    if live.get("instruments"):
+        out["instruments"] = (None, DAY * 1000, -1)
+    if live.get("stablecoins"):
+        out["stablecoins"] = (None, DAY * 1000, DAY * 1000 + alt("defillama_stablecoins") + grace)
+    for c in live.get("deribit_funding") or []:
+        out[f"deribit_funding/{str(c).upper()}"] = (None, 3_600_000, 3_600_000 + alt("deribit_funding") + grace)
+    for e in live.get("extra") or []:
+        k = e.get("kind")
+        for sym in (str(x).upper() for x in e.get("symbols") or []):
+            if k == "open_interest":
+                add(f"open_interest/{e.get('interval')}/{sym}", sym, _dur_ms(e.get("interval")))
+            elif k == "ls_ratio":
+                add(f"ls_ratio/{e.get('period')}/{sym}", sym, _dur_ms(e.get("period")))
+            elif k == "bars":
+                add(f"bars/{e.get('price_type')}/{e.get('freq')}/{sym}", sym, _dur_ms(e.get("freq")))
+    return out
+
+
+def listed_symbols(root: Path, settings: dict, category: str = "linear") -> tuple[set[str] | None, str | None]:
+    """Symbols in the newest daily instrument snapshot (it holds trading instruments only), or (None, None)."""
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    lake = root / ((settings.get("paths") or {}).get("lake") or "data/lake")
+    d = lake / "instruments" / "venue=bybit"
+    files = sorted(((ms, p) for p in d.glob("part-*.parquet") if (ms := _part_ms(p))), reverse=True) if d.is_dir() else []
+    for _ms, p in files[:3]:
+        try:
+            t = pq.read_table(p, columns=["category", "symbol"])
+        except Exception:  # noqa: BLE001
+            continue
+        t = t.filter(pc.equal(t["category"], category))
+        if t.num_rows:
+            return {str(x).upper() for x in t["symbol"].to_pylist()}, p.name
+    return None, None
+
+
+def stream_staleness(root: Path, now: float, cfg: dict, settings: dict | None = None, ref: float | None = None,
+                     latency: dict | None = None) -> dict:
+    """The updater heartbeat's `max staleness`, per stream and without delisted symbols (see the module docstring)."""
+    settings = settings or {}
+    live = settings.get("live") or {}
+    factor = float(cfg.get("factor", 2.0))
+    ref = ref if ref is not None else -math.inf
+    out = {"factor": factor, "ref": None if ref == -math.inf else ref, "streams": 0, "judged": 0, "no_cursor": 0,
+           "stale": [], "delisted": [], "snapshot": None, "max_staleness": None, "max_staleness_all": None, "red": [], "amber": []}
+    cf = root / (live.get("cursor_file") or "data/state/updater_cursor.json")
+    try:
+        cur = (json.loads(cf.read_text(encoding="utf-8")) or {}).get("streams") or {}
+    except (OSError, ValueError):
+        out["amber"].append(f"updater cursor file {cf.name} unreadable or missing: stream staleness not judged")
+        return out
+    streams = updater_streams(live, root, latency)
+    listed, snap = listed_symbols(root, settings)
+    out["streams"], out["snapshot"] = len(streams), snap
+    if listed is not None:
+        out["delisted"] = sorted({s for s, _st, _lg in streams.values() if s} - listed)
+    gone = set(out["delisted"])
+    now_ms = now * 1000
+    worst, worst_all = (-math.inf, None), (-math.inf, None)
+    for key, (sym, step, lag) in streams.items():
+        c = cur.get(key)
+        if c is None:
+            out["no_cursor"] += 1
+            continue
+        due = (c - c % (DAY * 1000) + DAY * 1000 + 300_000) if lag < 0 else c + step + lag
+        over = now_ms - due
+        if over > worst_all[0]:
+            worst_all = (over, key)
+        if sym in gone:
+            continue
+        out["judged"] += 1
+        if over > worst[0]:
+            worst = (over, key)
+        if now_ms - max(due, ref * 1000) > factor * step:
+            out["stale"].append({"stream": key, "symbol": sym, "overdue_s": over / 1000, "step_s": step / 1000})
+
+    def fmt(w):
+        return {"stream": w[1], "overdue_s": max(0.0, w[0] / 1000)} if w[1] else None
+    out["max_staleness"], out["max_staleness_all"] = fmt(worst), fmt(worst_all)
+    if out["stale"]:
+        by = sorted({x["symbol"] or x["stream"] for x in out["stale"]})
+        top = sorted(out["stale"], key=lambda x: -x["overdue_s"])[:4]
+        msg = (f"{len(out['stale'])} updater stream(s) overdue > {factor:g} x their period on {len(by)} symbol(s) / feed(s): "
+               + ", ".join(f"{x['stream']} {_age(x['overdue_s'])}" for x in top) + (" ..." if len(out["stale"]) > 4 else ""))
+        (out["red"] if len(by) >= 3 or len(out["stale"]) >= 0.1 * max(1, out["judged"]) else out["amber"]).append(msg)
+    return out
+
+
+FRESHNESS = {"flow_fresh": flow_freshness, "stream_staleness": stream_staleness}
+
+
+def add_freshness(st: Status, loop: Loop, root: Path, now: float, ov: dict, settings: dict, latency: dict) -> None:
+    """Run the loop's data-freshness checks (loops.yaml flow_fresh / stream_staleness) and fold them into its state."""
+    keys = [k for k in FRESHNESS if ov.get(k)]
+    if not keys or st.state == "ENDED":
+        return
+    running = st.pid_state in ("alive", "unknown") or bool(st.copies)
+    files = log_files(loop, root)
+    try:
+        resume = last_resume(log_times(files[-1])) if files else None
+    except OSError:
+        resume = None
+    ref = max((x for x in (st.last_pass, st.loop_start, resume) if x is not None), default=None)
+    for k in keys:
+        cfg = ov[k] if isinstance(ov[k], dict) else {}
+        try:
+            kw = {"latency": latency} if k == "stream_staleness" else {}
+            r = FRESHNESS[k](root, now, cfg, settings, ref, **kw)
+        except Exception as e:  # noqa: BLE001  (a broken check must not hide the loop table)
+            r = {"red": [], "amber": [f"{k} check failed: {type(e).__name__}: {str(e)[:120]}"]}
+        r["resume"], r["judged_now"] = resume, running
+        st.checks[k] = r
+        if running:                      # a stopped loop is RED by the pid rule already
+            st.red += r.get("red", [])
+            st.amber += r.get("amber", [])
+    st.state = "RED" if st.red else ("AMBER" if st.amber else "OK")
+
+
+def freshness_lines(res: dict) -> list[str]:
+    """One digest line per freshness check (the values, not only the flags)."""
+    out = []
+    for s in res["loops"]:
+        f = s.checks.get("flow_fresh")
+        if f and f.get("symbols"):
+            parts = ", ".join(f"{k} {'>=' if v['lower_bound'] else ''}{_age(v['silence_s'])}" for k, v in f["symbols"].items())
+            out.append(f"Collector flow_3s ({f['category']}) at the {_hm(f['flush'])} flush (age {_age(f['flush_age_s'])}): {parts} "
+                       f"since the last active candle (limit {_age(f['max_silence_s'])})")
+        u = s.checks.get("stream_staleness")
+        if u and "judged" in u:
+            ms = u.get("max_staleness") or {}
+            worst = (f"max staleness {_age(ms['overdue_s'])} ({ms['stream']})" if ms.get("overdue_s") else "none overdue")
+            line = f"Updater streams: {len(u['stale'])} / {u['judged']} listed streams overdue > {u['factor']:g} x period; {worst}"
+            if u.get("delisted"):
+                line += (f"; ignored as no longer listed but still in live.symbols: {', '.join(u['delisted'])} "
+                         "(removing them is a user decision)")
+            out.append(line)
+    return out
+
+
 def check(root: Path | None = None, now: float | None = None, procs: dict | None | bool = True) -> dict:
     """Check every desk_start.sh loop. `procs=True` probes the live process table; tests pass a dict (or None)."""
     root = Path(root or ROOT)
@@ -540,6 +849,11 @@ def check(root: Path | None = None, now: float | None = None, procs: dict | None
     pr = probe_processes() if procs is True else procs
     ovs, rbl = load_overrides(root), reads_by_loop(root)
     sts = [check_loop(lp, root, now, pr, ovs.get(lp.name), rbl.get(lp.name)) for lp in loops.values()]
+    if any(k in (ovs.get(s.name) or {}) for s in sts for k in FRESHNESS):
+        settings = _yaml(root / SETTINGS)
+        latency = ((_yaml(root / DATASOURCES).get("defaults") or {}).get("known_ts_latency_ms")) or {}
+        for s in sts:
+            add_freshness(s, loops[s.name], root, now, ovs.get(s.name) or {}, settings, latency)
     unknown = sorted(set(ovs) - set(loops))
     orphan_reads = sorted(set(rbl) - set(loops))
     return {"as_of": datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds"), "probe": pr is not None,
@@ -604,6 +918,7 @@ def digest(res: dict, max_lines: int = 60) -> list[str]:
               f" · process probe {'ok' if res['probe'] else 'UNAVAILABLE (pid checks skipped)'} · {res['secs']}s")]
     if res.get("reads_without_loop"):
         lines.append(f"Ledger loops not in desk_start.sh: {', '.join(res['reads_without_loop'])}")
+    lines += freshness_lines(res)
     lines += ["", "## RED"] + (red or ["- none"])
     lines += ["", "## AMBER"] + (amber[:15] or ["- none"]) + ([f"- ... {len(amber) - 15} more"] if len(amber) > 15 else [])
     flagged = table(res, only_flagged=True)

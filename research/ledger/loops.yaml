@@ -14,10 +14,16 @@
 #   retired     true: the loop is expected to be gone (not RED when dead)
 #   note        free text shown in the JSON output
 #   an output may also carry from / until (ISO UTC): judged only inside that window (extractors that write in January)
+#   flow_fresh        collector only (INFRAUD D-LIV-5, 2026-12-29): {symbols, category, max_silence_s}: one probe symbol
+#                     per websocket connection; silence = newest flow_3s flush - end of its newest candle with a trade or
+#                     book update; AMBER > max_silence_s, RED > 2 x flow.flush_secs + max_silence_s or all probes silent
+#   stream_staleness  updater only (D-LIV-5): {factor}: per-stream overdue from live.cursor_file, flagged > factor x period;
+#                     symbols absent from the newest instrument snapshot (delisted) are ignored and listed, not flagged
 loops:
   # ---- always-on infrastructure
-  updater:      {outputs: [{path: "logs/updater_*.log", cadence_s: 600}]}
-  collector:    {outputs: [{path: "logs/collector_*.log", cadence_s: 600}]}
+  updater:      {outputs: [{path: "logs/updater_*.log", cadence_s: 600}], stream_staleness: {factor: 2}}
+  collector:    {outputs: [{path: "logs/collector_*.log", cadence_s: 600}],
+                 flow_fresh: {symbols: [BTCUSDT, SOLUSDT, ADAUSDT], category: linear, max_silence_s: 120}}
   tape:         {outputs: [{path: logs/tape.log, cadence_s: 600}]}
   xvenue:       {outputs: [{path: logs/xvenue_tape.log, cadence_s: 600}]}
   live_gates:   {outputs: [{path: data/live/gates.json, cadence_s: 120, lag_s: 60}],
