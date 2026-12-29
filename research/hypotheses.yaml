@@ -35726,3 +35726,283 @@ hypotheses:
     family: TRAIT
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block RULELIVE (agent RULELIVE; registered 2026-12-29 BEFORE any statistic on a RULELIVE target): IDEATION-7 2026-12-29g
+  # programme 1. The live paths read the 1h v0 cell of the last closed 1h bar (agent/session.py:274, desk/xs.py:310,
+  # desk/contract.py:353), while R-RB-1 / R-RB-2 were evidenced on 4h flush events (post_cascade_study.py:123, :145), and the
+  # gate's R-PX-2 block (execution/gate.py:470-479) binds the live 4h trend sleeve on evidence from 1h mean-reversion fades.
+  # Charter v3 (META3): kind caps (desk audit 0.30, replication of a strict survivor 0.20; prior = min(analyst / 3, cap));
+  # PS-1 premise step committed in 1c68197 before this block (research/reports/rulelive_premise_2026-12-29.md); TW-1 (nothing is
+  # tuned: post_cascade_study's frozen design D, trend_sleeves' frozen spec, the gate's DEV_SPAN / DEV_STD / FADE_SIGMA); SC-1
+  # (tier3a false, tier3a_eligible false, run true on every row); IP-1 (holdout power < 0.5 for every id at the premise pilot,
+  # so each id has a later read registered here); RB-1 (rulelive.run refuses unless every premise part exists with all checks
+  # passed, apart from the one allowed failure below); AC-1. Measurement only: no orders, no downloads, no edits to
+  # rules.yaml, playbook.py, the packet, the gate, config or desk code; derived data go to data/research/rulelive/. Code:
+  # src/ai_trader/research/rulelive/ (common, bncache, frames, packets, core, premise, run, record), frozen at 1c68197;
+  # post_cascade_study (place, walk, r_mult, rb1, rb2, flush_events, baseline), trend_sleeves (compute_signals, walk, net_r),
+  # execution.gate (DEV_SPAN, DEV_STD, FADE_SIGMA; rstd / ema from strategies.trend), regimes.label (pinned) and
+  # REPL-2's filler rule imported read-only. Tests tests/test_rulelive.py. Not in this pass: RL-BOS-1H (the brief names four
+  # tests; its recommendation rests on D-RL-RULE-8).
+  #
+  # SOURCES (reproduced exactly in the premise): H-RB1 (post_cascade, universe L 4h flush): net R IS -0.187397 (n 614, CI
+  #   [-0.36, -0.00]) / HO -0.339254 (n 22); vs matched R9 random longs -0.35 / -0.25. R-RB-2 path: further drop to the 7-day
+  #   low median ln -0.0866, 54.5 h; HO ln -0.0679, 127 h. R-PX-2: H-T1 (not reproducible: its code predates the first repo
+  #   commit a69a940; current code gives the same sign), stress zscore_reversion -0.094 R; the live comparators (gate
+  #   SymbolState dev on 3 journaled blocks; trend_sleeves.stream in packet S20261229-0809) reproduce exactly.
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): the 13 D-checks below; Bybit L cross-tabs P(4h R9 | 1h R9) 0.571 /
+  #   0.598, daily 0.159 / 0.113; 89 % of 679 Bybit flush closes inside a 1h-R9 episode begun a median 10 h earlier. Counts
+  #   (no outcome): Binance 1h-R9 units 12,831 IS / 3,532 HO (228 / 25 weeks), flush trades 1,467 / 397, R-PX-2 blocked zoo_ew
+  #   candidates 2,186 / 517 (none is an unconstrained-stream entry); Bybit L 4,675 / 658 units, 738 / 70 blocked candidates.
+  #   Pilot = Binance 2021 (EXCLUDED from every test; outcomes seen): 676 units, mean R -0.05 (se 0.12), vs controls +0.14 (se
+  #   0.11); median ln drop -0.124, 57 h; 179 blocked candidates, mean D -0.23 (se 0.29); 26 flush trades in 2 weeks (too few).
+  #   Allowed premise failure: repro.H-T1_reproduced (reason above; RL-PX2-TREND does not reuse H-T1's code).
+  #
+  # DATA. Binance: data/research/rulelive/bn/ (99 MB, outside the lake): 180 USDT-M perps from REPL-2's 1m klines after
+  #   REPL-2's registered filler rule (REPL2.yaml, 8b75b90: runs of >= 30 flat zero-volume zero-trade 1m rows, and the
+  #   post-delisting tail), 1h bars dropping any hour that held a filler minute; 4h bars only from four complete hours; 4h OI
+  #   = last 5m sum_open_interest with known_ts (create_time + 5 min) <= the 4h close. Frames: market_frame's price sanity and
+  #   burn-in, enrich_bars, add_robust_vol (robust_bc), regimes.label at 1.0 / 4.0. Bybit: market_frame(sym, 1h / 4h,
+  #   2026-12-29 12:00 UTC), universe L (trend_sleeves.UNIVERSE_L, 23 perps).
+  # SEGMENTS: llm_in_sample = Binance entries 2022-01-01 .. 2026-06-30 (2021 is the pilot) and Bybit entries to 2026-06-30;
+  #   clean_holdout = Binance 2026-07-01 .. 2026-12-19 (klines end 12-19 23:59 UTC), Bybit 2026-07-01 .. 2026-12-29 12:00.
+  #   A unit belongs to the segment of its entry close; a trade that cannot resolve inside the data is dropped (unresolved).
+  # INFERENCE: week-cluster (ISO week of the entry) bootstrap, 2000 draws, seeds in rulelive.record; one-sided p = (1 + #draws
+  #   on the H0 side) / 2001 (floor 1 / 2001). Analytic companion: CR1 week-clustered z, normal p (not floored); for medians,
+  #   the clustered share above / below the threshold vs 0.5.
+  # BLOCK VERDICT RULE: RL-RB1-1H is the primary (raw). Its secondaries RL-RB2-1H, REP-RB1-BN and RL-PX2-TREND are
+  #   Holm-adjusted over their decisive p (the larger of the two segments' p, after any arm Holm); a secondary's segment
+  #   supports only if it passes its rule and its Holm-adjusted decisive p < 0.05. Per id: IS supports iff the pass condition
+  #   holds in IS, contradicts iff the fail condition holds; HO supports iff IS supports and HO passes, contradicts iff the fail
+  #   condition holds in HO; overall supports iff both support, contradicts iff either contradicts, else inconclusive. One row
+  #   per segment per id; D-ids record one pooled descriptive row.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials(family) and n_trials('PROGRAM') from origin's ledger on
+  #   the test date, on the bootstrap p and on the analytic companion. No DSR (no Sharpe claim).
+  # FAMILIES: re-tests keep the label of the rule's evidence: R-RB-1 / R-RB-2 / H-RB1 -> post_cascade (TREND_OVERLAY); R-PX-2's
+  #   evidence H-T1 -> regime (FORECAST); D-ids -> DESKAUD (FORECAST).
+  # DECISIONS: the report gives keep / re-grade / retire / re-label per rule. Rule grades and WHEN text are desk decisions;
+  #   packet changes (PACKET_VERSION) and gate versions that touch the live sleeve are the user's.
+  #
+  D-RULELIVE-0:
+    title: "Descriptive: RULELIVE reproductions, comparators, Binance cache, counts, pilot and PIT checks (premise step outputs)"
+    statement: "Every D-RULELIVE-P check passes (one allowed failure): H-RB1 and R-RB-2 rebuilt exactly from post_cascade_study's own functions as of its run; decision.packet_rules rebuilt on 5 real sessions; contract.py's R9 warning on 3 desk snapshots with xs.regime_cells rebuilt; the gate's R-PX-2 deviation on 3 journaled blocks; trend_sleeves.stream in packet S20261229-0809; 12 PIT / causality checks for each of 9 sources."
+    rationale: "Charter v3 PS-1 / RB-1 and META2 rule 5: reproduce a published number and the live comparator before reusing the code."
+    test: "Pass / fail per item from data/research/rulelive/premise_{rules,labels,repro,counts_bn,counts_by,pilot,pit}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-PKT-1:
+    title: "R-PX-10's WHEN 'R1 or S1' / 'R1/S1' (floor pivots) parses as v0 cell R1 in playbook.conditions"
+    statement: "src/ai_trader/research/playbook.py:191 reads cells with re.findall(r'\\bR([1-9])\\b', w) over the WHEN text. Premise: conditions(R-PX-10)['cell'] == {R1}; 7 of 63 simulated (cell x weekday) states show it, all R1; 23 of 191 real packets show it, each with a symbol in R1, and every packet with an R1 symbol shows it."
+    rationale: "A grade-A rule about pivots is shown only when a symbol's cell is R1 and never beside a pivot (decision.py:350-366 -> playbook.select)."
+    test: "playbook.conditions on rules.yaml; playbook.select('strategy_choice') over 63 states; data/sessions/*/PACKET.md rule lines and market-state cells."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-PKT-2:
+    title: "Every active / provisional rule whose parsed cell set differs from its text's intent"
+    statement: "Premise: 17 rules have parsed cells; three differ: R-PX-10 (A) and R-PX-13 (B), pivot read as R1; R-MAP-1 (B), 'R1-R9' read as {R1, R9}."
+    rationale: "The parser feeds the packet's rule selection, the gate's cell rules (gate.py:126) and playbook.pair_conflicts."
+    test: "Regex classification of every \\bR[1-9]\\b match in each rule's WHEN (pivot twin R#/S#, range R#-R#, cell)."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-PKT-3:
+    title: "Packet rule roster after MAX_PACKET_RULES = 8 in real packets; grade-A rules that never appear"
+    statement: "Premise: 191 real packets show 4-8 rules (8 in 92). Of 17 active grade-A non-machine rules, 16 never appeared; the only one shown is R-PX-10 (23 times, through the parse bug)."
+    rationale: "decision.py:69 and :350-366: the 8-rule budget and the cell match decide which tested rules the LLM reads."
+    test: "data/sessions/*/PACKET.md '## Rules' lines; rules.yaml grades; execution.gate.MACHINE_RULES."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-PKT-4:
+    title: "Cell-avoid rules shown beside R-TREND-1 in packets with trend candidates"
+    statement: "Premise: all 191 packets had trend candidates; 138 show R-TREND-1 ('no regime-cell filter') and all 138 also show a cell-avoid rule (R-BOS-3 115, R-STRESS-4 69, R-BOS-4 60, R-PX-8 46, R-RB-3 40, R-RB-5 33)."
+    rationale: "Packet hygiene: rules scoped to other strategies sit next to the rule that says not to filter the trend sleeve by cell."
+    test: "data/sessions/*: candidates.json sleeves and PACKET.md rule lines."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-PKT-5:
+    title: "R-ANA-3's BTC, dd30, rv-percentile and funding-percentile conditions are dropped by the parser"
+    statement: "Premise: conditions(R-ANA-3) = {weekday sat/sun, cell R9, event drawdown}; shown in 20 packets, all on weekends with BTC in R9; the other three conditions are never checked."
+    rationale: "playbook.py:151-200 parses only cells, weekdays, vol / direction states, sessions and events."
+    test: "playbook.conditions; data/sessions packets."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-1:
+    title: "Active A/B rules whose cited registry ids have no decisive holdout row (grade review list under D7a)"
+    statement: "Premise: 120 active / provisional A/B rules; 18 rest on no decisive holdout (every cited id's latest clean_holdout row inconclusive or missing; an avoid rule whose positive claim contradicts counts as decisive): R-EXEC-1, R-VOL-23, R-SIG-1, R-BUDGET-1, R-MAP-1, R-ML-5, R-SP-4, R-FLD-3, R-MMR-1, R-MMR-3, R-OPX-1, R-MMR-6, R-ANA-1, R-BOS-6, R-ROUGH-3, R-STRESS-3, R-WS05-2, R-EXE-3 (none grade A)."
+    rationale: "A grade should rest on a decisive holdout result under the one-sided rule (RESEARCH_PROTOCOL section 1, D7a)."
+    test: "rules.yaml evidence lists vs research/hypotheses_results.jsonl at origin/main."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-2:
+    title: "Label provenance of every cell-conditioned rule: evidence label and anchor vs the live label"
+    statement: "Premise table (report section 1): R-RB-1..5 4h flush; R-PX-8 daily; R-BOS-3 / -4 last closed 4h bar; R-STRESS-4 1h at entry; R-ANA-3 1h plus four dropped conditions; R-MAP-3..7 1h start of day; R-TREND-1 1h at entry. Every live consumer reads the 1h cell of the last closed bar (session.py:274, xs.py:310, contract.py:353); the gate's R-MAP rules read the 1h start-of-day cell (gate.py:242)."
+    rationale: "A label_tf / anchor field per rule would make the live check compute the evidence's label."
+    test: "Evidence and live code read by file:line (rulelive.packets.PROV)."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-3:
+    title: "Which stop-sigma spec is in force, against R-WS04-1 / R-VOL-3's preference"
+    statement: "Premise: risk.sigma.spec_in_force returns robust_bc on 2026-12-10, 11, 12, 20 and 29; the shadow loghar_cr_range (switch_on 2026-12-11) has not been switched in by its gate."
+    rationale: "R-WS04-1 / R-VOL-3 prefer the clock log-HAR; the live stop is robust_bc."
+    test: "risk/sigma.py:150 spec_in_force; config/settings.yaml risk_sigma."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-4:
+    title: "Can D2's '2 sigma of the intent's horizon' bind a live 4h trend intent? R-WS05-2's text says 2 sigma_1h"
+    statement: "Premise: live/gates.py:3 floors a new entry's stop at 2 sigma of the intent's horizon around releases; the trend sleeve's stop is 3.93-4.0 sigma_4h (trend_sleeves STOP_K, the cap), so D2 cannot bind it; R-WS05-2's THEN reads '2 sigma_1h'."
+    rationale: "Rule text vs gate wording."
+    test: "Static: live/gates.py, trend_sleeves.STOP_K, rules.yaml R-WS05-2."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-5:
+    title: "R-EXEC-1's evidence (H-X1, last-price touch) vs the live MarkPrice trigger"
+    statement: "Premise: R-EXEC-1's rule says 'resting exchange stop (MarkPrice trigger)'; its only evidence H-X1 used last-price 1h touches; live orders set slTriggerBy MarkPrice (crates/at-bybit/src/trading.rs:319); the paper book triggers on the bar low / high (crates/at-exec/src/paper.rs:326)."
+    rationale: "The mark part is carried by H-MEC-WICK; the rule's evidence field should say so."
+    test: "Static."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-6:
+    title: "No R-MAP cell rule can bind a live candidate"
+    statement: "Premise: execution.gate.RuleBook().cell_rules = R-MAP-3 (zscore / rsi reversion), R-MAP-4 (tsmom, ema_stack), R-MAP-5 (funding_contrarian, oi_price_divergence; retired), R-MAP-6 (weekend fades, geo_struct), R-MAP-7 (shock_regime); none names zoo_ensemble; decision.GATE_STRATEGY maps every live sleeve to zoo_ensemble (decision.py:74); 0 R-MAP entries in rules_applied over 191 journaled sessions (R-PX-2 blocked 43 candidates there)."
+    rationale: "BIASES.md lists R-MAP-3..7 as gate rules; they are not applied live."
+    test: "gate.py:122 RuleBook; decision.py:74; data/sessions/*/candidates.json gate fields."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-7:
+    title: "R-STRESS-4: evidence cell anchor vs the packet's current 1h cell"
+    statement: "Premise correction: R-STRESS-4's evidence (stress slices) joins the 1h cell AT ENTRY (research/stress.py:883-884, join_asof backward on close_ts), not the start-of-day cell its text names; the packet's current 1h cell (session.py:274) matches the evidence. For scale, on Bybit L the start-of-day cell differs from the current cell at 47.4 % (IS) / 47.6 % (HO) of 1h closes; P(start-of-day in R8/R9 | current in R8/R9) 0.64 / 0.63."
+    rationale: "The ideation took the rule text as the evidence definition."
+    test: "stress.py trade-context code; Bybit L 1h labels."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RL-RULE-8:
+    title: "1h-R9 vs 4h-R9 vs daily-R9 vs start-of-day-R9 (and R3, R6) at common timestamps on Bybit L; lag from a 4h flush to the 1h-R9 episode"
+    statement: "Premise: P(4h R9 | 1h R9) 0.571 IS / 0.598 HO, P(1h R9 | 4h R9) 0.639 / 0.603, P(daily R9 | 1h R9) 0.159 / 0.113, P(start-of-day R9 | 1h R9) 0.559 / 0.557; R3 0.637 / 0.694 (4h), 0.200 / 0.221 (daily); R6 0.540 / 0.601, 0.136 / 0.080 (225,471 / 25,047 common 4h closes). 679 flush events: 1h cell R9 at 89 % of flush closes; the 1h-R9 episode starts a median 10 h before the flush close (q10 -32 h, q90 +1 h)."
+    rationale: "Sizes the label mismatch behind every cell rule the packet shows."
+    test: "market_frame 1h / 4h / 1d on Bybit L, regimes.label at 1 / 4 / 24 h; post_cascade_study.flush_events on the lake 4h frame with 4h OI."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  # ---- RL-RB1-1H (PRIMARY) ------------------------------------------------------------------------------------------------
+  RL-RB1-1H:
+    title: "PRIMARY desk audit: R-RB-1 as the desk applies it. Longs entered at the first 1h close of a 1h-R9 episode lose (mean net R < 0) and do worse than longs at random non-R9 closes of the same symbol and month"
+    h0: "mean net R >= 0, or mean(R - matched control mean) >= 0"
+    h1: "mean net R < 0 and mean(R - matched control mean) < 0"
+    statement: "LIVE definition: contract.py:353 warns on any long while the symbol's last closed 1h cell (xs.py:310, regimes.label(enrich_min(bars), 1.0)) is R9. EVIDENCE definition (H-RB1): a 4h flush close (48h return below its trailing-1y 5th pct, 4h OI >= 5 % below its 72h high, 4h cell R9; post_cascade_study.py:145), long at the next 4h close. Unit here: the first 1h close of each 1h-R9 episode (cell R9 at t, a non-null non-R9 cell at t-1). Long at that close; extreme = min 1h low over bars t-47..t; stop sigma = sigma_risk_next of the last closed 4h bar; post_cascade_study.place / walk / r_mult unchanged (0.5 sigma buffer, cap 4 sigma, floor 0.5 sigma, 2R target, 120 h time stop, 7.5 bp per side). Controls: one random 1h close per symbol-day with a non-null cell other than R9 (seeded per symbol), same geometry. Paired difference: R minus the mean control R of the same symbol and calendar month (symbol and segment when that month has < 5 controls)."
+    rationale: "9 of 24 desk ideas cite R-RB-1 / R-RB-2 on a 1h-R9 read. A 1h-R9 episode is about ten times broader than a flush (premise: 12,831 vs 1,467 Binance IS units) and is 4h-R9 only 57-60 % of the time."
+    test: "Arms: Binance 180 perps (primary universe; did not produce H-RB1) and Bybit universe L (re-measurement: the same bars as H-RB1, different events). Per arm and segment: week-cluster bootstrap p of mean R < 0 and of the paired difference < 0 (event weeks and control weeks resampled independently); arm p = the larger of the two. Holm over the two arms. Analytic companion: CR1 week-clustered z of each statistic (control means held fixed), Holm the same way."
+    success: "A segment PASSES iff the Binance arm's Holm-adjusted p < 0.05 and both Bybit point estimates are < 0. It FAILS iff the Binance mean R or paired difference is > 0 with one-sided bootstrap p < 0.05. Verdicts by the block rule."
+    mde: "Pilot (Binance 2021, excluded) scaled conservatively: IS SE 0.044 (mean) / 0.041 (difference) -> MDE 0.11 / 0.10 R; HO SE 0.13 / 0.12 -> MDE 0.33 / 0.31 R; HO power 0.18 at -0.10 R (IP-1 later read RL-RB1-1H-L)."
+    decision: "Supports: keep the contract warning on the 1h cell and give R-RB-1's WHEN an explicit 1h label (desk). Otherwise: move the warning to the evidence definition (a 4h flush, which needs a 4h OI read in the desk contract: desk tooling, no packet change) and restate R-RB-1's WHEN as a 4h flush."
+    prior: 0.150
+    family: post_cascade
+    tier3a_eligible: false
+    status: proposed
+  # ---- secondaries (Holm over RL-RB2-1H, REP-RB1-BN, RL-PX2-TREND) --------------------------------------------------------
+  RL-RB2-1H:
+    title: "Desk audit: R-RB-2's 'the low comes later' under the 1h-R9 entry. After the first 1h close of a 1h-R9 episode the median further drop to the 7-day low is below -3 % and the median time to that low is at least 24 h"
+    h0: "median ln(min low over the next 168 1h bars / entry close) >= ln(0.97), or median hours to that low < 24"
+    h1: "median ln drop < ln(0.97) and median hours to the low >= 24"
+    statement: "LIVE definition: the desk reads a 1h-R9 cell (xs.py:310) as 'wait for a lower low'. EVIDENCE definition (R-RB-2): 4h flush paths, further drop median ln -0.0866 at 54.5 h. Units as RL-RB1-1H (Binance, primary); path = post_cascade_study's 168-hour path code from the entry close (mdd = ln(min low / close), hours_to_low = argmin + 1; units without 168 hours of data are dropped). The bar is set lower than the flush numbers because the state is broader."
+    rationale: "5 of 24 desk ideas cite R-RB-2."
+    test: "Binance: week-cluster bootstrap of the two medians; p_drop = share of draws with median >= ln(0.97), p_time = share with median < 24, p = the larger. Analytic companion: clustered shares of units with drop < ln(0.97) and with hours_to_low >= 24 vs 0.5 (p = the larger). Descriptive arms (no verdict weight): the Bybit L units; R-RB-5 (post_cascade_study.rb2 anchored at the last closed 4h bar: short at the first 4h close back below the EMA20 after a >= 1.5 sigma rebound; net R); the same path statistic on REP-RB1-BN's Binance flush events."
+    success: "A segment PASSES iff p < 0.05. It FAILS iff the median drop is significantly above ln(0.97) or the median time significantly below 24 h (one-sided bootstrap p < 0.05). Verdicts by the block rule (Holm over the secondaries)."
+    mde: "Pilot scaled: IS SE 0.011 (ln) / 2.8 h -> MDE 0.027 / 6.9 h; HO SE 0.033 / 8.3 h -> MDE 0.083 / 21 h; HO power 0.23 at a -6 % median, 0.42 at 36 h (IP-1 later read RL-RB2-1H-L)."
+    decision: "Fails: the desk stops reading a 1h-R9 print as 'wait for a lower low', and R-RB-2's WHEN is restated as a 4h flush (desk). Supports: R-RB-2's WHEN gets the 1h scope with the 1h numbers."
+    prior: 0.150
+    family: post_cascade
+    tier3a_eligible: false
+    status: proposed
+  REP-RB1-BN:
+    title: "Replication: H-RB1 as registered (4h flush, rebound long at the next 4h close) loses on 180 Binance perps"
+    h0: "mean net R >= 0"
+    h1: "mean net R < 0"
+    statement: "EVIDENCE definition, unchanged: post_cascade_study.flush_events and rb1 on the Binance 4h frame (r48, r48_thr, oi_dd, ema20 built as load_symbol builds them; regimes.label at 4.0; sigma_risk_next robust_bc), OI from the cached Binance 4h OI known at the close; 1h path from the cache; 7.5 bp per side. A flush needs 180 days of r48 history, so the start is listing + 180 days (+ burn-in); 2021 is the pilot."
+    rationale: "H-RB1 survived both segments on universe L (strict survivor). A smaller effect is expected on smaller coins."
+    test: "Week-cluster bootstrap p of mean net R < 0; analytic CR1 z. Descriptive: the paired difference vs matched R9 random longs from post_cascade_study.baseline (key symbol and segment)."
+    success: "A segment PASSES iff p < 0.05; FAILS iff mean net R > 0 with p < 0.05. Verdicts by the block rule (Holm over the secondaries)."
+    mde: "H-RB1's CI scaled (the pilot has 26 trades in 2 weeks): IS SE 0.079 -> MDE 0.20 R (power 0.78 at -0.19 R); HO SE 0.20 -> MDE 0.49 R (power 0.25) (IP-1 later read REP-RB1-BN-L)."
+    decision: "Whether R-RB-1 keeps grade B and whether a contract check on the flush definition is worth building (desk). A null restates R-RB-1's scope to liquid coins / Bybit."
+    prior: 0.167
+    source_survivor: H-RB1
+    family: post_cascade
+    tier3a_eligible: false
+    status: proposed
+  RL-PX2-TREND:
+    title: "Desk audit: R-PX-2's block helps the live trend sleeve. A zoo_ew candidate taken at a blocked 4h close does worse than the entry the live gate produces instead"
+    h0: "mean D >= 0, D = R_imm - R_del"
+    h1: "mean D < 0 (the block saves R)"
+    statement: "LIVE definition: execution/gate.py:470-479 blocks an entry whose side opposes a >= 2 sigma 1h deviation, dev = ln(c / EMA48) / rstd240 (gate.py:90, :239-241), for every live sleeve (all gate as zoo_ensemble, decision.py:74). EVIDENCE: 1h mean-reversion fades with their own exits (H-T1, stress zscore_reversion). Unit (premise: the unconstrained stream never enters on a blocked close; the harness re-proposes a candidate at every active close of a symbol the book does not hold): a 4h close t with |zoo_ew_t| >= 0.30 (trend_sleeves.compute_signals; warm after lookback_bars) whose 1h deviation at the 1h row closing at t blocks the signal's side. Immediate leg: enter at close t, stop STOP_K x sigma_risk_next_t, exit at the stop (1h bars, gap -> open) or at the signal-flat close E (first close after t with s x side <= 0). Gated leg: the first close k in (t, E) with s_k x side >= 0.30 and no block, same leg rules; none -> 0 R. Net R by trend_sleeves.net_r (live peg costs). R-PX-9 is applied to neither leg. Units with no signal-flat close inside the data are dropped."
+    rationale: "The block binds the live sleeve on a population its evidence never covered; the bias ledger's forward counterfactual leans its way (41 blocks, -0.16 R)."
+    test: "Arms: Binance 180 perps (primary universe) and Bybit universe L (re-measurement, the sleeve's own universe). Week-cluster bootstrap p of mean D < 0 per arm, Holm over the two arms. Analytic companion: CR1 week-clustered z. Descriptive: tsmom_30d (spec B) on the same rules; the subset that are stream entries."
+    success: "A segment PASSES iff the Binance arm's Holm-adjusted p < 0.05 and Bybit's mean D < 0. It FAILS iff Binance's mean D > 0 with one-sided p < 0.05 (the block costs R). Verdicts by the block rule (Holm over the secondaries)."
+    mde: "Pilot scaled: IS SE 0.11 -> MDE 0.28 R; HO SE 0.31 -> MDE 0.77 R; HO power 0.13 at -0.16 R (IP-1 later read RL-PX2-TREND-L)."
+    decision: "Keep R-PX-2 on the trend sleeves (supports), make it warn-only for them or exempt them (fails): a gate version touching the live sleeve, so the user's call."
+    prior: 0.120
+    family: regime
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads (passive) ------------------------------------------------------------------------------------------
+  RL-RB1-1H-L:
+    title: "Later read of RL-RB1-1H on Bybit universe L, entries 2027-01-01 .. 2027-12-24"
+    statement: "RL-RB1-1H's units, controls, geometry and arm statistics (mean net R < 0 and paired difference < 0, week-cluster bootstrap p, the larger of the two) with frozen rulelive code (1c68197), on Bybit universe L 1h-R9 episode starts with entry closes in [2027-01-01, 2027-12-24]."
+    test: "Recomputed from the lake (market_frame as of the read). Read once, on or after 2028-01-08. Part A = entries before 2027-07-01, Part B = after; supports iff Part A and Part B each pass (p < 0.05, both point estimates < 0); contradicts iff either part's mean R or difference is > 0 with p < 0.05."
+    success: "As in the test field."
+    prior: 0.150
+    family: post_cascade
+    tier3a_eligible: false
+    status: proposed
+  RL-RB2-1H-L:
+    title: "Later read of RL-RB2-1H on Bybit universe L, entries 2027-01-01 .. 2027-12-24"
+    statement: "RL-RB2-1H's median statistics (median ln drop < ln(0.97) and median hours to the low >= 24, week-cluster bootstrap) with frozen rulelive code (1c68197), on Bybit universe L 1h-R9 episode starts with entry closes in [2027-01-01, 2027-12-24]."
+    test: "Recomputed from the lake. Read once, on or after 2028-01-08. Part A before 2027-07-01, Part B after; supports iff both parts pass (p < 0.05); contradicts iff either median is significantly on the other side in either part."
+    success: "As in the test field."
+    prior: 0.150
+    family: post_cascade
+    tier3a_eligible: false
+    status: proposed
+  REP-RB1-BN-L:
+    title: "Later read of REP-RB1-BN on Binance perps, flush entries 2027-01-01 .. 2027-06-23"
+    statement: "REP-RB1-BN unchanged (post_cascade_study.flush_events + rb1 on Binance 4h frames, REPL-2's filler rule, cached 4h OI known at the close) with frozen rulelive code (1c68197), on the same 180 perps with entry closes in [2027-01-01, 2027-06-23]."
+    test: "Needs Binance 1m klines and 5m metrics through 2027-06-30 (public archives; the refresh is the user's decision). Read once, on or after 2027-07-15; supports iff mean net R < 0 with week-cluster bootstrap p < 0.05; contradicts iff > 0 with p < 0.05; if the data do not reach 2027-06-30 the read waits."
+    success: "As in the test field."
+    prior: 0.167
+    source_survivor: H-RB1
+    family: post_cascade
+    tier3a_eligible: false
+    status: proposed
+  RL-PX2-TREND-L:
+    title: "Later read of RL-PX2-TREND on Bybit universe L, blocked candidates 2027-01-01 .. 2027-12-24"
+    statement: "RL-PX2-TREND's paired statistic (mean D = R_imm - R_del < 0) with frozen rulelive code (1c68197), on Bybit universe L zoo_ew blocked candidates with closes in [2027-01-01, 2027-12-24]; H-DCAL-1 reads the journaled blocks themselves."
+    test: "Recomputed from the lake. Read once, on or after 2028-01-08; supports iff mean D < 0 with week-cluster bootstrap p < 0.05; contradicts iff mean D > 0 with p < 0.05."
+    success: "As in the test field."
+    prior: 0.120
+    family: regime
+    tier3a_eligible: false
+    status: proposed
