@@ -31619,3 +31619,152 @@ hypotheses:
     prior: 0.5
     family: OPTMS
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SCALE: depth, cost and capacity at larger notional (IDEATION 2026-12-29b section 5.2: SCALE-1 primary, SCALE-2
+  # gated on SCALE-1, secondaries SCALE-4 and SCALE-5; SCALE-3 is not registered: it is the heaviest flow_3s job and the
+  # ideation runs it only after SCALE-1). Written 2026-12-29 ~04:30 UTC BEFORE any SCALE statistic. MEASUREMENT ONLY: no
+  # orders, no downloads, no new strategy; nothing in the desk, loops, live configs, data/lake, config/ or PIPELINE.md is
+  # changed. Derived data go to data/research/scale/ only.
+  #
+  # FAMILY LABELS (ledger): SCALE for H-SCALE-1, H-SCALE-4, H-SCALE-5 and D-SCALE-0 (measurements of persistent quantities ->
+  #   FORECAST; this block adds SCALE to the FORECAST regex); SCALE-B for H-SCALE-2 and D-SCALE-2d (a capacity measurement
+  #   of the known Book v1c -> TREND_OVERLAY; this block adds SCALE-B to the TREND_OVERLAY regex). N for deflation and Sidak
+  #   = ledger.n_trials(family) on the test date, and ledger.n_trials('PROGRAM') for the program-wide reading.
+  #
+  # SEEN BEFORE WRITING (disclosed; META2 rule 8): the IDEATION spec (no outcomes); the LIQPIT report (spread HAR, coverage:
+  #   104 symbols in November, 238-239 from 12-05; 11-22 absent); the UNTESTED-2 report (H-AS1: 3 s |OFI z| >= 2 candles,
+  #   mid continues +0.44 bp at 30 s and +0.38-0.44 bp at 60 s, still +0.34 bp at 300 s, no decay); the EXECV1C report (v1c
+  #   1.396 IS / 1.427 HO reproduced; spec A costs 3.3 bp peg entry / 7.5 bp taker exit; measured taker half-spreads on the
+  #   six coins 0.01-0.8 bp; 421 IS / 43 HO spec A entries); the XSPIT report (TRENDX turnover model 0.5 exp(6.21 - 0.309 ln
+  #   T24) bp: Spearman 0.72 with the measured quoted half-spread, calibration slope 1.41, measured / model 0.88); META2
+  #   (rules, priors); BOOK_V1 (spec, clusters, the v1P forward-producible variant without TRB). Data checks before writing,
+  #   AVAILABILITY ONLY: flow_1m linear partitions (50 days 2026-11-07 .. 12-27, 11-22 absent; rows exist only while the
+  #   collector ran: November days carry 55-1,440 minutes per symbol, full days are 11-14, 11-15, 11-28 and most of
+  #   December); symbols per day (104 to 12-04, 238-239 from 12-05); per symbol-day counts of minutes with book_cov >= 0.9
+  #   and book_span_bps >= 100 / >= 25 (94 of 104 Part A symbols and 205 of 239 Part B symbols have >= 5 days with >= 360
+  #   span-100 minutes; BTCUSDT has 30 span-100 minutes in 50 days and HYPEUSDT none (depth-1000 books reach ~28 bp), ETHUSDT
+  #   33,442 of 50,213; AVAX, SOL, ENA, SUI, XRP ~49,400; every one of these has ~49,000+ span-25 minutes); Bybit 1d and 1h
+  #   last-price bars with turnover from each v1c coin's listing (BTC 2020-03, ETH 2021-03, AVAX 2021-09, SOL 2021-10, SUI
+  #   2023-05, ENA 2024-04; no null turnover); the instruments schema (tick_size, launch_ts, symbol_type). No depth, turnover,
+  #   RV, spread, return or impact VALUE was computed, and no relation between any of them was looked at.
+  #
+  # ALL FLOW DATA ARE POST-CUTOFF (from 2026-11-07; research.knowledge_cutoff 2026-07-01). H-SCALE-1, -4 and -5 are
+  #   clean_holdout-only claims with an INTERNAL DATE SPLIT, one clean_holdout row each, both parts reported inside it:
+  #   PART A = event_ts in [2026-11-07 00:00, 2026-12-01 00:00) UTC (November; fit / development half);
+  #   PART B = event_ts in [2026-12-01 00:00, 2026-12-28 00:00) UTC (December; confirmation half).
+  #   One regime (Nov-Dec 2026, including Christmas). H-SCALE-2 is a book measurement with llm_in_sample and clean_holdout
+  #   segments (below).
+  #
+  # READERS (point in time). AS_OF = 2026-12-29 04:00:00 UTC; every lake read is Lake.read_asof with known_ts <= AS_OF (latest
+  #   revision per key in the storage.pit_order asof-v2 order; LookAheadError otherwise).
+  #   flow_1m: venue bybit, category linear, one UTC day partition directory per read (the fwdreg.common.day_lake pattern),
+  #     files *.parquet only (stale *.parquet.tmp skipped, never deleted).
+  #   flow_3s (H-SCALE-2 calibration only): forward_tests._DayPartition per UTC day, 8 symbols per call, candles finalised
+  #     more than 60 s after their end dropped (fa.MAX_LAG_S); heavy governor slot, run alone; cached per day under
+  #     data/research/scale/f3/.
+  #   bars: Bybit last-price 1d and 1h bars (turnover = quote notional) through Lake.read_asof.
+  #   instruments: the latest linear snapshot per symbol known at AS_OF (tick_size, launch_ts, symbol_type).
+  #   Universe of H-SCALE-1/4/5: Bybit linear perps in flow_1m whose snapshot has symbol_type '' (crypto); TradFi perps
+  #   (ETF / stock / commodity) excluded (sessions).
+  #
+  # SYMBOL-DAY QUANTITIES (flow_1m; UTC day d; n_d = minutes with a row):
+  #   valid depth minute: book_cov >= 0.9, book_span_bps >= 100, depth_bid_100 and depth_ask_100 non-null, sum > 0;
+  #     D100(m) = depth_bid_100 + depth_ask_100 (USD, time-weighted within the minute). D25 arm: span >= 25, D25 = depth_bid_25
+  #     + depth_ask_25.
+  #   y_d = median over valid depth minutes of ln D100(m).
+  #   turnover rate T_d = sum_m (buy_notional + sell_notional) x 1440 / n_d (USD per day; rows exist only while the collector
+  #     ran, so turnover is a rate over covered minutes).
+  #   hourly mid: the mid of the row at minute :59 of the UTC hour (non-null); r_h = ln mid(h) - ln mid(h - 1) for
+  #     consecutive hours both present; RV_d = sqrt(24 / n x sum r_h^2) over the day's n >= 6 hourly returns.
+  #   VALID symbol-day: n_d >= 360, >= 360 valid depth minutes, RV_d defined, T_d > 0.
+  #   symbol-part values (>= 5 valid days in the part): y = median_d y_d; lnT = median_d ln T_d; lnRV = median_d ln RV_d;
+  #     computed over the same valid days.
+  #
+  # REPRODUCE BEFORE REUSE (D-SCALE-0, before any SCALE statistic is used; META2 rule 5):
+  #   (a) Book v1c through execv1c.book.Builder (frozen bookv1 code): the OFFICIAL spec A daily streams equal the BOOKX W
+  #       columns (max |diff| < 1e-10), the composed v1c equals data/research/bookv1/book_daily_v1c.parquet (< 1e-10), Sharpe
+  #       1.396 IS (2021-01-01 .. 2026-06-30) and 1.427 HO (2026-07-01 .. 2026-12-22), 1.428 on SQZH's window (HO to
+  #       2026-12-18), each to 3 decimals.
+  #   (b) LIQPIT cache: the published LIQPIT counts from data/research/liqpit/hourly.parquet (Part A 104 symbols / 33,359
+  #       symbol-hours; Part B 239 / 134,003) and >= 10 symbol-hours of hourly ln S and turnover from the LIQPIT minute cache vs
+  #       the same quantities from lake flow_1m through this block's reader (|diff| < 1e-6 relative; differences reported).
+  #   (c) H-AS1 from UNTESTED-2's 3 s cache (untested2.flow3s.as1 with its output redirected to data/research/scale/): Part A
+  #       h30 +0.44 bp (t 13.3), Part B +0.44 (t 10.1), 1.10 M events (to the published rounding).
+  #   (d) PIT spot checks, >= 10 per source: flow_1m (day-partition read vs whole-glob Lake.read_asof), flow_3s (cached
+  #       extraction vs whole-glob Lake.read_asof), bars 1d and 1h, instruments; max known_ts read <= AS_OF.
+  #   (e) Mapping check for H-SCALE-2: on full flow_1m days (n_d = 1440) of the six v1c coins, T_d vs the Bybit 1d bar
+  #       turnover, and RV_d vs the RV from Bybit 1h bars of the same day (median log ratio and spread reported).
+  #   If (a) fails, H-SCALE-2 stops. If (b) or (d) fails, the block stops and reports.
+  #
+  # BLOCK MULTIPLE TESTING: Holm over the decisive one-sided p of the secondaries actually tested (H-SCALE-2 if the gate
+  #   opens, H-SCALE-4, H-SCALE-5); H-SCALE-1 is judged at its own registered rule. Harsh readings: Sidak at
+  #   ledger.n_trials(family) and at ledger.n_trials('PROGRAM') on the test date.
+  #
+  H-SCALE-1:
+    title: "PRIMARY: cross-sectional log depth within 100 bp of Bybit crypto perps is explained by log turnover and log RV, and the November fit predicts December symbol depth (out-of-sample R2 >= 0.7, calibration slope in [0.8, 1.25], bootstrap 90 % intervals inside)"
+    statement: "Across Bybit linear crypto perps, y = a + b lnT + c lnRV fitted by OLS on Part A symbol values predicts Part B symbol values with out-of-sample R2 >= 0.70 and calibration slope in [0.80, 1.25]."
+    rationale: "Market makers post depth in proportion to the flow they can earn on and in inverse proportion to the risk of being run over (inventory risk ~ vol). If that relation is stable, historical depth (before 2026-11, where no book exists) can be recovered from turnover and vol, which H-SCALE-2 needs for capacity. A null keeps capacity work forward-only. Closest ids: H-MD2 (activity scaling, day exponents unstable), H-IX-20, XSPIT D-LIQ-1c."
+    test: "Symbol-part values as in the block header. FIT: OLS on Part A symbols (>= 5 valid Part A days). TEST on every Part B symbol with >= 5 valid Part B days (symbols new in December included): prediction yhat_B = a + b lnT_B + c lnRV_B with the Part A coefficients; out-of-sample R2_B = 1 - sum (y_B - yhat_B)^2 / sum (y_B - mean y_B)^2; calibration slope s = OLS slope of y_B on yhat_B (with intercept; HC1 SE reported). BOOTSTRAP: B = 2,000, seed 20261229; each replicate resamples Part A symbols (refit) and Part B symbols (evaluate) independently, with replacement; 90 % percentile intervals for R2_B and s. Part A in-sample R2_A with its bootstrap interval is reported as the Part A result. Decisive p = share of replicates with R2_B* < 0.70 or s* outside [0.80, 1.25]. ROBUSTNESS (no verdict): (i) without 12-09 .. 12-18 (duplicate-collector window); (ii) symbols valid in both parts only; (iii) + ln(tick_size / median Part mid); (iv) reverse transfer (fit B, test A); (v) daily panel, HAC by day: for each Part B day, the cross-symbol OOS R2 and calibration slope with the frozen Part A coefficients (symbol-day y_d, ln T_d, ln RV_d), mean over days with Newey-West SE lag 5; (vi) D25 arm (span >= 25 minutes, D25) with the same statistics. Censoring disclosed: perps whose book never reaches 100 bp (BTCUSDT, HYPEUSDT; ETHUSDT partly) drop out of the D100 sample (their D100 is above the observed band); listed in the report."
+    success: "clean_holdout row. supports iff R2_B >= 0.70, s in [0.80, 1.25], the R2_B 90 % interval lies inside [0.70, 1] and the s 90 % interval inside [0.80, 1.25]; contradicts iff the R2_B 95th percentile < 0.70 or the s 90 % interval lies entirely outside [0.80, 1.25]; inconclusive otherwise. Parts: Part A = in-sample fit (R2_A reported, descriptive), Part B = the decisive test; overall = the Part B rule."
+    mde: "n_A ~ 90-100, n_B ~ 200 symbols: SE(s) ~ 0.04-0.06, SE(R2_B) ~ 0.03 (IDEATION); a true slope <= 0.7 or >= 1.4 fails with power ~ 0.8; a true R2 of 0.80 passes the interval rule with power ~ 0.8."
+    gate_for: "H-SCALE-2 runs iff the point estimates pass: R2_B >= 0.70 and s in [0.80, 1.25] (whatever the interval verdict; the coefficient bootstrap carries the remaining uncertainty into H-SCALE-2)."
+    prior: 0.087
+    family: SCALE
+    status: proposed
+  H-SCALE-2:
+    title: "Capacity of the v1c crypto sleeve: under a square-root impact cost calibrated on flow_3s (depth within 100 bp from H-SCALE-1 applied point in time; H-AS1 60 s markout horizon), the six-coin crypto sleeve keeps >= 90 % of its net Sharpe at USD 1M per trade (lower 90 % bound), IS and HO"
+    statement: "Re-costing every OFFICIAL spec A trade of the six v1c coins with an extra per-leg impact cost at USD 1M notional per trade leaves the forward-producible crypto sleeve with a Sharpe ratio Sharpe(1M) / Sharpe(base) whose 5th percentile is >= 0.90, in llm_in_sample and in clean_holdout."
+    rationale: "Server deployment (memory: edge first, capital-agnostic) needs the notional the only surviving book can carry. EXEC-V1C bounded execution at today's size (+-0.02 Sharpe); nothing measures size. Spec A trades six liquid coins on 4h signals with few trades (about 100 exits a year), so capacity should be large; the question is how large. This is a measurement of a known book, not a new strategy (tier3a false)."
+    base: "Book v1c as reproduced in D-SCALE-0 (a): execv1c OFFICIAL trades and daily R streams (data/research/execv1c/coin/<SYM>/{trades,daily}.parquet, policy OFFICIAL), BOOKX W matrix, bookx.book.vol_scale, bookv1.spec.compose; nothing in bookv1 / bookx / execv1c is edited."
+    sleeve: "PRIMARY METRIC: the forward-producible crypto sleeve S = L_CRYPTO x c_CRYPTO of bookv1.spec.compose with clusters('v1P') (the six WS16 spec A coins BTC, ETH, AVAX, SOL, ENA, SUI, 1/6 each; TRB excluded: it has no forward producer and no trade-level data to re-cost). Sharpe = mean / sd of daily calendar returns x sqrt(365). INFORMATION: the official v1c book (TRB kept at its published costs) and v1cP (= v1bP book - contrib_CARRY), Sharpe ratios at each Q."
+    segments: "llm_in_sample 2021-01-01 .. 2026-06-30; clean_holdout 2026-07-01 .. 2026-12-22 (v1c_backtest.json segments). In the HO days 2026-11-08 .. 2026-12-22 a coin's depth is the measured flow_1m D100 of the previous valid day where it exists, else the model."
+    ladder: "Q in {10k, 100k, 250k, 500k, 1M} USD notional per trade (registered), plus 3M and 10M (information). Entry leg notional Q at the entry price; exit leg notional Q x exit / entry."
+    costing: "Extra impact I (fraction of leg notional) per leg on top of the official costs (which already hold fees, the peg slip and the small-size half-spread). In R: I x px_leg / |entry - stop| (qty = Q / entry; risk = qty x |entry - stop|). Entry leg booked on the UTC date of entry_ms, exit leg on the UTC date of exit_ms; trades still open at the end (why = 'end') book the entry leg only. The costed coin streams replace the six WS16 columns of W; the sleeve and books are rebuilt by the frozen code."
+    pit_inputs: "Per coin and day d (bars with known_ts <= d 00:00): sigma_d = sqrt of the EWMA (lambda 0.94, >= 20 returns) of squared daily log close-to-close returns of Bybit 1d bars; lnT30_d = median of ln turnover over the 30 1d bars before d (>= 20); lnRV30_d = median over the 30 days before d of ln RV_day, RV_day from that day's Bybit 1h close-to-close log returns (sqrt(24 / n x sum r^2), n >= 20); ADV_d = exp(lnT30_d). D100_d = exp(a + b lnT30_d + c lnRV30_d) with (a, b, c) = H-SCALE-1's model refitted on all symbols' whole-window values (11-07 .. 12-27, >= 5 valid days; the application fit; its symbol bootstrap gives the coefficient draws). This is an EXTRAPOLATION of a two-month post-cutoff relation to 2021-2026: the main assumption, flagged in every table. sigma_1m,d = sigma_d / sqrt(1440)."
+    impact_models: "M1 SQRT-DEPTH (primary): I = Y sigma_1m,d sqrt(Q_leg / D100_d). M2 POWER-DEPTH: I = lambda sigma_1m,d (Q_leg / D100_d)^delta. M3 LINEAR BOOK-WALK (no fitted parameter): I = 0.01 x Q_leg / D100_d, the average price of walking a book with uniform depth density over 0-100 bp per side, extended at the same density beyond 100 bp (depth extrapolation beyond the observed book). M4 SQRT-ADV (depth-free benchmark): I = Y_lit sigma_d sqrt(Q_leg / ADV_d), Y_lit = 1.0 (band 0.5). Every leg pays impact (maker entries included, which is conservative at size); no credit for impact reversion (H-AS1: no decay within 300 s)."
+    calibration: "On flow_3s, universe CAL = the six v1c coins + the 20 LIQPIT Tier-A perps (21 perps), days 2026-11-07 .. 2026-12-27 (Part A / B labels as the block). Per symbol, a 3 s grid per UTC day. Candle t usable iff mid at t-1, t and t+k is finite and > 0, book_cov >= 0.9 at t-1 and t, q_t = buy_notional - sell_notional != 0, sigma_1m(t) defined, and the depth band valid at t-1 (span >= band, cov >= 0.9). sigma_1m(t) = RMS of the 1-minute log mid returns (minute-end mids from the grid) over the 60 complete minutes before t's minute (>= 45 valid, > 0). y_{t,k} = sign(q_t) (ln mid_{t+k} - ln mid_{t-1}) / sigma_1m(t) for k = 0 (3 s), k = 20 (60 s after the candle: PRIMARY, H-AS1's markout horizon) and k = 100 (300 s: permanence sensitivity); x_t = |q_t| / D(t-1), D = D100 (primary) or D25 (arm). Bins of log10 x from -7 to +1 in 0.25 steps; per (day, symbol, band, k, bin): n, sum y, sum y^2, sum x, sum sqrt x (cached). FIT, pooled over symbols and days, equal weight per bin, bins with n >= 200 and mean x >= 1e-4: M1 Y = sum(ybar sqrt(xbar)) / sum(xbar) (least squares through the origin); M2 OLS ln ybar = ln lambda + delta ln xbar on those bins with ybar > 0. Day bootstrap (B = 1,000, seed 20261229) gives the Y / lambda / delta draws. Reported: per part, per coin, per horizon, D25 arm, the largest bin with n >= 200 (beyond it every impact is extrapolated), and the share of ladder legs beyond it. Regressing returns on same-candle flow includes feedback trading (prices move flow), which biases Y up: conservative for capacity, disclosed."
+    test: "rho(Q) = Sharpe(S(Q)) / Sharpe(S(base)) per segment, model M1, Q = 1M. Uncertainty bootstrap B = 1,000 (seed 20261229): each replicate draws one SCALE-1 application coefficient vector (symbol bootstrap), one Y (day bootstrap) and one stationary-bootstrap day resample (mean block 20) applied jointly to the base and costed sleeve series of each segment; rho* per segment. Decisive one-sided p per segment = share of replicates with rho* < 0.90. Reported for every Q, model and band (D-SCALE-2d): rho point and 90 % interval, sleeve and book Sharpe, mean impact per round trip in R and bp, break-even notional (smallest Q on a log grid 10k .. 100M where the mean round-trip impact over IS trades >= 0.13 R = 50 % of PAYSCAN's 0.26 R trend margin) and the 90 %-capacity notional (rho = 0.90). Sensitivity bands: M1 at the Y 5th / 95th percentiles; M2; M3; M4 at Y_lit 0.5 / 1.0; D100 x 0.5 (stress depth) and D100 at the model's +-1.645 residual-sd prediction band; 300 s horizon Y; coin-specific Y."
+    success: "Std rule. llm_in_sample supports iff the rho* 5th percentile >= 0.90 (p < 0.05); clean_holdout supports iff the same holds on HO (same sign by construction: rho > 0 iff the costed Sharpe keeps its sign). Overall supports iff both support; contradicts iff the IS rho* 95th percentile < 0.90; inconclusive otherwise. GATE: run only if H-SCALE-1's point estimates pass (gate_for); otherwise no H-SCALE-2 row is recorded and D-SCALE-2d carries the tables (labelled: depth model not validated)."
+    mde: "Model-uncertainty interval, not sampling power: the decision rests on the 5th percentile of rho*."
+    tier3a: false
+    prior: 0.05
+    family: SCALE-B
+    status: proposed
+  H-SCALE-4:
+    title: "The per-coin residual of the TRENDX turnover spread model is persistent from November to December (Spearman >= 0.7) and loads on tick-size-to-price (+) and listing age (-)"
+    statement: "r = ln(measured quoted half-spread / TRENDX model half-spread) per crypto perp has Spearman(r_A, r_B) >= 0.70; in Part B, r_B rises with ln(tick / price) and falls with ln listing age."
+    rationale: "XSPIT kept the TRENDX turnover model as the point-in-time cost proxy (ranks at 0.72, slope 1.41). If its residual is a stable coin effect explained by tick size and age, a cheap correction improves every historical cost model; a null says the residual is noise."
+    test: "Measured quoted half-spread per symbol-part = sum(spread_bps x book_cov) / sum(book_cov) / 2 over the part's flow_1m rows with book_cov > 0 and non-null spread, on the symbol's valid days (block header). Model = 0.5 exp(6.21 - 0.309 lnT) bp with lnT the symbol-part median ln T_d. r per part. Symbols with >= 5 valid days in both parts. Spearman(r_A, r_B), symbol bootstrap (B = 2,000, seed 20261229) 90 % interval. OLS r_B = g0 + g1 ln(tick_size / median Part B mid) + g2 ln(age_days), age = days from launch_ts to 2026-12-15, HC1 SEs, one-sided p for g1 > 0 and g2 < 0. Decisive p = max(share of bootstrap rho* < 0.70, p(g1), p(g2)). ROBUSTNESS (no verdict): without 12-09 .. 12-18; all Part B symbols for the OLS; Part A OLS."
+    success: "clean_holdout row. supports iff rho >= 0.70, the rho 90 % lower bound > 0.50, g1 > 0 with one-sided p < 0.05 and g2 < 0 with one-sided p < 0.05 (Holm applies at the block level); contradicts iff rho <= 0.50 or g1 or g2 has the opposite sign with one-sided p < 0.05; inconclusive otherwise."
+    mde: "~90 symbols in both parts: SE(Spearman) ~ 0.05 at rho 0.7; slope SEs from the cross-section."
+    prior: 0.087
+    family: SCALE
+    status: proposed
+  H-SCALE-5:
+    title: "In top-decile market-RV hours, depth within 100 bp falls by more than the H-SCALE-1 model predicts: the hourly residual is lower by more than 0.3 log points than in other hours (stress capacity is lower than calm capacity)"
+    statement: "Delta = mean hourly H-SCALE-1 residual in top-decile equal-weight market-RV hours minus that in the other hours < -0.30, in both parts."
+    rationale: "Liquidity providers withdraw in stress beyond what flow and vol explain (liquidity spirals). A stress haircut for H-SCALE-2's exits depends on it; a null says the turnover / RV model already captures stress depth."
+    test: "Symbol-hour (UTC hour, flow_1m, crypto universe, symbols with a valid H-SCALE-1 day that hour's day): y_h = median ln D100 over the hour's valid depth minutes (>= 30); lnT_h = ln(sum notional x 60 / n_h x 24) over the hour's n_h >= 30 rows; lnRV_h = ln sqrt(1440 / n x sum r_1m^2) over the hour's 1-minute mid returns (n >= 30). Residual e = y_h - (a + b lnT_h + c lnRV_h) with the Part A H-SCALE-1 coefficients (both parts). Market RV of the hour: index minute return = mean of r_1m over symbols with a return (>= 20), RV_mkt = sum of squared index returns over >= 45 minutes. Top decile within each part over hours with >= 20 symbols' residuals. Hourly mean residual e_t (over symbols); OLS e_t on [1, top_t]; Delta = the top coefficient with Newey-West SE lag 24 (HAC by hour). Test of H0 Delta >= -0.30: t = (Delta + 0.30) / SE, one-sided normal p = Phi(t). Also reported: Delta vs 0, without 12-09 .. 12-18, symbol-clustered (two-way) SE, the residual mean itself in top hours."
+    success: "clean_holdout row. Per part: supports iff Delta < -0.30 with one-sided p < 0.05; contradicts iff Delta > -0.30 with one-sided p (H1 Delta > -0.30) < 0.05. Overall supports iff both parts support; contradicts iff either part contradicts; inconclusive otherwise. Decisive p = max over parts."
+    mde: "~30 top-decile hours in Part A (collector gaps) and ~60 in Part B: SE(Delta) ~ 0.03-0.08 log points; Delta <= -0.45 detectable."
+    prior: 0.087
+    family: SCALE
+    status: proposed
+  D-SCALE-0:
+    title: "Descriptive: SCALE reproductions and point-in-time checks (v1c 1.396 / 1.427 / 1.428, LIQPIT cache counts and values, H-AS1 0.44 bp, >= 10 PIT spot checks per source, flow_1m vs bar turnover and RV mapping)"
+    statement: "Items (a)-(e) of the block header REPRODUCE BEFORE REUSE."
+    rationale: "META2 rule 5: reproduce before reuse; the H-SCALE-2 mapping from flow_1m units to historical bars must be checked before the depth model is applied to history."
+    test: "As stated in the block header."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.087
+    family: SCALE
+    status: proposed
+  D-SCALE-2d:
+    title: "Descriptive: v1c crypto sleeve and book capacity tables under every impact model, band and notional (always computed; carries the capacity numbers if the H-SCALE-2 gate stays closed)"
+    statement: "The H-SCALE-2 test section's tables for Q in 10k .. 10M, models M1-M4 and all sensitivity bands, IS and HO, plus the break-even and 90 %-capacity notionals."
+    rationale: "The server plan needs a capacity number with its assumptions in view, whether or not the depth model is validated."
+    test: "As H-SCALE-2 (no verdict)."
+    success: "Descriptive (verdict field inconclusive as a placeholder)."
+    prior: 0.05
+    family: SCALE-B
+    status: proposed
