@@ -12,7 +12,7 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 08:16 UTC.
+Last updated: 2026-12-29 08:44 UTC.
 
 ## Running
 
@@ -20,7 +20,7 @@ Last updated: 2026-12-29 08:16 UTC.
 |---|---|---|
 | DCHK-5 | 2026-12-29 | 26 exact desk consistency checks (D-ids): challenge card still on the 200-print funding window, decision packet says 'one trend position' (risk.yaml allows 3), printed sector ignores overrides, paper path charges TradFi fees to innovation-zone perps, paper book books no funding, GATEAUD's 'BTC as meme' alarm (likely false: overrides map BTC to btc). Report-only; fixes classified safe / new-version / user. |
 | REPL-2 | 2026-12-29 | IDEATION-5 #1: does the D3 jump gate's lift replicate on Binance alt klines (REP-D3SE-BN), plus a per-coin jump-rate trait; filler-bar rule fixed in the premise step. Prior ≤ 0.20. |
-| COSTTRT | 2026-12-29 | IDEATION-5 #2: are per-coin taker slippage, peg cost, stop-slip tails and peg windows persistent traits (Nov fit, Dec test) on COSTAUD's per-decision files; each sets a per-coin parameter. Prior ≤ 0.15. |
+| DESKAUD-2 | 2026-12-29 | Live sector clusters vs BTC beta in the same-bet rule (AUD-SECT, using the engine's effective map with overrides), the never-audited BTC field touch probabilities (AUD-FLD), tier from one spread reading vs a 15-min median (AUD-TIERFLAP; any change is the user's call), the new decay funding cost (AUD-DECAY). Measurement only. |
 
 ## Queue (next first)
 
@@ -30,9 +30,9 @@ Last updated: 2026-12-29 08:16 UTC.
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
 | 4 | Desk threshold decisions from READAUD (pending the desk): rs_sigma_4h_abs 2.5 -> ~3.1 (the 4h flag fires at 2.1x nominal); centre the basis flag per coin; stop trigger mark vs last (~7 % of stop crossings differ; the user's call) | READAUD | - |
-| 5 | Cost-budget decisions from COSTAUD (desk/user): crypto slippage per leg liquid 0.5 / mid 2.0 / illiquid 3.5 bp plus per-symbol overrides > 5 bp; peg slip 2.0/3.5/4.5 bp; mid stop budget 25 -> 35 bp (user's call); TradFi slippage per symbol, exclude CORZ/MARA; log fill vs trigger on every live stop | COSTAUD | - |
+| 5 | Cost-budget decisions from COSTAUD/COSTTRT (desk/user): crypto slippage per leg liquid 0.5 / mid 2.0 / illiquid 3.5 bp plus per-symbol overrides from the trailing month (ranks persist, rho 0.97; refresh monthly); per-coin peg slip in E[R] (rho 0.91); peg slip 2.0/3.5/4.5 bp; mid stop budget 25 -> 35 bp (user's call); TradFi slippage per symbol, exclude CORZ/MARA; log fill vs trigger on every live stop | COSTAUD | - |
 | 6 | Desk/user decisions from GATEAUD: (the 'BTCUSDT under meme' alarm is probably false: sectors.yaml overrides map BTC to btc and the engine applies overrides; DCHK-5 confirms); the H-STOP1 stop cap drifts up toward 6.0 as winners accrue (user-pinned: keep, cap at the 4.0 prior, or raise the MAE floor); label D3 intensity as an upper reading | GATEAUD | - |
-| 7 | DESKAUD-2 (IDEATION-5 #3): live sector clusters vs BTC beta (AUD-SECT), BTC field touch probabilities never audited (AUD-FLD), tier from one spread reading (AUD-TIERFLAP), the new decay funding cost (AUD-DECAY); then RISKTRT and the rest of REPL-2 | Charter v3 | 0.10–0.20 |
+| 7 | RISKTRT and the rest of REPL-2 (IDEATION-5 #4, #1 rest): per-coin funding decay rate, mark/last gap, funding guard; liq map on 106 untested symbols, MEC-WICK, peg-cost forward | Charter v3 | 0.10–0.20 |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -48,6 +48,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | COSTTRT | Per-coin costs are persistent traits Nov->Dec: taker slippage (Spearman 0.97, beats the tier mean, error ratio 0.50), peg entry cost (0.91), TradFi slippage (0.99); stop-slip tails are not (0.21; per-coin stop budgets not licensed); per-coin peg windows save nothing (H-TRT-PEGWIN contradicts: keep 15 min). Levels drift (illiquid +1 bp), so per-coin overrides need monthly refresh. Recommendations only. Commits 9bdd8c4, 6a892cc, 68e578a. |
 | 2026-12-29 | IDEATION-5 | 94 raw ideas, 20 specified in 4 programmes (REPL-2, COSTTRT, DESKAUD-2, RISKTRT) and 26 exact consistency checks with file:line, several likely bugs (challenge-card funding window, packet text on the trend cap, printed sector vs engine, TradFi fees on innovation-zone perps in paper, paper book without funding). Flags GATEAUD's 'BTC as meme' as probably false. Expected 3–7 near-mechanical supports. Data asks: Bybit ms trade dumps for mid/illiquid (30–50 GB streamed, < 100 MB kept) to settle the mid stop budget; 1m mark klines; Binance refreshes; CoinGecko sectors; NYSE holidays. Commit d602588. |
 | 2026-12-29 | REPL | Three of today's survivors replicate on new data: **H-FIX-5** on Binance interval switches (realised/run-rate 0.47 IS, 0.45 HO, 79/17 events), **H-FCAP-2** on 153 Binance perps (Brier skill 2.6 % IS, 1.05 % HO), **H-RV4** cross-venue on 177 pairs (reversion 0.82/0.86, survives everywhere). H-TAILX-1 did not replicate as registered, because two Binance files carry flat filler bars the premise step missed (post hoc without them +0.059 IS, a lead only). H-REP-AS1F forward read ~2027-01-21 (repl_as1f loop added, 0223d7e); later reads need Binance funding/bar refreshes (the user's call). Commits c9261bf, d18c031, 42150f4, cb01c87. |
 | 2026-12-29 | D-TCAL-2 | The option half-spread refit fails out of sample (7d ATM median |log error| 0.81 BTC / 0.60 ETH vs the 0.20 bar); the problem is the model's shape (near-the-money and ITM 0.6–1.9 log too wide), not hour-start sampling. Nothing switched; svix_fwd/H-SVIX-F1 keep v1 (conservative, not invalid). A shadow path exists unused. Commits 5ee7e4b, d055b51. |
