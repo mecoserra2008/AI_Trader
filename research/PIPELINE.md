@@ -12,13 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 12:51 UTC.
+Last updated: 2026-12-29 13:12 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-8 | 2026-12-29 | Eighth screen aimed at today's new data (ms-tape stop events to settle the mid stop budget, all-perp panel with closed perps, announcements, mark klines), packet/decision-input audits (top-8 rule selection, E[R] inputs vs measured costs), and the v1c forward book's health. Candidates only. |
+| V1CFWD | 2026-12-29 | Urgent health check of the v1c forward book: the spec A kill monitor (K1) counts open trades as exits daily (SUI 'exits' four days running at ~+7 R), ETHUSDT has had no forward marks since 12-19, ZECUSDT is not in the lake (v1c' slot can never mark); diagnose, repair broken feeds exactly, report anything touching frozen code. |
+| STOPTAPE | 2026-12-29 | Settles the mid stop budget (25 vs 35 bp) on 210 k ms-tape mid-tier stop events with a pre-fixed rule (smallest budget the one-sided 95 % bound of p99 stays under, in both months), plus a mark-trigger bracket. |
 | SIGREP + OLDREAD | 2026-12-29 | Sigma/label survivors at the 4h stop unit on Binance and TradFi (AUD-HOD-4H, REG2-X, HOD-X, PX10-BN); old grade-A/B rules re-read on new data (AUD-WKM). |
 
 ## Queue (next first)
@@ -38,6 +39,7 @@ Last updated: 2026-12-29 12:51 UTC.
 | 11 | DCHK-6 user decisions, with deadlines: (a) **by 12-31 23:05 UTC** — bias ledger multi-counting (D-MR-3/4/10): fix as biases.v2 before 01-01 with a new H-DCAL-4 id and pins, or keep v1 (read on an inflated ledger), or run v2 as a shadow under a new id; (b) **before either phantom row resolves** — scorecard counts engine-rejected AI takes (D-EXE-2, scorecard.py:183 should use `accepted`; feeds H-AI1/2); (c) deploy the watchdog fix 6be2cca and also make close() save state before 'no active bot trade' (otherwise a failing close is retried every 60 s); (d) log app closes as manual_action (10 of 12 live exits closed in the app, D-EXE-4); (e) needs-new-version fixes: paper sizing at the fill (D-EXE-1: paper entries priced ~50 min stale, 43.5 % of stops past the cap at the next open), stream stop_k, net unrealised_r in the packet | DCHK-6 | - |
 | 12 | DATAOPS user decisions: disk (C: 34 GB free, reaches the 20 GB floor ~01-15..20 at +0.7 GB/day): move the archive to a private Hugging Face dataset (100 GB free; recommended) or an external drive, or lower storage.budget_gb to ~35 GB; the 7 held-back Binance 1h refresh files (desk); point LIFE/FIX later reads at allperp/ and events_refresh (path changes) | DATAOPS | - |
 | 12b | RULELIVE user decisions: the playbook parse fix (R-PX-10 grade A parsed as cell R1, shown in 23 of 191 packets, never beside a pivot; R-PX-13, R-MAP-1 too) and the optional machine-rule cut before the top-8 (changes 148 of 152 packets) — both packet changes (new LLM track record); 16 of 17 active grade-A rules never reach a packet | RULELIVE | - |
+| 12c | Next from IDEATION-8: MARKSTOP (mark vs last stop trigger on the 1m mark klines, AUD-TRIG-NET), PKTAUD (E[R] cost inputs vs measured costs, packet top-8 rule selection, paper fills), SURVFREE (forward), FWD8 | IDEATION-8 | 0.17–0.25 |
 | 13 | Scanner (BiG360) nightly DAG run for the FUNDX 12-31 snapshot: user-approved; jobs need up to 9 GB, so run ~12-30 21:00 UTC with the research pipeline paused; must finish before 01-01 01:30 UTC | User | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
@@ -54,6 +56,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | IDEATION-8 | 72 raw ideas, 20 specified in 5 programmes (STOPTAPE, MARKSTOP, PKTAUD, SURVFREE, FWD8) plus 24 exact checks. Found while reading the v1c loop files: the spec A kill monitor counts open trades as exits, ETHUSDT has no forward marks since 12-19, ZEC is not in the lake, and the single Fc read has power ~0.3–0.4 (now V1CFWD). Packet: rules relabelled '4h cell R9' may still show on 1h-R9 states (parser reads any R digit); packet_rules fills its 8 slots symbol by symbol. Commit c712926. |
 | 2026-12-29 | RULEFIX | Desk rule changes applied (3533aea): R-RB-1 restated as the 4h flush and re-graded B->C; R-RB-2 timing flagged near-mechanical; R-RB-3..5, R-BOS-3/4 re-labelled 4h, R-PX-8 daily, R-WS05-2 horizon sigma, R-EXEC-1 last vs mark; R-STRESS-4 text fixed; R-MAP-3/4/6/7 'not applied live'; 18 A/B rules marked 'no decisive holdout read'; R-ANA-3 retired (only packet change: R-PX-9 takes its slot in weekend R9 states). The contract's plain 1h-R9 long warning removed. 237 rules valid; tests pass. |
 | 2026-12-29 | RULELIVE | Under the live 1h cell, R-RB-1's 'avoid longs in R9' is contradicted: 1h-R9 longs beat same-coin-month controls by +0.17 R IS / +0.28 R HO (Binance; Bybit agrees), so the warning is misplaced (its evidence was the 4h flush). R-RB-2's further-drop pattern holds (median −9 to −10 %, survives program-wide) but its timing is near-mechanical. R-PX-2 on trend sleeves: no evidence either way. 13 exact checks: a playbook parse bug files grade-A R-PX-10 under cell R1 (23 packets), 16 of 17 active grade-A rules never reach a packet, R-MAP-3..7 never applied, R-STRESS-4's evidence is actually the 1h cell at entry. Commits 1c68197, 936c992, a50c8a1, bdf97e6. |
 | 2026-12-29 | DATAOPS | User-approved data work (a34f602): Nov–Dec flow_3s (100 files, 17.9 GB) copied to data/archive/flow_3s/ with sha256 + row-count verification (re-hash 100/100); 6 stale .tmp files (4.0 GB; 4 duplicates, 2 corrupt losers of a maintain race) moved to the archive, lake reads byte-identical before/after. Refreshes: announcements +188 rows (events_refresh.parquet; original frozen), all 1,127 Bybit USDT perps incl. 288 closed (allperp/, 56 MB), 1m mark klines for 25 coins (22 MB), Binance klines/metrics/funding/1h to 12-28 (backups kept), ms tape aggregated to 699 k stop events (83 MB; 17 GB streamed and discarded). GX recorder restarted as a loop (gap 12-18..12-29 lost). Cloud: Hugging Face private 100 GB free recommended; nothing uploaded. annfeed/allperp daily loops added (8e8115c). |
