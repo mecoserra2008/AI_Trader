@@ -32620,3 +32620,157 @@ hypotheses:
     prior: 0.133
     family: LEADS2
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block MICRO: execution timing and microstructure mechanics on flow_3s (IDEATION-3 2026-12-29c section 6.5: MIN-1 primary,
+  # MIN-2, MIN-4, TICK-1; plus the flow_3s items of section 6.1 LEADS-2: L2-MKH and L2-OFIX, which block LEADS2 (5338194) left
+  # for this heavy pass). Written 2026-12-29 ~06:00 UTC BEFORE any MICRO statistic on a target. MEASUREMENT ONLY: no orders,
+  # no downloads, no monetisation id, no book step; nothing in the desk, loops, live configs, config/ or PIPELINE.md changes;
+  # data/lake is only read. Derived data go to data/research/micro/ and machine outputs to scratchpad/micro/.
+  #
+  # ALL DATA ARE POST-CUTOFF (flow_3s starts 2026-11-07; research.knowledge_cutoff 2026-07-01). Every claim is a clean_holdout-only
+  # claim with an INTERNAL DATE SPLIT; there is no llm_in_sample segment and none is recorded. One clean_holdout row per id,
+  # the two parts reported inside it (the LIQPIT / SCALE split):
+  #   PART A = event / target times in 2026-11-07 00:00 .. 2026-11-30 23:59:59 UTC (104 linear symbols, many collector gaps);
+  #   PART B = 2026-12-01 00:00 .. 2026-12-28 23:59:59 UTC (238-239 linear symbols from 2026-12-05).
+  # One regime (Nov-Dec 2026, including Christmas). Read every verdict as such.
+  #
+  # SEEN BEFORE WRITING (disclosed; META2 rule 8): the IDEATION-3 text for these six candidates (no outcomes); the UNTESTED-2,
+  #   LIQPIT, SCALE and FWDREG reports (H-AS1 +0.44 bp at 30 s in both halves, still +0.34 bp at 300 s, TRUMPUSDT negative
+  #   t -5; H-F1's weak 5-min reversal; LIQPIT's spread HAR null, H-LIQ-4 null at 4h closes, the minute-cache equality; SCALE's
+  #   impact curve and the H-AS1 reproduction; FWDREG's frozen OFI5 universe and its 2026-12-30 start). Data checks before
+  #   writing, AVAILABILITY ONLY: flow_3s day partitions (52 linear, 52 spot, 2026-11-07 .. 2026-12-29), symbols per day (104 /
+  #   2,995,200 rows on 11-15; 20 spot books on 12-20, ofi non-null on 557,634 of 576,000 spot rows), the LIQPIT minute cache
+  #   (51 days 11-07 .. 12-28), lake liquidations (632,571 prints, 239 symbols, 2026-11-08 00:46 .. 2026-12-29 05:40), lake funding
+  #   settlement counts per Tier-A perp in the window (14 of the 20 Tier-A perps have rows: AAVE BNB BTC DOGE ENA ETH HYPE LINK
+  #   NEAR SOL SUI UNI XAUT XRP; none for 1000PEPE, TRUMP, WLD, LIT, BEAM, PUMPFUN), and the instruments snapshots (50 snapshots
+  #   2026-11-07 15:59 .. 2026-12-29 00:05). No spread, depth, OFI, markout, basis or liquidation-share statistic was computed.
+  #
+  # TICK-1 IS NOT REGISTERED (data-blocked; decided from availability alone, before any statistic): 52 tick-size changes appear
+  #   between consecutive linear snapshots, but 51 of them fall in ONE snapshot gap of 491 hours (2026-11-07 17:05 -> 2026-11-28
+  #   04:14 UTC). The change instant is unknown within 20 days, so no 24 h pre / post window exists. The only change bracketed
+  #   within a day is LYNUSDT (2026-12-16 00:05 -> 12-17 00:05), one event against the 20 the design needs. A later block can
+  #   register TICK-1 on new events once daily snapshots have accumulated 20 bracketed tick-bound cuts.
+  #
+  # FAMILY LABELS (existing labels; no ledger regex change): execution -> TREND_OVERLAY (H-MIN-1, H-MIN-1a, H-MIN-1s);
+  #   adverse_selection -> MM (H-MIN-2, H-L2-MKH); relative_value -> RV (H-MIN-4); flow -> FORECAST (H-L2-OFIX);
+  #   data_quality -> OTHER (D-MICRO-0, as D-FIX-0). N for Sidak = ledger.n_trials(family) on the test date.
+  #
+  # AS_OF = 2026-12-29 05:30:00 UTC for every lake read (known_ts <= AS_OF; Lake raises on look-ahead). Window: event_ts in
+  #   [2026-11-07 00:00, 2026-12-29 00:00) UTC. Outcomes that need data at or after 2026-12-29 00:00 are missing (dropped).
+  #
+  # READER (the OF-CHUNK + LAKE-TIEBREAK path): lake flow_3s, venue bybit, categories linear and spot, files *.parquet only (stale
+  #   *.parquet.tmp skipped, never deleted). Each UTC day partition is read on its own (untested2.flow3s.DayPart = forward_tests.
+  #   _DayPartition for any category) with Lake.read_asof (latest revision per key, READER_VERSION asof-v2 order), 8 symbols per
+  #   call, DuckDB memory 192 MB, one thread, ONE governor heavy slot run alone. Each day is written once to a compact 3 s cache
+  #   data/research/micro/f3/<category>/<day>.parquet (columns: symbol, event_ts, mid, ofi, book_cov, spread_bps, buy_notional,
+  #   sell_notional, n_trades = n_buy + n_sell, book_updates, late = known_ts > event_ts + 63 s). No later step rereads lake 3 s
+  #   data. Per symbol, rows are placed on the full 3 s grid of the window (missing candles = nulls; duplicate event_ts keep the
+  #   last row, the H-AS1 load rule). Late rows are KEPT (the H-AS1 convention); dropping them is a robustness run.
+  #   MIN-1 reads the LIQPIT minute cache (data/research/liqpit/min, built at AS_OF 2026-12-29 02:00 with the same reader) after
+  #   the reproduction in D-MICRO-0 (b).
+  #
+  # EXTREME-OFI EVENT (H-AS1 definition, verbatim; shared by H-MIN-2, H-L2-MKH, H-L2-OFIX): per book (symbol x category) on the 3 s
+  #   grid, ofi_v = ofi where book_cov >= 0.5 (else missing); mu, sd = mean and sd of ofi_v over the previous 1,200 candles
+  #   (t-1200 .. t-1, >= 600 valid, missing ignored; windows cross day boundaries); z = (ofi_v - mu) / sd. Event at t iff
+  #   |z| >= 2, sd > 0, ofi_v != 0 and the mid usable (finite, > 0, book_cov >= 0.5). sign = sign(ofi_v). Signed markout at
+  #   horizon h = k candles: m_h = sign * 1e4 * (ln mid(t+k) - ln mid(t)) bp, mid = candle-close mid, missing if mid(t+k) is not
+  #   usable. Horizons k = 1, 5, 10, 20, 40, 100, 200, 300, 600, 1200 (3 s, 15 s, 30 s, 60 s, 2, 5, 10, 15, 30, 60 min).
+  #   Part = part of the event time. TIER A = the 20 perps / 20 spot books of H-AS1 (BTC ETH SOL XRP HYPE NEAR 1000PEPE (spot
+  #   PEPE) ENA DOGE SUI TRUMP WLD UNI LINK BNB AAVE LIT XAUT BEAM PUMPFUN (spot PUMP), all USDT).
+  #
+  # REPRODUCE BEFORE REUSE (META2 rule 5; recorded in D-MICRO-0; run after this registration, before any target statistic):
+  #   (a) H-AS1: untested2.flow3s.as1 re-run on UNTESTED-2's own 3 s cache (output redirected) gives Part A h30 +0.436 bp
+  #       (t 13.27), Part B +0.441 (t 10.08), 1,095,926 events, |diff| <= 1e-3 bp; and the same statistic (UNTESTED-2's split
+  #       at 2026-12-03, Tier-A perps) from the MICRO cache agrees within 0.01 bp at h30 / h60 and 1 % in event count;
+  #   (b) LIQPIT minute cache: for BTCUSDT, ETHUSDT and MAVIAUSDT on 2026-11-15, 2026-12-13 and 2026-12-27, liqpit.build.read_day +
+  #       rollup_minutes at LIQPIT's AS_OF equals the cache files exactly on every column (max |diff| 0, same null pattern);
+  #   (c) >= 10 spot checks per source against a whole-glob Lake.read_asof (|diff| < 1e-9 or exact): MICRO 3 s cache rows (linear
+  #       and spot), LIQPIT minute rows (minute rollup of the whole-glob 3 s read), liquidation prints, funding rates, instrument
+  #       tick sizes / intervals;
+  #   (d) point in time: max known_ts of every read <= AS_OF; unit tests that z uses candles before t only and markouts start at t.
+  #   If (a), (b) or (c) fails, the block stops before any target statistic and reports.
+  #
+  # BLOCK VERDICT RULE. Each test is one-sided in the registered direction. Per part: supports iff the registered direction with
+  #   p < 0.05 (H-MIN-1 raw p; the six secondaries H-MIN-1a, H-MIN-1s, H-MIN-2, H-MIN-4, H-L2-MKH, H-L2-OFIX use Holm-adjusted
+  #   p over the six, each secondary entering Holm with its DECISIVE p = the largest one-sided p among the parts / components it
+  #   needs); contradicts iff the opposite direction with raw one-sided p < 0.05; inconclusive otherwise. Overall (the recorded
+  #   verdict): supports iff every required part / component supports; contradicts iff any contradicts; else inconclusive.
+  #   Each row reports p_sidak_family = 1 - (1 - p_dec)^N (N = ledger.n_trials(family) on the test date) and p_sidak_program at
+  #   N = ledger.n_trials('PROGRAM'). Every row carries top-level tier3a: false (measurement ids, META2 rule 3).
+  #   NW = Newey-West Bartlett long-run variance with divisor n (liqpit.common.nw_var); p from the normal unless stated.
+  # ROBUSTNESS (no verdict, every id where it applies): without 2026-12-09 .. 12-18 (LAKE-DUP duplicate window); late rows dropped;
+  #   crypto perps only (TradFi perps = instruments symbol_type stock / ETF / commodity excluded).
+  # PRIORS: META2 rule 10, min(analyst / 3, cell cap), taken from IDEATION-3 (cost / execution measure cap 0.087; persistent
+  #   0.156; mixed persistence 0.073).
+  D-MICRO-0:
+    title: "MICRO step 0 (descriptive): H-AS1 and LIQPIT minute-cache reproductions, >= 10 whole-glob spot checks per source, point-in-time checks, coverage counts, flow_3s completeness against activity (D-MIC-0a) and liquidation-stream completeness (D-MIC-0b)"
+    statement: "Items (a)-(d) of REPRODUCE BEFORE REUSE; per-part coverage (books, book-days, events); D-MIC-0a: per symbol-hour, the share of the 1,200 candles present with book_cov >= 0.5 against the hour's trade rate per present candle and |ln mid change| over the hour (Spearman, and completeness by activity decile); D-MIC-0b: per liquidation-bearing linear candle, liquidation notional (price x size, forced sells = side long, forced buys = side short) against the same-side taker notional (share of candles with ratio > 1, quantiles of the ratio, prints with no candle)."
+    rationale: "META2 rule 5 (H-AS1's event code, the OF-CHUNK reader and the LIQPIT cache are reused) and IDEATION-3 section 7 (D-MIC-0a: are gaps missing at random; D-MIC-0b: does the WebSocket liquidation stream throttle bursts; H-MIN-2 depends on it)."
+    test: "As stated; a failure of (a), (b) or (c) stops the block."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  H-MIN-1:
+    title: "PRIMARY: the quoted spread of Bybit crypto perps in minutes 0-1 of each UTC hour exceeds the day's median minute-of-hour spread by more than 10 %, in both halves of Nov-Dec 2026"
+    statement: "Mean over symbol-days of R = ln(S01 / median_k S_k) > ln 1.10, where S_k is the day's time-weighted quoted spread at minute-of-hour k and S01 pools k = 0 and 1."
+    rationale: "Funding settlements, index fixings, scheduled releases and bar-close systems cluster at the top of the hour; makers may widen or pull quotes around them. If true, the desk and the server should not submit in the first two minutes of the hour. A null says order timing within the hour is free."
+    test: "Source: LIQPIT minute cache (sp_w = sum spread_bps x book_cov, sp_c = sum book_cov over the minute's 3 s candles). Universe: linear crypto perps (symbol_type '' or innovation in the latest instruments snapshot known at the start of the day). Minute valid iff sp_c >= 10 (>= half the minute with a valid book). For symbol i and UTC day d: S_k(i,d) = sum sp_w / sum sp_c over the valid minutes of d with minute-of-hour k (k = 0..59); S01 = the same over k in {0, 1}. Symbol-day valid iff >= 1,152 valid minutes and every k has >= 12 valid minutes. R(i,d) = ln(S01 / median over k of S_k). D(d) = mean of R over valid symbol-days; day valid iff >= 20 valid symbol-days. Per part: t = (mean D - ln 1.10) / sqrt(NW_lag5 var / n) over the part's valid days in date order; p from t(n - 1). Registered direction: mean D > ln 1.10; opposite: mean D < ln 1.10. DESCRIPTIVE: the full minute-of-hour profile of mean ln(S_k / median S); the desk's decision minutes :09 and :39 against the cheapest decile of minutes (the 6 k with the lowest mean); the same profile per funding interval."
+    success: "Block BLOCK VERDICT RULE (raw p; both parts)."
+    prior: 0.087
+    family: execution
+    status: proposed
+  H-MIN-1a:
+    title: "Arm of H-MIN-1: in the UTC hours that are funding settlements for the perp (its point-in-time interval), the quoted spread in minutes 0-1 exceeds the day's median minute-of-hour spread by more than 10 %"
+    statement: "As H-MIN-1 with S01 replaced by S01f = time-weighted spread over minutes 0-1 of the day's settlement hours only."
+    rationale: "Settlement is the one known clock event where positions are paid; arbitrageurs and makers may adjust inventory at it (IDEATION-3 MIN-1, the funding-boundary clause)."
+    test: "Settlement hours of symbol i on day d: hours h with (60 h) mod I = 0, I = funding_interval_min from the latest instruments snapshot known at the start of d (0 or missing -> 480). S01f = sum sp_w / sum sp_c over the valid minutes k in {0, 1} of those hours; requires >= 3 valid minutes. R_f(i,d) = ln(S01f / median_k S_k), same validity, day means, NW lag 5, t(n - 1) and direction as H-MIN-1."
+    success: "Block BLOCK VERDICT RULE (secondary: Holm over the six; both parts)."
+    prior: 0.087
+    family: execution
+    status: proposed
+  H-MIN-1s:
+    title: "Arm of H-MIN-1: the simulated shortfall of a USDT 10,000 taker order (half spread plus a uniform walk of the depth within 25 bp) in minutes 0-1 of each hour exceeds the day's median minute-of-hour shortfall by more than 10 %"
+    statement: "As H-MIN-1 with the spread replaced by SF = S / 2 + 25 Q / D25 bp, Q = 10,000 USDT, D25 = bid + ask notional within 25 bp."
+    rationale: "The cost a desk taker actually pays includes the book walk; spreads and depth can move apart at the top of the hour."
+    test: "Per valid minute with d25_c >= 10 (depth band inside book_span_bps, LIQPIT's rule): S = sp_w / sp_c, D25 = d25_w / d25_c, SF = S / 2 + 25 x 10,000 / D25 (per-side depth D25 / 2 spread evenly over 25 bp; the average fill sits half way to the level reached). SF_k(i,d) = mean of SF over valid minutes with minute-of-hour k; same symbol-day validity (counted on minutes with a valid SF), R_s = ln(SF01 / median_k SF_k), day means, NW lag 5, t(n - 1) and direction as H-MIN-1. Books whose depth band is truncated (span < 25 bp) drop out."
+    success: "Block BLOCK VERDICT RULE (secondary: Holm over the six; both parts)."
+    prior: 0.087
+    family: execution
+    status: proposed
+  H-MIN-2:
+    title: "Extreme 3 s OFI driven by liquidations is less informed: the 60 s signed markout after |OFI z| >= 2 candles whose same-side liquidation notional is at least half the same-side taker notional is lower than after matched candles with no liquidation, by at least 0.3 bp, in both halves"
+    statement: "Mean over hourly clusters of the matched difference (liquidation event minus mean of its matched controls) in m_60s < 0 in each part, with each part's point estimate <= -0.3 bp."
+    rationale: "Forced flow carries no information about value, so its price impact should partly revert, unlike voluntary extreme flow of the same size (IDEATION-3 MIN-2). If true, liquidation-driven moves are better faded or waited out than chased."
+    test: "Events: the EXTREME-OFI EVENT on every linear book. Liquidation notional per candle and side: prints with known_ts <= AS_OF bucketed by floor(event_ts / 3 s); forced-buy notional = side short, forced-sell = side long. Same-side share L = liquidation notional on the event's sign side / taker notional on that side (buy_notional if sign > 0 else sell_notional); undefined if that taker notional is 0 (dropped). Liquidation events: L >= 0.5. Controls: events with no liquidation print of either side in the candle or its two neighbours. Cell = (symbol, UTC hour, sign, decile of |z| among the symbol's events in that part). Pair value = m_60s(liq event) - mean m_60s(controls in the cell); if the cell has no control, the fallback cell (symbol, UTC day, sign, decile) is used (share reported); else dropped. Hourly cluster = mean of pair values by the liquidation event's UTC hour; per part, one-sided test of mean < 0 with NW lag 2 over the part's hours. 30 s and 300 s reported (descriptive)."
+    success: "Block BLOCK VERDICT RULE (secondary: Holm over the six; both parts), plus both parts' point estimates <= -0.3 bp for supports."
+    prior: 0.087
+    family: adverse_selection
+    status: proposed
+  H-MIN-4:
+    title: "The perp-spot log basis of the Tier-A pairs moves against the funding payer in the 30 minutes before each settlement and back in the 30 minutes after it, in both halves"
+    statement: "Mean signed change s x (B(T) - B(T - 30m)) < 0 and mean s x (B(T + 30m) - B(T)) > 0, where s = +1 when longs paid at the previous settlement and B is the perp-spot log basis."
+    rationale: "Arbitrageurs who receive funding hold the basis into the payment and unwind after it, so the payer's premium should compress into T and widen back (IDEATION-3 MIN-4). If true, basis timing around settlements has a mechanical footprint; a null says arbitrage is continuous."
+    test: "Pairs: the 14 Tier-A spot-perp pairs with lake funding rows (AAVE BNB BTC DOGE ENA ETH HYPE LINK NEAR SOL SUI UNI XAUT XRP, USDT). 3 s basis b = ln(perp mid) - ln(spot mid) from the MICRO cache, both mids usable (book_cov >= 0.5) in the same candle. B(x) = mean of b over the 20 candles in [x - 60 s, x), valid iff >= 10 paired candles. Settlements T: lake funding rows of the perp with event_ts in the window (read_asof, one row per T). s(T) = sign of the rate of the perp's previous settlement (known_ts <= T); dropped if 0 or absent. pre = 1e4 x s x (B(T) - B(T - 30m)), post = 1e4 x s x (B(T + 30m) - B(T)), bp. Cluster = settlement time T (mean over pairs settling at T); per part and leg, one-sided NW lag 3 over the part's T in time order (pre: mean < 0; post: mean > 0). Decisive p = the largest of the four one-sided p (both legs, both parts must pass: an intersection-union test, no adjustment within the id). Excess over cash: not applicable (no position is held; a basis change, not a payment)."
+    success: "Block BLOCK VERDICT RULE (secondary: Holm over the six; both legs in both parts)."
+    prior: 0.073
+    family: relative_value
+    status: proposed
+  H-L2-MKH:
+    title: "Per-coin adverse selection is a stable coin trait on non-Tier-A perps: the coin's mean 30 s markout after extreme OFI candles in November ranks its December markout (Spearman >= 0.5, lower 90 % bound > 0.3), and more book updates per trade in November predict a lower December markout"
+    statement: "Across non-Tier-A linear perps with >= 200 events in each part: (i) Spearman(y_A, y_B) >= 0.5 with coin-bootstrap 5th percentile > 0.3; (ii) in OLS of y_B on Part A traits the coefficient on ln(book updates per trade) is < 0."
+    rationale: "If adverse selection after extreme flow is a coin trait that a book statistic predicts ex ante, the desk can set per-coin taker caps (quote-heavy, maker-dominated books like TRUMPUSDT reverse). A null says one pooled adverse-selection haircut is right for every coin. TRUMPUSDT produced the lead and is excluded (it is Tier A)."
+    test: "y_P(i) = mean of m_30s over coin i's EXTREME-OFI EVENTS in part P (plain event mean). Universe: linear symbols not in Tier A with >= 200 events with a valid m_30s in each part. (i) Spearman rho(y_A, y_B); 10,000 coin-bootstrap resamples (seed 20261229); p_i = (1 + #{rho* <= 0.3}) / 10,001 (H0 rho <= 0.3); component passes iff rho >= 0.5 and the 5th percentile of rho* > 0.3. (ii) OLS across coins of y_B on [1, ln(BU/T)_A, ln(spread in ticks)_A, ln(median trade / depth25)_A] with HC3 SEs; p_ii = one-sided t(n - 4) p of the ln(BU/T) coefficient < 0. Traits from Part A only: BU/T = sum book_updates / sum n_trades over candles with book_cov >= 0.5; spread in ticks = median over valid LIQPIT minutes (sp_c >= 10) of S x mid / 1e4 / tick (tick from the latest instruments snapshot known at the start of the minute's day); median trade / depth25 = median over candles with trades of (buy + sell notional) / n_trades, divided by the median over valid minutes (d25_c >= 10) of D25; a coin with < 100 valid depth minutes takes the cross-sectional median of that trait (count reported). Decisive p = max(p_i, p_ii) (both components required). Contradicts iff the bootstrap share of rho* >= 0.3 is < 0.05 (persistence ruled out) or the ln(BU/T) coefficient > 0 with one-sided p < 0.05. DESCRIPTIVE: 60 s markout version; univariate slope; the coins with the most negative y_A and their y_B."
+    success: "Block BLOCK VERDICT RULE (secondary: Holm over the six; both components)."
+    prior: 0.133
+    family: adverse_selection
+    status: proposed
+  H-L2-OFIX:
+    title: "After an extreme 3 s OFI candle on books that produced neither lead (non-Tier-A perps and the 20 spot books), the signed mid move from 5 to 60 minutes is negative (the 3 s continuation partly reverses), in both halves"
+    statement: "Mean over hourly clusters of inc = m_60min - m_5min < 0 in each part, over EXTREME-OFI EVENTS on linear symbols outside Tier A and on the 20 Tier-A spot books."
+    rationale: "H-AS1 finds continuation to 300 s on Tier-A perps; H-F1 finds a weak 5-minute reversal of the 1-minute OFI EMA. Where the sign crosses says whether OFI impact is permanent or partly transient at the horizons the desk trades. This id uses event-time markouts on 2026-11-07 .. 12-28 only; H-FWDREG-OFI5 reads flow_1m from 2026-12-30 on its frozen 181 perps with another statistic, so its sample is untouched."
+    test: "inc = m_1200 - m_100 (both valid). Pooling as H-AS1: mean per (book, UTC hour), then the equal-weight mean over books per hour; per part, one-sided test of mean < 0 with NW lag 6 over the part's hours (60-minute outcomes overlap adjacent hours). Universe: linear books not in Tier A (about 218) plus the 20 Tier-A spot books (spot OFI, spot mids). DESCRIPTIVE: the pooled markout curve at the ten horizons and its argmax (below 15 min?), per-book medians, linear and spot separately, crypto-only."
+    success: "Block BLOCK VERDICT RULE (secondary: Holm over the six; both parts)."
+    prior: 0.087
+    family: flow
+    status: proposed
