@@ -10,7 +10,7 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 01:22 UTC.
+Last updated: 2026-12-29 01:52 UTC.
 
 ## Running
 
@@ -19,18 +19,17 @@ Last updated: 2026-12-29 01:22 UTC.
 
 
 | CORR | 2026-12-29 | Forecasting next-7d average pairwise correlation and dispersion of the 23 liquid coins (HAR on Fisher-z + DVOL, funding dispersion, OI build-up) vs EWMA/DCC; then one book use (correlation-informed cluster weighting) under §3a. From IDEATION (prior 0.165). |
-| SURF | 2026-12-29 | Option-implied 7d densities (rescaled by one IS variance factor) vs log-HAR-t on log score/CRPS for BTC/ETH, plus calibration and tails. Measurement only; first a point-in-time check of the 08:00 SVI fit. From IDEATION (prior 0.183). |
+| XSPIT | 2026-12-29 | Stage A LIQ-1 (Abdi-Ranaldo spread vs measured flow_3s spreads, a historical cost proxy); Stage B five new PIT cross-sectional characteristics beyond IX/XS1 on two venues; monetisation and the v1c marginal only if measurement supports. |
 | COTRISK | 2026-12-29 | COT speculator crowding predicts next-4-week semivariance against the crowd's side beyond HAR-RS (28 futures); then a crowding-aware futures-sleeve cap in v1c under §3a. Targets v1c's futures-trend tail. From IDEATION (prior 0.133). |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | XSPIT (with LIQ-1 first): five new PIT cross-sectional characteristics (leverage build-up, Amihud illiquidity, taker chase, MAX, realised skew) beyond IX/XS1, on the TRENDX PIT panel and the Binance 1h panel; LIQ-1 (Abdi-Ranaldo vs measured spreads on flow_3s) first, for costs | IDEATION rank 3 by EIV; monetisation needs LIQ-1 | 0.049 |
-| 2 | POSFAC: a positioning factor (Bybit/Deribit funding, CME basis over T-bill, RR25, L/S) improves the FUNDR-F1 72h funding-regime forecast; read H-LEV6/H-LEV7 alongside | IDEATION | 0.150 |
-| 3 | XMACRO: crypto weekend realised variance predicts Monday ES/NQ variance beyond VIX9D and HAR | IDEATION | 0.183 |
-| 4 | LIQPIT: liquidity estimators validated on flow_3s (post-cutoff only) | IDEATION | 0.087 |
-| 5 | Untested registered ids: H-AS2, H-F2, H-F3 (flow_3s now has depth and spot), H-PAN3 (fold into XSPIT), H-MS5b, H-NNX-10, H-AN1 | Run before new ids where possible | - |
+| 1 | POSFAC: a positioning factor (Bybit/Deribit funding, CME basis over T-bill, RR25, L/S) improves the FUNDR-F1 72h funding-regime forecast; read H-LEV6/H-LEV7 alongside | IDEATION | 0.150 |
+| 2 | XMACRO: crypto weekend realised variance predicts Monday ES/NQ variance beyond VIX9D and HAR | IDEATION | 0.183 |
+| 3 | LIQPIT: liquidity estimators validated on flow_3s (post-cutoff only) | IDEATION | 0.087 |
+| 4 | Untested registered ids: H-AS2, H-F2, H-F3 (flow_3s now has depth and spot), H-PAN3 (fold into XSPIT), H-MS5b, H-NNX-10, H-AN1 | Run before new ids where possible | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -46,6 +45,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | SURF | The 08:00 SVI surface is point in time (verified four ways, with a leak test that has power). The option-implied 7d density does not beat log-HAR-t: H-SURF-1 +0.008 nats/day IS (t 1.04), −0.066 HO; all 8 secondaries inconclusive after Holm. Every model is calibrated (Berkowitz). The VRP shows sellers earn on typical weeks and give it back in spikes; RR25 predicts the opposite of the registered direction (not significant). Lead not registered: a 50/50 pool at 1d (t 6.3 IS, 1.5 HO, unregistered). Recommendation: keep HAR-t for the desk densities. |
 | 2026-12-29 | PAPER-CHECK + PAPER-FIX | Adversarial review of the paper (293 claims: 209 correct, 26 wrong, 26 misattributed, 18 overclaims) and its application: paper v1.1 (79 pp., 0 errors), counts at a0115d0 (3,863 rows, 1,798 tested), the two FUNDR gates separated, verdict labels corrected, citation overstatements fixed. It also found the working-tree results file out of sync with HEAD (restored). Commits 1066180, a24b875. |
 | 2026-12-29 | IDEATION | 213 raw ideas screened, 47 specified, 7 programmes (SURF, CORR, POSFAC, COTRISK, XMACRO, XSPIT, LIQPIT); top-40 prior sum about 4.3. |
 | 2026-12-28 | LAKE-TIEBREAK | One per-key order (storage/pit_order.py, READER_VERSION asof-v2: known_ts, then completeness, then values) is used by every point-in-time reader, and the Rust lake_read matches Python on a shared fixture. Untied data is byte-identical on the real lake; tied keys now get the most complete copy. flow.maintain takes an OS run lock. pytest 2313 passed, cargo test 373 passed, clippy clean. Commit 0b27250. Left for the user: 4.04 GB of stale *.parquet.tmp files in flow_3s. |
