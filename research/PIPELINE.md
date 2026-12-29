@@ -12,13 +12,12 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 13:46 UTC.
+Last updated: 2026-12-29 14:13 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| STOPTAIL | 2026-12-29 | Forward test (Jan–Feb 2027) of STOPTAPE's post hoc lead: the mid-tier stop-slip tail sits in recent listings; does a listing-age filter plus 35 bp suffice for established coins? Registered before the data exists, with a January ms-tape extractor. |
 | PKTAUD | 2026-12-29 | IDEATION-8: the engine's E[R] cost inputs vs measured costs, packet top-8 rule selection (slots filled symbol by symbol), relabelled 4h rules on 1h states, hard-coded crypto class, paper fills. Deterministic inputs only (principle 1). |
 
 ## Queue (next first)
@@ -56,6 +55,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | STOPTAIL | Registered before January data (05c9bc1, 0c271e7, 44c7dbc): AUD-STL-AGE (mid-tier p99 slip of coins listed < 730 days exceeds older coins' by > 10 bp) and AUD-STL-EST35 (older coins' p99 < 35 bp), first 30 qualifying days from 2027-01-01, read 2027-02-01..03-04; reproductions exact; stoptail_tape loop added (2485b8f). The disk floor (~01-15..20) is the main risk to this read. |
 | 2026-12-29 | MARKSTOP | 1-minute mark data cannot decide whether MarkPrice or LastPrice stops do better on average: the worst-case-fill bound says mark costs 0.04–0.15 R per stopped position (registered verdict 'contradicts', does not survive deflation), the best-case bound says it gains 0.07–0.28 R. Mark stops out where last does not on only 0.2–1.2 % of stops; it mostly delays rather than avoids. Robust part: last-only wicks are back on the safe side 15 min later 75 % vs 55–57 % (REP-WICK-1M). Recommendation: keep MarkPrice everywhere; per-class/per-coin triggers not supported. Commits 42a9cb8, 7527dd9, 192273b. |
 | 2026-12-29 | STOPTAPE | On 156 k mid-tier ms-tape stop events, p99 slip is 29 bp in November and 52 bp [43, 62.5] in December; the pre-fixed rule rejects both 25 and 35 ('above 60'); if the choice stays 25 vs 35, take 35. Illiquid: 60 bp is right (45 not safe). The tail is latency, not depth: the USD 100 walk is 7–9 bp at p99, the price 300 ms after the trigger reaches 52 (24 bp at 0 ms, 65 at 1 s). TradFi off-hours p99 only 12–19 bp. COSTAUD's 3 s method overstates 1.7x (not 2.8x). Post hoc lead: established coins ~20 bp vs recent listings 89 bp (now STOPTAIL). Commits e0a1cfb, 11a196b, b586421. |
 | 2026-12-29 | V1CFWD | v1b/v1c/v1c' book returns are correct; all 39 frozen hashes match. The K1 kill monitor counts open trades as exits (10 of 13 rows phantom; closed-only K1 = 3 trades, +5.59 R) — a monitor-only bug in frozen code, so a parallel closed-trades monitor runs as loop v1c_k1 (13468ff). 'ETH has no marks' is not a feed failure: the frozen code writes no mark for a flat coin (BTC, SOL, AVAX too); book values are right, but v1c's first day finalises only at the 12-30 23:50 cycle and coverage counts flat days as missing. ZEC has 0 lake rows. BK-FC-L registered: a one-year v1c read (364 days, read on or after 2027-12-29; power ~0.6). Commits 337f7c5, 8dae1bb. |
