@@ -1,0 +1,149 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SESSIG (agent SESSIG; registered 2026-12-29 BEFORE any statistic on a SESSIG target): IDEATION-11 2026-12-29k
+  # (53bd8d9) programme 1: primary AUD-TFSTOP-HIT, AUD-TFSTOP-SESS, AUD-SIG-TF4H, TRT-TFSESS, MEC-TFWKND-GAP, D-SESSIG-0 and
+  # the IP-1 later read TRT-TFSESS-L (registered here, before 2027-01-01 00:00 UTC, so January-February 2027 is clean).
+  # Question: what does the session-blind house sigma (robust_bc, no session term; TFRISK AUD-SIG-TFSESS: stock / ETF
+  # cash-hour variance 2.50x IS / 2.05x HO the house value) do to TradFi stops? Charter v3 (META3): desk audit cap 0.30,
+  # own structural vs alternative 0.20 (HO power >= 0.5 stated), trait 0.15, mechanical 0.10; prior = min(analyst / 3, cap).
+  # PS-1 premise D-SESSIG-P committed in 5cf8190 (research/reports/sessig_premise_2026-12-29.md); TW-1 (nothing tuned: k 3,
+  # H 4 / 24, 2 pp / 5 pp, 0.5, ln 1.1 / ln 1.3 / ln 0.77, ln 1.2 / ln 2, rho 0.5 / 0.3, 15 cash days and the cross-fit
+  # factors are inherited from IDEATION-11 / TFRISK or fixed at the premise); SC-1 (tier3a false, tier3a_eligible false);
+  # IP-1 (TRT-TFSESS power 0.17: TRT-TFSESS-L below); RB-1 (sessig.run refuses unless every
+  # data/research/sessig/premise_<step>.json exists with its checks passed, factors_crossfit.json still has the premise's
+  # sha256 and origin's registry holds this block); AC-1. Measurement only: no orders, no downloads, nothing started,
+  # stopped or restarted, no config / crate / lake / engine / desk-loop writes; outputs to data/research/sessig/. Code:
+  # src/ai_trader/research/sessig/ (common, data, fp, stats, run, record, later), frozen at 5cf8190; tests
+  # tests/test_sessig.py. SPYUSDT is excluded everywhere. Stop / sigma changes that follow are user decisions.
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): comparators exact (house 1h sigma 3 / 3; in-force 4h sigma 3 / 3;
+  #   D-TF-SIGFN values 2 / 2); TFRISK's session arms rebuilt 32 / 32 exactly on its own code and on SESSIG's panel;
+  #   JANREP factors = TFRISK HO; live placement k x sigma.per_bar capped at 3.97 (stop_cap.json), MarkPrice trigger;
+  #   LAST vs MARK first-passage side disagreement 0.19 % (Nov-Dec, 4h) so IS on LAST carries no void flag; counts (stock /
+  #   ETF cash origins IS 1,024 from 9 symbols / HO 9,118 from 30; 4h cash-overlap bars 304 / 2,305; Monday 04:00 ET bars
+  #   39 in 5 weeks / 328 in 25; TRT 10 symbols); off-target power pilots (crypto placebos). Not seen: any hit rate by
+  #   origin session, 4h variance ratio by cash overlap, per-symbol Part A / Part B ratio or reopen-hour ratio.
+  # COMMON DEFINITIONS (sessig.data / fp / stats; data cut: lake rows with event_ts < 2026-12-29 00:00 UTC, known at 01:00):
+  #   universe: TradFi instruments with lake 1h LAST bars (36; SPYUSDT excluded); arms stock / ETF (primary), commodity (XAU,
+  #     XAG, CL, BZ); forex not used;
+  #   session(t): janrep.common.session_of (= tfrisk.common.session_of on 2026, plus the 2027 Jan-Feb NYSE closures 01-01,
+  #     01-18, 02-15): weekend Fri 17:00 ET .. Sun 18:00 ET first; on NYSE days us_cash 09:30-16:00 ET (13:00 early close),
+  #     extended 04:00-09:30 and close-20:00 ET; else closed_weekday;
+  #   house sigma: robust_bc on lake LAST bars after market_frame's sanity filter and listing burn-in (tfrisk.dchecks
+  #     house_sigma_series = risk.sigma.sigma_risk under the spec in force), sigma of bar t = sig_next of the previous bar;
+  #   ORIGIN: every 1h bar open t with a house sigma; class = session_of(t) (the placement instant); entry = LAST open of bar
+  #     t; stop log distance D = k sigma_t sqrt(H); long hit iff min(low of bars t .. t+H-1) <= entry exp(-D), short hit iff
+  #     max(high) >= entry exp(D); y = (hit_long + hit_short) / 2; an origin needs all H bars at consecutive hours;
+  #   SESSION SIGMA (cross-fitted, factors_crossfit.json sha256 f4f6bba0...): origin factor D_s = k sigma_t sqrt(f(class of
+  #     t)) sqrt(H) with f = TFRISK's HO ratios on IS origins and its IS ratios on HO origins (stock / ETF IS table 2.5004 /
+  #     0.8162 / 0.8197 / 0.3454, HO table 2.0513 / 0.8586 / 0.6299 / 0.2560 for us_cash / extended / closed_weekday / weekend;
+  #     commodity tables likewise); window factor arm D_w = k sigma_t sqrt(sum_j f(midpoint class of bar t+j));
+  #   g = rate(us_cash origins) - rate(all origins) (ratio estimators); symbol-day cluster bootstrap B 2,000 (seed 20261230 +
+  #     arm offsets; the same draws for every arm of a segment, so session vs house is paired); centred percentile p;
+  #     analytic companion: delta-method SE of the difference of ratio estimators over symbol-day cluster totals (the
+  #     cluster-robust linear probability model on a cash dummy, expressed as cash minus all), normal p;
+  #   variance ratio L = ln(sum r^2 / sum sigma^2), r = ln(C / O) of the bar, tfrisk.stats.tfsess (cluster bootstrap B 2,000,
+  #     delta-method companion);
+  #   segments: llm_in_sample 2026-03-09 .. 2026-06-30, clean_holdout 2026-07-01 .. 2026-12-28 (origins / bar opens).
+  # VERDICT (two-segment ids): llm_in_sample supports iff its segment passes, contradicts iff it fails; clean_holdout
+  #   supports iff IS supports and HO passes, contradicts iff HO fails; overall supports iff both support, contradicts iff
+  #   either contradicts, else inconclusive. Decisive p = the larger segment Holm-adjusted p.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials(FORECAST) and n_trials('PROGRAM') on the decisive p
+  #   and the analytic p; programme Holm over the five primaries' decisive p. No DSR.
+  # FAMILIES: AUD-*, MEC-* DESKAUD (FORECAST); TRT-* TRAIT (FORECAST); D-SESSIG-0 data_quality.
+  #
+  D-SESSIG-0:
+    title: "Descriptive: SESSIG premise outputs (comparators, RB-1 reproduction, proxy, mechanics, counts, metric sanity, power)"
+    statement: "Every D-SESSIG-P check passes: house 1h and in-force 4h sigma reproduced, TFRISK's session ratios rebuilt exactly, LAST vs MARK disagreement measured, first passage and 4h aggregation exact, both segments counted, synthetic extremes behave, power computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and count the data before registering and running."
+    test: "Pass / fail per item from data/research/sessig/premise_{comparator,counts,proxy,mechanics,sanity,power}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  AUD-TFSTOP-HIT:
+    title: "PRIMARY desk audit: a k = 3 TradFi stop placed in US cash hours is hit within 4 h at least 5 pp more often than one placed at any hour"
+    h0: "g = rate(us_cash origins) - rate(all origins) <= 2 pp (k = 3 house sigma over 4 h, stock / ETF), in a segment"
+    h1: "g >= 5 pp with a one-sided 95 % lower bound above 2 pp, in both segments"
+    statement: "For stock and ETF perps, a stop at k = 3 house sigma over the holding window (D = 3 sigma_1h sqrt 4, sigma known at the origin) placed at a US cash-hour origin is hit within 4 hours (LAST 1h bar extremes, both sides) at least 5 percentage points more often than the same stop placed at an origin drawn from all hours: g >= 0.05, symbol-day bootstrap lb95 > 0.02 and Holm-adjusted p < 0.05, in llm_in_sample and clean_holdout."
+    rationale: "TFRISK: the house sigma is calibrated over all hours (1.01x HO) but 2.05-2.50x too small in cash hours, so a 3-sigma stop in cash hours is about 2.1 sigma in cash terms. Whether that reaches stop outcomes at the 4h window, and whether it washes out at 24h (every weekday window holds a cash session), was never measured. IDEATION-11 rank 1."
+    test: "sessig.run.hit (frozen at 5cf8190). Origins sessig.fp.all_origins; per segment, stock / ETF: stats.diff_parts / diff_boot / gap_rule on y_house_4_3 (primary) and y_house_24_3 (the 24h arm); Holm within the segment over {4h, 24h} (bootstrap p for H0 g <= 2 pp; the same on the analytic p as the companion). REPORTED ARMS (no verdict): k = 2 (the live 1h placement, 4 sigma_1h) and k = 4 at 4h and 24h; weekend origins minus all (expected below 0); the MARK trigger (11-05 .. 12-28, entry LAST open, MARK 1h extremes; with LAST on the same origins); commodity arm (own cluster set, own label); per-symbol rates; Wilson bands; the 24h label: gap (24h passes the same rule under Holm), washout (TOST |g| < 2 pp, p_tost < 0.05), no_gap (ub95 < 2 pp) or inconclusive."
+    success: "A segment passes iff g >= 0.05, lb95 > 0.02 and the Holm-adjusted p < 0.05; it fails iff ub95 < 0.02. Two-segment verdict rule as in the block header. Decisive p = the larger segment Holm p of the 4h arm."
+    segments: "llm_in_sample 2026-03-09 .. 06-30 (9 stock / ETF symbols after the burn-in; 1,024 cash origins, 172 symbol-days); clean_holdout 07-01 .. 12-28 (30; 9,118 / 1,540). IS on LAST only (no mark bars before 11-04; LAST vs MARK disagree on 0.19 % of Nov-Dec side-windows, no void flag)."
+    mde: "Crypto placebo (same estimator): SE of g 0.56 pp IS, 0.18 pp HO at the target's clusters; power > 0.99 / 1.00 at g = 5 pp vs h0 2 pp."
+    decision: "Supports: sizes the user's pending session-factor decision (TFRISK) in stop-outs: about g x 1 R more stop-outs per cash-hour entry at this stop width. If the 24h arm washes out, the factor matters only for intraday holds. Contradicts: the variance mismatch does not reach stop outcomes at 4 h. Any stop or sigma change is the user's call."
+    prior: 0.250
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-TFSTOP-SESS:
+    title: "Own structural vs alternative: a cross-fitted session sigma would have at least halved the cash-hour stop-hit gap of k = 3 / 4 h TradFi stops"
+    h0: "R = g_session / g_house >= 0.5, in a segment"
+    h1: "R < 0.5 with a one-sided 95 % upper bound below 0.5, in both segments"
+    statement: "On the same stock / ETF origins as AUD-TFSTOP-HIT (k = 3, 4 h, LAST extremes), replacing the house sigma by the cross-fitted session sigma (origin factor: D_s = 3 sigma_t sqrt(f(origin class)) sqrt 4, f = TFRISK's other-segment ratios) shrinks the cash-minus-all hit gap to less than half: R = g_session / g_house < 0.5 with paired symbol-day bootstrap ub95 < 0.5 and Holm-adjusted p < 0.05, in both segments."
+    rationale: "TFRISK section 5 proposes scaling the 1h sigma by session ratios. A per-bar session sigma fed to the unchanged engine (k x sigma x sqrt H) is the origin factor; whether it equalises first passage, and not only variance, is open (intraday paths, the window leaves the cash session). Cross-fitting keeps each segment's factors out of sample."
+    test: "sessig.run.sess (frozen at 5cf8190): per segment, stock / ETF, origins where both y_house_4_3 and y_sess_4_3 exist; stats.ratio_rule on paired draws (stats.diff_boot with shared weights). The ratio is evaluated only if g_house >= 2 pp (else neither pass nor fail: no gap to halve); draws with g_house* <= 0 count as R* = +inf (conservative). Bootstrap p = (1 + #{R* - R <= R - 0.5}) / (B + 1); analytic companion: delta-method SE of R over symbol-day cluster totals. EQUIVALENCE ARM (Holm with the ratio within each segment): |g_session| < 2 pp by TOST, label equivalent / not_shown. REPORTED ARMS (no verdict): the window factor (D_w), 24 h, k = 2 and k = 4, commodity with its own cross-fit tables; the R arm at cash origins: mean stop distance (bp), round-trip cost in R (2 x (2.75 + 2.0) bp taker + slippage, fees.yaml TradFi) and stop-out rates under each sigma."
+    success: "A segment passes iff it is evaluable, ub95 < 0.5 and the Holm-adjusted ratio p < 0.05; it fails iff evaluable and lb95 > 0.5. Two-segment verdict rule as in the block header. Decisive p = the larger segment Holm p of the ratio (1 if not evaluable)."
+    segments: "llm_in_sample 2026-03-09 .. 06-30 (HO factors) / clean_holdout 07-01 .. 12-28 (IS factors); neither segment uses its own factors."
+    mde: "SE(R) ~ SE(g) sqrt(1 + R^2) / g_house: 0.095 IS / 0.030 HO at an assumed g_house of 6 pp and R 0.2 (assumption disclosed); power 0.93 / 1.00. If g_house < 2 pp the id is inconclusive by construction."
+    decision: "Supports: the concrete form of the factor (class ratios at the origin, the user's proposal) equalises stop-outs; R cost per entry reported for the user's decision. Fails: the factor equalises variance but not first passage; a cash-session sigma or the window factor is the next alternative. User decision (risk engine); nothing applied."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-SIG-TF4H:
+    title: "Desk audit: the 4h trend sigma is also session-blind on TradFi (4h bars with >= 2 h of US cash carry >= 1.3x the house 4h variance)"
+    h0: "L_cash2h = ln(sum r^2 / sum sigma_4h^2) over stock / ETF 4h bars overlapping us_cash by >= 120 minutes <= ln 1.1, in a segment"
+    h1: "lb95 > ln 1.1 and L >= ln 1.3, in both segments; no-overlap arm L_none <= ln 0.77 (Holm with it)"
+    statement: "On stock / ETF perps, realised 4h variance (r = ln(C / O) of the 4h LAST bar on the UTC grid) in bars overlapping the US cash session by at least 2 hours is at least 1.3x the variance of the house 4h sigma known at the bar open, with symbol-day bootstrap lb95 > ln 1.1 and Holm-adjusted p < 0.05, in both segments."
+    rationale: "The 4h trend sleeves size TradFi stops with the 4h house sigma (the 12-04 TSLA intent's path; D-TF-SIGFN found it NaN then because of the burn-in). The 4h grid may dilute the session contrast."
+    test: "sessig.run.tf4h (frozen at 5cf8190). Series: lake 4h LAST bars plus 4h bars aggregated from complete 1h quartets where the lake has none (sessig.data.panel_4h; exact, D-TF-4HBUILD and the premise's 16,840-bar check); house robust_bc on that series with market_frame's filters and burn-in (the user's backfill option); cash_min on a 5-minute grid of session_of; classes cash2h (>= 120 min), none (0), partial. tfrisk.stats.tfsess per class; stats.lr_rule: cash2h up (h0 ln 1.1, target ln 1.3), none down (h0 ln(1 / 1.1), target ln 0.77; pass iff ub95 < h0, L <= target and Holm p < 0.05; fail iff lb95 > h0); Holm over {cash2h, none} within each segment; analytic companion = delta-method p. REPORTED: partial class, all bars, the in-force lake-only 4h sigma on the same classes (exists on 340 HO cash bars, none in IS), commodity arm (own label), floor arm."
+    success: "A segment passes iff lb95 > ln 1.1, L_cash2h >= ln 1.3 and the Holm-adjusted p < 0.05; it fails iff ub95 < ln 1.1. Two-segment verdict rule as in the block header. The no-overlap arm carries its own label (supports / contradicts / inconclusive)."
+    segments: "llm_in_sample 2026-03-09 .. 06-30 (304 cash2h bars, 155 symbol-days, 9 symbols); clean_holdout 07-01 .. 12-28 (2,305 / 1,458, 30)."
+    mde: "Crypto placebo: SE of L 0.082 IS / 0.050 HO; power 0.65 / 0.95 at a true ratio of 1.3, 0.98 / 1.00 at 1.5."
+    decision: "Supports: the session factor must also enter the 4h trend stop sigma for TradFi before the first TradFi trend position (user; risk engine). Contradicts: the 4h grid averages the session out; only intraday (1h) stops need it."
+    prior: 0.183
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  TRT-TFSESS:
+    title: "Trait: each stock / ETF perp's cash-hour variance ratio is its own (Part A predicts Part B, Spearman >= 0.5)"
+    h0: "rho < 0.3 or Fisher lb90 <= 0.3"
+    h1: "rho >= 0.5 with Fisher lb90 > 0.3 and permutation p < 0.05"
+    statement: "Across stock / ETF perps with >= 15 cash days (us_cash bars with a house sigma) in each part, the per-symbol cash-hour log variance ratio L_cash = ln(sum r^2 / sum sigma^2) in Part A (bar opens 2026-11-05 .. 12-01) predicts the same in Part B (12-02 .. 12-28): Spearman rho >= 0.5, Fisher 90 % lower bound > 0.3 and permutation p < 0.05."
+    rationale: "TFRISK proposes one ratio per class; leveraged ETFs and single names may differ. If the per-symbol ratio persists, a per-symbol factor beats the class factor."
+    test: "sessig.run.trt (frozen at 5cf8190): run.per_symbol_L on the premise's frozen symbol list (premise_counts.json trt_symbols: AAPL, GOOGL, INTC, MSTR, MU, NVDA, QQQ, SOXL, SPCX, TSLA); stats.spearman_trait (permutation B 2,000; Fisher SE 1 / sqrt(n - 3); symbol bootstrap band and its centred p for H0 rho <= 0.3 reported beside the permutation p; analytic companion = the Fisher p). REPORTED: the weekend ratio (same symbols, >= 4 weekend days per part), IS -> HO on the 9 symbols with both, the cross-symbol sd of Part B's L."
+    success: "Supports iff p_perm < 0.05, rho >= 0.5 and Fisher lb90 > 0.3; contradicts iff the Fisher one-sided p of rho < 0.3 is < 0.05; else inconclusive. Recorded as one clean_holdout row (Part A / Part B internal split)."
+    segments: "clean_holdout only (post-cutoff, one regime). Part A 2026-11-05 .. 12-01, Part B 12-02 .. 12-28; 10 symbols (the 16 perps listed 11-04/05 have no house sigma before December). IP-1 later read TRT-TFSESS-L."
+    mde: "n = 10: Fisher SE 0.38; power 0.17 at a true rho of 0.6 (hence the later read)."
+    decision: "Supports: per-symbol session factors (user; risk engine). Contradicts: one class factor suffices."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  MEC-TFWKND-GAP:
+    title: "Mechanical: the week's reopen hour (Monday 04:00 ET) carries at least 2x the house sigma's variance on stock / ETF perps"
+    h0: "L = ln(sum r^2 / sum sigma^2) over stock / ETF Monday 04:00 ET bars <= ln 1.2, in a segment"
+    h1: "lb95 > ln 1.2 and L >= ln 2, in both segments"
+    statement: "On stock / ETF perps the 1h LAST bar opening Monday 04:00 ET on NYSE trading Mondays (the first hour of the week's extended session) has realised variance at least 2x the house 1h sigma known at its open: week-cluster bootstrap lb95 > ln 1.2, L >= ln 2 and Holm-adjusted p < 0.05, in both segments."
+    rationale: "After a weekend the house sigma has decayed toward the weekend level (TFRISK 0.26-0.35x), so a stop sized over the weekend is wide in weekend terms and the reopen hour lands on it with a sigma that has not caught up."
+    test: "sessig.run.wknd (frozen at 5cf8190): sessig.data.reopen_flags; tfrisk.stats.tfsess with week clusters (ISO week of the New York date; all symbols of a week together); stats.lr_rule (h0 ln 1.2, target ln 2). RULED ARM (Holm with the primary within each segment, own label): commodity Sunday 18:00 ET bar (XAU, XAG, CL, BZ). REPORTED: post-holiday 04:00 ET bars (the trading day after a weekday NYSE closure, incl. the Tuesday after a Monday holiday), stock / ETF Sunday 18:00 ET bars, the MARK trigger arm (r = ln(C / O) of the mark bar on the same bars, from 11-05), floor arm. Analytic companion = delta-method p with week clusters."
+    success: "A segment passes iff lb95 > ln 1.2, L >= ln 2 and the Holm-adjusted p < 0.05; it fails iff ub95 < ln 1.2. Two-segment verdict rule as in the block header."
+    segments: "llm_in_sample 2026-03-09 .. 06-30 (39 bars in 5 weeks: thin, disclosed); clean_holdout 07-01 .. 12-28 (328 bars in 25 weeks, 30 symbols)."
+    mde: "Crypto placebo with week clusters: SE of L about 0.35 IS (5 weeks), 0.32-0.68 HO; power at ln 2: 0.43 IS, 0.19-0.47 HO (low, disclosed; no later read registered for it)."
+    decision: "Supports: a weekend-carry rule for TradFi positions (stop width at the reopen, or no new entries late Friday), beside the session factor (user). Contradicts: the reopen is priced by the perp over the weekend; no special hour."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later read (TRT-TFSESS power 0.17); registered before 2027-01-01 00:00 UTC ----------------------------------
+  TRT-TFSESS-L:
+    title: "Later read of TRT-TFSESS: per-symbol cash-hour variance ratios, Nov-Dec 2026 base vs January-February 2027"
+    statement: "Across stock / ETF perps (SPYUSDT excluded) with >= 15 cash days in each window, the per-symbol L_cash over bar opens 2026-11-05 .. 2026-12-28 (lake rows known at 2026-12-29 01:00 UTC, the premise's data cut) predicts the per-symbol L_cash over bar opens 2027-01-01 .. 2027-02-28 (lake rows known at 2027-03-01 01:00 UTC; house sigma on each symbol's full history; sessions with the 2027 NYSE closures 01-01, 01-18, 02-15): Spearman rho >= 0.5, Fisher lb90 > 0.3 and permutation p < 0.05."
+    rationale: "IP-1: TRT-TFSESS has 10 symbols and power 0.17; by March about 30 symbols have both windows (the late listings are past their burn-in), and a two-month base and target halve the per-symbol noise. Registered before any 2027 bar exists."
+    test: "sessig.later.run (frozen at 5cf8190; refuses before 2027-03-02, or when any of the 11 pinned source hashes in sessig/pins.json changed unless --allow-changed, which records the change): later.per_symbol on sessig.data.panel_1h for both windows; stats.spearman_trait (permutation B 2,000, Fisher, symbol bootstrap)."
+    success: "Supports iff p_perm < 0.05, rho >= 0.5 and Fisher lb90 > 0.3; contradicts iff the Fisher one-sided p of rho < 0.3 is < 0.05; inconclusive otherwise, and if fewer than 8 symbols qualify or the lake lacks the bars. One id, no Holm. Read regardless of the parent's verdict."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
