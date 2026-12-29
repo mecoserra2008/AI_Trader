@@ -1,0 +1,106 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block COSTREP (flow_3s-dependent part): can minute data stand in for the 3 s cost truth once flow_3s is pruned, and do
+  # COSTAUD's peg-cost and per-coin-cost results replicate on TradFi pegs and on Bybit spot books? (IDEATION-6
+  # 2026-12-29f section 6.2: MEC-C1M primary; REP-PEG-TF registered as H-REP-TFPEG because the ledger's forward detector
+  # flags ids ending in 'F'; REP-COST-SPOT as two ids, its trait claim and its peg arm.) Written 2026-12-29 BEFORE any
+  # COSTREP statistic on a target, after the premise step D-COSTREP-P (research/reports/costrep_2026-12-29_premise.md,
+  # commit af8c960). MEASUREMENT ONLY: no orders, no downloads; config/ (fees.yaml, risk.yaml), the risk tiers, the engine,
+  # the desk and its loops are not changed; nothing in data/lake is written, pruned or deleted (flow_3s *.parquet.tmp
+  # files included). Code: src/ai_trader/research/costrep/ (common, premise, build, repro, c1m, spot, stats, record);
+  # tests/test_costrep.py. Derived data: data/research/costrep/; machine outputs: scratchpad/costrep/out/.
+  # Not covered here (other COSTREP candidates, not flow_3s-dependent): COST-SESS, AUD-PEGT (COSTAUD's c3 cache persists
+  # outside the lake), AUD-LATCOST, REP-TAKF.
+  #
+  # DATA (all post-cutoff; read by day partition with Lake.read_asof):
+  #   TRUTH: COSTAUD's frozen per-decision files data/research/costaud/meas/full/{taker,peg,stop} (AS_OF 2026-12-29
+  #     06:30 UTC; block COSTAUD's definitions, code costaud.measure, frozen): decisions every 15 min on the UTC clock at a
+  #     usable 3 s candle, decision time t = that candle's close; taker slip = two-sided slip beyond the decision mid at the
+  #     next 3 s candle plus the walk at the notional (12.5 q / depth_25); peg cost = REPEG at the touch for 300 candles,
+  #     fill on a print strictly through the limit, else a taker chase plus the fee gap; stop slip = bp beyond the level,
+  #     trade-through trigger at k = 1, 2, 4 sigma_1h (3 s), fill at the next usable candle within 3. Notional: the live
+  #     tier cap (200 / 100 / 50) for tiered crypto, USD 100 for TradFi.
+  #   MINUTE DATA: lake flow_1m linear, 51 days 2026-11-07..12-28, read at AS_OF 2026-12-29 09:00 UTC into
+  #     data/research/costrep/m1/ (costrep.build m1). event_ts is the minute start.
+  #   SPOT: lake flow_3s spot, 20 pairs (BTC, ETH, SOL, XRP, HYPE, NEAR, PEPE, ENA, DOGE, SUI, TRUMP, WLD, UNI, LINK, BNB,
+  #     AAVE, LIT, XAUT, BEAM, PUMP), days 2026-11-07..12-28, read at AS_OF 2026-12-29 09:00 UTC into
+  #     data/research/costrep/s3/ (COSTAUD's c3 format; costrep.build s3).
+  #
+  # SPLIT (clean holdout only, internal): PART A = decision / trigger time t < 2026-12-01 00:00 UTC; PART B = 2026-12-01 <=
+  #   t < 2026-12-29 00:00 UTC. One regime (Nov-Dec 2026, Christmas included); not an LLM-cutoff holdout. A claim needs
+  #   both parts (META3's strict rule for clean-only claims).
+  #
+  # FAMILY LABELS: H-MEC-C1M, H-REP-TFPEG, H-REP-COST-SPOT-P: execution (ledger TREND_OVERLAY); H-REP-COST-SPOT: TRAIT
+  #   (FORECAST); D-COSTREP-0: data_quality (OTHER). PRIORS: charter v3, prior = min(analyst / 3, kind cap).
+  # MULTIPLE TESTING: Holm within H-MEC-C1M's three arms (level 0.10) and within H-REP-COST-SPOT's two ids; H-REP-TFPEG's
+  #   two recorded secondaries are Holm-adjusted between themselves (no verdict). HARSH READING: Sidak of the registered p
+  #   at ledger.n_trials(family) and n_trials('PROGRAM') on the test date (origin's ledger plus COSTREP's rows). Bootstrap
+  #   p values floor at 1 / (B + 1), so each id also records an ANALYTIC COMPANION p; the program-wide deflated p is
+  #   reported for both (the analytic one is descriptive, not a verdict). tier3a: false, tier3a_eligible: false on every row
+  #   (no trading claim). IP-1: every id's power is >= 0.5 (premise), so no later read is registered. TW-1: nothing is
+  #   tuned; the minute proxies are fixed a priori below. RB-1: costrep.stats refuses to start unless D-COSTREP-0 passed.
+  #
+  # SEEN BEFORE WRITING (META2 rule 8): IDEATION-6; META3; the COSTAUD and COSTTRT reports and stats_results.json;
+  #   MICRO's report; the D-COSTREP-P comparators, reproductions (published numbers), counts, metric sanity, power, and the
+  #   SD (only) of the per-unit taker proxy error on COSTAUD's pilot day 2026-12-29 00:00-06:00 (outside the window). The
+  #   m1 and s3 caches were built (data movement; no statistic). No minute-proxy value on the window, no TradFi peg cost and
+  #   no spot slip, peg cost or rank was computed.
+  D-COSTREP-0:
+    title: "COSTREP step 0 (descriptive): COSTAUD's tier means and COSTTRT's rho reproduced, point-in-time spot checks of the three caches against Lake.read_asof, and COSTAUD's TradFi peg rows re-derived from the c3 cache"
+    statement: "(a) repro: COSTAUD taker tier means 0.36 / 1.46 / 2.91 bp and peg tier means 1.75 / 3.32 / 4.17 bp rebuilt from the meas files exactly equal stats_results.json; COSTTRT's H-TRT-TAKSLIP rho 0.967 on 60 units; three dates equal COSTTRT's compact table. (b) pit_m1: >= 12 random (symbol, minute) rows of the m1 cache equal a whole-glob Lake.read_asof('flow_1m', AS_OF) on every cached column (|diff| <= 1e-6 relative; NaN = NaN), and max known_ts <= AS_OF. (c) pit_s3: the same for >= 12 rows of the s3 cache against Lake.read_asof('flow_3s', AS_OF, category spot). (d) pit_c3: >= 12 rows of COSTAUD's c3 cache against Lake.read_asof('flow_3s', 2026-12-29 06:30, category linear) (the cache H-REP-TFPEG's rows came from). (e) tfpeg_rows: costaud.measure.peg_rows re-run on the c3 cache for AAPLUSDT, SPYUSDT and XAUUSDT (the frozen code, USD 100, fee gap 2.75) equals the frozen peg file row for row on (i, side) (filled, w equal; cost |diff| < 1e-9; NaN = NaN). (f) minute_convention: every m1 row's ms is a minute start and every 15-minute decision time t maps to the minute starting at t."
+    rationale: "RB-1 (charter v3): no target statistic until the reused numbers and the caches are shown to be what they claim."
+    test: "costrep.repro; any failed item blocks the ids that depend on it (a, b, f: H-MEC-C1M; a, d, e: H-REP-TFPEG; c: the spot ids), which are then recorded with run: false."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  H-MEC-C1M:
+    title: "Minute data reproduce COSTAUD's 3 s cost truth: per-unit means of a flow_1m taker-slip proxy and a flow_1m REPEG peg-cost proxy rank-match the 3 s values (Spearman >= 0.9, bootstrap 10th percentile > 0.85) within 0.5 bp mean absolute error, in both parts"
+    statement: "For both the taker arm and the peg arm, in Part A and in Part B: rho = Spearman(proxy unit mean, truth unit mean) >= 0.90 and MAE = mean over units of |proxy - truth| <= 0.5 bp, with the arm's Holm-adjusted (over the three arms) decisive bootstrap p < 0.10. The stop arm is tested with the same rule on its own bars and decides only the stop-slip question."
+    rationale: "The lake starts pruning flow_3s about 2027-02-10 (0.54 GB / day against the 50 GB budget). COSTAUD's walk is negligible at our notional, so taker cost is the half-spread, and the minute rollup keeps a time-weighted spread, the 25 bp depth, trade high / low and the close mid (storage.flow.rollup). If minute data carry the per-coin cost, the monthly per-coin refresh (COSTTRT's recommendation) and later cost audits can run on flow_1m (kept 365 days)."
+    test: "UNITS: crypto symbol-tiers (symbol | live tier at the decision, tier >= 0) and TradFi symbols (symbol | tf), from COSTAUD's taker file; notional q = the tier cap (crypto) or USD 100 (TradFi), as COSTAUD. MINUTE GRID: m1 cache on [2026-11-07, 2026-12-29); minute k = [DAY0 + 60 s k, + 60 s); usable = mid > 0, book_cov >= 0.5, spread finite >= 0; present = a row exists with a mid. A decision at time t (COSTAUD's) uses minute k0 = the minute starting at t. TAKER ARM: proxy = spread(k0) / 2 + (walk_buy + walk_sell) / 2 with walk = 12.5 q / depth_25 of minute k0 (ask side for the buy, bid side for the sell), minute k0 usable; truth = COSTAUD's two-sided slip (finite). Recorded arm (no verdict): the same proxy on minute k0 - 1 (the minute ending at t, known at t). PEG ARM: minute REPEG from t for 15 minutes: m0 = the close mid of minute k0 - 1 (usable); for w = 0..14 the limit in minute k0 + w is the touch (costaud.common.touch_arrays) from the close mid and spread of minute k0 + w - 1 (live only if that minute is usable), tick = COSTAUD's instruments tick at t; fill iff the minute's trade low (buy) / high (sell) is strictly through the limit; fill cost = side x 1e4 ln(limit / m0); coverage >= 80 % of the 15 minutes present; unfilled: taker chase at the first usable of minutes k0 + 15 .. k0 + 17 (close mid, half spread, walk at q) plus the fee gap (crypto 3.5, TradFi 2.75 bp). Decision cost = mean of the buy and sell costs (both finite), in the proxy and in the truth (COSTAUD's peg file, both sides finite). Recorded (no verdict): per-unit 15-minute fill rate, proxy vs truth (Spearman, MAE in points). STOP ARM: each COSTAUD stop decision (tiered crypto or TradFi) with a finite minute sigma: sigma_1h = sqrt(mean r^2 x 60) of the minute close-mid log returns over minutes k0 - 60 .. k0 - 1 (>= 30 valid); level = m0 exp(-/+ k sigma), k in {1, 2, 4}, both sides; trigger = first minute j >= k0 whose trade low (long) / high (short) is at or through the level within 1,440 minutes, censored at the first missing minute; fill = the exit-side touch at the close of the first usable minute among j .. j + 2 plus the walk at q; slip = bp beyond the level. Truth = COSTAUD's stop file (trade-through trigger, finite slip). Unit statistic: the p95 of the unit's finite slips in the part (each method's own triggers; part by trigger time). Recorded (no verdict): the tier-level p99, proxy vs truth, per part. ELIGIBILITY per part: taker and peg units with >= 200 matched decisions (both finite) in the part; stop units with >= 100 finite triggers in the part in each method. STATISTIC per arm and part (costrep.common.agreement): rho = Spearman over units; L = MAE (bp; taker, peg) or MARE = mean |p95_proxy - p95_truth| / max(|p95_truth|, 5 bp) (stop); unit bootstrap B = 10,000 (seed 20261229, the same resamples for rho and L): p_rho = (1 + #{rho* <= 0.85}) / (B + 1), p_L = (1 + #{L* >= bar}) / (B + 1), bar 0.5 bp (taker, peg) or 0.20 (stop). Part p = max(p_rho, p_L); arm decisive p = max over the parts. Holm over the three arms' decisive p. ANALYTIC COMPANION per part: max(Fisher z p of rho > 0.85 with the Bonett-Wright SE sqrt((1 + rho^2 / 2) / (n - 3)), the one-sided t p (n - 1 df) of mean error < bar); arm analytic p = max over the parts. DESCRIPTIVE: mean and median bias (proxy - truth), by tier, crypto vs TradFi."
+    success: "ARM RULE: an arm passes iff in both parts rho >= 0.90 and L <= bar and its Holm-adjusted decisive p < 0.10; it fails (contradicts) iff in either part rho*'s 95th percentile < 0.90 or L*'s 5th percentile > bar; else inconclusive. ID VERDICT: supports iff the taker AND the peg arms pass; contradicts iff the taker or the peg arm contradicts; else inconclusive. The stop arm's verdict is recorded in the metrics and decides only the stop question. One clean_holdout row."
+    mde: "Premise counts: taker 100 / 180 units (A / B), peg 99 / 180, stop (3 s side) 129 / 233. Pilot (2026-12-29 00:00-06:00, outside the window): SD of the per-unit absolute taker error 0.44 bp, so SE(MAE) about 0.04-0.06 bp. Power about 0.98 at a true rho of 0.93 and 1.0 at a true MAE of 0.25 bp. Judged power 0.8 (taker), 0.6 (peg: the minute repeg is coarser), 0.3 (stop: a 1-minute fill is late by construction)."
+    decision: "Supports: the monthly per-coin cost refresh (taker slippage overrides, per-coin peg slip), REP-TAKF and later cost audits can run on flow_1m after flow_3s is pruned; no 3 s extraction is needed for them. A taker or peg fail: those need 3 s data; the desk (and the user, for disk) would keep a daily c3-format extraction of flow_3s outside the lake before pruning starts (about 1.5 GB a month). Stop arm fail: stop-slip work stays on 3 s / millisecond data (H-WS10-3); stop pass: minute stops are usable for stop tails. Nothing is changed here."
+    prior: 0.100
+    family: execution
+    tier3a_eligible: false
+    status: proposed
+  H-REP-TFPEG:
+    title: "Replication of H-AUD-SLIPT-P on TradFi perps: a pegged entry on a TradFi perp (REPEG at the touch for 15 minutes, taker chase if unfilled) costs more than the engine's 1.3 bp beyond the decision mid, in both parts"
+    statement: "TradFi perps excluding CORZUSDT and MARAUSDT (35 symbols): in Part A and in Part B the two-way (UTC day x symbol) clustered mean peg cost of the side rows exceeds 1.3 bp with a one-sided p < 0.05. Pre-stated: 2-3 bp."
+    rationale: "COSTAUD's peg-cost audit (H-AUD-SLIPT-P, crypto tiers 1.75 / 3.32 / 4.17 bp vs 1.3) survived program-wide. The engine books one 1.3 bp peg slip for every class, TradFi included (risk.yaml:28 / :100; at-risk live.rs:12). TradFi books are tight for index ETFs and mega-caps but thin for sector ETFs and miners."
+    test: "DATA: COSTAUD's frozen peg file rows for TradFi symbols (cls tradfi in the taker file): every 15-minute TradFi decision, USD 100, chase fee gap 2.75 bp (costaud.measure.peg_rows; computed by COSTAUD's run, never analysed; D-COSTREP-0 (e) re-derives three symbols from the c3 cache). COST: side rows with a finite cost, bp beyond the decision mid, maker fee excluded. TEST per part: costaud.common.cluster2_mean over (UTC day, symbol), t against 1.3 with min(G) - 1 df: p_gt, p_lt. Decisive p = max over the parts of p_gt (analytic; no bootstrap floor). RECORDED SECONDARIES (each with its own pass rule, Holm-adjusted between the two, no verdict): (S1) SESSION: per symbol, mean off-hours cost (closed_weekday + weekend, costaud.premise.session_of) minus mean us_cash cost, symbols with >= 30 decisions in each; one-sided t across symbols of mean difference > 0, both parts, level 0.05; (S2) PERSISTENCE: COSTTRT's trait rule on per-symbol mean peg decision cost (both sides finite), symbols with >= 200 decisions in each part (unit bootstrap 10,000; day bootstrap 2,000; decisive p = max of the two p of rho* <= 0.3; passes iff rho >= 0.5 and p < 0.10). RECORDED ARMS (no verdict): all 37 symbols; 4 h closes only (t a multiple of 4 h); medians; per-symbol means; fill rate; by session."
+    success: "Supports iff p_gt < 0.05 in both parts; contradicts iff p_lt < 0.05 in either part (mean below 1.3); else inconclusive. One clean_holdout row."
+    mde: "35 symbols, 23 / 28 days, about 35,000 / 78,000 decisions per part. Two-way SE guessed at 0.3-0.5 bp (COSTAUD crypto 0.16-0.37 with more symbols), so the MDE is about 0.75-1.25 bp above 1.3. Judged power 0.6."
+    decision: "Supports: a TradFi peg slip in E[R] beside COSTAUD's pending crypto values (2.0 / 3.5 / 4.5 bp); with S1 passing, a higher off-hours value or no off-hours pegs; with S2 passing, a per-symbol TradFi peg slip. A null: TradFi pegs at the touch are cheap; keep 1.3 bp for TradFi. The desk proposes, the user decides; nothing is changed here."
+    prior: 0.183
+    source_survivor: H-AUD-SLIPT-P
+    family: execution
+    tier3a_eligible: false
+    status: proposed
+  H-REP-COST-SPOT:
+    title: "Replication of H-TRT-TAKSLIP on Bybit spot: a spot pair's mean two-sided taker slip at USD 100 in November ranks its December mean (Spearman >= 0.5, both bootstraps' 10th percentile > 0.3)"
+    statement: "Over the collected spot pairs with >= 200 finite taker decisions in each part: rho = Spearman(x_A, x_B) of the per-pair mean two-sided taker slip >= 0.5 and the Holm-adjusted (over this id and H-REP-COST-SPOT-P) decisive p < 0.10."
+    rationale: "COSTTRT found per-coin taker slip persistent on linear perps (rho 0.967). The server package's spot legs (H-F3 spot-vs-perp) and spot hedges would need a spot cost table; spot books were never measured."
+    test: "DATA: the s3 cache (lake flow_3s spot, 20 pairs). MEASUREMENT (COSTAUD's frozen code, costaud.measure): decisions every 15 min on the UTC clock at a usable 3 s candle (grid_idx, arrays); taker_rows at q = USD 100 (no live spot tiers exist); two-sided slip. UNIT: the spot pair. TRAIT RULE (COSTTRT's, costtrt.common): rho = Spearman of the per-pair Part A and Part B means; unit bootstrap (10,000, seed 20261229) and day bootstrap (2,000, days resampled within each part, seed 20261230); p = (1 + #{rho* <= 0.3}) / (1 + reps) each; decisive p = max. ANALYTIC COMPANION: Fisher z p of rho > 0.3 with the Bonett-Wright SE. RECORDED (no verdict): per-pair means by part; medians; MAE ratio of the Part A pair mean vs the Part A pooled mean as a December forecast."
+    success: "Supports iff rho >= 0.5 and the Holm-adjusted decisive p < 0.10; contradicts iff both bootstraps' 95th percentile < 0.3; else inconclusive. One clean_holdout row."
+    mde: "20 pairs: Bonett-Wright SE of atanh(rho) about 0.28 at rho 0.8; power 0.94 at a true rho of 0.8, 0.57 at 0.6. Judged power 0.6."
+    decision: "Supports: a per-pair spot slippage table from the trailing month for spot legs (server package, spot hedges); nothing is live on spot today. A null: spot costs at 20 pairs are not shown to persist; use a class value."
+    prior: 0.150
+    source_survivor: H-TRT-TAKSLIP
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  H-REP-COST-SPOT-P:
+    title: "Replication of H-AUD-SLIPT-P on Bybit spot: a pegged spot entry (REPEG at the touch for 15 minutes, taker chase if unfilled) costs more than 1.3 bp beyond the decision mid, in both parts"
+    statement: "Over the collected spot pairs: in Part A and in Part B the two-way (UTC day x pair) clustered mean peg cost of the side rows exceeds 1.3 bp with a one-sided p, Holm-adjusted over this id and H-REP-COST-SPOT, < 0.05. Pre-stated: 1.5-3 bp."
+    rationale: "COSTAUD's peg-cost audit survived on linear perps. The engine has no spot class (fees.yaml default_class crypto) and one 1.3 bp peg slip."
+    test: "DATA: the s3 cache. MEASUREMENT: costaud.measure.peg_rows on the 15-minute decisions at q = USD 100; tick = the pair's tick from its trade prices on its first collected day (costrep.common.tick_from_prices: smallest positive gap between distinct trade highs / lows, snapped to a power of ten; the lake holds no spot instruments); chase fee gap 3.5 bp (fees.yaml default_class crypto: taker 5.5 - maker 2.0; no spot class exists). COST: side rows with a finite cost. TEST per part: costaud.common.cluster2_mean over (UTC day, pair), t against 1.3 with min(G) - 1 df: p_gt, p_lt; decisive p = max over parts of p_gt (analytic). RECORDED (no verdict): fee-free chase (gap 0); per-pair means; fill rate; medians; BTC / ETH (depth 1000) vs the other 18."
+    success: "Supports iff the Holm-adjusted decisive p < 0.05 (both parts pass); contradicts iff p_lt < 0.05 in either part; else inconclusive. One clean_holdout row."
+    mde: "20 pairs x 23 / 28 days, about 2,000 decisions per pair and part: two-way SE about 0.2-0.4 bp (df 19); MDE about 0.5-1 bp above 1.3. Judged power 0.6."
+    decision: "Supports: a spot peg slip above 1.3 bp in E[R] for spot legs (server package); A null: spot pegs are cheap; keep 1.3 bp. Nothing is live on spot today; nothing is changed here."
+    prior: 0.150
+    source_survivor: H-AUD-SLIPT-P
+    family: execution
+    tier3a_eligible: false
+    status: proposed
