@@ -12,13 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 18:20 UTC.
+Last updated: 2026-12-29 18:50 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| SENTAUD | 2026-12-29 17:48 | IDEATION-9: exact checks D-SENT-1..4, D-NEWS-1..3; AUD-SENT-CLOCK (is the card's 'rising' label a clock?), AUD-TONE-LLM (only with labels already on disk). Light slot, 400 MB. |
+| OPTREC | 2026-12-29 18:48 | IDEATION-9: exact checks D-OPT-1/-2, D-GX-2; registrations only for AUD-SVIX-INPUT (read ~2027-01-27) and REP-GX7-F (40 expiries; void if GX is stopped). Light, 300 MB. |
+| DESKFIX-6 | 2026-12-29 18:48 | SENTAUD display fixes: news card 'stale' from last_collect (D-NEWS-1), option OI USD per expiry's own underlying (D-NEWS-3). Display only; stops if a pinned function is touched. |
 | INFRAUD | 2026-12-29 18:18 | IDEATION-9: exact checks D-LIV-5, D-GOV-3/-4, D-UPD-1, D-COL-1; MEC-COL-STALL (silent symbol stalls while the collector looks healthy). Read-only, light slot, 600 MB. |
 
 ## Queue (next first)
@@ -59,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | SENTAUD | Both inconclusive (underpowered by design: premise power 0.14-0.44). H-AUD-SENT-CLOCK: rising-label hit share minus hour-matched flat +0.12 [-0.01, 0.23] / +0.06 [-0.06, 0.22]; labels on >= 3 items look informative (+0.37, post hoc lead for the 2027-03-08 later read), on <= 2 items noise. H-AUD-TONE-LLM sign kappa 0.33 / 0.29. Checks: an hour-of-week baseline flips 91 % of 'rising' labels; 86 % of rising rows rest on <= 2 items; news card 'stale' flag wrong on 159 of 749 cards; option OI USD off by up to 45 bp. User: LLM tuple extraction stopped 12-21 (blocks TONE-LLM-L and N_net); Reddit keys missing. Commits 06fe4d8, 05fcb15, dc5ec00, d6914f9, 80092ee, 546a4e5. |
 | 2026-12-29 | XVTF | The planned xt/live data held only 6 weekend quotes (poller failed 11-28..12-14), so the replications ran on the XT pilot's cTrader 1m bars (11-16..27). **REP-WICK-TF-X contradicts** (survives program-wide): sharp 1-minute moves on Bybit TradFi perps are moves of the underlying (local share 0.04 / 0.03 vs bar 0.6; micro-wicks at 0.5 sigma, no 2 sigma wicks occurred). REP-RV4-TF-X inconclusive (24/11 spikes, collector up 39 %). MEC-XT-LEAD void (no sub-60 s data). Later reads blocked unless the cTrader QUOTE recorder is restarted (user). No support for a separate TradFi stop trigger. Commits c8da6dc, f05c3c2, b458777, 22fc457. |
 | 2026-12-29 | LIQCOST | MEC-LQPX **supports**: Bybit's liquidation print is the bankruptcy price, median 45-49 bp beyond the 3 s mid (BTC/ETH 28-30, others 65-90; 2-16 % inside the traded range) — label the tape card's largest-print price as a bankruptcy price. MEC-LQ-STOPSLIP inconclusive (mid-tier p99 stop slip inside own-coin cascade windows 57.5 vs 22.8 bp Nov, 176 vs 31 bp Dec; Dec alone passes, Nov has 9 days); later read MEC-LQ-STOPSLIP-L on 2027-03-08. MEC-LQ-PEGCOST contradicts (no extra peg cost after a cascade): keep the execution rule. Cascade-aware stop budget is the user's call. Commits a305ced, 1508b28, c3ca60d, 0e5846a. |
 | 2026-12-29 | DESKFIX-5 | LIQMAP display: printed liq_map USD labelled as an upper bound; LQ3 card hide cut 7 -> 20 days with an age warning (eecc304). |
