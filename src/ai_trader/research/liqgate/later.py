@@ -6,6 +6,9 @@ refuses before its read date, and re-uses the frozen statistics with new windows
                        (the cache keeps 90 days).
   H-TRT-LQBURST-L      Part A = 2026-12-01 .. 12-31 against Part C = 2027-01-01 .. 02-28, read on or after 2027-03-08.
   H-TRT-LQELAST-L      the same windows, read on or after 2027-03-08.
+  H-REP-WS05-10-NP-BTC2-L  (post hoc re-specification, registered after the LIQGATE results) Part C as -NP-L, BTC-split
+                       cells with the pseudo-count centred on the coin-part rate (posthoc.symbol_events_alt); read
+                       2027-03-08 .. 2027-03-31 (the gate cache holds BTC's proxy state for 90 days).
 
 Data are rebuilt into data/research/liqgate/later/<id>/ from the lake (liquidations from 2026-11-08, flow_1m, OI, bars) with
 AS_OF = the end of Part C. The coverage rule, the detector, the jump definition and every test are unchanged.
@@ -28,6 +31,8 @@ READS = {
                         "parts": {"A": (C.ms(2026, 12, 1), C.ms(2027, 1, 1)), "B": (C.ms(2027, 1, 1), C.ms(2027, 3, 1))}},
     "H-TRT-LQELAST-L": {"read_on": C.ms(2027, 3, 8), "as_of": C.ms(2027, 3, 1),
                         "parts": {"A": (C.ms(2026, 12, 1), C.ms(2027, 1, 1)), "B": (C.ms(2027, 1, 1), C.ms(2027, 3, 1))}},
+    "H-REP-WS05-10-NP-BTC2-L": {"read_on": C.ms(2027, 3, 8), "read_before": C.ms(2027, 4, 1), "as_of": C.ms(2027, 3, 1),
+                                "parts": {"C": (C.ms(2027, 1, 1), C.ms(2027, 3, 1))}},
 }
 
 
@@ -61,6 +66,20 @@ def read(hid: str) -> dict:
         ev, _ = np_.all_events(syms, outcome=True, with_btc=False)
         q = np_.eligible(ev.filter(~pl.col("symbol").is_in(G.POOL)), "C")
         s = np_.rr_stats(q)
+        v = "supports" if s["pass"] else "contradicts" if s["fail"] else "inconclusive"
+    elif hid == "H-REP-WS05-10-NP-BTC2-L":
+        import polars as pl
+
+        from ai_trader.live import gates as G
+
+        from . import posthoc
+
+        cl = D.clusters()
+        btc = D.btc_proxy_state()
+        ev = [posthoc.symbol_events_alt(sym, cl.filter(pl.col("symbol") == sym)["minute"].to_numpy(), btc)
+              for sym in sorted(cl["symbol"].unique().to_list()) if sym not in G.POOL]
+        ev = pl.concat([e for e in ev if e.height], how="vertical_relaxed")
+        s = np_.rr_stats(np_.eligible(ev, "C", "n_bins_btc"), "obs_btc", "exp_btc")
         v = "supports" if s["pass"] else "contradicts" if s["fail"] else "inconclusive"
     elif hid == "H-AUD-D3LIQ-DECAY-L":
         from . import decay

@@ -1,0 +1,20 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # LIQGATE post hoc later read (registered 2026-12-29 ~16:20 UTC AFTER the LIQGATE results were seen; labelled post hoc,
+  # counts as an extra trial). Reason: H-REP-WS05-10-NP-BTC's registered matched-cell rate (sum y + 0.5) / (n + 1), carried
+  # over from WS05's 1m cells, inflates the small BTC-split 5m cells (median 117 bins per cell in Part A, 332 in Part B; a
+  # 5m jump rate is about 0.002-0.005 per bin), so the recorded contradiction (RR 0.42 / 1.29) is an artefact. With the
+  # pseudo-count centred on the coin-part rate the same events give 2.51 [1.32, 3.51] / 4.77 [3.39, 6.52] (post hoc,
+  # src/ai_trader/research/liqgate/posthoc.py). This read tests that re-specification on data nobody has seen.
+  # Prior: post hoc lead re-test cap 0.03 and incremental-conditioner cap 0.02 -> 0.02. Family jumps (FORECAST).
+  H-REP-WS05-10-NP-BTC2-L:
+    title: "Later read (post hoc re-specification) of H-REP-WS05-10-NP-BTC on Part C: non-pool episodes ending in [2027-01-01, 2027-03-01) UTC, cells split by BTC's proxy state with the pseudo-count centred on the coin-part rate"
+    statement: "H0: RR_btc2 <= 1 / H1: RR_btc2 > 1 on Part C, where RR_btc2 is H-REP-WS05-10-NP-BTC's ratio with each cell rate = (sum y + r_cp) / (n + 1), r_cp = the coin-part's jump rate over its valid bins outside every [episode start, end + 240 min]. Everything else as H-REP-WS05-10-NP-BTC."
+    rationale: "Decides whether a non-pool coin's own liquidation term adds jump hazard beyond BTC's proxy state (keep the own term) or is redundant with it, without the small-cell artefact."
+    test: "Read once, on or after 2027-03-08, by ai_trader.research.liqgate.later H-REP-WS05-10-NP-BTC2-L (refuses earlier), which calls liqgate.posthoc.symbol_events_alt (frozen at this commit) on data rebuilt from the lake with AS_OF 2027-03-01 (coverage rule, detector, jump definition, BTC proxy state from data/live/gates_cache unchanged; the cache keeps 90 days, so the read must also run before 2027-04-01). Coins with >= 3 episodes in Part C. UTC-day cluster bootstrap (B 2,000, seed 20261229), p = (1 + #{draws <= 1}) / (B + 1); analytic companion: delta method on ln RR, day sandwich. Segment clean_holdout."
+    success: "supports iff lb95 > 1; contradicts iff ub95 < 1.25; else inconclusive."
+    mde: "Two months at December's density: sum mu about 250-300; at RR 1.5 power about 0.8 (design effect 3.0)."
+    prior: 0.020
+    family: jumps
+    post_hoc: true
+    tier3a_eligible: false
+    status: proposed
