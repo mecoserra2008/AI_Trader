@@ -1,0 +1,49 @@
+diff --git a/src/ai_trader/agent/decision.py b/src/ai_trader/agent/decision.py
+index 2620b2e..d189cc1 100644
+--- a/src/ai_trader/agent/decision.py
++++ b/src/ai_trader/agent/decision.py
+@@ -72,6 +72,12 @@ LOOKBACK_BARS = 4                     # a shock signal that started since the pr
+ BOOK_RUN, TEST_RUN = "ai", "pipeline_test"
+ BOOK_EQUITY = 10_000.0                # seed of a NEW paper book only (USDT); BTC lot minimums need more than 100
+ MAX_PACKET_RULES = 8                  # R-BUDGET-1: short cards
++# PACKETV2 item 7 (optional, D-PK8-4): grade-A rules about overriding a trend-sleeve entry by eye, shown whenever a trend
++# candidate is in the packet, keyed on the sleeve and not on the cell (the 1h-cell selection never reaches them). Only
++# active grade-A rules print; rules already in the main block are not repeated. Vol-forecast and execution rules stay out
++# (the engine applies them). R-KFD-1: don't fade a k-sigma stretch toward fair value; R-AVOID-4: no session tilt;
++# R-AVOID-3: no 1h Cipher-dot timing; R-PX-10: a floor-pivot R1/S1 break is not support / resistance.
++TREND_SLEEVE_RULES = ("R-KFD-1", "R-AVOID-4", "R-AVOID-3", "R-PX-10")
+ NS = uuid.UUID("2f0c1d7e-9a4b-4b8e-8d0e-6c3a5e7f9b11")
+ # sleeve -> contract family (execution.intents.FAMILIES; the engine's max_positions_per_cluster counts per family) and
+ # -> the strategy name the bias gate's rules use. trend_4h: legacy bracket sleeve (no new candidates since D4).
+@@ -410,6 +416,17 @@ def packet_rules(states: dict[str, dict], fired: list[str], k: int = MAX_PACKET_
+     return [ln if len(ln) <= 230 else ln[:227] + "..." for ln in for_prompt(keep).splitlines()]
+ 
+ 
++def trend_sleeve_rules(shown: list[str]) -> list[str]:
++    """Packet v2 item 7: the TREND_SLEEVE_RULES lines (active, grade A, not already shown), research.rules.for_prompt."""
++    import re
++
++    from ai_trader.research.rules import for_prompt, load_rules
++
++    have = {m.group(1) for m in (re.match(r"^\[[ABC]\] (R-\S+) \(", x) for x in shown) if m}
++    keep = [r for r in load_rules() if r["id"] in TREND_SLEEVE_RULES and r["id"] not in have and r["status"] == "active" and r["confidence"] == "A"]
++    return [ln if len(ln) <= 230 else ln[:227] + "..." for ln in for_prompt(keep).splitlines()]
++
++
+ def higher_cells(sym: str, as_of: datetime) -> dict:
+     """Packet v2 (D-PK8-3): the v0 cell of the last 4h and daily bar known at as_of (research.regimes.label, called
+     unchanged, on the lake's 4h / 1d bars read point in time with bar_hours 4 / 24). A null cell (warm-up) is left out."""
+@@ -869,7 +886,12 @@ def render_packet(meta: dict, rows: list[dict], states: dict, gctx: dict, book:
+         L.append("none: no sleeve produced a new signal (answer with an empty `decisions` list)")
+     fired = [x for r in rows for x in r["fired"]]
+     L += ["", "## Rules (relevant, research.rules.for_prompt; never sizing)"]
+-    L += packet_rules({k: v for k, v in states.items() if k in with_c} or {k: v for k, v in list(states.items())[:1]}, fired)
++    shown = packet_rules({k: v for k, v in states.items() if k in with_c} or {k: v for k, v in list(states.items())[:1]}, fired)
++    L += shown
++    if any(SLEEVE_FAMILY.get(r["sleeve"]) == "trend" for r in rows):
++        ts_lines = trend_sleeve_rules(shown)
++        if ts_lines:
++            L += ["", "## Trend-sleeve rules (grade A, keyed on the sleeve, not the cell; never sizing)", *ts_lines]
+     L += ["", "## Not included",
+           "strategy_runner paper signals: not validated (driftless null, net E[R] <= 0; R-MAP-1, R-PX-3) or duplicates of the trend sleeves (R-PD-1/2).",
+           "retired 2026-11-27: shock_regime (H-S2 shock fade, D5), setup C (D5), trend_4h ema_stack bracket (D4: replaced by trend_zoo_ew).",

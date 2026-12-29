@@ -1,0 +1,397 @@
+diff --git a/src/ai_trader/agent/decision.py b/src/ai_trader/agent/decision.py
+index 73fd993..2620b2e 100644
+--- a/src/ai_trader/agent/decision.py
++++ b/src/ai_trader/agent/decision.py
+@@ -57,9 +57,14 @@ from ai_trader.journal import Journal
+ 
+ HARNESS = "decision_session.v5"       # v5 (2026-12-27): family cap 3, pending not counted, risk split by 3; v4: R-PX-9(a) tsmom30 weekend exemption; v3: + bookv1_specA
+ # v2 (2026-11-27, D4 / D5): trend-sleeve rule exits sent by prepare
+-PACKET_VERSION = "compact-3"          # H-IC4 compact arm; changing the packet layout starts a new track record
++PACKET_VERSION = "compact-4"          # H-IC4 compact arm; changing the packet layout starts a new track record
+ # compact-1 -> compact-2 (2026-11-15): header shows the entry mode; entries pegged to the touch (exec pegged-limit-v1)
+ # compact-2 -> compact-3 (2026-11-27): WS16 trend sleeves (no target, signal exit), H-WS16-15 monitor, shock lines removed
++# compact-3 -> compact-4 (PACKETV2, research/proposals/packet_v2): trend-cap text from risk.yaml (D-PKT-1); cell parse fix
++# (pivots, ranges, all nine; D-RL-PKT-1/2); 4h / daily cells in the state, rules matched on their own label timeframe
++# (D-PK8-3); machine rules out before the cut, one cell-matched rule per distinct state (D-PK8-1); per-candidate asset
++# class (D-PK8-2); net unrealised R in the positions block (D-EXE-21)
++PACKET_CELL_KEYS = ("cell", "cell_4h", "cell_1d")   # state keys a cell-matched rule can match (playbook.CELL_KEY values)
+ EXEC_VERSIONS = {"pegged_limit": "pegged-limit-v1", "as_signal": "as-signal-v1"}
+ SLOT_HOURS = (0, 4, 8, 12, 16, 20)
+ DEADLINE = timedelta(minutes=30)
+@@ -301,8 +306,11 @@ def compact_card(st: dict, gate_ctx: dict | None) -> list[str]:
+     dev = (gate_ctx or {}).get("dev_1h")
+     nan = float("nan")
+     sc = st.get("signal_close") or ""
++    hi = ""
++    if "cell_4h" in st or "cell_1d" in st or st.get("higher_cells_error"):   # packet v2 (D-PK8-3): the cells 4h / daily rules match on
++        hi = f" | 4h cell {st.get('cell_4h') or '-'} | daily cell {st.get('cell_1d') or '-'}"
+     lines = [
+-        f"- {st['symbol']} {st['price']:,.6g} | bar {st.get('bar_ts', '')[:16]} | cell {st['cell']} {st.get('label', '')}"
++        f"- {st['symbol']} {st['price']:,.6g} | bar {st.get('bar_ts', '')[:16]} | cell {st['cell']} {st.get('label', '')}{hi}"
+         + (" | TRADFI WEEKEND (R-PX-9)" if st.get("weekend") else ""),
+         f"- vol: risk sigma/4h {st.get('sigma_risk_4h', nan):.2%} (trend stops, R-VOL-2) | risk sigma/h {st.get('sigma_risk_h', nan):.2%} | central sigma/h "
+         f"{st.get('sigma_rb_h', nan):.2%} (weekend m {st.get('wk_m', nan):.2f}, R-VOL-1) | HAR day {st.get('har_day', nan):.2%} (R-VOL-20)",
+@@ -347,24 +355,109 @@ def gate_candidates(cands: list, states: dict[str, dict], as_of: datetime) -> tu
+     return out, ctxs
+ 
+ 
+-def packet_rules(states: dict[str, dict], fired: list[str], k: int = MAX_PACKET_RULES) -> list[str]:
++def packet_rules(states: dict[str, dict], fired: list[str], k: int = MAX_PACKET_RULES, *, parse_v2: bool = True, tf_aware: bool = True,
++                 round_robin: bool = True, per_asset: bool = True) -> list[str]:
+     """The rules that fired on a candidate first, then the playbook's strategy_choice rules for the symbols' states that
+-    the gate does not machine-check, rendered by research.rules.for_prompt."""
++    the gate does not machine-check, rendered by research.rules.for_prompt.
++
++    Packet v2 (compact-4; each switch is one PACKETV2 item, all on in production, off = the compact-3 behaviour):
++      parse_v2     playbook.fixed_cells: a pivot 'R1/S1' is not a cell, 'R1-R9' is a range, all nine cells = no condition
++      tf_aware     a rule's cell condition matches the state's cell on the rule's own label timeframe (cell / cell_4h /
++                   cell_1d; playbook.label_tf), so a 4h or daily rule never matches on the 1h cell
++      round_robin  machine rules leave the pool before select's top-k cut; each distinct state (in symbol order) gets its
++                   best cell-matched rule first, then the remaining slots go by score across states (D-PK8-1)
++      per_asset    the state's own asset_class (prepare sets it per symbol) instead of a hard-coded crypto (D-PK8-2)"""
+     from ai_trader.execution.gate import MACHINE_RULES
+-    from ai_trader.research.playbook import select
+-    from ai_trader.research.rules import for_prompt, load_rules
++    from ai_trader.research.playbook import facets, select, state_ok
++    from ai_trader.research.rules import GRADES, for_prompt, load_rules
+ 
+     rules = load_rules()
+     by = {r["id"]: r for r in rules}
+     ids = [x for x in dict.fromkeys(fired) if x in by]
++    pool = [r for r in rules if r["id"] not in MACHINE_RULES] if round_robin else rules
++    seen: set[tuple] = set()
++    ranked: list[tuple[list[dict], list[str], dict[str, float]]] = []
+     for st in states.values():
+-        stt = {"asset_class": "crypto", "weekday": st.get("weekday"), "cell": st.get("cell")}
+-        s = select("strategy_choice", {a: b for a, b in stt.items() if b is not None}, rules)
+-        ids += [r["id"] for r in s["rules"] if r["id"] not in MACHINE_RULES and r["id"] not in ids]
++        stt = {"asset_class": (st.get("asset_class") or "crypto") if per_asset else "crypto", "weekday": st.get("weekday"), "cell": st.get("cell")}
++        if tf_aware:
++            stt.update(cell_4h=st.get("cell_4h"), cell_1d=st.get("cell_1d"))
++        stt = {a: b for a, b in stt.items() if b is not None}
++        s = select("strategy_choice", stt, pool, parse_v2=parse_v2, tf_aware=tf_aware)
++        if not round_robin:
++            ids += [r["id"] for r in s["rules"] if r["id"] not in MACHINE_RULES and r["id"] not in ids]
++            continue
++        key = tuple(sorted(stt.items()))
++        if key in seen:
++            continue
++        seen.add(key)
++        order = sorted(s["rules"], key=lambda r, sc=s["scores"]: (-sc[r["id"]], GRADES.index(r["confidence"]), r["id"]))
++        cellm = [r["id"] for r in order
++                 if any(m in PACKET_CELL_KEYS for m in state_ok(facets(r, parse_v2=parse_v2, tf_aware=tf_aware), s["state"])[1])]
++        ranked.append((order, cellm, s["scores"]))
++    if round_robin:
++        for _order, cellm, _sc in ranked:                     # one cell-matched rule per distinct state, symbol order
++            if len(ids) >= k:
++                break
++            x = next((i for i in cellm if i not in ids), None)
++            if x is not None:
++                ids.append(x)
++        rest = sorted(((sc[r["id"]], r) for order, _c, sc in ranked for r in order),
++                      key=lambda t: (-t[0], GRADES.index(t[1]["confidence"]), t[1]["id"]))
++        for _sc, r in rest:                                   # then by score across the states
++            if r["id"] not in ids:
++                ids.append(r["id"])
+     keep = [by[x] for x in ids[:k]]
+     return [ln if len(ln) <= 230 else ln[:227] + "..." for ln in for_prompt(keep).splitlines()]
+ 
+ 
++def higher_cells(sym: str, as_of: datetime) -> dict:
++    """Packet v2 (D-PK8-3): the v0 cell of the last 4h and daily bar known at as_of (research.regimes.label, called
++    unchanged, on the lake's 4h / 1d bars read point in time with bar_hours 4 / 24). A null cell (warm-up) is left out."""
++    from ai_trader.research.frame import market_frame
++    from ai_trader.research.regimes import label
++
++    out: dict = {}
++    for key, freq, hours in (("cell_4h", "4h", 4.0), ("cell_1d", "1d", 24.0)):
++        f = market_frame(sym, freq, as_of, funding=False, oi=False)
++        if f.height == 0:
++            continue
++        last = label(f, hours).tail(1).row(0, named=True)
++        if utc(last["known_ts"]) > utc(as_of):
++            raise LookAheadError(f"{sym}: {freq} bar known {last['known_ts']} > as_of {iso(as_of)}")
++        if last["cell"]:
++            out[key] = str(last["cell"])
++            out[f"{key}_bar_ts"] = str(last["event_ts"])
++    return out
++
++
++def trend_cap_text(risk: dict) -> str:
++    """Packet v2 (D-PKT-1): the trend family cap and risk split as risk.yaml has them (logged per session in meta)."""
++    cap = int(risk.get("max_positions_per_cluster", 1))
++    pend = bool(risk.get("cluster_count_pending", True))
++    txt = (f"up to {cap} trend position{'s' if cap != 1 else ''} in the book at a time ("
++           + ("open or pending" if pend else "filled only; a pending entry is cancelled at fill time if the family is full")
++           + "; risk.yaml max_positions_per_cluster)")
++    if risk.get("cluster_risk_split") and cap > 1:
++        rpt = float(risk.get("risk_per_trade_pct", float("nan")))
++        txt += f"; per-trade risk {rpt:g}% / {cap} = {rpt / cap:.3g}% of equity (cluster_risk_split)"
++    return txt
++
++
++def net_unrealised_r(p: dict) -> float | None:
++    """Packet v2 (D-EXE-21): unrealised R net of the entry fee paid and the exit taker fee + slippage at the mark (what a
++    flat at the mark would cost), comparable with a closed trade's r_multiple. positions.json's unrealised_r is gross.
++    None when a field is missing (the packet then prints the gross value marked as gross)."""
++    try:
++        fees = p["fees"]
++        risk = float(p["risk_usd"])
++        if risk <= 0:
++            return None
++        exit_cost = abs(float(p["qty"])) * float(p["mark"]) * (float(fees["taker_bps"]) + float(fees["slippage_bps"])) / 1e4
++        return (float(p["unrealised"]) - float(p["entry_fee"]) - exit_cost) / risk
++    except (KeyError, TypeError, ValueError):
++        return None
++
++
+ def _fmt(x: float | None) -> str:
+     if x is None or not isinstance(x, (int, float)) or not math.isfinite(x):
+         return "-"
+@@ -414,16 +507,19 @@ def send_rule_exits(sid: str, as_of: datetime, exits: list[dict], paths: Paths,
+ 
+ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbols: list[str] | None = None, pipeline_test: bool = False,
+             analyse_fn: Callable | None = None, gate_fn: Callable | None = None, book: Book | None = None, wall: datetime | None = None,
+-            signals_fn: Callable | None = None, monitor_fn: Callable | None = None, dry_run: bool = False) -> Path:
++            signals_fn: Callable | None = None, monitor_fn: Callable | None = None, dry_run: bool = False, cells_fn: Callable | None = None) -> Path:
+     """`signals_fn(sym, t)` -> trend_sleeves.SymbolSignals (default trend_sleeves.symbol_signals); `monitor_fn(t)` -> the
+     H-WS16-15 monitor document (default trend_sleeves.monitor over the unconstrained stream; real sessions write).
+     With `symbols` None the session analyses DEFAULT plus the Book v1b coins missing from it (ENA, SUI), which give
+     bookv1_specA candidates only. `dry_run`: build the packet exactly as a real session would but change nothing outside
+     `paths` (point paths.sessions / book / journal at scratch, the book a copy): no stop-cap / edge / monitor writes, no
+-    rule exits sent (listed as due), session.json marked dry_run (scripts/decision_session.py prepare --dry-run --out)."""
++    rule exits sent (listed as due), session.json marked dry_run (scripts/decision_session.py prepare --dry-run --out).
++    `cells_fn(sym, t)` -> the 4h / daily cells of a symbol with candidates (default higher_cells; none when analyse_fn is
++    injected and cells_fn is not)."""
+     from ai_trader.agent import bookv1_sleeve as bv1
+     from ai_trader.agent import trend_sleeves as ts
+     from ai_trader.agent.session import CLUSTER, DEFAULT, analyse, net_er
++    from ai_trader.execution.signals import asset_class_of
+     from ai_trader.risk import edge_posterior as ep
+     from ai_trader.risk import stop_posterior as sp
+ 
+@@ -496,6 +592,7 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
+     exiting = {x["symbol"] for x in exits}
+ 
+     # 3) state cards and candidates from the validated sleeves, point in time
++    analyse_fn_default = analyse_fn is None
+     analyse_fn = analyse_fn or (lambda s, t: analyse(s, t, lookback_bars=LOOKBACK_BARS, cap=cap, edges=edges))
+     cards, cands, states = [], [], {}
+     for sym in symbols:
+@@ -511,10 +608,24 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
+             if st.get(key) and st[key] != "None" and utc(st[key]) > as_of:
+                 raise LookAheadError(f"{sym}: {key} {st[key]} > as_of {iso(as_of)}")
+         st["weekday"] = as_of.strftime("%a")
++        st.setdefault("asset_class", asset_class_of(sym))      # packet v2 (D-PK8-2): the symbol's own class for the rules block
+         cards.append(c)
+         cands += k
+         states[sym] = st
+ 
++    # 3b) packet v2 (D-PK8-3): 4h and daily cells of the symbols the rules block matches on (point in time)
++    cells_fn = cells_fn or (higher_cells if analyse_fn_default else None)
++    if cells_fn is not None:
++        for sym in sorted({c.symbol for c in cands}) or list(states)[:1]:
++            if "error" in states.get(sym, {"error": 1}):
++                continue
++            try:
++                states[sym].update(cells_fn(sym, as_of))
++            except LookAheadError:
++                raise
++            except Exception as e:  # never blocks the session; the card shows '-' and the rules match on the 1h cell only
++                states[sym]["higher_cells_error"] = f"{type(e).__name__}: {e}"
++
+     # 4) bias gate + book + kill + engine EV gate
+     gres, gctx = (gate_fn or gate_candidates)(cands, states, as_of) if cands else ({}, {})
+     min_er, excl = paper_gate()
+@@ -574,6 +685,7 @@ def prepare(as_of: datetime | None = None, *, paths: Paths | None = None, symbol
+             "stop_cap_sigma": cap, "stop_cap_source": cap_src, "edges": edges, "edge_source": edge_src, "paper_gate": {"min_net_er": min_er, "exclusive": excl},
+             "lookback_bars": LOOKBACK_BARS, "dry_run": dry_run, "bookv1_extra_symbols": extras, **pin,
+             "paper_entry": em,
++            "trend_cap": {k: load().risk.get(k) for k in ("max_positions_per_cluster", "cluster_count_pending", "cluster_risk_split", "risk_per_trade_pct")},
+             "tool_versions": {"gate": _gate_version(), "stop_posterior": sp.VERSION, "edge_posterior": ep.VERSION, "exec": em["exec_version"],
+                               "trend_sleeves": ts.VERSION, "bookv1_sleeve": bv1.VERSION, "rules_hash": next(iter(gres.values()))["rules_hash"] if gres else None},
+             "trend_monitor": _finite({"error": mon.get("error"), "sleeves": {k: {kk: v.get(kk) for kk in ("killed", "kill_reason", "closed", "mean", "ub95", "open",
+@@ -658,6 +770,11 @@ def _finite(o: Any) -> Any:
+     return o
+ 
+ 
++def _r_now(p: dict) -> str:
++    net = net_unrealised_r(p)
++    return f"{net:+.2f}" if net is not None else f"{p.get('unrealised_r', 0):+.2f} (gross)"
++
++
+ def _exit_rule(p: dict) -> str:
+     from ai_trader.agent.trend_sleeves import LEGACY, SLEEVES
+ 
+@@ -690,12 +807,12 @@ def render_packet(meta: dict, rows: list[dict], states: dict, gctx: dict, book:
+           f"equity {_fmt(s.get('end_equity_marked'))} (start {_fmt(s.get('start_equity'))}) | open {len(pos['positions'])} | pending {len(pos['pending_orders'])} | "
+           f"closed {len(tr)} (sum R {sum(t['r_multiple'] for t in tr):+.2f}) | KILL {'ON' if meta['kill_switch'] else 'off'}"]
+     if pos["positions"] or pos["pending_orders"]:
+-        L += ["| position | symbol | sleeve | side | entry | stop | target | exit | R now | age h |", "|---|---|---|---|---|---|---|---|---|---|"]
++        L += ["| position | symbol | sleeve | side | entry | stop | target | exit | R now (net of fees) | age h |", "|---|---|---|---|---|---|---|---|---|---|"]
+         for p in pos["positions"]:
+             ref = ids.get(p["id"], {})
+             age = (as_of - datetime.fromtimestamp(p["opened_ts"] / 1000, UTC)).total_seconds() / 3600
+             L.append(f"| {ref.get('session', '?')}/{ref.get('candidate_id', p['id'][:8])} | {p['symbol']} | {p.get('strategy', '?')} | {str(p['side']).lower()} | "
+-                     f"{_fmt(p['entry_price'])} | {_fmt(p['stop'])} | {_fmt(p.get('target'))} | {_exit_rule(p)} | {p.get('unrealised_r', 0):+.2f} | {age:.0f} |")
++                     f"{_fmt(p['entry_price'])} | {_fmt(p['stop'])} | {_fmt(p.get('target'))} | {_exit_rule(p)} | {_r_now(p)} | {age:.0f} |")
+         for o in pos["pending_orders"]:
+             ref = ids.get(o["id"], {})
+             L.append(f"| {ref.get('session', '?')}/{ref.get('candidate_id', o['id'][:8])} | {o['symbol']} | {o.get('strategy', '?')} | {str(o['side']).lower()} | "
+@@ -715,7 +832,7 @@ def render_packet(meta: dict, rows: list[dict], states: dict, gctx: dict, book:
+           f"trend sleeves (D4, WS16): spec A trend_zoo_ew (primary) and spec B trend_tsmom30 (benchmark). Entry |s| >= {ts.THETA:.2f} at a 4h close, "
+           f"stop {k:.2f} x risk sigma 4h (the cap), exit by rule at the first 4h close with s x side <= 0, no target / trailing / pyramiding, no "
+           f"re-entry after a stop until s is flat or flips; net E[R] {ts.PRIOR_NET_R:+.2f} per closed trade (WS16 forward expectation, the engine's "
+-          f"check); one trend position in the book at a time (risk.yaml max_positions_per_cluster). Retired: shock_regime, setup C (D5).",
++          f"check); {trend_cap_text(meta.get('trend_cap') or load().risk)}. Retired: shock_regime, setup C (D5).",
+           bv1.describe(),
+           *ts.describe(mon),
+           "legacy bracket edge posterior (open trend_4h position only): " + describe_edges(_legacy_edges(edge_doc)),
+diff --git a/src/ai_trader/research/playbook.py b/src/ai_trader/research/playbook.py
+index 9120d13..3b4a621 100644
+--- a/src/ai_trader/research/playbook.py
++++ b/src/ai_trader/research/playbook.py
+@@ -148,8 +148,49 @@ def _then_text(r: dict) -> str:
+     return (parts[1] if len(parts) > 1 else s) + " " + str(r["then"])
+ 
+ 
+-def conditions(r: dict) -> dict[str, set[str]]:
+-    """Machine-checkable WHEN conditions (read from the WHEN part of the rule and the `when` field)."""
++def fixed_cells(w: str) -> set[str]:
++    """v0 cell numbers named in a WHEN text, packet v2 parse (RULELIVE D-RL-PKT-1/2; rulelive.packets.fixed_cells): a floor
++    pivot named with its support twin ('R1/S1', 'R1 or S1', 'S1 and R1', same level number) is a level, not a cell; a cell
++    list 'R1/R4/R7' stays; a range 'R1-R9' names every cell in it; all nine cells = no cell condition."""
++    w2 = re.sub(r"\bR([1-9])\s*(?:/|or|and)\s*S\1\b|\bS([1-9])\s*(?:/|or|and)\s*R\2\b", " ", w)
++    cells: set[str] = set()
++    for a, b in re.findall(r"\bR([1-9])\s*[-–]\s*R([1-9])\b", w2):
++        cells |= {str(i) for i in range(int(a), int(b) + 1)}
++    w2 = re.sub(r"\bR[1-9]\s*[-–]\s*R[1-9]\b", " ", w2)
++    cells |= set(re.findall(r"\bR([1-9])\b", w2))
++    return set() if len(cells) == 9 else cells
++
++
++# packet v2 (D-PK8-3, RULELIVE D-RL-RULE-2/8): the bar timeframe a rule's v0 cell is labelled on, read from its WHEN text.
++# 1h is the default (the label every live consumer reads); 4h and daily cells are matched against the state's cell_4h /
++# cell_1d, never against the 1h cell.
++CELL_KEY = {"1h": "cell", "4h": "cell_4h", "1d": "cell_1d"}
++_TF_EXPLICIT = re.compile(r"label_tf\s*(1h|4h|1d|daily)\b", re.I)
++_TF_1H = re.compile(r"\b1h (v0 )?cell", re.I)
++_TF_1D = re.compile(r"\bdaily[- ](bars?|closes?|cells?)\b|\bon daily (bars|closes)\b|\bdaily R[1-9]\b|regime\.cell on daily", re.I)
++_TF_4H = re.compile(r"\b4h(-bar)? (v0 )?(cells?|R[1-9])\b|\b4h v0\b|\bon 4h bars\b|last closed 4h bar|\b4h flush|flush event: 4h close|bar_hours 4\b", re.I)
++
++
++def label_tf(r: dict) -> str:
++    """'1h' | '4h' | '1d': the timeframe of the v0 cell named in the rule's WHEN (explicit 'label_tf X' first)."""
++    w = str(r["rule"]).split(" THEN ", 1)[0] + " " + str(r["when"])
++    m = _TF_EXPLICIT.search(w)
++    if m:
++        return {"daily": "1d"}.get(m.group(1).lower(), m.group(1).lower())
++    if _TF_1H.search(w):
++        return "1h"
++    if _TF_1D.search(w):
++        return "1d"
++    if _TF_4H.search(w):
++        return "4h"
++    return "1h"
++
++
++def conditions(r: dict, *, parse_v2: bool = False, tf_aware: bool = False) -> dict[str, set[str]]:
++    """Machine-checkable WHEN conditions (read from the WHEN part of the rule and the `when` field).
++
++    Defaults reproduce the v1 parse that the gate and every other caller use. Packet v2 only: `parse_v2` reads cells with
++    fixed_cells (pivots, ranges, all nine); `tf_aware` keys a cell condition by the rule's label_tf (cell / cell_4h / cell_1d)."""
+     w = str(r["rule"]).split(" THEN ", 1)[0] + " " + str(r["when"])
+     wl = w.lower()
+     c: dict[str, set[str]] = {}
+@@ -188,9 +229,9 @@ def conditions(r: dict) -> dict[str, set[str]]:
+         ds |= {"range", "down"}
+     if ds:
+         c["dir_state"] = ds
+-    cells = set(re.findall(r"\bR([1-9])\b", w))
++    cells = fixed_cells(w) if parse_v2 else set(re.findall(r"\bR([1-9])\b", w))
+     if cells:
+-        c["cell"] = {f"R{x}" for x in cells}
++        c[CELL_KEY[label_tf(r)] if tf_aware else "cell"] = {f"R{x}" for x in cells}
+     ss: set[str] = set()
+     if re.search(r"nyse|09:00 et|cash open|first cash hour|09:30 et", wl) and not re.search(r"outside nyse|nyse_open == false", wl):
+         ss.add("nyse_open")
+@@ -345,10 +386,10 @@ class Facets:
+     skip: list[str] = field(default_factory=list)
+ 
+ 
+-def facets(r: dict) -> Facets:
++def facets(r: dict, *, parse_v2: bool = False, tf_aware: bool = False) -> Facets:
+     call, skip = tools_of(r)
+     return Facets(r["id"], r["kind"], r["confidence"], r["status"], asset_set(r["scope"].get("assets")), horizon_set(r["scope"].get("horizon")),
+-                  topics_of(r), conditions(r), claims(r), polarity(r), call, skip)
++                  topics_of(r), conditions(r, parse_v2=parse_v2, tf_aware=tf_aware), claims(r), polarity(r), call, skip)
+ 
+ 
+ # ====================================================================== contexts
+@@ -458,6 +499,9 @@ def normalise_state(state: dict | None, ctx: ContextDef) -> dict[str, str]:
+     cell = g("cell") or reg.get("cell")
+     if cell:
+         s["cell"] = str(cell)
++    for k in ("cell_4h", "cell_1d"):   # packet v2: higher-timeframe cells (only tf_aware facets carry these keys)
++        if state.get(k):
++            s[k] = str(state[k])
+     ac = g("asset_class")
+     if ac:
+         s["asset_class"] = "tradfi" if str(ac).lower() in ("tradfi", "stock", "etf", "commodity", "forex") else "crypto"
+@@ -546,15 +590,19 @@ def relevance(r: dict, f: Facets, ctx: ContextDef) -> float:
+     return max(sc, 0.0)
+ 
+ 
+-def select(context: str, state: dict | None = None, rules: list[dict] | None = None, k: int = MAX_RULES) -> dict:
++def select(context: str, state: dict | None = None, rules: list[dict] | None = None, k: int = MAX_RULES, *,
++           parse_v2: bool = False, tf_aware: bool = False) -> dict:
++    """Ranked rules for a decision context and state. `parse_v2` / `tf_aware`: packet v2 cell parsing (see conditions);
++    the defaults are the v1 behaviour every other caller (gate, cards, audits) keeps."""
+     ctx = CONTEXTS[context_key(context)]
+     rules = load_rules() if rules is None else rules
+     st = {**dict(ctx.state), **normalise_state(state, ctx)} if state else dict(ctx.state)
++    checkable = ("weekday", "vol_state", "dir_state", "cell", "cell_4h", "cell_1d") if tf_aware else ("weekday", "vol_state", "dir_state", "cell")
+     scored, dropped = [], []
+     for r in rules:
+         if r["status"] not in ACTIVE:
+             continue
+-        f = facets(r)
++        f = facets(r, parse_v2=parse_v2, tf_aware=tf_aware)
+         sc = relevance(r, f, ctx)
+         if sc <= 0:
+             continue
+@@ -562,7 +610,7 @@ def select(context: str, state: dict | None = None, rules: list[dict] | None = N
+         if not ok:
+             dropped.append(r["id"])
+             continue
+-        unknown = [k for k in f.conds if k in ("weekday", "vol_state", "dir_state", "cell") and k not in st]
++        unknown = [k for k in f.conds if k in checkable and k not in st]
+         sc += 3.0 * len(matched) - 1.0 * len(unknown)   # a conditional rule whose condition can't be checked ranks lower
+         scored.append((sc, r, f))
+     scored.sort(key=lambda x: (-x[0], GRADES.index(x[1]["confidence"]), x[1]["id"]))
+diff --git a/tests/test_decision_session.py b/tests/test_decision_session.py
+index fca5c41..3fa0e23 100644
+--- a/tests/test_decision_session.py
++++ b/tests/test_decision_session.py
+@@ -501,7 +501,7 @@ def test_paper_entries_are_limits_pegged_to_the_touch(env):
+     p, _ = env
+     out, book = prep(env)
+     meta = json.loads((out / "session.json").read_text(encoding="utf-8"))
+-    assert meta["packet_version"] == "compact-3" and meta["exec_version"] == "pegged-limit-v1" and meta["tool_versions"]["exec"] == "pegged-limit-v1"
++    assert meta["packet_version"] == "compact-4" and meta["exec_version"] == "pegged-limit-v1" and meta["tool_versions"]["exec"] == "pegged-limit-v1"
+     assert meta["paper_entry"]["mode"] == "pegged_limit" and meta["paper_entry"]["slip_bps"] == 1.3
+     head = (out / "PACKET.md").read_text(encoding="utf-8").splitlines()[:4]
+     assert any("pegged to the touch" in x for x in head)
+diff --git a/tests/test_trend_sleeves.py b/tests/test_trend_sleeves.py
+index eefa4c7..83687bb 100644
+--- a/tests/test_trend_sleeves.py
++++ b/tests/test_trend_sleeves.py
+@@ -409,7 +409,7 @@ def test_sleeve_entry_rule_exit_and_packet_end_to_end(env):
+     pk = (out / "PACKET.md").read_text(encoding="utf-8")
+     assert "- (signal exit)" in pk and "H-WS16-15" in pk
+     assert all("etired" in ln for ln in pk.splitlines() if "shock" in ln.lower()), "shock appears only as retired"
+-    assert len(pk.splitlines()) <= 120 and "compact-3" in pk
++    assert len(pk.splitlines()) <= 120 and "compact-4" in pk
+     sub = dm.decide(out.name, take_all(out.name, ["zoo-ETHU"]), paths=p, wall=T + timedelta(minutes=10), book=book)
+     assert sub["accepted"] == ["zoo-ETHU"], sub["rejected"]
+     it = json.loads((out / "intents.jsonl").read_text(encoding="utf-8").splitlines()[0])
