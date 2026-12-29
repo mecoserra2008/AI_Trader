@@ -1,0 +1,143 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block V1CFWD (agent V1CFWD; registered 2026-12-29 ~14 UTC): exact health checks of the book v1c paper loop (H-BOOKV1-Fb /
+  # -Fc / -FcP, reads 2027-06-23 / 2027-06-26), from IDEATION-8 (c712926, research/ideation/2026-12-29h_candidates.md
+  # section 7.1), plus the IP-1 later read BK-FC-L (ideation FWD8 item 17).
+  # The D-V1C-* ids (family V1CHEALTH, outside every trial family) are exact D-checks (bugs, counts, replays, power): no prior,
+  # no verdict; each result row carries verdict 'inconclusive' as a placeholder and the answer in the metrics.
+  # Measurement and bookkeeping only: no orders, no downloads, no edits to config/, crates, data/lake, the packet, the book
+  # spec, sizing, the registered kill / success rules, desk_start.sh or any frozen / pinned file. Frozen files of the books
+  # (data/research/bookv1/frozen_spec.json, frozen_spec_v1c.json, data/research/bookv1_prime/frozen_spec_v1cprime.json;
+  # docs/BOOK_V1.md section 8) are checked by hash and not edited (D-V1C-10). Code: src/ai_trader/research/v1cfwd/
+  # (common, k1, checks, later, run); tests tests/test_v1cfwd.py; outputs data/research/v1cfwd/ (git-ignored) and
+  # research/reports/v1cfwd_2026-12-29.md.
+  #
+  # SEEN BEFORE THIS BLOCK (disclosed; mechanics only, no book statistic of v1c exists: v1c has 0 finalised days):
+  #  - the ideation's section 7.1 numbers (exits.jsonl 13 rows on 5 coins, K1 mean +5.09 R, ETH coverage 0.0, ZEC skip);
+  #  - a diagnostic re-walk of spec A (compare_build.spec_symbol's calls, as_of 2026-12-29 00:00, nothing written) on the six
+  #    coins: closed trades exiting on or after 12-24 are AVAX (12-24, stop), BTC (12-25, signal) and SOL (12-25, signal);
+  #    ENA (long since 12-17) and SUI (short since 10-24) are open; ETH has been flat since its 12-19 08:00 signal exit;
+  #  - the tails of the BOOKX WS16 spec A caches (max day BTC / SOL 12-25, AVAX 12-24, ETH 12-19, ENA / SUI 12-27 at the
+  #    12-28 cycle), the BOOKX marks per stream (no ETH mark; BTC / SOL last 12-25; AVAX last 12-24), every BOOKX cycle's
+  #    WS16-SPEC run ok, and bookv1 status.json (2 Fb days, coverage per stream, K1 13 trades);
+  #  - the code paths: trend_spec.walk closes a position open at the data end with why = 'end' (trend_spec.py:457);
+  #    compare_build.spec_symbol counts every trade, open ones included, in n_exit / r_exit (compare_build.py:116-119);
+  #    bookv1.forward.spec_a_exits / kill_rules read those columns (forward.py:210-237); bookx.forward.a_ws16 cuts each
+  #    coin's series at its last active day (bookx/forward.py a_ws16, `idx` up to s.index.max()) and record_marks marks a
+  #    stream only up to min(complete day, last day of its series); forward_prime.update_entries opens entries only at the
+  #    first cycle whose previous day is >= 2026-12-28;
+  #  - all frozen code hashes of the three frozen specs match the working files (no mismatch).
+  # So the K1 and coverage diagnoses below are known in direction before the checks run; the checks fix the exact counts,
+  # dates and exposures. BK-FC-L is registered with this knowledge (its coverage clause is written for it, see below).
+  D-V1C-1:
+    title: "Descriptive: the book v1 spec A K1 monitor (exits.jsonl) counts open positions as exits; exact count of phantom exits and the K1 value on closed trades only"
+    statement: "Each exits.jsonl row (sym, day) is classified against a trade-level re-walk of spec A with the frozen calls of compare_build.spec_symbol (stress.load_ctx at the cycle's as_of, trend_spec.walk, stress.annotate / _norm, stress.r_net), as_of 2026-12-29 00:00 UTC: CLOSED iff a trade of that coin with why != 'end' has its exit day (port_study._day of exit_ts) equal to the row's day; PHANTOM otherwise. Reported: rows, closed, phantom, phantom share, per-coin lists, and K1 recomputed on closed trades with exit day >= 2026-12-24 (spec.first_n_mean, first 100, threshold -0.30 R) next to the logged K1. Also whether any other consumer reads n_exit / r_exit (repository search), and whether the book marks use them."
+    rationale: "K1 (registered with H-BOOKV1-F / -Fb: 'a sleeve's mean over its first 100 trades < -0.3 R') is about trades; an open position re-booked at every daily re-walk is not a trade."
+    test: "Exact classification and recomputation."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-2:
+    title: "Descriptive: why ETHUSDT (and other coins) have no BOOKX spec A marks on recent days: producer failure or a flat coin"
+    statement: "For each of the six coins and each day 2026-12-23 .. 2026-12-28: whether the coin holds a spec A position (a row in the BOOKX WS16 spec A cache written by the latest cycle), whether a BOOKX mark dated >= the day exists, and whether the WS16-SPEC family ran ok in the BOOKX cycles dated day+1 .. day+3. A day without a mark is FLAT (true zero) iff the family ran ok and the coin has no position on [day, day+2]; PRODUCER FAILURE otherwise. Reported: the first day without a mark per coin, the counts, the cause, and which outputs are affected (book values, finalisation timing, coverage per stream, K3 flags) for v1b (Fb), v1c (Fc) and v1c' (FcP); and whether the missing marks can be rebuilt with the frozen code (it writes no mark for a flat coin, so a backfill computed exactly as the frozen code would have is empty)."
+    rationale: "IDEATION-8 read ETH's cache end (12-19) as a stopped feed. A coin that is flat has a cache that ends at its last active day."
+    test: "Exact classification from the BOOKX caches, marks.jsonl and cycles.jsonl."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-3:
+    title: "Descriptive: ZECUSDT has no lake data, so the v1c' ZEC slot stays empty; size of a ZEC lake history"
+    statement: "Row counts for ZECUSDT in the lake: Bybit bars (last 1h / 4h / 1d / 15m / 5m, mark 1h / 4h / 1d, index 1h), funding and open interest; the v1c' cycles' producer source for ZEC. Size: the bytes a ZEC history from its first Bybit daily bar (data/research/trendx/daily_panel.parquet) to 2026-12-28 would add, estimated per table as (lake bytes / lake rows) x ZEC rows at the table's frequency. The ZEC slot's weight in the v1c' coverage budget (1/12) and its effect on the coverage clause."
+    rationale: "ZEC in the lake is the user's data decision; this states the cost and the consequence."
+    test: "Exact counts; size estimate stated as an estimate."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-4:
+    title: "Descriptive: why v1b book days finalise three days late, and the cycle at which v1c's first day (2026-12-27) is written"
+    statement: "spec.finalisable applied to the BOOKX marks as they stand after the 2026-12-28 cycle and to the positions of the 2026-12-29 00:00 re-walk: the cause of each delay (which streams have no mark >= the day), the date 2026-12-26 and 2026-12-27 finalise, and the expected first row of book_marks_v1c.jsonl."
+    rationale: "Loop health: the v1c read starts with its first finalised day."
+    test: "Exact replay of the finalisation rule."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-5:
+    title: "Descriptive: replay of the first-seen crypto sleeve returns of 2026-12-23 .. 2026-12-27 from the latest re-walk (revision drift)"
+    statement: "Per coin and day: the first-seen point-in-time return (bookx.forward.pit_returns on marks.jsonl) against the latest cache's daily R, and the cumulative difference over the days. The FUT sleeve is not replayed (its producer refreshes yfinance data, a download)."
+    rationale: "How far a lake replay can stand in for first-seen marks if a day is ever lost."
+    test: "Exact comparison."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-6:
+    title: "Descriptive: power of the H-BOOKV1-Fc Sharpe clause over 182 and 364 book days"
+    statement: "P(NW t >= 1.04) under the normal approximation t = S x sqrt(n / 365), n = 182 and 364, at S = the frozen v1c and v1cP in-sample backtest Sharpes (data/research/bookv1/v1c_backtest.json) and at the V1CH de-biased S_d = 1.10. The drawdown and coverage clauses are not included (D-V1C-9 covers coverage)."
+    rationale: "IP-1: a read with power below 0.5 needs a later read (BK-FC-L)."
+    test: "Closed form."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-7:
+    title: "Descriptive: v1c' entries for XRP / HYPE ('no_entry_yet', entries_open false) are the intended wait, not a stuck gate"
+    statement: "forward_prime.update_entries and record_coin_marks run on copies (nothing written) for the 2026-12-28 and 2026-12-29 23:50 cycles with the current caches: entries opened, entry days, and whether a mark follows (a flat ledger coin gets no mark, as in D-V1C-2)."
+    rationale: "Loop health for H-BOOKV1-FcP."
+    test: "Exact replay of the pure functions."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-8:
+    title: "Descriptive: K2 thresholds and units per book (v1, v1b, v1c, v1c')"
+    statement: "From the frozen specs: v1 threshold 2 x the v1P p95, v1b 2 x the v1bP p95, v1c 2 x the v1cP p95, v1c' 2 x the LIQ6-H p95; the unit (drawdown of the compounded book, fraction of capital); which threshold each status file applies."
+    rationale: "Report hygiene: v1's 1.11 is vacuous (carry at notional size inside a vol target); the v1c one is what counts for Fc."
+    test: "Exact."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-9:
+    title: "Descriptive: how often the 'marks on >= 80 % of days' coverage clause would pass when a flat coin counts as unmarked"
+    statement: "From the latest BOOKX WS16 spec A caches (full re-walk history) a coin is unmarked on day d iff it has no position on [d, d+2] (the finalisation rule with flat coins unmarked; FUT and CARRY marked). Over every 182-day and 364-day window starting 2025-01-01 .. (last day - window), the share of windows in which the clause passes under: (a) the v1b budget as bookv1.forward.summary computes it (coin 1/18, FUT 1/3, CARRY 1/3: needs >= 1 coin with >= 80 %); (b) a two-cluster budget for v1c (coin 1/12, FUT 1/2: needs >= 3 of the six coins); (c) the v1c' budget (coin slot 1/12, FUT 1/2, ZEC empty: needs >= 3 of BTC, ETH, SOL, XRP, HYPE). Also each coin's share of days with a position."
+    rationale: "The clause is meant to catch failed producers; if flat days count as unmarked it can decide the reads by itself."
+    test: "Exact counts over windows (descriptive; windows overlap)."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  D-V1C-10:
+    title: "Descriptive: frozen code and data hashes of the book v1 / v1c / v1c' specs match the files, before and after this block"
+    statement: "sha256 of every file listed in data/research/bookv1/frozen_spec.json, frozen_spec_v1c.json and data/research/bookv1_prime/frozen_spec_v1cprime.json against the working files at the run, and the list of files this block changed (none of them frozen)."
+    rationale: "Fixes to the v1c loop must not change the frozen code (docs/BOOK_V1.md section 8)."
+    test: "Exact."
+    success: "Descriptive (verdict inconclusive as a placeholder; answer in the metrics)."
+    prior: 0.5
+    family: V1CHEALTH
+    status: proposed
+  # ---- IP-1 later read of the surviving book --------------------------------------------------------------------------------
+  # BK-FC-L reads H-BOOKV1-Fc's statement on 364 book days. H-BOOKV1-Fc's 182-day read stays as registered and is not
+  # replaced. Data: the first-seen v1c rows the bookv1_fwd loop writes (bookv1.v1c.cycle derives every day >= 2026-12-27
+  # with no end date, so the frozen loop produces the 364 days without any change). Registered before v1c's first book day
+  # is finalised (expected at the 2026-12-30 23:50 UTC cycle, D-V1C-4).
+  # Coverage clause, written for this read with the D-V1C-2 mechanics known (disclosed above): BOOKX writes no mark for a
+  # spec A coin while it is flat, and bookv1 then lists it as missing although its true return is zero. So here a stream
+  # counts as marked on day d iff it is not in that day's 'missing' list OR its BOOKX family ran ok (in 'runs' with ok true
+  # and not in 'failed') in every BOOKX cycle record dated (UTC) d+1, d+2 and d+3 (bookx/forward/cycles.jsonl, append-only).
+  # Budget = v1c's two live clusters: each coin 1/12, FUT 1/2. The as-implemented coverage (missing list only, as
+  # bookv1.forward.summary computes it) is reported beside it as information.
+  # Reader: src/ai_trader/research/v1cfwd/later.py read_bk_fc_l refuses before 2027-12-29 00:00 UTC, refuses until the
+  # 2027-12-25 v1c row exists, and refuses if any code hash in frozen_spec_v1c.json differs from the file.
+  BK-FC-L:
+    title: "Later read of H-BOOKV1-Fc on 364 book days: book v1c (raw) earns net Sharpe > 0 with NW t >= 1.04 over 2026-12-27 .. 2027-12-25"
+    statement: "From 2026-12-27 to 2027-12-25 (364 book days), the v1c book (raw, without overlays; first-seen rows of data/research/bookv1/forward/book_marks_v1c.jsonl, field v1c_raw) has annualised net Sharpe (daily calendar returns, sqrt 365) > 0 with Newey-West t (lag 10) >= 1.04, and its max drawdown (compounded) over the read is within 2 x the frozen v1cP backtest p95 (2 x 0.07583976814068627 = 0.1516795)."
+    rationale: "H-BOOKV1-Fc's single 182-day read has power of about 0.4-0.5 at the plausible Sharpes (D-V1C-6); an inconclusive 182-day read is the likely outcome even for a real edge. A second, longer read of the same frozen book decides more often. A year of v1c at or below zero Sharpe ends the book case."
+    test: "Single read after the 2027-12-25 book day is finalised (read once, on or after 2027-12-29): Sharpe, NW t (lag 10), CAGR, max DD, worst month, per-cluster contributions, the coverage below and the as-implemented coverage (information), K2 log; information: the 182-day H-BOOKV1-Fc statistics recomputed on the first 182 days."
+    success: "clean_holdout supports iff Sharpe > 0 AND t >= 1.04 AND max DD magnitude <= 0.1516795 AND streams holding >= 70 % of the budget (each coin 1/12, FUT 1/2) are marked on >= 80 % of the days, where a stream counts as marked on day d iff it is not in that day's missing list or its BOOKX family ran ok in every BOOKX cycle dated d+1 .. d+3; contradicts iff (Sharpe < 0 AND t <= -1.04) OR (max DD magnitude > 0.1516795 AND Sharpe < 0); else inconclusive. Post hoc (v1c was chosen after its backtest; disclosed in H-BOOKV1-Fc); counts as one more trial in family BOOKV1-Fc."
+    prior: 0.03
+    family: BOOKV1-Fc
+    tier3a_eligible: false
+    status: proposed
