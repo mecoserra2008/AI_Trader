@@ -10,22 +10,22 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 04:10 UTC.
+Last updated: 2026-12-29 04:21 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| LIFE | 2026-12-29 | IDEATION-2 #1: listing/delisting life cycle on the 614-perp PIT panel and 294/781 notices; primary LIFE-1 walk-forward delisting hazard vs turnover-only (8 weeks); passive later read (needs a notice-feed refresh, the user's call). Prior 0.133. |
 | OPTMS | 2026-12-29 | IDEATION-2 #4: realised Deribit option taker cost from the irreplaceable trade ticks vs the quote-based cost model (META2's condition for reopening option trades); a descriptive re-costing of a failed option strategy only if the primary supports. Prior 0.087. |
 | SCALE | 2026-12-29 | IDEATION-2 #2: depth within 100 bp vs turnover and vol (Nov/Dec split); gated SCALE-2 = v1c crypto sleeve Sharpe retained at USD 10k–1M per trade with an impact model from flow_3s (capacity for the server plan). Prior 0.087. |
+| TAILX+FCAP | 2026-12-29 | IDEATION-2 #3 and #5, run as two blocks: per-coin 4σ exceedance persistence beyond a pooled Student-t (informs per-coin stop caps), then extreme-funding onsets forecastable beyond the coin's own funding state (informs the desk funding guard). Measurement only. Priors 0.10. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | TAILX, FCAP (IDEATION-2 #3, #5) | User: new hypotheses | 0.10 |
-| 2 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
+| 1 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
+| 2 | IDEATION-3: the remaining IDEATION-2 candidates (below the top programmes) plus today's leads (R9 exits continue down, OFI sign flip with horizon, age-conditioned beta/vol priors from LIFE) | User: new hypotheses | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -41,6 +41,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | LIFE | No strict survivor. The richer delisting-hazard model does not beat turnover-only in sample (H-LIFE-1 IS t −1.02; the ridge penalty, tuned on only ~10 notices, was nearly flat), though it ranks the 28 holdout notices much better (AUC 0.87 vs 0.73, t 3.98). IS-only supports: OKX/KuCoin notices raise the Bybit delisting odds ×5.2; listing age improves the vol prior (QLIKE 0.517 -> 0.459) and the beta (SE 0.52 -> 0.38). Bybit delists about 2 days after the notice with normal volume, so survivorship cost is the price move, not illiquidity. Later read H-LIFE-1L on 2027-08-02 needs the notice scrape and closed-perp bars refreshed (the user's call). Commits ee63330, d6f045a. |
 | 2026-12-29 | UNTESTED-2 | Ledger: 22 missing forward reads added (70ff0cb); H-GX-1..6/11 and H-LIVE1/2, H-CONF1 are stalled (recorder / logging stopped). Results (459c98f): **H-AS1 supports** (3 s markouts after |OFI z| ≥ 2: +0.44 bp at 30 s in both halves, 1.1 M events, survives program-wide deflation; adverse selection well under one spread, not a signal); **H-RV4 supports** (perp-spot basis spikes revert ~85 % in 60 min, but the median spike is 4.9 bp: noise, untradable); H-FPT-8 and H-FPT-10 support IS only; H-F5 inconclusive (waiting for a supportive book is worse than posting at the touch, +3.6 bp slippage). H-WS01-11 not due (104 of 200 closed trades). |
 | 2026-12-29 | FWDREG | Three passive fixed-size forward reads registered with frozen code before their data existed (297dc71, d94a3b9): H-FWDREG-S3R calm-shock reversal (first 80 calm-shock clusters from 12-30; MDE 0.20σ; read ~mid-2027), H-FWDREG-OFI5 OFI 5-min reversal on 181 perps excluding the lead's 20 (60 days; ~Mar 2027), H-FWDREG-F3B spot-vs-perp divergence (120 days from 01-01; ~May 2027). Each refuses before its count and re-runs the published reproductions first (all exact). Backstop read 2028-06-30. |
 | 2026-12-29 | IDEATION-2 | 159 raw ideas screened, 30 specified, 5 programmes: LIFE (listing life cycle), SCALE (depth/capacity), TAILX (per-coin tails), OPTMS (option microstructure), FCAP (funding extremes). Aimed at rule-driven targets and decisions already flagged, since 'X improves the forecast of Y' kept losing to the target's own history. Expected strict survivors about 1.7 (realistically 0–2). Found: the hourly panel's taker column is empty, the notice scrape stopped 11-27, the panels miss most perps listed after mid-2026. Commit 7c5af85. |
