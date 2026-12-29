@@ -12,14 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 13:13 UTC.
+Last updated: 2026-12-29 13:40 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
+| PKTAUD | 2026-12-29 | IDEATION-8: the engine's E[R] cost inputs vs measured costs, packet top-8 rule selection (slots filled symbol by symbol), relabelled 4h rules on 1h states, hard-coded crypto class, paper fills. Deterministic inputs only (principle 1). |
 | MARKSTOP | 2026-12-29 | IDEATION-8: net effect of mark vs last stop triggers on stop outcomes using the 1m mark klines (AUD-TRIG-NET), Nov/Dec split; informs the user's trigger decision. |
-| V1CFWD | 2026-12-29 | Urgent health check of the v1c forward book: the spec A kill monitor (K1) counts open trades as exits daily (SUI 'exits' four days running at ~+7 R), ETHUSDT has had no forward marks since 12-19, ZECUSDT is not in the lake (v1c' slot can never mark); diagnose, repair broken feeds exactly, report anything touching frozen code. |
 | STOPTAPE | 2026-12-29 | Settles the mid stop budget (25 vs 35 bp) on 210 k ms-tape mid-tier stop events with a pre-fixed rule (smallest budget the one-sided 95 % bound of p99 stays under, in both months), plus a mark-trigger bracket. |
 
 ## Queue (next first)
@@ -39,7 +39,8 @@ Last updated: 2026-12-29 13:13 UTC.
 | 11 | DCHK-6 user decisions, with deadlines: (a) **by 12-31 23:05 UTC** — bias ledger multi-counting (D-MR-3/4/10): fix as biases.v2 before 01-01 with a new H-DCAL-4 id and pins, or keep v1 (read on an inflated ledger), or run v2 as a shadow under a new id; (b) **before either phantom row resolves** — scorecard counts engine-rejected AI takes (D-EXE-2, scorecard.py:183 should use `accepted`; feeds H-AI1/2); (c) deploy the watchdog fix 6be2cca and also make close() save state before 'no active bot trade' (otherwise a failing close is retried every 60 s); (d) log app closes as manual_action (10 of 12 live exits closed in the app, D-EXE-4); (e) needs-new-version fixes: paper sizing at the fill (D-EXE-1: paper entries priced ~50 min stale, 43.5 % of stops past the cap at the next open), stream stop_k, net unrealised_r in the packet | DCHK-6 | - |
 | 12 | DATAOPS user decisions: disk (C: 34 GB free, reaches the 20 GB floor ~01-15..20 at +0.7 GB/day): move the archive to a private Hugging Face dataset (100 GB free; recommended) or an external drive, or lower storage.budget_gb to ~35 GB; the 7 held-back Binance 1h refresh files (desk); point LIFE/FIX later reads at allperp/ and events_refresh (path changes) | DATAOPS | - |
 | 12b | RULELIVE user decisions: the playbook parse fix (R-PX-10 grade A parsed as cell R1, shown in 23 of 191 packets, never beside a pivot; R-PX-13, R-MAP-1 too) and the optional machine-rule cut before the top-8 (changes 148 of 152 packets) — both packet changes (new LLM track record); 16 of 17 active grade-A rules never reach a packet | RULELIVE | - |
-| 12c | Next from IDEATION-8: PKTAUD (E[R] cost inputs vs measured costs, packet top-8 rule selection, paper fills), SURVFREE (forward), FWD8 | IDEATION-8 | 0.17–0.25 |
+| 12c | Next from IDEATION-8: SURVFREE (forward), FWD8 | IDEATION-8 | 0.17–0.25 |
+| 12d | V1CFWD user decisions (before outcomes are known): does a flat-coin day with a healthy producer count as 'marked' in the Fb/Fc/FcP coverage clauses (recommended yes; without it FcP passes coverage in 74 % of historical windows); ZEC into the lake (~3–7 MB) or the v1c' slot empty by design | V1CFWD | - |
 | 13 | Scanner (BiG360) nightly DAG run for the FUNDX 12-31 snapshot: user-approved; jobs need up to 9 GB, so run ~12-30 21:00 UTC with the research pipeline paused; must finish before 01-01 01:30 UTC | User | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
@@ -56,6 +57,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | V1CFWD | v1b/v1c/v1c' book returns are correct; all 39 frozen hashes match. The K1 kill monitor counts open trades as exits (10 of 13 rows phantom; closed-only K1 = 3 trades, +5.59 R) — a monitor-only bug in frozen code, so a parallel closed-trades monitor runs as loop v1c_k1 (13468ff). 'ETH has no marks' is not a feed failure: the frozen code writes no mark for a flat coin (BTC, SOL, AVAX too); book values are right, but v1c's first day finalises only at the 12-30 23:50 cycle and coverage counts flat days as missing. ZEC has 0 lake rows. BK-FC-L registered: a one-year v1c read (364 days, read on or after 2027-12-29; power ~0.6). Commits 337f7c5, 8dae1bb. |
 | 2026-12-29 | SIGREP + OLDREAD | Two replications survive program-wide: the 1h-vs-4h v0 label disagreement holds on Binance and TradFi (21–22 %, H-REP-REG2-X), and 'pivots are not S/R' holds on Binance (H-REP-PX10-BN). 24h relative outperformance fades on Binance too (H-REP-XS2-BN, IC −0.03). No hour-of-day factor at the 4h stop unit (AUD-HOD-4H contradicts: the 4h sigma absorbs it). Weekend vol multiplier roughly calibrated; R-VOL-1 keeps grade A. Commits 0a638f9, 31dd810, 2716591, a4a440b, 68c25fb, 7a81573, 0ac03c1, 0b0c1ed. |
 | 2026-12-29 | IDEATION-8 | 72 raw ideas, 20 specified in 5 programmes (STOPTAPE, MARKSTOP, PKTAUD, SURVFREE, FWD8) plus 24 exact checks. Found while reading the v1c loop files: the spec A kill monitor counts open trades as exits, ETHUSDT has no forward marks since 12-19, ZEC is not in the lake, and the single Fc read has power ~0.3–0.4 (now V1CFWD). Packet: rules relabelled '4h cell R9' may still show on 1h-R9 states (parser reads any R digit); packet_rules fills its 8 slots symbol by symbol. Commit c712926. |
 | 2026-12-29 | RULEFIX | Desk rule changes applied (3533aea): R-RB-1 restated as the 4h flush and re-graded B->C; R-RB-2 timing flagged near-mechanical; R-RB-3..5, R-BOS-3/4 re-labelled 4h, R-PX-8 daily, R-WS05-2 horizon sigma, R-EXEC-1 last vs mark; R-STRESS-4 text fixed; R-MAP-3/4/6/7 'not applied live'; 18 A/B rules marked 'no decisive holdout read'; R-ANA-3 retired (only packet change: R-PX-9 takes its slot in weekend R9 states). The contract's plain 1h-R9 long warning removed. 237 rules valid; tests pass. |
