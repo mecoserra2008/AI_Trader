@@ -12,15 +12,15 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 10:30 UTC.
+Last updated: 2026-12-29 10:44 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
+| DESKFIX-3 | 2026-12-29 | DCHK-6's safe reader fixes: dedupe fills by exec_id in live_scorecard, dedupe NN score readers (unless pinned), RULE-arm label, docs, ISO dates in rvx/acfr output (additive). |
 | D3X + XVREP | 2026-12-29 | Does the jump gate's BTC proxy state lift jump rates in non-pool alts (REP-D3PX-BN, untested fallback); funding run-rate overstatement on TradFi perps; take-profit on last price. |
 | MODELRISK | 2026-12-29 | IDEATION-6 #1: is the daily sigma (1h sigma × √24) in the gate and challenge card biased (MRA-SIG-2), the NN band the packet prints, 1h vs 4h v0 labels, a trend-stream audit. Measurement only. Prior ≤ 0.20. |
-| DCHK-6 | 2026-12-29 | IDEATION-6's 46 exact checks on the execution path and forward-read infrastructure (scorecard counting engine-rejected takes as AI trades, live status re-journaling closed trades, paper sizing on a stale price, bias ledger multi-counting before H-DCAL-4 starts 01-01, packet printing NN v1); add the 7 later reads missing from the ledger and fix the validator's 'Later read' blind spot. Report-only otherwise. |
 
 ## Queue (next first)
 
@@ -36,7 +36,8 @@ Last updated: 2026-12-29 10:30 UTC.
 | 8 | User decisions from IDEATION-6: deploy the fixed watchdog (6be2cca, source only; bin/atx-live.exe is from 11-28); archive Nov–Dec flow_3s outside the lake (~18 GB) before pruning ~02-10, and the 3.85 GB stale .tmp files; restart the GX recorder by ~01-20; rerun the FUNDX scanner before 12-31; restart live_claude logging or mark H-LIVE1/2, H-CONF1 data-failed; book_100ms for H-MS5b or mark it blocked | IDEATION-6 | - |
 | 9 | From RISKTRT: a per-class or per-coin stop trigger (mark vs last) is defensible (mark/last gap is a persistent trait, rho 0.70; mark avoids last-only wicks, H-MEC-WICK) — the user's call; keep MarkPrice for stops meanwhile | RISKTRT/REPL-2b | - |
 | 10 | From COSTREP (desk/user): peg and stop cost audits need 3 s data after pruning (~02-10) -> a daily flow_3s extraction into c3-format files outside the lake (~1.5 GB/month), or accept losing them; taker refreshes can move to flow_1m with dead books excluded | COSTREP | - |
-| 11 | IDEATION-7 when the queue empties | User: new hypotheses | - |
+| 11 | DCHK-6 user decisions, with deadlines: (a) **by 12-31 23:05 UTC** — bias ledger multi-counting (D-MR-3/4/10): fix as biases.v2 before 01-01 with a new H-DCAL-4 id and pins, or keep v1 (read on an inflated ledger), or run v2 as a shadow under a new id; (b) **before either phantom row resolves** — scorecard counts engine-rejected AI takes (D-EXE-2, scorecard.py:183 should use `accepted`; feeds H-AI1/2); (c) deploy the watchdog fix 6be2cca and also make close() save state before 'no active bot trade' (otherwise a failing close is retried every 60 s); (d) log app closes as manual_action (10 of 12 live exits closed in the app, D-EXE-4); (e) needs-new-version fixes: paper sizing at the fill (D-EXE-1: paper entries priced ~50 min stale, 43.5 % of stops past the cap at the next open), stream stop_k, net unrealised_r in the packet | DCHK-6 | - |
+| 12 | IDEATION-7 when the queue empties | User: new hypotheses | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -52,6 +53,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | DCHK-6 | 46 exact checks on the execution path, live models and forward-read infrastructure; 5 real bugs: the watchdog crash loop (6 days on SOL in Dec; DOGE's time stop never reached; source fixed 6be2cca, review ok), the scorecard counting 2 engine-rejected AI takes, paper entries sized on a ~50-min-stale price, 72 k duplicate journal lines (from the crash loop), and the bias ledger counting H-STRESS0 39 % too often (14 rules at P≈1). IDEATION-6 premises corrected: all 7 later reads are in the ledger; meta_study.py is CRLF in git. Ledger detector now catches 'later read' titles. Trend signals and NN inputs replay exactly. Commits bc3870c, ff23bf6. |
 | 2026-12-29 | COSTREP | flow_1m cannot replace the 3 s cost truth as registered (H-MEC-C1M contradicts): taker cost transfers in substance (rho 0.999; error 0.03–0.04 bp once the dead CORZ/MARA books are excluded, post hoc), but minute peg cost runs 0.6–0.9 bp dear in November and minute stop tails overstate (107–121 vs 66–87 bp). Replications: TradFi pegs cost ~3.1–3.4 bp in two groups (index ETFs/mega-caps/gold 0.8–1.4 bp; FX/sector ETFs/TLT 3.7–11 bp), spot-book costs persist per pair (rho 0.99, survives program-wide), spot pegs ~3.4–3.8 bp. Commits af8c960, c4e1aa2, 091d01a. |
 | 2026-12-29 | RISKTRT + REPL-2b | Replications hold on Binance: the funding run-rate overstates cost (realised 0.27–0.31 of it over 7d, survives program-wide), the 4h RS flag fires ~2.2x nominal (threshold ~3.1–3.25), the printed liq map works on 38 more small coins; mark-price stops avoid last-only wicks (last-only crossings recover 80 % within 1 h; survives program-wide). Traits: the mark/last gap persists per coin (0.70); per-coin funding decay is worse than one re-fitted pooled phi (contradicts; 0.85 looks too slow, a lead); funding-guard sensitivity inconclusive. repl2b_pegf loop added (115b209). Commits e7182fd, c2b92b1, 3b8cd30, 18a0092, d52cc7d, 23ea2fb, 63e7624. |
 | 2026-12-29 | DESKAUD-2 | Sector labels carry a small real common-risk signal beyond BTC beta (within-minus-cross correlation gap 0.054 IS, 0.028 HO, both > 0) but below the registered 0.05 in the holdout: inconclusive; ai and infra labels mark less common risk than average, and coins outside btc_beta share an unlabelled alt factor. The BTC field touch probabilities are calibrated (all biases within ±0.02; label them 'driftless'). Tier flapping is negligible (< 0.2 %). The new decay funding cost still overstates (realised 0.59–0.72 of it; supports). GATEAUD's 'BTC as meme' confirmed false. Later reads 2027-03..08. Commits 5ad409e, 0819a3d, 1978ae8. |
