@@ -1,0 +1,211 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LIQMAP (agent LIQMAP; registered 2026-12-29 BEFORE any statistic on a LIQMAP target): IDEATION-9 2026-12-29i
+  # section 6, programme LIQMAP: primary AUD-LQMAP-CAL, secondaries AUD-LQ3-DECAY, AUD-LQMAP-NET, MEC-LQ-OIDROP, and the
+  # programme's exact checks D-LQM-1, D-LQM-2, D-LQM-3, D-LQ-SIDE, D-LQ-CARD (section 7.1; DCHK9 ran D-LQ3-1 and D-LQ-COV).
+  # The desk prints two liquidation maps. (1) geometry.json liq_map (src/ai_trader/desk/geometry.py at aff21eb: :14-17 the
+  # model, :39-41 constants, :195-236 liq_map; :217 OI decreases skipped, :219 USD = dOI x typical price, :224 bins relative
+  # to the snapshot price, :231 top 3 per side with est_usd, :348 the call; OI from REST 1h x 200, desk/snapshot.py:454),
+  # printed every cycle and as the challenge card's oi_model_7d (desk/challenge.py:975). (2) the LQ3 map on the challenge card
+  # (challenge.py:360-395 lq_card, bins swept since the map's as_of dropped at :367; :739-759 the newest
+  # data/research/lq2/site*/index.json), frozen at 2026-12-09 15:00 (D-LQ3-1); since f64fa1c the card hides the LQ3 line past
+  # LQ3_SHOW_MAX_AGE_D = 7.0 days (a priori). Charter v3 (META3): kind caps (desk audit 0.30; own structural vs alternative
+  # 0.10; mechanical measurement 0.10; prior = min(analyst / 3, cap)); PS-1 premise step D-LIQMAP-P committed in e2a8252 before
+  # this block (research/reports/liqmap_premise_2026-12-29.md); TW-1 (nothing is tuned: the live map's constants, fixed
+  # thresholds ln 0.25, 0.10, 0.10 ln units, fixed windows 60 / 15 min, fixed age buckets); SC-1 (tier3a false,
+  # tier3a_eligible false, run true on every row); IP-1 (later reads below: one Nov-Dec regime, three weeks of snapshots);
+  # RB-1 (liqmap.run refuses unless every data/research/liqmap/premise_<part>.json exists with all checks passed); AC-1.
+  # Measurement only: no orders, no downloads, no config / desk / loop / lake / crate writes; derived data go to
+  # data/research/liqmap/. Code: src/ai_trader/research/liqmap/ (common, data, cal, decay, oidrop, dchecks, premise, run,
+  # record, later), frozen at e2a8252; desk.geometry.liq_map, desk.challenge.lq_card, desk.public.closed,
+  # live.gates.liquidation_flags (through liqgate.data.cluster_minutes) and liqgate.data.build_liq imported read-only; tests
+  # tests/test_liqmap.py.
+  #
+  # SOURCES (reproduced exactly in the premise): H-REP-LQ4F (READAUD; frozen readaud/lq4f.py): 276 matched events, mean d
+  #   +0.789 [0.612, 0.966], halves +0.67 / +0.86, USD ratio 1.99, 16 days (it summed raw lake rows). LIQGATE's coverage and
+  #   dedupe counts: 1,224 hours, 335 with no print (250 / 85), 33 alive no-print hours, 483,834 distinct prints from 631,508
+  #   raw rows, covered-minute shares 49.5 % / 86.3 %. The live liq_map replayed from on-disk REST inputs equals the printed
+  #   bins on 2,114 / 2,114 (symbol, snapshot) pairs (746 BTC from the lake's 1h OI; 1,368 from the LQ2 cache, whose OI is
+  #   stored halved and one hour early: cache oi[t] = oi[t + 1 h] / 2, undone in cal.source_for).
+  #
+  # PREMISE (PS-1; counts and mechanics only; disclosed as seen before registering): only 5 archived snapshots are in
+  #   November (all 2026-11-15); 158 symbols printed before AS_OF, 85 with flow_1m (the other 73 have no minute path and no
+  #   coverage: excluded). Units: CAL 461 (A) / 823 (B) events on 11 / 10 days; NET 99 / 20 replayable events (Part B is BTC
+  #   only) with the median netted / gross est 0.97; DECAY young 130 events on 6 days, old 121 on 20 (map A's young bucket
+  #   alone has 2 covered days); OIDROP 2,357 / 6,619 fully covered OI-decrease 4h bars (91 / 92 symbols). Seen: those counts,
+  #   the printed est_usd at the events (median USD 130k / 96k), the netted / gross ratio; no realised liquidation USD.
+  #
+  # COVERAGE RULE (every id; LIQGATE's, a85cc69): a (symbol, minute) is covered iff the symbol has a flow_1m row in that
+  #   minute AND >= 1 liquidation print on any symbol falls in its UTC hour. Uncovered minutes are unknown, never zero.
+  # PRINTS: lake liquidations with event_ts in [2026-11-08, 2026-12-29 00:00) and known_ts <= 2026-12-29 00:00 UTC (AS_OF),
+  #   one row per (symbol, event_ts, side, price, size), the earliest known revision (liqgate.data.build_liq). Side 'long' =
+  #   a long position was liquidated (collector.rs:92). USD = price x size.
+  # SNAPSHOTS: research/desk/<date>/<HHMM>/geometry.json (first-seen) with as_of < AS_OF - 75 min; tape.json for D-LQ-CARD.
+  # SEGMENTS: clean_holdout only (all data post-cutoff). Internal splits, one Nov-Dec regime: snapshot ids (CAL, NET,
+  #   D-LQM-1..3, D-LQ-CARD): Part A = before 2026-12-19 00:00 UTC (11 snapshot days), Part B = from 2026-12-19 (10 days),
+  #   because November holds 5 snapshots on one day; OIDROP and D-LQ-SIDE: Part A = November (11-08 .. 11-30), Part B =
+  #   December (12-01 .. 12-28); DECAY: one statistic pooled over the two LQ3 maps (per-map values descriptive).
+  # INFERENCE: UTC-day cluster bootstrap (B 2,000, seed 20261229; lb95 / ub95 = 5th / 95th percentile; p = (1 + #{draws on
+  #   the null side}) / (B + 1), floor 1 / 2001). Analytic companions are not floored.
+  # WEIGHTING: CAL one event = one unit (median); NET one replayable event (mean paired gain); DECAY one matched event (bucket
+  #   means, days resampled jointly across buckets); OIDROP one covered OI-decrease bar (median share). Ratios of sums are
+  #   descriptive.
+  # BLOCK VERDICT RULE: H-AUD-LQMAP-CAL is the primary (raw test). The three secondaries (DECAY, NET, OIDROP) are
+  #   Holm-adjusted over their decisive p (the larger of the two parts' p; DECAY's one p); a secondary supports only if it
+  #   passes its rule AND its Holm-adjusted decisive p < 0.05. Two-part ids: Part A supports iff it passes, contradicts iff it
+  #   fails; Part B supports iff A supports and B passes, contradicts iff B fails; overall supports iff both support,
+  #   contradicts iff either contradicts, else inconclusive. One clean_holdout row per hypothesis id (parts in metrics).
+  # D-IDS: descriptive exact checks; one pooled row each, verdict 'inconclusive' as the placeholder; the outcome in
+  #   metrics.result (match / mismatch), metrics.bug and metrics.rate. No prior, no trial count, no Holm / Sidak / DSR.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') from origin's
+  #   ledger on the test date, on the decisive p and on the analytic companion p. Holm over all four tests reported beside.
+  #   No DSR (no Sharpe claim).
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-LIQMAP-0 data_quality.
+  #
+  D-LIQMAP-0:
+    title: "Descriptive: LIQMAP premise outputs (comparator replay, reproductions of H-REP-LQ4F and LIQGATE's coverage / dedupe counts, coverage, units, PIT, sanity)"
+    statement: "Every D-LIQMAP-P check passes: the cited lines exist at aff21eb; the live geometry.liq_map replayed from on-disk REST inputs equals the printed bins on >= 99 % of replayable pairs and >= 3 snapshots; the LQ2 cache OI convention is 0.5 x oi[t + 1 h]; H-REP-LQ4F reproduces (276, +0.789, halves); LIQGATE's coverage and dedupe counts reproduce; coverage, units, PIT and the metric sanity cases hold."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparator and the published numbers before reusing the code."
+    test: "Pass / fail per item from data/research/liqmap/premise_{comparator,repro_lq4f,repro_liqgate,coverage,units,pit,sanity}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-AUD-LQMAP-CAL (PRIMARY) -------------------------------------------------------------------------------------
+  H-AUD-LQMAP-CAL:
+    title: "PRIMARY audit of the printed geometry liq_map's magnitude: when price trades into a printed top-3 bin, the same-side liquidation USD of the next 15 minutes is below a quarter of the bin's printed est_usd for the median event"
+    statement: "H0: median x >= ln 0.25 / H1: median x < ln 0.25, in each part, where x = ln((1 + realised / 1000) / (1 + est / 1000)) per event, est = the printed est_usd of the entered bin, realised = same-side deduplicated liquidation USD of the symbol with event_ts in [touch minute, touch + 15 min). Pre-stated: the median ratio is below 0.10 (the map is gross 7-day OI, never netted, with equal leverage weights; most 15-minute windows liquidate little)."
+    rationale: "The desk reads est_usd in geometry.md every cycle and on the challenge card (oi_model_7d). H-REP-LQ4F showed the bins locate forced flow (about 2x the liquidation USD of matched hours) but nobody audited the size. If est_usd overstates by an order of magnitude, the desk should read it as an upper bound with a measured deflator, or print a rank."
+    test: "EVENTS (liqmap.cal.build_events, frozen): for each archived geometry.json (as_of < AS_OF - 75 min) and each printed liq_map bin (long_liq_below / short_liq_above, centre c), the first minute m in [floor(as_of) + 1, floor(as_of) + 60] of the symbol's flow_1m path with low <= c exp(step / 2) (long) or high >= c exp(-step / 2) (short), step = ln 1.0025. One event per (symbol, side, round(ln c / step), UTC day of the touch): the earliest touch; est from the latest snapshot before it that printed the bin. Eligible iff all 15 minutes [m, m + 15) are covered (COVERAGE RULE). Symbols without flow_1m are excluded (73 of 158). TEST: median of x per part; UTC-day cluster bootstrap of the median (B 2,000): lb95 / ub95 = 5th / 95th percentile; p = (1 + #{draws >= ln 0.25}) / (B + 1). ANALYTIC COMPANION: sign test of the share of events with x < ln 0.25 against 1/2 with the UTC-day cluster design effect, p = P(Z > z) (liqmap.common.sign_test_de). DESCRIPTIVE: the calibration factor sum realised / sum est with its day-bootstrap 5th-95th percentiles; the share with zero realised; by side, by distance (< 2 % / 2-5 % / > 5 %), by turnover tercile, by printed rank."
+    success: "Part passes iff ub95 < ln 0.25; fails (contradicts) iff lb95 > ln 0.25 (the map overstates less than 4x). BLOCK VERDICT RULE, raw (primary)."
+    mde: "Premise: 461 (A) / 823 (B) events on 11 / 10 days; sd of ln(1 + est / 1000) 1.6 / 1.8; MDE of the median about 0.40 / 0.35 ln units at design effect 3 (0.66 / 0.57 at 8). If nothing were liquidated the median would sit about 3.2-3.5 ln units below the threshold; power is near 1 for any overstatement beyond about 6x."
+    decision: "Supports: relabel est_usd on geometry.md and the challenge card as an upper bound and print it with the measured calibration factor (sum realised / sum est), or print a rank instead of USD (a desk display change; a new geometry version). Contradicts: est_usd is about right where it is hit; keep it as printed. Inconclusive: no change."
+    prior: 0.233
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-LQ3-DECAY (secondary) -----------------------------------------------------------------------------------
+  H-AUD-LQ3-DECAY:
+    title: "Audit of the challenge card's LQ3 map by age: the map's location value (REP-LQ4F's event-minus-placebo d) in hours 7-20 days after its as_of is below half its value in hours under 3 days"
+    statement: "H0: T >= 0 / H1: T < 0, with T = mean d(old: age in [7, 20] days) - 0.5 mean d(young: age in [0, 3) days), pooled over the two LQ3 maps (site, as_of 2026-11-29 06:00; site_lq3, as_of 2026-12-09 15:00). d = Y_event - Y_placebo, Y = ln(1 + same-side deduplicated liquidation USD in the hour / 1000). Pre-stated: the old-age d is about a third of the young d (positions open and close; 7-20 days is long against 7-day windows)."
+    rationale: "The LQ3 map has been frozen since 2026-12-09 (D-LQ3-1) and the card now hides it past 7 days, a value set a priori. Measuring how fast the map's location value fades sets that cutoff and the refresh cadence (scripts/lq3_record.py / lq2_build.py as a loop)."
+    test: "HOURS (liqmap.decay.build_hours, frozen): each map's symbols with flow_1m, every UTC hour h with age (h - as_of) in [0, 20] days and h < AS_OF - 1 h, all 60 minutes covered (COVERAGE RULE). The card replay: the live desk.challenge.lq_card(map, price = the hour's open, bars since the map's as_of and before h) gives the printed clusters (nearest significant and largest within 10 %, per side); the swept range uses flow_1m minutes and lake 1h bars where the lake has them; the hour's open = the previous minute's close (else the first close), high / low from flow_1m minutes. Long event iff a printed long cluster p < open and low <= p + bin / 2; short iff p > open and high >= p - bin / 2; excursion ln(open / low) or ln(high / open); rows with excursion < 0.001 dropped. PLACEBO: same map, symbol, side and age bucket (young / mid [3, 7) / old), a non-event hour nearest in ln excursion (caliper 0.25), with replacement. TEST (liqmap.decay.decay_stats): UTC-day cluster bootstrap resampling days jointly across buckets (B 2,000): lb95 / ub95 of T; p = (1 + #{draws >= 0}) / (B + 1). Needs >= 10 matched events and >= 3 days per bucket, else inconclusive. ANALYTIC COMPANION: T over its linearised UTC-day cluster SE, p = P(Z < z). DESCRIPTIVE: per map; mean d by age 0-3 / 3-7 / 7-10 / 10-14 / 14-20 days."
+    success: "Passes iff ub95(T) < 0 and mean d(young) > 0; fails (contradicts) iff lb95(T) > 0 (the old map keeps more than half its value). One pooled statistic; BLOCK VERDICT RULE (secondary, Holm)."
+    mde: "Premise: young 130 events on 6 days, old 121 on 20 (before matching). At REP-LQ4F's scale (per-event sd x sqrt(DE) about 1.53): SE(T) about 0.15, MDE about 0.38; power about 0.8 at full decay (T = -0.40), less with 6 young days."
+    decision: "Supports: keep the card's age cut (7 days or the age where the descriptive d halves) and refresh LQ3 on a cadence shorter than that (a desk loop, the desk's call). Contradicts: the map's locations stay informative for weeks; the age cut can be relaxed, and the missing new positions, not staleness, are the issue. Inconclusive: keep the a-priori 7-day cut."
+    prior: 0.183
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-LQMAP-NET (secondary) -----------------------------------------------------------------------------------
+  H-AUD-LQMAP-NET:
+    title: "Own structural map vs a netted alternative: a liq_map that removes positions pro rata on every 1h OI decrease has a materially smaller absolute log error against realised liquidations at hits than the printed gross map"
+    statement: "H0: mean g < 0.10 or <= 0 / H1: mean g > 0 and >= 0.10, in each part, where g = |x_gross| - |x_net| per event, x = ln((1 + realised / 1000) / (1 + est / 1000)), est_gross = the printed est_usd, est_net = the netted replay's USD in the same relative bin. Pre-stated: the gain is small (premise: the netted est is a median 0.97 of the gross at these events), below the 0.10 ln-unit materiality margin."
+    rationale: "geometry.py:217 skips OI decreases, so the map is gross. If netting made the estimate materially closer to what is liquidated, the desk should switch (a geometry version); if not, netting is not worth a version."
+    test: "EVENTS: H-AUD-LQMAP-CAL's eligible events whose snapshot is replayable (liqmap.cal.source_for: BTCUSDT from the lake's 1h bars and 1h OI; other symbols from the LQ2 cache with its OI convention undone, snapshots at most 2 h after the cache's last bar) and whose gross replay equals the printed est (within 0.1 %). NETTED REPLAY (liqmap.cal.replay, net=True): geometry.liq_map's loop with each position opened in hour i scaled by the product over later hours j with an OI decrease of OI_end(j) / OI_start(j). TEST (liqmap.cal.net_stats): mean g per part; UTC-day cluster bootstrap of the mean (B 2,000); p = (1 + #{draws <= 0}) / (B + 1). ANALYTIC COMPANION: the mean over its UTC-day cluster SE, p = P(Z > z)."
+    success: "Part passes iff lb95 > 0 AND mean g >= 0.10; fails (contradicts) iff ub95 < 0.10 (any gain is immaterial). Needs >= 10 events per part. BLOCK VERDICT RULE (secondary, Holm)."
+    mde: "Premise: 99 (A, 7 days, 16 symbols) / 20 (B, 6 days, BTC only) replayable events; every gross replay equals the printed est (119 / 119). The largest possible mean gain is about |ln 0.97| = 0.03 where realised is below both estimates, so the test resolves the 0.10 margin easily; power to find a material gain is nil unless the premise ratio misleads."
+    decision: "Supports: switch the printed map to netting (a geometry version), with MEC-LQ-OIDROP's forced share deciding which bins a decrease removes. Contradicts: netting does not matter near the price; keep the gross map (and its overstatement label from CAL). Inconclusive: no change."
+    prior: 0.03
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-MEC-LQ-OIDROP (secondary) -----------------------------------------------------------------------------------
+  H-MEC-LQ-OIDROP:
+    title: "Mechanical: over 4h bars with an OI decrease, the median share of the decrease's notional matched by recorded liquidation USD is below 10 %"
+    statement: "H0: median share >= 0.10 / H1: median share < 0.10, in each part (November, December), where share = forced / drop, forced = deduplicated liquidation USD of the symbol (both sides) with event_ts in [t, t + 4 h), drop = (OI(t) - OI(t + 4 h)) x the bar's typical price. Pre-stated: median about 0.03; most OI that leaves is closed voluntarily."
+    rationale: "geometry.py:217 attributes no OI decrease. A netted map needs a netting rule: voluntary closes remove positions pro rata, forced closes remove the bins that were hit. The forced share says which dominates."
+    test: "UNITS (liqmap.oidrop.build_bars / units, frozen): lake open_interest 4h (latest known row per (symbol, t), known_ts <= AS_OF) of the symbols with flow_1m (premise: 92); bars [t, t + 4 h) with t >= 2026-11-08 and t + 4 h <= AS_OF, OI(t + 4 h) < OI(t), every one of the 240 minutes covered (COVERAGE RULE), and a lake 4h last-price bar. TEST (liqmap.oidrop.oidrop_stats): median share per part; UTC-day cluster bootstrap of the median (B 2,000); p = (1 + #{draws >= 0.10}) / (B + 1). ANALYTIC COMPANION: sign test of the share of bars below 0.10 against 1/2 with the UTC-day design effect, p = P(Z > z). DESCRIPTIVE: ratio of sums, share with no print, by turnover tercile and by |4h return| tercile."
+    success: "Part passes iff ub95 < 0.10; fails (contradicts) iff lb95 > 0.10. BLOCK VERDICT RULE (secondary, Holm)."
+    mde: "Premise: 2,357 (A, 19 days, 91 symbols) / 6,619 (B, 26 days, 92 symbols) bars; MDE of the median about 0.017 / 0.010 at sd 0.15 and design effect 3."
+    decision: "Supports: a netted map (if ever versioned) removes positions pro rata on decreases (forced closes are a small part of them). Contradicts: much of the OI that leaves is forced; netting should remove hit bins first. Either way it sets the netting rule; nothing live changes."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- exact checks (descriptive D-ids; section 7.1) -----------------------------------------------------------------
+  D-LQM-1:
+    title: "Exact check: the printed liq_map's top bin jitters with the relative grid (geometry.py:224, :232) between consecutive snapshots"
+    statement: "Count, over consecutive snapshots of a symbol at most 35 min apart, the top-1 bin moves of more than half a bin: on the printed maps (every symbol), and on the replayable sample (BTC lake, LQ2 cache) both on the live relative grid and on a fixed absolute log grid (bins floor(ln p / step)); grid-only = moved on the relative grid but not on the absolute grid."
+    rationale: "Bins relative to the snapshot price make printed cluster prices jitter by up to one bin between cycles; an absolute grid (as liq_watch.py uses) would not."
+    test: "liqmap.dchecks.lqm1 (frozen). Snapshots before AS_OF - 1 h."
+    success: "Descriptive: result = mismatch iff any grid-only move exists (rate = grid-only / relative moves); decides an absolute grid (a display fix)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-LQM-2:
+    title: "Exact check: printed liq_map bins already traded through in the forming hour (liq_map uses closed bars only, geometry.py:200, :209-210)"
+    statement: "Count printed bins whose centre lies between the forming hour's extreme so far (flow_1m minutes from the hour's start to the snapshot) and the price (long: forming low <= centre; short: forming high >= centre); shares of bins, of USD, of token-snapshots and of top-1 bins."
+    rationale: "A cluster traded through in the forming hour stays printed for up to 59 minutes."
+    test: "liqmap.dchecks.lqm2 (frozen). Snapshots before AS_OF - 1 h, symbols with flow_1m."
+    success: "Descriptive: result = mismatch iff any swept bin is printed (rate = share of token-snapshots); decides including the forming bar's high / low (a display fix)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-LQM-3:
+    title: "Exact check: share of snapshots where the printed liq_map totals (long_below + short_above) exceed the symbol's OI notional"
+    statement: "Per token-snapshot, total_est_usd long_below + short_above against the latest lake OI known at the snapshot (1h for BTC, 4h otherwise) x the snapshot price; share above 1, median ratio, by part."
+    rationale: "A gross 7-day sum of OI increases can exceed the open interest itself, which no liquidation map can hold."
+    test: "liqmap.dchecks.lqm3 (frozen). Symbols with lake OI."
+    success: "Descriptive: result = mismatch iff any total exceeds the OI notional (rate = share); decides the overstatement label with H-AUD-LQMAP-CAL / -NET."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-LQ-SIDE:
+    title: "Exact check: the collector's side label (collector.rs:92, Bybit S = Buy -> 'long') agrees with price direction"
+    statement: "Share of 'long' liquidation USD in covered 1-minute bars with a negative return (close vs the previous minute's close) and of 'short' USD in bars with a positive return, by month (November / December)."
+    rationale: "Every liquidation reader (tape, challenge, gate, the maps) assumes 'long' = a long position liquidated (forced selling)."
+    test: "liqmap.dchecks.lq_side (frozen). Deduplicated prints; covered minutes with consecutive flow_1m closes."
+    success: "Descriptive: result = match iff both shares > 0.5 in both months; mismatch flips every liquidation reader."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-LQ-CARD:
+    title: "Exact check: the tape card's cluster_60m (tape.py:97-108 at aff21eb: 24 h q99 with downtime zero-filled, the hour including now) against R-FLOW-2 as the gate and research compute it (trailing 24 h q99 on covered minutes, downtime unknown)"
+    statement: "On archived tape.json token-snapshots of symbols with flow_1m whose as_of minute is covered: the card's fired flag against 'a cluster minute (gates.liquidation_flags on the symbol's covered minutes, deduplicated prints, >= 3 prints) starts in the 60 minutes up to the as_of minute'. Agreement, Cohen's kappa and the confusion counts, by part."
+    rationale: "Two definitions of the same rule run on the desk (tape card and contract fallback vs the gate); downtime zero-filling lowers the card's q99."
+    test: "liqmap.dchecks.lq_card_agree (frozen). Snapshots before AS_OF."
+    success: "Descriptive: result = match iff agreement >= 0.95 and kappa >= 0.8 in both parts; decides one definition (the fallback path only)."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  # ---- IP-1 later reads (frozen code liqmap.later) -------------------------------------------------------------------
+  H-AUD-LQMAP-CAL-L:
+    title: "Later read of H-AUD-LQMAP-CAL on January-February 2027 snapshots"
+    statement: "H-AUD-LQMAP-CAL's frozen statistic with Part A = snapshots in January 2027 and Part B = February 2027 (data 2027-01-01 .. 2027-03-01); read once, on or after 2027-03-08."
+    rationale: "IP-1: one Nov-Dec regime and three weeks of snapshots; the calibration factor should be re-read on new months."
+    test: "liqmap.later.read('cal') (frozen): the same events, eligibility, outcome, bootstrap and analytic companion."
+    success: "As H-AUD-LQMAP-CAL (two-part rule, raw)."
+    prior: 0.233
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-LQMAP-NET-L:
+    title: "Later read of H-AUD-LQMAP-NET on January-February 2027 snapshots"
+    statement: "H-AUD-LQMAP-NET's frozen statistic on H-AUD-LQMAP-CAL-L's events whose snapshot is replayable (BTCUSDT from the lake's 1h OI, plus any printed symbol whose 1h OI is on disk by then); Part A = January, Part B = February 2027; read once, on or after 2027-03-08."
+    rationale: "IP-1: Part B of the parent is BTC only (20 events)."
+    test: "liqmap.later.read('net') (frozen)."
+    success: "As H-AUD-LQMAP-NET (materiality 0.10; >= 10 events per part, else inconclusive)."
+    prior: 0.03
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-MEC-LQ-OIDROP-L:
+    title: "Later read of H-MEC-LQ-OIDROP on January-February 2027 bars"
+    statement: "H-MEC-LQ-OIDROP's frozen statistic with Part A = January 2027 and Part B = February 2027 (bars 2027-01-01 .. 2027-03-01); read once, on or after 2027-03-08."
+    rationale: "IP-1: one Nov-Dec regime; November is half covered."
+    test: "liqmap.later.read('oidrop') (frozen)."
+    success: "As H-MEC-LQ-OIDROP (two-part rule)."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-LQ3-DECAY-L:
+    title: "Later read of H-AUD-LQ3-DECAY on the first refreshed LQ3 map(s)"
+    statement: "H-AUD-LQ3-DECAY's frozen pooled statistic on the LQ3 map(s) in data/research/lq2/site* with as_of after 2026-12-09 15:00, ages 0-20 days; read once, 21 days after the newest such map, if a refreshed map exists by 2027-06-30 (else void)."
+    rationale: "IP-1: the parent has 6 young days; a refresh is the desk's call (no loop refreshes LQ3 today)."
+    test: "liqmap.later.read('decay') (frozen)."
+    success: "As H-AUD-LQ3-DECAY (one pooled statistic)."
+    prior: 0.183
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
