@@ -1,4 +1,5 @@
 <title>Liquidation Map</title>
+<meta charset="utf-8">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -87,6 +88,24 @@ td.l { color: var(--long); } td.s { color: var(--short); } td.d { color: var(--d
 .method li + li { margin-top: 4px; }
 .method code { font-family: var(--mono); color: var(--ink); font-size: 12px; }
 .msg { color: var(--accent); font-size: 13px; }
+.prose { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; font-size: 13px; color: var(--muted); line-height: 1.65; }
+.prose h2 { font-size: 13px; color: var(--ink); margin: 0 0 8px; font-weight: 600; letter-spacing: 0.02em; text-wrap: balance; }
+.prose p { margin: 0; max-width: 86ch; }
+.prose p + p { margin-top: 10px; }
+.prose code { font-family: var(--mono); color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.prose b { color: var(--ink); font-weight: 500; }
+.caution { border-left: 3px solid var(--accent); background: #f2b33d0d; border-radius: 0 8px 8px 0; padding: 10px 14px; font-size: 13px; color: var(--muted); line-height: 1.6; max-width: 100%; }
+.caution b { color: var(--accent); font-weight: 600; }
+.calstats { margin: 12px 0 4px; }
+.calchart { margin-top: 12px; }
+.calchart .cap { padding-left: 0; }
+.calchart svg { display: block; width: 100%; overflow: visible; }
+.calchart text { font: 11px var(--mono); fill: var(--muted); }
+.calchart .lbl { fill: var(--ink); cursor: pointer; }
+.calchart .cur .lbl { fill: var(--accent); }
+.calchart .row:hover .lbl { text-decoration: underline; }
+.calkey { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.calkey i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; }
 @media (max-width: 760px) {
   .chart { grid-template-columns: 1fr; padding-right: 6px; }
   .cap.r { padding-left: 58px; padding-top: 10px; }
@@ -148,8 +167,10 @@ td.l { color: var(--long); } td.s { color: var(--short); } td.d { color: var(--d
     <span class="line"><i></i> close</span>
     <span class="dot"><i style="background:var(--long)"></i> longs liquidated (forced sells), recorded</span>
     <span class="dot"><i style="background:var(--short)"></i> shorts liquidated (forced buys), recorded</span>
-    <span class="covk"><i></i> strip under the map: recorder coverage (dark = no recording)</span>
+    <span class="covk"><i></i> strip under the map: recorder coverage (dark = unknown, not zero)</span>
   </div>
+
+  <div class="caution" id="caution"><b>Clusters are not price targets.</b> <span id="caution-text"></span></div>
 
   <section class="tablewrap" id="clusters" aria-label="Clusters above the threshold">
     <h2>Clusters above the threshold, now</h2>
@@ -175,13 +196,41 @@ td.l { color: var(--long); } td.s { color: var(--short); } td.d { color: var(--d
         <th class="sort" data-k="l5" scope="col">Longs within 5%</th>
         <th class="sort" data-k="s5" scope="col">Shorts within 5%</th>
         <th class="sort" data-k="fit" scope="col">Fit</th>
+        <th class="sort" data-k="oos_r" scope="col" title="Recorded ÷ modelled liquidations since the fit was frozen, in covered hours that traded into a modelled level">Since freeze: rec ÷ model</th>
+        <th class="sort" data-k="oos_rho" scope="col" title="Rank correlation of modelled vs recorded liquidations over the same hour-sides">Since freeze: rank corr.</th>
+        <th class="sort" data-k="pool" scope="col" title="Which LIQGATE estimate of the next-hour jump hazard after the coin's own liquidation cluster applies">Jump note</th>
       </tr></thead>
       <tbody id="ov-body"></tbody>
     </table>
   </section>
 
+  <section class="prose" id="model" aria-labelledby="model-h">
+    <h2 id="model-h">The model behind the map</h2>
+    <div id="model-text"></div>
+  </section>
+
+  <section class="prose" id="calib" aria-labelledby="calib-h">
+    <h2 id="calib-h">Calibration since the freeze</h2>
+    <div id="calib-text"></div>
+    <div class="stats calstats" id="calib-stats" aria-label="Calibration since the freeze, pooled"></div>
+    <div class="calchart" id="calib-chart-wrap">
+      <div class="cap"><span>Recorded ÷ modelled, per symbol (log scale)</span><span id="calib-chart-n"></span></div>
+      <svg id="calib-chart" role="img" aria-label="Per-symbol ratio of recorded to modelled liquidations, fit window and since the freeze"></svg>
+      <div class="calkey"><span><i style="background:var(--accent)"></i>since the freeze (new data)</span><span><i style="border:1.5px solid var(--muted)"></i>fit window (in sample)</span><span>line at 1× = the map matched what was recorded; click a symbol to open it</span></div>
+    </div>
+    <div class="calchart" id="calib-daily-wrap">
+      <div class="cap"><span>Pooled by day since the freeze, calibrated symbols (dot area = modelled USD)</span></div>
+      <svg id="calib-daily" role="img" aria-label="Daily pooled ratio of recorded to modelled liquidations since the freeze"></svg>
+    </div>
+  </section>
+
+  <section class="prose" id="jump" aria-labelledby="jump-h">
+    <h2 id="jump-h">Jump risk after a coin's own liquidation cluster</h2>
+    <div id="jump-text"></div>
+  </section>
+
   <section class="method" id="method">
-    <h2>How the levels are estimated, and how far to trust them</h2>
+    <h2>Method notes: fit, registered tests and display</h2>
     <ul id="method-list"></ul>
   </section>
 </div>
@@ -398,6 +447,15 @@ function stats(v) {
     ["Within 5%", fmtK(l5) + " / " + fmtK(s5), "longs below / shorts above"],
     ["Within 10%", fmtK(l10) + " / " + fmtK(s10), "longs below / shorts above"],
   ];
+  const R = rowOf(a.symbol), fz = freezeMs();
+  if (fz && INDEX && INDEX.oos) {
+    const o = R && R.oos && R.oos.since_freeze, of = R && R.oos && R.oos.fit, own = a.fit && a.fit.status === "calibrated";
+    cells.push(["Recorded ÷ model since " + dateLbl(fz), o && o.ratio != null ? fmtX(o.ratio) : "n/a",
+      o && o.ratio != null ? `rank corr. ${fmtR(o.rho)} · ${o.n} hour-sides` + (own && of && of.ratio != null ? ` · fit window ${fmtX(of.ratio)}` : " · pooled scale")
+        : R && !R.oos ? "not in the recorder's symbol set" : `fewer than ${INDEX.oos.min_cells} covered hour-sides at a level`]);
+  }
+  if (R && R.pool != null) cells.push(["Jump note (LIQGATE)", R.pool ? "pool coin" : "non-pool coin",
+    R.pool ? "next-hour 5m jumps after own cluster 1.1× / 2.4× baseline (Nov / Dec)" : "next-hour 5m jumps after own cluster 2.5× / 4.3× baseline (Nov / Dec)"]);
   const box = $("stats"); box.textContent = "";
   for (const [k, val, n, cls] of cells) {
     const d = document.createElement("div"); d.className = "stat";
@@ -463,15 +521,23 @@ function ovKey(r, k) {
     case "l5": return r.sum5_long_k;
     case "s5": return r.sum5_short_k;
     case "fit": return r.fit === "calibrated" ? 0 : 1;
+    case "oos_r": return oosOf(r, "ratio");
+    case "oos_rho": return oosOf(r, "rho");
+    case "pool": return r.pool ? 0 : 1;
   }
   return 0;
 }
+function oosOf(r, k) { const o = r.oos && r.oos.since_freeze; return o && o[k] != null ? +o[k] : null; }
 function drawOverview() {
   if (!INDEX) return;
   const body = $("ov-body"); body.textContent = "";
   const q = state.q.trim().toUpperCase();
   const rows = INDEX.symbols.filter(r => !q || r.s.includes(q));
-  rows.sort((x, y) => { const a = ovKey(x, state.sortK), b = ovKey(y, state.sortK); return (a < b ? -1 : a > b ? 1 : 0) * state.sortDir; });
+  rows.sort((x, y) => {
+    const a = ovKey(x, state.sortK), b = ovKey(y, state.sortK);
+    if (a == null || b == null) return a == null ? (b == null ? 0 : 1) : -1;   // missing values always last
+    return (a < b ? -1 : a > b ? 1 : 0) * state.sortDir;
+  });
   for (const th of document.querySelectorAll("#ov-table th.sort"))
     th.setAttribute("aria-sort", th.dataset.k === state.sortK ? (state.sortDir > 0 ? "ascending" : "descending") : "none");
   for (const r of rows) {
@@ -482,7 +548,10 @@ function drawOverview() {
     tr.append(td(short(r.s)), td(fmtK(r.turnover / 1000)),
       td(nb ? pctS(nb.dist) : "-", nb ? "l" : "d"), td(nb ? fmtK(nb.usd_k) : "-"),
       td(na ? pctS(na.dist) : "-", na ? "s" : "d"), td(na ? fmtK(na.usd_k) : "-"),
-      td(fmtK(r.sum5_long_k)), td(fmtK(r.sum5_short_k)), td(r.fit === "calibrated" ? "calibrated" : r.fit === "pooled" ? "pooled scale" : "assumed", r.fit === "calibrated" ? "" : "d"));
+      td(fmtK(r.sum5_long_k)), td(fmtK(r.sum5_short_k)), td(r.fit === "calibrated" ? "calibrated" : r.fit === "pooled" ? "pooled scale" : "assumed", r.fit === "calibrated" ? "" : "d"),
+      td(oosOf(r, "ratio") != null ? fmtX(oosOf(r, "ratio")) : "-", oosOf(r, "ratio") != null ? "" : "d"),
+      td(oosOf(r, "rho") != null ? fmtR(oosOf(r, "rho")) : "-", oosOf(r, "rho") != null ? "" : "d"),
+      td(r.pool == null ? "-" : r.pool ? "pool" : "non-pool", r.pool ? "d" : ""));
     body.append(tr);
   }
   $("ov-count").textContent = `${rows.length} of ${INDEX.symbols.length} symbols`;
@@ -490,7 +559,7 @@ function drawOverview() {
 $("ov-table").querySelector("thead").addEventListener("click", e => {
   const th = e.target.closest("th.sort"); if (!th) return;
   const k = th.dataset.k;
-  if (state.sortK === k) state.sortDir *= -1; else { state.sortK = k; state.sortDir = (k === "s" || k.endsWith("_d") || k === "fit") ? 1 : -1; }
+  if (state.sortK === k) state.sortDir *= -1; else { state.sortK = k; state.sortDir = (k === "s" || k.endsWith("_d") || k === "fit" || k === "pool") ? 1 : -1; }
   drawOverview();
 });
 function openRow(tr) { if (!tr || !tr.dataset.s) return; select(tr.dataset.s); window.scrollTo({ top: 0, behavior: "smooth" }); }
@@ -574,6 +643,10 @@ function onBadge(ev) {
 }
 const fmtPv = (x) => x == null || !Number.isFinite(+x) ? "n/a" : (+x < 0.001 ? "< 0.001" : "= " + (+x).toFixed(3));
 const fmtR = (x) => x == null || !Number.isFinite(+x) ? "n/a" : (+x).toFixed(2);
+const fmtX = (x) => x == null || !Number.isFinite(+x) ? "n/a" : (+x >= 10 ? (+x).toFixed(1) : (+x).toFixed(2)) + "×";
+const pct0 = (x) => x == null || !Number.isFinite(+x) ? "n/a" : Math.round(+x * 100) + "%";
+const rowOf = (s) => INDEX && INDEX.symbols ? INDEX.symbols.find(r => r.s === s) : null;
+const freezeMs = () => INDEX && INDEX.calib && INDEX.calib.refit ? INDEX.calib.refit.full_sample_end : null;
 function fitWindow() {
   const c = INDEX && INDEX.calib; if (!c) return "not run";
   return c.refit ? `tested on ${dateLbl(c.split)} onward, final fit ${dateLbl(c.fit_start)} to ${dateLbl(c.refit.full_sample_end)}` : `fit ${dateLbl(c.fit_start)} to ${dateLbl(c.split)}, tested after`;
@@ -593,7 +666,7 @@ function render() {
   bd.hidden = false; bd.className = "badge " + (f.status === "calibrated" ? "cal" : "ass");
   bd.textContent = f.status === "calibrated" ? "refit · calibrated" : f.status === "pooled" ? "refit · pooled scale" : "assumed mix";
   bd.setAttribute("aria-label", f.status === "calibrated" ? "refit leverage mix, symbol-level scale" : f.status === "pooled" ? "refit leverage mix, pooled scale: " + (f.reason || "") : "assumed leverage mix: " + (f.reason || ""));
-  $("sub").textContent = `Bybit ${A.symbol} perpetual · expected forced-close notional by price (refit leverage mix, scaled to recorded liquidations ×${(+A.scale || 1).toFixed(2)}) · as of ${timeLbl(A.as_of)} · level ${fmtP(A.bin, A)} wide`;
+  $("sub").textContent = `Bybit ${A.symbol} perpetual · expected forced-close notional by price (refit leverage mix, scaled to recorded liquidations ×${(+A.scale || 1).toFixed(2)}) · as of ${timeLbl(A.as_of)}${freezeMs() ? " · fit frozen " + dateLbl(freezeMs()) : ""} · level ${fmtP(A.bin, A)} wide`;
   methodNote();
 }
 $("seg-win").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { state.win = +b.dataset.win; render(); } });
@@ -644,12 +717,149 @@ function retestText(I) {
   const h1 = T.h1b || {}, h2 = T.h2b || {}, h3 = T.h3b || {};
   return `Re-tests on the hours after ${esc(dateLbl(T.split))}, registered before they were run (the November tests had only 86 test hours): a mix fitted on hourly totals versus the assumed mix ${esc(vword(V["H-LQ2-1b"]))} (deviance p ${esc(fmtPv(h1.dm_p))}, rank correlation ${esc(fmtR(h1.rho && h1.rho.fitted))} vs ${esc(fmtR(h1.rho && h1.rho.assumed))}, ${esc(h1.n_hours ?? "n/a")} hours); the map versus the size of the move alone ${esc(vword(V["H-LQ2-2b"]))} (p ${esc(fmtPv(h2.dm_p))}); a long/short tilt from the account ratio ${esc(vword(V["H-LQ2-3b"]))} (${h3.gamma ? `g = ${esc(h3.gamma)}, p ${esc(fmtPv(h3.dm_p))}` : "the fit chose no tilt"}). The badge shows each symbol's out-of-sample rank correlation where one exists.`;
 }
+// ---------------- model, calibration since the freeze, jump note, caution (text is escaped; numbers come from the build)
+function paras(id, list) {
+  const box = $(id); box.textContent = "";
+  for (const t of list) { if (!t) continue; const p = document.createElement("p"); p.innerHTML = t; box.append(p); }
+}
+function modelText() {
+  const a = A, I = INDEX || {}, c = I.calib || {}, R = c.refit || {}, f = a.fit || {}, sym = esc(short(a.symbol)), fz = freezeMs();
+  const grid = I.grid || a.grid, fitted = I.use_fitted && R.boot_lo;
+  const range = fitted ? grid.map((L, i) => `${L}x ${Math.round(R.boot_lo[i] * 100)}–${Math.round(R.boot_hi[i] * 100)}%`).filter((x, i) => R.boot_hi[i] >= 0.005).join(", ") : "";
+  const w2 = grid[0] === 2 ? a.mix[0] : 0, rest = a.mix.map((x, i) => i === 0 && grid[0] === 2 ? 0 : x / Math.max(1e-9, 1 - w2));
+  const mmr = esc((a.mmr * 100).toFixed(2)), O = I.oos || {};
+  const kLine = f.status === "calibrated" ? `${sym} has its own scale, k = ${esc((+f.k).toFixed(3))}.`
+    : `${sym} uses the median scale, k = ${esc((+f.k).toFixed(3))}: ${esc(f.reason || "it has no scale of its own")}.`;
+  return [
+    `Bybit does not publish positions, entry prices or leverage, so the map rebuilds them from open interest. In every hour in which ${sym}'s one-sided open interest rises, the model opens a new long and a new short of that size at the hour's typical price, (high + low + close) / 3. When open interest falls, every open position shrinks in proportion. Closes that leave open interest unchanged, margin top-ups, cross margin and hedged accounts are invisible to it, so every level is an estimate, not exchange data.`,
+    fitted
+      ? `Each new position is split over eight leverage buckets, 2x to 100x, with one mix shared by every symbol and fitted to recorded liquidations: <code>${esc(mixText(a.mix, grid))}</code>, with a 5–95% symbol-bootstrap range of ${esc(range)}. The 2x share is barely identified. Positions at 2x sit about 50% from entry and almost never liquidate inside the sample, so that weight trades off against the scale k below. What the data pin down is the shape among 5x to 100x: <code>${esc(mixText(rest, grid))}</code>. Buckets above ${sym}'s maximum leverage of ${esc(a.max_lev)}x are moved to ${esc(a.max_lev)}x.`
+      : `Each new position is split over eight leverage buckets, 2x to 100x, with the assumed mix <code>${esc(mixText(a.mix, grid))}</code>; buckets above ${sym}'s maximum leverage of ${esc(a.max_lev)}x are moved to it.`,
+    `A position at leverage L is liquidated when price reaches entry × (1 − 1/L + mmr) for a long or entry × (1 + 1/L − mmr) for a short, where mmr is the maintenance margin rate of the symbol's lowest risk tier (${mmr}% for ${sym}). That trigger is the level the map shows, and the position leaves the map in the first hour whose low (long) or high (short) trades through it. Bybit's liquidation stream reports the bankruptcy price instead, entry × (1 − 1/L) or entry × (1 + 1/L), one maintenance margin further from price. So, for fitting, every modelled level was moved to its bankruptcy price before being matched with recorded prints in 0.25% price bins.`,
+    fitted
+      ? `Open interest counts every open contract, but most positions are closed by hand, topped up or hedged before price reaches their level. So each symbol's levels are multiplied by a scale k. k is fitted together with the mix by Poisson likelihood, with a background rate per symbol, on ${esc(R.n_hours_full ?? "n/a")} full-coverage hours from ${esc(dateLbl(c.fit_start))} to ${esc(timeLbl(R.full_sample_end))} (${esc(R.n_fit_symbols ?? "n/a")} symbols). ${kLine} Calibrated symbols range from k = ${esc(R.k_min)} to ${esc(R.k_max)}, and the rest use the median, ${esc(R.k_median)}. Sizes on the map are therefore expected recorded liquidations, not open position notional. The fit was frozen on ${esc(dateLbl(fz))}. This build moves prices, open interest and the simulated positions forward to ${esc(timeLbl(a.as_of))}, but the mix and every k are unchanged, and the registered tests keep their recorded results.`
+      : "",
+    `The strip under the map shows when our recorder was capturing Bybit's public liquidation stream. An hour counts as covered when at least 90% of its 3-second candles were recorded and at least one liquidation print arrived on any symbol (LIQGATE's coverage rule, 29 Dec). Any other hour is unknown, not zero, and the fit and the calibration below use covered hours only. The collector was down for 29.5% of minutes between 8 Nov and 29 Dec, mostly while the laptop slept (DCHK9, 29 Dec)${O.hours_total ? `; since the freeze, BTC has ${esc(O.btc_hours_covered)} of ${esc(O.hours_total)} hours covered` : ""}. About 23% of the raw stored liquidation rows are repeat ingestions of the same print after a reconnect. The build reads each print once, the latest revision of its exact key.`,
+  ];
+}
+function calibText() {
+  const I = INDEX || {}, O = I.oos, c = I.calib || {}, fz = freezeMs();
+  if (!O || !fz) return [`No calibration since the freeze in this build.`];
+  const S = O.since_freeze_calibrated || {}, F = O.fit_calibrated || {}, P = O.since_freeze_pooled || {}, PF = O.fit_pooled || {};
+  const ci = (x) => x && x.length === 2 ? `${esc(fmtX(x[0]))} to ${esc(fmtX(x[1]))}` : "n/a";
+  const chg = S.ratio && F.ratio ? Math.round((S.ratio / F.ratio - 1) * 100) : null;
+  const head = S.n_symbols
+    ? `Since the freeze, on ${esc(S.n_symbols)} symbols with their own k over ${esc(S.days)} days (${esc((S.n_cells || 0).toLocaleString("en-US"))} hour-sides), recorded liquidations were <b>${esc(fmtX(S.ratio))}</b> the modelled amount (90% day-bootstrap range ${ci(S.ratio_ci90)}), against ${esc(fmtX(F.ratio))} (${ci(F.ratio_ci90)}) in the fit window${chg != null ? `, ${esc(Math.abs(chg))}% ${chg >= 0 ? "higher" : "lower"}` : ""}. The median symbol's ratio was ${esc(fmtX(S.median_symbol_ratio))} (fit window ${esc(fmtX(F.median_symbol_ratio))}), so a few symbols with large recorded cascades pull the pooled ratio up. Ranking held: the mean rank correlation was <b>${esc(fmtR(S.mean_rho))}</b> (fit window ${esc(fmtR(F.mean_rho))}), positive in ${esc(S.rho_positive)} of ${esc(S.n_rho)} symbols. ${esc(pct0(S.outside))} of the recorded dollars fell in covered hour-sides where price crossed no modelled level (fit window ${esc(pct0(F.outside))}).`
+    : `Since the freeze no symbol with its own k has ${esc(O.min_cells)} or more covered hour-sides at a level.`;
+  const pooled = P.n_symbols
+    ? `The ${esc(P.n_symbols)} symbols on the median scale (not fitted on their own data) recorded ${esc(fmtX(P.ratio))} the modelled amount since the freeze${PF.n_symbols ? ` and ${esc(fmtX(PF.ratio))} in the fit window` : ""}, with mean rank correlation ${esc(fmtR(P.mean_rho))}.${P.ratio < 0.8 ? " The median k overstates their levels, so read their sizes as upper bounds." : P.ratio > 1.25 ? " The median k understates their levels." : ""}`
+    : "";
+  return [
+    `This checks the frozen model on data it never saw, from ${esc(timeLbl(fz))} to ${esc(timeLbl(I.as_of))}. It is descriptive: it is <b>not a registered test</b>, it has no pass or fail rule, and nothing was refit after seeing it. In each covered hour and side in which price traded through at least one modelled level, the map's own liquidations (the sum of the levels crossed, scaled by the hour's coverage) are compared with what our recorder captured on that side in that hour. The ratio is recorded ÷ modelled, summed over those hour-sides: above 1 the map understated, below 1 it overstated. The rank correlation (Spearman, within a symbol, averaged over symbols) asks whether the hours the map expected to be bigger were bigger. The fit window (${esc(dateLbl(c.fit_start))} to ${esc(dateLbl(fz))}) is shown for reference. Even there the ratio is not 1, because the fit also has a background rate for liquidations that the levels do not explain.`,
+    head, pooled,
+    `For contrast, the desk's geometry liq_map is a different model with no scale k. LIQMAP (29 Dec) found that, when price traded into its top bins, it had printed about 9 to 14 times what was liquidated in sum, and about 20 times at the median.`,
+  ];
+}
+function jumpText() {
+  const a = A, R = rowOf(a.symbol), sym = esc(short(a.symbol)), I = INDEX || {};
+  const mine = !R || R.pool == null ? "" : R.pool
+    ? `${sym} is in the D3 gate's 23-coin pool, so the pool figures apply.`
+    : `${sym} is not in the D3 gate's 23-coin pool, so the non-pool figures apply.`;
+  return [
+    `LIQGATE (registered and run 29 Dec) asked whether a coin's own liquidation cluster raises its chance of a sharp move in the next hour. A cluster minute is one whose recorded liquidation notional exceeds the coin's trailing 24-hour 99th percentile with at least three prints (the desk's R-FLOW-2 rule), counted on covered minutes only. Outside the gate's 23-coin pool, 5-minute jumps in the hour after a coin's own cluster ran at <b>2.5×</b> (November) and <b>4.3×</b> (December) the matched baseline, and most on the least liquid third (3.4× and 5.9×). On pool coins, measured with the same code, the figures were 1.1× and 2.4×.`,
+    `This is the hazard of a jump in either direction. It does not say which way price goes. It is triggered by recorded liquidations (the dots), not by the modelled levels. How bursty a coin's liquidations are also persists: the share of its liquidation dollars that arrive in cluster minutes ranked coins the same way in November and December (rank correlation 0.56). ${mine}`,
+  ];
+}
+function cautionText() {
+  const I = INDEX || {}, V = I.validation || {}, VD = I.verdicts || {}, ch = (V.c || {}).clean_holdout || {}, b2 = V.b2 || {}, sp = I.retest && I.retest.split;
+  const touch = ch.touch_rate_cluster != null ? ` (since July, cluster levels were touched within 24 hours ${esc(pct0(ch.touch_rate_cluster))} of the time against ${esc(pct0(ch.touch_rate_other))} for other levels)` : "";
+  return `Registered tests H-LQ2-5 and H-LQ2-5b found that price does not reach cluster levels more often than other levels at the same volatility-scaled distance${touch}; verdicts ${esc(VD["H-LQ2-5"] || "n/a")} and ${esc(VD["H-LQ2-5b"] || "n/a")}. What did hold (H-LQ2-4 and 4b) runs the other way. When price does trade into a cluster, more is liquidated than in a matched hour with the same move and no cluster${b2.usd_ratio_event_over_placebo != null ? ` (${esc(fmtX(b2.usd_ratio_event_over_placebo))} in dollars after ${esc(sp ? dateLbl(sp) : "29 Nov")})` : ""}. REPL-2b (29 Dec) found the same on the desk's printed map for small coins (2.5× and 1.3×). Use the map to judge how much forced flow a move would release, not where price will go.`;
+}
+const SVGNS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; }
+const LOG_TICKS = [0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100];
+function drawCalib() {
+  const svg = $("calib-chart"), wrap = $("calib-chart-wrap"); svg.textContent = "";
+  const O = INDEX && INDEX.oos;
+  const rows = O ? INDEX.symbols.filter(r => oosOf(r, "ratio") != null).sort((x, y) => oosOf(y, "ratio") - oosOf(x, "ratio")) : [];
+  wrap.hidden = !rows.length; if (!rows.length) return;
+  const w = Math.max(260, svg.clientWidth || wrap.clientWidth), rh = 19, top = 4, bot = 22, lw = 78, rw = 50;
+  const h = top + rows.length * rh + bot;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("height", h);
+  const fitOf = (r) => r.fit === "calibrated" && r.oos.fit && r.oos.fit.ratio != null ? r.oos.fit : null;
+  const vals = [1]; for (const r of rows) { vals.push(oosOf(r, "ratio")); const f = fitOf(r); if (f) vals.push(f.ratio); }
+  const lo = Math.max(0.01, Math.min(...vals) / 1.25), hi = Math.min(100, Math.max(...vals) * 1.25);
+  const x = (v) => lw + (Math.log(Math.max(lo, Math.min(hi, v))) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) * (w - lw - rw);
+  for (const t of LOG_TICKS) {
+    if (t < lo || t > hi) continue;
+    svgEl("line", { x1: x(t), x2: x(t), y1: top, y2: h - bot + 3, style: t === 1 ? "stroke:var(--price);stroke-dasharray:3 3;stroke-width:1" : "stroke:rgba(255,255,255,0.07)" }, svg);
+    svgEl("text", { x: x(t), y: h - 5, "text-anchor": "middle" }, svg).textContent = t + "×";
+  }
+  rows.forEach((r, i) => {
+    const y = top + i * rh + rh / 2, g = svgEl("g", { class: "row" + (r.s === state.sym ? " cur" : ""), tabindex: "0" }, svg);
+    const go = () => { select(r.s); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    g.addEventListener("click", go); g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    svgEl("rect", { x: 0, y: y - rh / 2, width: w, height: rh, style: r.s === state.sym ? "fill:#f2b33d14" : "fill:transparent" }, g);
+    svgEl("text", { x: lw - 10, y: y + 4, "text-anchor": "end", class: "lbl" }, g).textContent = short(r.s) + (r.fit === "calibrated" ? "" : "*");
+    const s = r.oos.since_freeze, f = fitOf(r);
+    if (f) {
+      svgEl("line", { x1: x(f.ratio), x2: x(s.ratio), y1: y, y2: y, style: "stroke:#3a4352;stroke-width:2" }, g);
+      svgEl("circle", { cx: x(f.ratio), cy: y, r: 4, style: "fill:var(--panel);stroke:var(--muted);stroke-width:1.5" }, g);
+    }
+    svgEl("circle", { cx: x(s.ratio), cy: y, r: 4.5, style: "fill:var(--accent)" }, g);
+    svgEl("text", { x: w - rw + 8, y: y + 4 }, g).textContent = fmtX(s.ratio);
+    svgEl("title", {}, g).textContent = `${short(r.s)}: since the freeze ${fmtX(s.ratio)}, rank corr. ${fmtR(s.rho)}, ${s.n} hour-sides` +
+      (f ? `; fit window ${fmtX(f.ratio)}, rank corr. ${fmtR(f.rho)}` : "; median scale (no own k), no fit-window marker");
+  });
+  const np = rows.filter(r => r.fit !== "calibrated").length;
+  $("calib-chart-n").textContent = `${rows.length} symbols with ≥ ${O.min_cells} covered hour-sides${np ? ` · * median scale` : ""}`;
+}
+function drawDaily() {
+  const svg = $("calib-daily"), wrap = $("calib-daily-wrap"); svg.textContent = "";
+  const D = INDEX && INDEX.oos && INDEX.oos.daily ? INDEX.oos.daily.filter(d => d[2] > 0) : [];
+  wrap.hidden = D.length < 2; if (D.length < 2) return;
+  const w = Math.max(260, svg.clientWidth || wrap.clientWidth), h = 150, l = 44, r = 12, t = 8, b = 22;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("height", h);
+  const rat = D.map(d => d[1] / d[2]), lo = Math.max(0.01, Math.min(1, ...rat) / 1.4), hi = Math.min(100, Math.max(1, ...rat) * 1.4);
+  const y = (v) => t + (Math.log(hi) - Math.log(v)) / (Math.log(hi) - Math.log(lo)) * (h - t - b);
+  const x = (i) => l + (i + 0.5) / D.length * (w - l - r), mmax = Math.max(...D.map(d => d[2]));
+  for (const tk of LOG_TICKS) {
+    if (tk < lo || tk > hi) continue;
+    svgEl("line", { x1: l, x2: w - r, y1: y(tk), y2: y(tk), style: tk === 1 ? "stroke:var(--price);stroke-dasharray:3 3" : "stroke:rgba(255,255,255,0.07)" }, svg);
+    svgEl("text", { x: l - 6, y: y(tk) + 4, "text-anchor": "end" }, svg).textContent = tk + "×";
+  }
+  const every = Math.max(1, Math.ceil(D.length / Math.max(2, Math.floor((w - l - r) / 58))));
+  D.forEach((d, i) => {
+    const g = svgEl("g", {}, svg);
+    svgEl("circle", { cx: x(i), cy: y(rat[i]), r: 2.5 + 7 * Math.sqrt(d[2] / mmax), style: "fill:var(--accent);fill-opacity:0.75;stroke:var(--ground);stroke-width:1" }, g);
+    svgEl("title", {}, g).textContent = `${dateLbl(d[0])}: recorded ${fmtK(d[1] / 1000)} vs modelled ${fmtK(d[2] / 1000)} (${fmtX(rat[i])}), ${d[3]} hour-sides`;
+    if (i % every === 0) svgEl("text", { x: x(i), y: h - 5, "text-anchor": "middle" }, svg).textContent = dateLbl(d[0]);
+  });
+}
+function calibStats() {
+  const O = INDEX && INDEX.oos, box = $("calib-stats"); box.textContent = "";
+  if (!O) { box.hidden = true; return; }
+  const S = O.since_freeze_calibrated || {}, F = O.fit_calibrated || {}, fz = freezeMs();
+  const cells = [
+    ["Recorded ÷ model, since " + dateLbl(fz), fmtX(S.ratio), S.ratio_ci90 ? `90% range ${fmtX(S.ratio_ci90[0])} to ${fmtX(S.ratio_ci90[1])} · ${S.n_symbols} symbols` : ""],
+    ["Same, fit window", fmtX(F.ratio), F.ratio_ci90 ? `90% range ${fmtX(F.ratio_ci90[0])} to ${fmtX(F.ratio_ci90[1])} (in sample)` : ""],
+    ["Mean rank correlation", fmtR(S.mean_rho), `since the freeze · fit window ${fmtR(F.mean_rho)}`],
+    ["Recorded $ outside any level", pct0(S.outside), `since the freeze · fit window ${pct0(F.outside)}`],
+  ];
+  for (const [k, v, n] of cells) {
+    const d = document.createElement("div"); d.className = "stat";
+    const e1 = document.createElement("div"); e1.className = "k"; e1.textContent = k;
+    const e2 = document.createElement("div"); e2.className = "v"; e2.textContent = v;
+    const e3 = document.createElement("div"); e3.className = "n"; e3.textContent = n;
+    d.append(e1, e2, e3); box.append(d);
+  }
+}
 function methodNote() {
-  const a = A, I = INDEX || {}, c = I.calib;
+  const a = A, I = INDEX || {}, c = I.calib, fz = freezeMs();
+  paras("model-text", modelText()); paras("calib-text", calibText()); paras("jump-text", jumpText());
+  $("caution-text").innerHTML = cautionText();
   const items = [
-    `Every hourly rise in Bybit's one-sided open interest is treated as a new long and a new short of that size, opened at the hour's typical price (high + low + close) / 3. Real positions, entry prices and leverage are not published, so every level here is an estimate from a model, not exchange data.`,
-    `Each new position is spread over a leverage mix. This symbol uses <code>${esc(mixText(a.mix, a.grid))}</code>, capped at its maximum leverage of ${esc(a.max_lev)}x, with Bybit's lowest-tier maintenance margin for ${esc(short(a.symbol))} (${esc((a.mmr * 100).toFixed(2))}%). A long liquidates at entry × (1 − 1/L + mmr), a short at entry × (1 + 1/L − mmr).`,
-    `A position is removed once price trades through its liquidation price, and every open position shrinks pro rata when open interest falls. Closes without an OI fall, margin top-ups, cross margin and hedged accounts are invisible to the model.`,
+    `Build: map as of ${esc(timeLbl(a.as_of))}. Hourly prices, open interest and the account ratio come from Bybit's public REST API, with history from 1 September. Recorded liquidations and coverage were read point in time from our lake at build time, so nothing known only later is used.${fz ? ` The leverage mix and every k were frozen on ${esc(timeLbl(fz))}. The registered results below are as recorded then.` : ""}`,
     c ? (I.use_fitted && c.refit
         ? refitText(I, c)
         : I.use_fitted
@@ -659,12 +869,13 @@ function methodNote() {
     retestText(I),
     `Cell colour is the USD notional that would be force-closed if price reached that level at that hour (log scale, capped at the 99.5th percentile of the window). Past hours are rounded to two significant figures; the "now" profile is exact.`,
     `The minimum cluster size slider hides every level below the chosen amount, in the map and in the profile. The cluster table merges neighbouring levels above it. In the all-symbols table a "large" cluster is a run of levels each at least a quarter of the symbol's biggest level.`,
-    `Dots are liquidations our recorder actually captured from Bybit's public liquidation stream (${esc((a.n_obs || 0).toLocaleString("en-US"))} events for ${esc(short(a.symbol))} in this window). They sit at the price the stream reports, the bankruptcy price, which lies about one maintenance margin (${esc((a.mmr * 100).toFixed(2))}%) beyond the trigger level the map shows. The strip under the map shows when it was recording; no dots in a dark stretch means no data, not no liquidations.`,
+    `Dots are liquidations our recorder actually captured from Bybit's public liquidation stream (${esc((a.n_obs || 0).toLocaleString("en-US"))} prints for ${esc(short(a.symbol))} in this window, each counted once). They sit at the price the stream reports, the bankruptcy price, which lies about one maintenance margin (${esc((a.mmr * 100).toFixed(2))}%) beyond the trigger level the map shows. The strip under the map shows covered hours. No dots in a dark stretch means no data, not no liquidations.`,
     validationText(I),
   ];
   const ul = $("method-list"); ul.textContent = "";
   for (const t of items) { if (!t) continue; const li = document.createElement("li"); li.innerHTML = t; ul.append(li); }
-  $("ov-note").textContent = INDEX ? `Bybit USDT crypto perps with at least ${fmtK((INDEX.min_turnover || 20e6) / 1000)} turnover ${INDEX.universe_rule === "7d" ? "in the last 24 hours or on an average day of the last week" : "in the last 24 hours"} (${INDEX.symbols.length} symbols, built ${timeLbl(INDEX.as_of)}). Distances run from the last price to the peak level of the nearest large cluster. Refit leverage mix; sizes are expected recorded liquidations (calibrated symbols use their own scale, the rest the median). Click a row to open it.` : "";
+  calibStats(); drawCalib(); drawDaily();
+  $("ov-note").textContent = INDEX ? `Bybit USDT crypto perps with at least ${fmtK((INDEX.min_turnover || 20e6) / 1000)} turnover ${INDEX.universe_rule === "7d" ? "in the last 24 hours or on an average day of the last week" : "in the last 24 hours"} (${INDEX.symbols.length} symbols, built ${timeLbl(INDEX.as_of)}). Distances run from the last price to the peak level of the nearest large cluster. Refit leverage mix; sizes are expected recorded liquidations (calibrated symbols use their own scale, the rest the median). The since-freeze columns compare the frozen model with recorded liquidations after ${dateLbl(freezeMs() || INDEX.as_of)}: descriptive, not a registered test ("-" = not recorded, or fewer than ${(INDEX.oos || {}).min_cells || 20} covered hour-sides at a level). Jump note: which LIQGATE estimate applies (pool or non-pool coin). Click a row to open it.` : "";
 }
 
 (async function init() {

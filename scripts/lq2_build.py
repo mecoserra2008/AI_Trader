@@ -2,7 +2,10 @@
 
     # refresh the site (uses the frozen refit in data/research/lq2/lq3_results.json, else calib.json, if present)
     .venv/Scripts/python.exe scripts/ops/governor.py run --mb 1100 --slots heavy --name LQ2 -- \
-        .venv/Scripts/python.exe scripts/lq2_build.py
+        .venv/Scripts/python.exe scripts/lq2_build.py [--site-dir DIR]
+    # a plain refresh with a frozen refit also writes the descriptive calibration since the freeze (index.json 'oos', per
+    # symbol 'oos'; not a registered test) and applies LIQGATE's print rule to the coverage strip. Note that desk/challenge.py
+    # reads the newest data/research/lq2/site*/index.json as its LQ3 map.
     # calibration + registered tests H-LQ2-1..5 (one-off; writes calib.json and results.json), then the site
     ... scripts/lq2_build.py --calibrate
     # LQ3: level-matched Poisson refit of the mix + per-symbol k (H-LQ2-6) and the re-tests H-LQ2-1b..5b, then the site
@@ -52,11 +55,18 @@ def log(*a):
 
 # ---------------------------------------------------------------- recorded liquidations and coverage
 
-def recorded(start_ms: int, end_ms: int | None = None, as_of_ms: int | None = None) -> tuple[dict, dict, dict]:
+def recorded(start_ms: int, end_ms: int | None = None, as_of_ms: int | None = None,
+             print_rule: bool = False) -> tuple[dict, dict, dict]:
     """Hourly recorded notional per (sym, hour, side), event counts, raw events (for dots) and coverage per (sym, hour).
     Point in time: liquidations through Lake.read_asof (known_ts <= as_of, latest revision per key, event_ts in
     [start, end)); coverage = distinct 3 s candles per symbol-hour of flow_3s with known_ts <= as_of, / 1200 (an aggregate
-    query on the same files: a row-level read_asof of flow_3s would not fit the memory budget)."""
+    query on the same files: a row-level read_asof of flow_3s would not fit the memory budget).
+    Dedupe: repeated ingestions of a print (about 23 % of raw rows, reconnect replays) share the whole primary key
+    (venue, symbol, event_ts, side, price, size) and differ only in known_ts, so read_asof returns each print once
+    (checked 2026-12-29: 638,830 raw rows since 11-08 -> 491,156 rows, equal to the distinct keys).
+    print_rule (LIQGATE's coverage rule, research/reports/liqgate_2026-12-29.md, applied per hour): an hour with no print on
+    any symbol is unknown (coverage 0), even if flow_3s was recording. Used by plain refreshes only; --calibrate / --refit /
+    --retest keep the registered flow_3s-only definition so the frozen fit and the registered tests reproduce."""
     from ai_trader.storage.lake import Lake
     as_of_ms = int(as_of_ms or time.time() * 1000)
     as_of = datetime.fromtimestamp(as_of_ms / 1000, UTC)
@@ -92,6 +102,10 @@ def recorded(start_ms: int, end_ms: int | None = None, as_of_ms: int | None = No
         for s, h, n in con.sql(q).fetchall():
             cov.setdefault(s, {})[int(h)] = min(1.0, n / 1200.0)
     con.close()
+    if print_rule:
+        ph = {ms // H * H for rows in ev.values() for ms, *_ in rows}
+        for s in cov:
+            cov[s] = {h: (c if h in ph else 0.0) for h, c in cov[s].items()}
     return ev, cov, {s: len(v) for s, v in ev.items()}
 
 
@@ -184,8 +198,11 @@ def run_symbol(sym: str, d: dict, meta: dict, disp: dict, research: dict | None,
             z = dist / (sig * math.sqrt(24))
             res["c_rows"].append((int(ts[i]), z[sel].astype(np.float32), (vals[sel] >= thr) & (vals[sel] > 0), touched[sel]))
 
-    lq2.simulate(d, meta["mmr"], meta["max_lev"], disp["gamma"], hook=hook, hook_at=np.array(sorted(hooks), dtype=np.int64))
-    res.update({"edges": edges, "binw": binw, "nb": nb, "last": last, "show0": show0, "gl": gl, "gs": gs})
+    sim = lq2.simulate(d, meta["mmr"], meta["max_lev"], disp["gamma"], hook=hook, hook_at=np.array(sorted(hooks), dtype=np.int64))
+    # the map's own liquidations per hour and side (USD at the trigger price): lots whose level price traded through, times
+    # the display mix and scale k, i.e. the sum of the displayed levels crossed in that hour
+    m_hour = disp["k"] * np.einsum("hls,l->hs", sim.X, np.asarray(disp["w"], float))
+    res.update({"edges": edges, "binw": binw, "nb": nb, "last": last, "show0": show0, "gl": gl, "gs": gs, "m_hour": m_hour})
     return res
 
 
@@ -692,6 +709,99 @@ def verdicts_lq3(rt: dict) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- calibration since the freeze (descriptive, not registered)
+
+# The D3 gate's 23-coin pool (src/ai_trader/live/gates.py:85 POOL at 2026-12-29), copied so this research builder does not
+# import the live gate. LIQGATE (research/reports/liqgate_2026-12-29.md) measured the next-hour jump hazard after a coin's
+# own liquidation cluster separately for pool and non-pool coins; the page flags which applies.
+JUMP_POOL = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "LTCUSDT", "BCHUSDT", "AVAXUSDT",
+             "DOTUSDT", "BNBUSDT", "TRXUSDT", "NEARUSDT", "ATOMUSDT", "ETCUSDT", "FILUSDT", "UNIUSDT", "AAVEUSDT", "XLMUSDT",
+             "SUIUSDT", "ENAUSDT", "HYPEUSDT")
+OOS_MIN_CELLS = 20
+OOS_SEED, OOS_BOOT = 20261229, 2000
+
+
+def oos_cells(d: dict, m_hour: np.ndarray, ev: list, cov: dict, windows: dict[str, tuple[int, int]]) -> dict:
+    """Per window: the covered hour-sides in which price traded through at least one modelled level (map liquidations > 0),
+    with recorded USD y and map USD m (times the hour's coverage, as in the fit), plus recorded USD in covered hour-sides
+    with no modelled level. Covered = coverage >= COV_MIN under the print rule (unknown hours are dropped, never zero)."""
+    ts = d["ts"]
+    y = hourly_y(ev, ts)
+    c = np.array([cov.get(int(h), 0.0) for h in ts])
+    ok = c >= COV_MIN
+    out = {}
+    for name, (t0, t1) in windows.items():
+        w = ok & (ts >= t0) & (ts < t1)
+        mh, yy = (c[:, None] * m_hour)[w], y[w]
+        day = np.repeat((ts[w] // lq2.DAY)[:, None], 2, axis=1)
+        e = mh > 0
+        out[name] = {"y": yy[e], "m": mh[e], "day": day[e], "y_out": float(yy[~e].sum()), "y_all": float(yy.sum()),
+                     "hours": int(w.sum())}
+    return out
+
+
+def _ratio_boot(y: np.ndarray, m: np.ndarray, day: np.ndarray) -> list[float] | None:
+    """5-95 % day-block bootstrap interval of sum y / sum m."""
+    ud = np.unique(day)
+    if ud.size < 3:
+        return None
+    sy = np.array([y[day == u].sum() for u in ud])
+    sm = np.array([m[day == u].sum() for u in ud])
+    rng = np.random.default_rng(OOS_SEED)
+    bs = []
+    for _ in range(OOS_BOOT):
+        p = rng.integers(0, ud.size, ud.size)
+        if sm[p].sum() > 0:
+            bs.append(sy[p].sum() / sm[p].sum())
+    return [round(float(np.quantile(bs, 0.05)), 3), round(float(np.quantile(bs, 0.95)), 3)] if bs else None
+
+
+def oos_summary(cells: dict[str, dict], status: dict[str, str], windows: dict[str, tuple[int, int]]) -> tuple[dict, dict]:
+    """Per symbol and pooled: ratio recorded / map (sum over hour-sides that traded into a modelled level), Spearman of map vs
+    recorded over those hour-sides, and the share of recorded USD that fell in covered hour-sides with no modelled level.
+    Pooled numbers over 'calibrated' symbols (own k, fitted in the fit window) and over 'pooled' ones (median k) apart."""
+    per: dict[str, dict] = {}
+    pooled: dict = {"windows": {k: [int(a), int(b)] for k, (a, b) in windows.items()}, "min_cells": OOS_MIN_CELLS}
+    for name in windows:
+        for s, cs in cells.items():
+            x = cs[name]
+            n = int(x["y"].size)
+            r = {"n": n, "hours": x["hours"], "y_usd": round(float(x["y"].sum())), "m_usd": round(float(x["m"].sum()))}
+            if n >= OOS_MIN_CELLS and x["m"].sum() > 0:
+                r["ratio"] = round(float(x["y"].sum() / x["m"].sum()), 3)
+                r["rho"] = _r3(_spearman(x["m"], x["y"]))
+            r["outside"] = round(x["y_out"] / x["y_all"], 3) if x["y_all"] > 0 else None
+            per.setdefault(s, {})[name] = r
+        for grp in ("calibrated", "pooled"):
+            ss = [s for s in cells if status.get(s) == grp and per[s][name].get("ratio") is not None]
+            if not ss:
+                pooled[f"{name}_{grp}"] = {"n_symbols": 0}
+                continue
+            y = np.concatenate([cells[s][name]["y"] for s in ss])
+            m = np.concatenate([cells[s][name]["m"] for s in ss])
+            day = np.concatenate([cells[s][name]["day"] for s in ss])
+            yo = sum(cells[s][name]["y_out"] for s in ss)
+            ya = sum(cells[s][name]["y_all"] for s in ss)
+            rhos = [per[s][name]["rho"] for s in ss if per[s][name].get("rho") is not None]
+            rats = [per[s][name]["ratio"] for s in ss]
+            pooled[f"{name}_{grp}"] = {
+                "n_symbols": len(ss), "n_cells": int(y.size), "days": int(np.unique(day).size),
+                "ratio": round(float(y.sum() / m.sum()), 3), "ratio_ci90": _ratio_boot(y, m, day),
+                "median_symbol_ratio": round(float(np.median(rats)), 3),
+                "mean_rho": round(float(np.mean(rhos)), 3) if rhos else None, "n_rho": len(rhos),
+                "rho_positive": int(sum(1 for v in rhos if v > 0)),
+                "outside": round(yo / ya, 3) if ya > 0 else None, "y_usd": round(float(y.sum())), "m_usd": round(float(m.sum()))}
+    # daily pooled series since the freeze (calibrated symbols), for the page's small chart
+    ss = [s for s in cells if status.get(s) == "calibrated"]
+    if ss and "since_freeze" in windows:
+        y = np.concatenate([cells[s]["since_freeze"]["y"] for s in ss])
+        m = np.concatenate([cells[s]["since_freeze"]["m"] for s in ss])
+        day = np.concatenate([cells[s]["since_freeze"]["day"] for s in ss])
+        pooled["daily"] = [[int(u * lq2.DAY), round(float(y[day == u].sum())), round(float(m[day == u].sum())),
+                            int((day == u).sum())] for u in np.unique(day)]
+    return per, pooled
+
+
 # ---------------------------------------------------------------- main
 
 def _ms(day: str) -> int:
@@ -762,8 +872,8 @@ def main() -> int:
         start = _ms(a.hist_start)
     elif a.calibrate:
         start = HIST_START
-    elif lq3_mode:
-        start = _ms("2026-09-01")
+    elif lq3_mode or (OUT / "lq3_results.json").is_file():
+        start = _ms("2026-09-01")                                      # the frozen refit's history start (same lot warm-up)
     else:
         start = end - (SHOW_DAYS + REFRESH_WARM_DAYS) * lq2.DAY
     hist: dict = {}
@@ -780,7 +890,10 @@ def main() -> int:
             if d and d["ts"].size >= 72 and np.isfinite(d["oi"]).sum() >= 48:
                 hist[s] = d
     log("history ok for", len(hist), "of", len(uni))
-    ev, cov, nev = recorded(FIT_START if (a.calibrate or lq3_mode) else end - SHOW_DAYS * lq2.DAY, end, now)
+    plain = not (a.calibrate or lq3_mode)
+    # plain refreshes read from FIT_START too (the calibration-since-freeze reference window and the 'pooled' reasons need
+    # it) and apply LIQGATE's print rule to coverage; the registered modes keep their definition
+    ev, cov, nev = recorded(FIT_START, end, now, print_rule=plain)
     log("recorded events", sum(nev.values()), "symbols", len(nev), "coverage symbols", len(cov))
     calib_p = OUT / "calib.json"
     calib = json.loads(calib_p.read_text(encoding="utf-8")) if calib_p.is_file() else None
@@ -815,6 +928,10 @@ def main() -> int:
     else:
         research = None
     index_rows, b_rows, c_rows = [], {}, {}
+    oos_c: dict = {}
+    oos_status: dict = {}
+    oos_windows = ({"fit": (FIT_START, int(lq3["refit"]["full_sample_end"])), "since_freeze": (int(lq3["refit"]["full_sample_end"]), end)}
+                   if (plain and lq3 and "refit" in lq3) else {})
     for s in sorted(hist, key=lambda s: -uni[s]["turnover24h"]):
         d = hist[s]
         if lq3 and "refit" in lq3:
@@ -832,10 +949,14 @@ def main() -> int:
                         **({} if refit_on else {"reason": "the refit lost to the assumed mix out of sample (H-LQ2-6)"})}
             else:
                 k = k_med
-                _ok, n_e, n_h = _calibrated(ev.get(s, []), cov.get(s, {}), FIT_START, end)
-                reason = (f"too few recorded liquidations for its own scale ({n_e} events, {n_h} covered hours with one; needs "
-                          f"{MIN_EVENTS} and {MIN_LIQ_HOURS}); uses the median scale" if s in cov else
-                          "not in the recorder's symbol set; uses the median scale")
+                f_end = int(R["full_sample_end"])                      # k is frozen: count what the fit could have seen
+                _ok, n_e, n_h = _calibrated(ev.get(s, []), cov.get(s, {}), FIT_START, f_end)
+                f_day = datetime.fromtimestamp(f_end / 1000, UTC).strftime("%Y-%m-%d %H:%M UTC")
+                reason = ("not in the recorder's symbol set; uses the median scale" if s not in cov else
+                          f"not in the display universe when the fit was frozen ({f_day}; {n_e} events and {n_h} covered hours "
+                          f"with one by then); uses the median scale, k is not refit after the freeze" if _ok else
+                          f"too few recorded liquidations for its own scale when the fit was frozen ({f_day}: {n_e} events, {n_h} "
+                          f"covered hours with one; needs {MIN_EVENTS} and {MIN_LIQ_HOURS}); uses the median scale")
                 fitq = {"status": "pooled" if refit_on else "assumed", "k": round(k, 4), "reason": reason}
             disp = {"w": w_disp, "k": k, "gamma": 0.0}
         elif s in calibrated and use_fit:
@@ -857,6 +978,9 @@ def main() -> int:
             if s in cov:
                 b_rows[s] = r["b_rows"]
             c_rows[s] = r["c_rows"]
+        if oos_windows and s in cov:
+            oos_c[s] = oos_cells(d, r["m_hour"], ev.get(s, []), cov[s], oos_windows)
+            oos_status[s] = fitq.get("status")
         evs = [x for x in ev.get(s, []) if x[0] >= int(d["ts"][r["show0"]])]
         index_rows.append(write_symbol(s, d, r, uni[s], disp, evs, cov.get(s, {}), fitq))
     results: dict = {}
@@ -912,6 +1036,20 @@ def main() -> int:
         if idx.get("validation") is not None and "h4b" in idx["retest"]:
             idx["validation"]["b2"] = idx["retest"]["h4b"]
             idx["validation"]["c2"] = idx["retest"].get("h5b")
+    for r_ in index_rows:
+        r_["pool"] = r_["s"] in JUMP_POOL
+    idx["jump_pool"] = list(JUMP_POOL)
+    if oos_windows:
+        per, pooled = oos_summary(oos_c, oos_status, oos_windows)
+        t0, t1 = oos_windows["since_freeze"]
+        btc = cov.get("BTCUSDT", {})
+        pooled["btc_hours_covered"] = int(sum(1 for h, c in btc.items() if t0 <= h < t1 and c >= COV_MIN))
+        pooled["hours_total"] = int((t1 - t0) // H)
+        pooled["print_rule"] = True
+        for r_ in index_rows:
+            r_["oos"] = per.get(r_["s"])
+        idx["oos"] = pooled
+        log("calibration since freeze", json.dumps({k: v for k, v in pooled.items() if k != "daily"}, default=float)[:1500])
     (SITE / "index.json").write_text(json.dumps(idx, separators=(",", ":"), default=float), encoding="utf-8")
     if PAGE_SRC.is_file():
         shutil.copyfile(PAGE_SRC, SITE / "index.html")
