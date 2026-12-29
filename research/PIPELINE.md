@@ -12,13 +12,13 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 14:13 UTC.
+Last updated: 2026-12-29 14:32 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| PKTAUD | 2026-12-29 | IDEATION-8: the engine's E[R] cost inputs vs measured costs, packet top-8 rule selection (slots filled symbol by symbol), relabelled 4h rules on 1h states, hard-coded crypto class, paper fills. Deterministic inputs only (principle 1). |
+| PACKETV2 | 2026-12-29 | Proposal only: one ready-to-apply packet v2 bundling every packet fix found today (trend-cap text, parser, timeframe-aware cells with 4h/daily state, round-robin slots and machine-rule cut, per-candidate asset class, net unrealised_r), with a v1-vs-v2 rebuild of all past packets and a switch checklist. The live packet is not touched (user decision: new LLM track record). |
 
 ## Queue (next first)
 
@@ -39,6 +39,7 @@ Last updated: 2026-12-29 14:13 UTC.
 | 12b | RULELIVE user decisions: the playbook parse fix (R-PX-10 grade A parsed as cell R1, shown in 23 of 191 packets, never beside a pivot; R-PX-13, R-MAP-1 too) and the optional machine-rule cut before the top-8 (changes 148 of 152 packets) — both packet changes (new LLM track record); 16 of 17 active grade-A rules never reach a packet | RULELIVE | - |
 | 12c | Next from IDEATION-8: SURVFREE (forward), FWD8 | IDEATION-8 | 0.17–0.25 |
 | 12d | V1CFWD user decisions (before outcomes are known): does a flat-coin day with a healthy producer count as 'marked' in the Fb/Fc/FcP coverage clauses (recommended yes; without it FcP passes coverage in 74 % of historical windows); ZEC into the lake (~3–7 MB) or the v1c' slot empty by design | V1CFWD | - |
+| 12e | PKTAUD user decisions: PRIOR_NET_R 0.10 sits exactly on the live E[R] minimum 0.10 (measured costs would put it at ~0.092 and block every trend entry): keep as a documented expectation or add an explicit margin; per-tier paper peg slip after fixing the 51-min paper timing (new paper version) | PKTAUD | - |
 | 13 | Scanner (BiG360) nightly DAG run for the FUNDX 12-31 snapshot: user-approved; jobs need up to 9 GB, so run ~12-30 21:00 UTC with the research pipeline paused; must finish before 01-01 01:30 UTC | User | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
@@ -55,6 +56,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | PKTAUD | The engine's E[R] costs are close enough to measured costs (AUD-ER-MEAS supports both segments: −0.006 to −0.010 R per trade vs a 0.02 R margin; illiquid −0.02 R). Packet checks: the 8 rule slots are filled symbol by symbol, so 42 of 977 later candidate symbols lost all their cell rules (19 of 156 sessions); re-labelled 4h-R9 rules still show on 1h-R9 states (parser reads any R digit); the crypto class is hard-coded; 16 of 17 grade-A rules never appear. The numbers in the packet equal the engine's on 2,113 rows. PRIOR_NET_R 0.10 equals the live minimum 0.10 (no margin). Commits dd33500, 804e41c, 57783ea. |
 | 2026-12-29 | STOPTAIL | Registered before January data (05c9bc1, 0c271e7, 44c7dbc): AUD-STL-AGE (mid-tier p99 slip of coins listed < 730 days exceeds older coins' by > 10 bp) and AUD-STL-EST35 (older coins' p99 < 35 bp), first 30 qualifying days from 2027-01-01, read 2027-02-01..03-04; reproductions exact; stoptail_tape loop added (2485b8f). The disk floor (~01-15..20) is the main risk to this read. |
 | 2026-12-29 | MARKSTOP | 1-minute mark data cannot decide whether MarkPrice or LastPrice stops do better on average: the worst-case-fill bound says mark costs 0.04–0.15 R per stopped position (registered verdict 'contradicts', does not survive deflation), the best-case bound says it gains 0.07–0.28 R. Mark stops out where last does not on only 0.2–1.2 % of stops; it mostly delays rather than avoids. Robust part: last-only wicks are back on the safe side 15 min later 75 % vs 55–57 % (REP-WICK-1M). Recommendation: keep MarkPrice everywhere; per-class/per-coin triggers not supported. Commits 42a9cb8, 7527dd9, 192273b. |
 | 2026-12-29 | STOPTAPE | On 156 k mid-tier ms-tape stop events, p99 slip is 29 bp in November and 52 bp [43, 62.5] in December; the pre-fixed rule rejects both 25 and 35 ('above 60'); if the choice stays 25 vs 35, take 35. Illiquid: 60 bp is right (45 not safe). The tail is latency, not depth: the USD 100 walk is 7–9 bp at p99, the price 300 ms after the trigger reaches 52 (24 bp at 0 ms, 65 at 1 s). TradFi off-hours p99 only 12–19 bp. COSTAUD's 3 s method overstates 1.7x (not 2.8x). Post hoc lead: established coins ~20 bp vs recent listings 89 bp (now STOPTAIL). Commits e0a1cfb, 11a196b, b586421. |
