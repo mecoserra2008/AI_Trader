@@ -1,0 +1,101 @@
+  # Block STOPTAIL (agent STOPTAIL; registered 2026-12-29 BEFORE any January 2027 data exists and before any statistic on a
+  # STOPTAIL target): forward re-test of STOPTAPE's post hoc lead (research/reports/stoptape_2026-12-29.md section 4: the
+  # December mid-tier stop-slip tail sits in a few coins, BTWUSDT, RIVERUSDT, INITUSDT, WLDUSDT, ICNTUSDT; p99 about 20 bp on
+  # the 17 markk coins, about 89 bp on the other mid coins). META2 rule 2: a post hoc lead is tested only on new data.
+  # Charter v3 (META3): kind cap 're-test of a post hoc lead on new data' = 0.03 (prior = min(analyst / 3, 0.03)); PS-1 premise
+  # step D-STOPTAIL-P committed BEFORE this block in 05c9bc1 (research/reports/stoptail_premise_2026-12-29.md); TW-1 (nothing is
+  # tuned; N is a declared post hoc choice, the margin and threshold are grid values); SC-1 (tier3a false, tier3a_eligible
+  # false, run false for an id that does not run); RB-1 (stoptail.read refuses unless data/research/stoptail/repro.json has
+  # all_pass true); AC-1. Measurement only: no orders, no edits to config/, the risk tiers, the engine, crates, desk code,
+  # desk loops or the lake. Applying any budget or filter is the user's decision. Code: src/ai_trader/research/stoptail/
+  # (common, extract, premise, read) and tests/test_stoptail.py, FROZEN at 05c9bc1; any later change is disclosed in the
+  # read's report and does not change the rules below.
+  #
+  # POST HOC DISCLOSURE. The lead, the coin names, and N were all seen on November-December data. N = 730 days is chosen from
+  #   the premise: the named tail coins were 193 (BTW), 418 (RIVER), 530 (ICNT), 610 (INIT) and 1,240 (WLD) days old in
+  #   mid-December; a round 90-day rule would hold none of them and almost no December mid event; 730 (two years) is the round
+  #   value that holds four of the five. Seen before registering: STOPTAPE's published numbers (reproduced exactly by the read
+  #   code: mid p99 29.05 / 52.04; markk-17 22.94 / 19.94; other 45.47 / 89.23), the day-bootstrap SDs of the markk-17 split in
+  #   December (markk 1.33, other 16.4, difference 16.3 bp; the power pilot) and event counts by age group (December: recent
+  #   27,090 events on 18 symbols, established 107,644 on 39). No slip quantile by listing age was computed on any data.
+  #
+  # DATA (built forward by stoptail.extract, a daily loop; nothing exists for the window at registration). Per trigger day D
+  #   (UTC) from 2027-01-01: COSTAUD's stop events (costaud.measure: decisions every 15 min on the UTC clock; live_small tier
+  #   from the previous UTC day's turnover rank / turnover and the decision spread, costaud.common.tier_for; stop levels
+  #   mid x exp(-side k sigma_1h), k = 1 / 2 / 4, trailing-1h sigma from 3 s mids; trigger = first 3 s trade low (long) / high
+  #   (short) through the level within 24 h, censored at gaps of > 10 candles) from flow_3s read point in time (as of D + 1
+  #   day + 4 h), kept iff decision tier = 1 (mid), symbol_type '' (crypto) and the trigger candle on D; SPYUSDT refused. Tape
+  #   facts per event = MSTAPE's (mstape._event_rows on the Bybit public trade dump of the window-end day; one dump at a time,
+  #   size-checked, deleted after its rows are written and read back; free disk kept >= 20 GB). One deliberate difference from
+  #   MSTAPE: a 19 s (not 9 s) tail of the previous day's prints, so windows of events in a day's last 13 s are complete.
+  # DEFINITIONS. S per event = STOPTAPE's registered slip (stoptape.common.tape_slip): max(slip of px_q, beyond_300), px_q = the
+  #   exit-side VWAP from the first through-print until USD 100 is filled; if px_q is missing, max(slip of worst_3000,
+  #   beyond_300); bp beyond the level, > 0 = worse. LISTING AGE at the event = (trigger candle start - launch time) in days;
+  #   launch time = launch_ts of the latest Bybit linear instruments snapshot in the lake known at the day's read time; else
+  #   data/research/allperp/universe.json launch_ms; else the first Bybit perp-listing announcement in
+  #   data/research/wmn/events_refresh.parquet known then; else unknown (excluded, counted; never imputed). RECENT = age < 730
+  #   days; ESTABLISHED = age >= 730 days. Weighting per event; p99 = numpy linear interpolation over the pooled events of a
+  #   group.
+  # SAMPLE (fixed before any data). The first 30 QUALIFYING trigger days from 2027-01-01, in calendar order, every earlier day
+  #   decided (extract.sample_days). A day is decided when its events and the tape of D and D + 1 are built; it qualifies iff
+  #   flow_3s coverage of D (rows / (symbols x 28,800)) >= 0.50, D has >= 1 event, and <= 1 % of D's events sit on symbol-days
+  #   whose dump is still missing at P + 3 days. Non-qualifying days are skipped and listed. BACKSTOP: if the 30 are not
+  #   complete by 2027-03-04 (UTC), the read uses the qualifying days among trigger days 2027-01-01 .. 2027-02-28 if there are
+  #   >= 20; with fewer the read is VOID (both ids recorded inconclusive with run false). Exclusions in order and counted: no
+  #   tape row, found = false, S not finite, listing time unknown.
+  # READ RULE. One read, run by stoptail.read (refuses before: repro.json all_pass; no result row of either id yet; the sample
+  #   complete or the backstop date reached). Earliest read 2027-02-01 (if every day from 2027-01-01 qualifies); latest
+  #   2027-03-04. Segment clean_holdout (every event is after research.knowledge_cutoff and after this registration).
+  # INFERENCE. Day-block bootstrap: trigger days resampled with replacement, all events of a drawn day, the SAME draw for both
+  #   groups, 2,000 draws, seed 20261230. Bootstrap p of 'stat > thr' = (1 + #draws <= thr) / 2001 and of 'stat < thr' =
+  #   (1 + #draws >= thr) / 2001 (floor 1 / 2001; NaN draws dropped). ANALYTIC COMPANION: for the difference, a normal p with
+  #   the delta-method SE sqrt(se_r^2 + se_e^2) from each group's Woodruff SE (stoptape.common.woodruff: day-clustered CR1 share
+  #   SE floored at the iid binomial SE; independence is conservative when the groups' quantiles co-move); for the threshold
+  #   test, t(G - 1) on the day-clustered share below 35 (stoptape.common.analytic_q_p). HOLM over the two ids' decisive
+  #   bootstrap p (an id that does not run is left out); the analytic Holm is reported beside it.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') on the read date.
+  # REPORTED (not scored): per-group p99 with bands, the share above 25 / 35 / 60 bp, the top symbols above each group's p99,
+  #   p99 without the worst day, p99 with one event per (symbol, trigger second), STOPTAPE's markk-17 split on the new data,
+  #   counts by listing-time source.
+  # IP-1. Pilot power (premise e): MDE above the margin 36-57 bp (30 days; the upper value scales for the recent group's
+  #   December size); power about 0.8-0.99 if January repeats December's 69 bp gap, about 0.3-0.5 at half of it. No extension
+  #   is registered: an inconclusive primary stays inconclusive.
+  # DISK RISK (disclosed): C: is projected to reach the 20 GB floor around 2027-01-15..20 (DATAOPS 1.5). The extractor stops
+  #   there and resumes when space returns, while the January flow_3s days are still in the lake (pruning from about
+  #   2027-02-10). The disk is the user's decision; the backstop rule above applies whatever happens.
+  # FAMILIES: DESKAUD (FORECAST) for both ids, as STOPTAPE.
+  # DECISIONS: whether a listing-age filter on mid-tier eligibility plus a 35 bp mid stop budget is enough (the user's hard
+  #   numbers); nothing changes live from this block by itself.
+  #
+  AUD-STL-AGE:
+    title: "PRIMARY desk audit (forward re-test of a post hoc lead): on new stop events, the mid-tier p99 stop slip of coins listed less than 730 days ago exceeds that of established coins by more than 10 bp"
+    h0: "p99(S | recent) - p99(S | established) <= 10 bp"
+    h1: "p99(S | recent) - p99(S | established) > 10 bp"
+    statement: "On the crypto mid-tier stop events of the fixed sample (the first 30 qualifying trigger days from 2027-01-01; SAMPLE above), D = p99 of S on events whose symbol was listed less than 730 days before the trigger candle minus p99 of S on events of symbols listed 730 days or more before it exceeds 10 bp."
+    rationale: "STOPTAPE (post hoc): December's mid tail came from a few coins, most of them listed within two years (BTW, RIVER, ICNT, INIT; WLD is older); p99 about 20 bp on the 17 markk coins vs 89 bp on the rest. If listing age carries the tail, a listing-age filter on mid-tier eligibility could keep a 25-35 bp budget valid for the rest. 10 bp is one step of the desk's budget grid (25 / 35 / 45 / 60)."
+    test: "stoptail.read.analyse: D, its joint day-block bootstrap (2,000 draws) and p of D > 10 (decisive) and of D < 10; analytic companion (delta-method normal on the two Woodruff SEs). GATE: runs only if each group has >= 1,000 events on >= 10 days from >= 3 symbols; otherwise run false, tier3a false, verdict inconclusive, and Holm runs over AUD-STL-EST35 alone."
+    success: "Supports iff the Holm-adjusted bootstrap p of D > 10 is < 0.05; contradicts iff the bootstrap p of D < 10 is < 0.05; else inconclusive. Single read on the fixed sample (READ RULE above: earliest 2027-02-01, backstop 2027-03-04, void with fewer than 20 qualifying days)."
+    segment: "clean_holdout only (trigger days 2027-01-01 .. 2027-02-28)"
+    mde: "Pilot (December markk-17 split SDs, premise e): SE of D at 30 days 14.6-23.0 bp; MDE above the margin 36-57 bp (true D about 46-67); power 0.82-0.99 at December's 69 bp gap, 0.28-0.53 at half of it."
+    decision: "Whether mid-tier eligibility should carry a listing-age filter (the user's call). A support says recent listings carry a distinct tail on new data; it does not set a budget."
+    prior: 0.030
+    family: DESKAUD
+    forward_only: true
+    tier3a_eligible: false
+    status: proposed
+  AUD-STL-EST35:
+    title: "Decision arm (forward re-test of a post hoc lead): on new stop events, the mid-tier p99 stop slip of coins listed 730 days or more is below 35 bp"
+    h0: "p99(S | established) >= 35 bp"
+    h1: "p99(S | established) < 35 bp"
+    statement: "On the crypto mid-tier stop events of the fixed sample, p99 of S on events of symbols listed 730 days or more before the trigger candle is below 35 bp."
+    rationale: "STOPTAPE's pre-fixed rule put December's mid budget above 60 bp, but the post hoc split says the tail sits outside the established coins. If the established group's p99 is below 35 bp on new data, a listing-age filter plus a 35 bp budget would be enough for the rest of the mid tier."
+    test: "stoptail.read.analyse: p99 of the established group, the same joint day-block bootstrap, p of p99 < 35 (decisive) and of p99 > 35; analytic companion t(G - 1) on the day-clustered share below 35. Runs iff the group has >= 20 events."
+    success: "Supports iff the Holm-adjusted bootstrap p of p99 < 35 is < 0.05; contradicts iff the bootstrap p of p99 > 35 is < 0.05; else inconclusive. Same single read and backstop as AUD-STL-AGE."
+    segment: "clean_holdout only (trigger days 2027-01-01 .. 2027-02-28)"
+    mde: "SE of the established p99 at 30 days about 1.2 bp if its tail is markk-like, up to about 5 bp with WLD, STRK and TAO inside; MDE below 35 about 3-12 bp."
+    decision: "The 25-vs-35 mid budget for established coins under a listing-age filter (PIPELINE queue 5; the user's hard number). A contradiction says a listing-age filter is not enough for a 35 bp budget."
+    prior: 0.030
+    family: DESKAUD
+    forward_only: true
+    tier3a_eligible: false
+    status: proposed
