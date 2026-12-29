@@ -49,6 +49,10 @@ _PHRASE = re.compile(r"\bforward[- ](only|paper|read|reads|shadow|window|sample|
                      r"continuation|period|log\w*|marks?|book|calibration|stream|days|weeks|weekends|trial)\b|^forward\b|"
                      r"post-termination|\(forward\)|forward,", re.I | re.M)
 _ID_PATTERN = re.compile(r"-F\d*[a-zA-Z]?$|-F\d+[a-z]?$|FWD|-FG\d+$|F$")
+# IP-1 later reads are titled "Later read of ..." and say "read once, on or after <date>" without the word "forward"
+# (DCHK-6 D-FRH-1: the detector missed them). "Later read" counts in the title only; the read-once phrase in any text field.
+_LATER_TITLE = re.compile(r"\blater[- ]reads?\b", re.I)
+_READ_ONCE = re.compile(r"\bread once,? on or after\b", re.I)
 _TEXT_FIELDS = ("title", "statement", "test", "success", "notes", "segment", "segment_note", "test_from")
 
 
@@ -139,7 +143,7 @@ def _text(v: dict) -> str:
 
 
 def detect_forward_candidates(registry: dict | None = None, root: Path | None = None) -> dict[str, list[str]]:
-    """Registry ids that look like forward reads (id pattern, forward_only flag, or forward phrasing)."""
+    """Registry ids that look like forward reads (id pattern, forward_only flag, forward phrasing, or later-read phrasing)."""
     registry = registry if registry is not None else load_registry(root)
     hits: dict[str, list[str]] = {}
     for k, v in registry.items():
@@ -148,9 +152,10 @@ def detect_forward_candidates(registry: dict | None = None, root: Path | None = 
             why.append("id")
         if v.get("forward_only"):
             why.append("forward_only")
-        if _PHRASE.search(_STRIP.sub(" ", str(v.get("title", "")))):
+        title = str(v.get("title", ""))
+        if _PHRASE.search(_STRIP.sub(" ", title)) or _LATER_TITLE.search(title):
             why.append("title")
-        elif _PHRASE.search(_STRIP.sub(" ", _text(v))):
+        elif _PHRASE.search(_STRIP.sub(" ", _text(v))) or _READ_ONCE.search(_text(v)):
             why.append("text")
         if why:
             hits[k] = why
