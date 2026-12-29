@@ -58,10 +58,15 @@ def decide() -> dict:
     V = {}
     a, b = pr["parts"]["A"], pr["parts"]["B"]
     V[PRIMARY] = dict(zip(("A", "B", "overall"), ST.two_seg(a["pass"], a["fail"], b["pass"], b["fail"]), strict=True))
-    g = hp[SECONDARY] < 0.05
+    # Correction after the registration, before recording (disclosed): the registered part rule uses the part's
+    # Holm-adjusted p ("a part passes iff its gate holds, lb95 > 0.005 and the Holm-adjusted p < 0.05"). The frozen
+    # version gated both parts on the decisive p (the larger part p), which would have turned a passing Part A into
+    # 'inconclusive'. Holm over the active secondaries is MEC-COL-STALL-LV alone, so the part's adjusted p = its raw p.
     a, b = se["parts"]["A"], se["parts"]["B"]
-    V[SECONDARY] = dict(zip(("A", "B", "overall"), ST.two_seg(a["pass"] and g, a["fail"], b["pass"] and g, b["fail"]), strict=True))
-    return {"verdicts": V, "decisive": dec, "analytic": an, "holm_secondaries": hp, "holm_secondaries_analytic": holm({SECONDARY: an[SECONDARY]})}
+    ga, gb = holm({SECONDARY: a["p"]})[SECONDARY] < 0.05, holm({SECONDARY: b["p"]})[SECONDARY] < 0.05
+    V[SECONDARY] = dict(zip(("A", "B", "overall"), ST.two_seg(a["pass"] and ga, a["fail"], b["pass"] and gb, b["fail"]), strict=True))
+    return {"verdicts": V, "decisive": dec, "analytic": an, "holm_secondaries": hp, "holm_secondaries_analytic": holm({SECONDARY: an[SECONDARY]}),
+            "holm_part_p_secondary": {"A": a["p"], "B": b["p"]}, "correction": "secondary part rule uses the part's Holm p (see record.decide)"}
 
 
 def verdicts() -> dict:
@@ -74,6 +79,12 @@ def verdicts() -> dict:
     D["family"], D["n_trials"] = fam, n
     D["sidak"] = {h: {"family": sidak(p, n[fam]), "program": sidak(p, n["PROGRAM"])} for h, p in D["decisive"].items()}
     D["analytic_sidak"] = {h: {"p": p, "family": sidak(p, n[fam]), "program": sidak(p, n["PROGRAM"])} for h, p in D["analytic"].items()}
+    # per part (descriptive harsh readings; the decisive p is the larger part p)
+    res = {PRIMARY: C.load("res_primary.json"), SECONDARY: C.load("res_secondary.json")}
+    D["sidak_parts"] = {h: {q: {"p": r["parts"][q]["p"], "p_an": r["parts"][q]["p_an"],
+                                "family": sidak(r["parts"][q]["p"], n[fam]), "program": sidak(r["parts"][q]["p"], n["PROGRAM"]),
+                                "an_family": sidak(r["parts"][q]["p_an"], n[fam]), "an_program": sidak(r["parts"][q]["p_an"], n["PROGRAM"])}
+                            for q in "AB"} for h, r in res.items()}
     C.save("verdicts.json", D)
     return D
 
@@ -97,7 +108,8 @@ def record(registered: str, premise_commit: str) -> list[dict]:
         r = res[h]
         m = {**common, "family": "DESKAUD", "overall": v["overall"], "part_A_verdict": v["A"], "part_B_verdict": v["B"],
              "decisive_p": V["decisive"][h], "holm_p": V["holm_secondaries"].get(h, V["decisive"][h]),
-             "sidak": V["sidak"][h], "analytic": V["analytic_sidak"][h],
+             "sidak": V["sidak"][h], "analytic": V["analytic_sidak"][h], "sidak_parts": V["sidak_parts"][h],
+             "holm_part_p_secondary": V["holm_part_p_secondary"] if h == SECONDARY else None, "correction": V["correction"] if h == SECONDARY else None,
              "part_A": r["parts"]["A"], "part_B": r["parts"]["B"], "run_lengths_ge2": r["run_lengths_ge2"],
              "concurrency": r["concurrency"], "by_build": r["by_build"], "by_connection": r["by_connection"]}
         if h == PRIMARY:
