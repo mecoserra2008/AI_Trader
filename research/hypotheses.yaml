@@ -38006,3 +38006,103 @@ hypotheses:
     family: xt_gap
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SENTAUD (agent SENTAUD; registered 2026-12-29 BEFORE any statistic on a SENTAUD target): IDEATION-9 2026-12-29i
+  # section 6 items 5 and 18, programme SENTAUD: primary H-AUD-SENT-CLOCK (ideation AUD-SENT-CLOCK), secondary
+  # H-AUD-TONE-LLM (ideation AUD-TONE-LLM), step 0 D-SENTAUD-0 and the IP-1 later reads H-AUD-SENT-CLOCK-L and
+  # H-AUD-TONE-LLM-L. How the sentiment card's 'rising' label and the lexicon tone are computed, audited against outcomes /
+  # a second labeling. Charter v3 (META3): kind cap desk audit 0.30 (prior = min(analyst / 3, cap)); exact checks
+  # D-SENT-1/2/4, D-NEWS-1..3 registered 06fe4d8 and recorded 05fcb15; PS-1 premise step D-SENTAUD-P committed in
+  # dc5ec00 before this block (research/reports/sentaud_premise_2026-12-29.md); TW-1 (nothing is tuned: windows 6 h,
+  # 7 baseline days, margin 0.10, kappa 0.40 / 0.30, bands 0.05 fixed a priori); SC-1 (tier3a false, tier3a_eligible false,
+  # run true on every row unless void); IP-1 (the two later reads below); RB-1 (sentaud.run refuses unless every
+  # data/research/sentaud/premise_<step>.json exists with all checks passed); AC-1. Measurement only: no orders, no
+  # downloads, no model or API call, no config / risk.yaml / engine / crate / desk-loop / lake writes; derived data go to
+  # data/research/sentaud/. Code: src/ai_trader/research/sentaud/ (common, data, events, premise, run, record, later),
+  # frozen at dc5ec00; ai_trader.desk.sentiment (hourly_panel, trend) and ai_trader.desk.text imported read-only;
+  # tests tests/test_sentaud.py. Principle 1: no LLM decision is scored; the SENT tuples serve as a second labeling only.
+  #
+  # COMPARATORS (premise, a): desk/sentiment.py:46 (RECENT_H 6, BASE_H 168, MIN_BASE_H 24), :236-263 (trend: x = ln(1 +
+  #   mentions per hour); z = (mean x over the last 6 complete hours - mean x over up to 168 h before) / sd; rising iff
+  #   z >= 1), :266-301 (build_sentiment); desk/text.py:14-92 (lexicon tone; |tone| < 0.05 neutral); the RSS collector
+  #   desk/news.py:100-131. The live label replays all 44,940 archived ticker rows exactly (749 cards, all 7 fields).
+  # PREMISE (PS-1; disclosed as seen before registering): the counts in the premise report; the marginals of the two tone
+  #   labelings (lexicon neutral 156 / positive 51 / negative 94; LLM 11 / 142 / 148 on 301 headlines). Not seen: any hit
+  #   share of rising events, any joint table or kappa. Re-specified from the ideation by the premise (counts only):
+  #   (1) CLOCK sample = labels replayed on the desk cadence (the archive has no cards 11-16 .. 12-05 and 72 deduplicated
+  #   rising events; proxy rule: replay agreement 1.000 >= 0.999); (2) CLOCK split 12-07 -> 12-17 (the median known
+  #   rising-event day) and gate 40 events on >= 5 days per part (17 events were known before 12-07); (3) TONE metric:
+  #   the 3-class kappa is capped by the marginals at kappa_max 0.356 < 0.40, so the ideation's H1 would hold mechanically;
+  #   the registered metric is the 2-class sign kappa on headlines where both labelings are non-neutral (143).
+  # SEGMENTS: clean_holdout only (all data post-cutoff). Internal split, one Nov-Dec regime; not an LLM-cutoff holdout.
+  # INFERENCE: UTC-day cluster bootstrap within each part (B 2,000, seed 20261229; lb95 / ub95 = 5th / 95th percentile;
+  #   p floors at 1 / 2001). Analytic companions are not floored.
+  # BLOCK VERDICT RULE: H-AUD-SENT-CLOCK is the primary, tested alone at 5 %; H-AUD-TONE-LLM is the only secondary, tested
+  #   alone at 5 % (no Holm partner). Two-part ids: Part A supports iff it passes, contradicts iff it fails; Part B supports
+  #   iff A supports and B passes, contradicts iff B fails; overall supports iff both support, contradicts iff either
+  #   contradicts, else inconclusive. A part below its gate is inconclusive (never a pass). One clean_holdout row per id.
+  # MULTIPLE TESTING (harsh readings, reported, not the verdict): Holm over the two decisive p (decisive = the larger part
+  #   p); Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') from origin's ledger on the test date, on the
+  #   decisive p and on the analytic companion p. No DSR (no returns).
+  # FAMILY: SENT (maps to FORECAST in research/ledger/trials.yaml); D-SENTAUD-0 data_quality.
+  #
+  D-SENTAUD-0:
+    title: "Descriptive: SENTAUD premise outputs (comparators, label replay, proxy rule, units, pilot, metric sanity, PIT)"
+    statement: "Every D-SENTAUD-P check passes: the cited lines and constants exist; trend / hourly_panel unchanged since 353079d; the stored item tone equals text.tone(title); the live label replays the archived cards (>= 0.999); the units are written; the metric-sanity cases hold; PIT holds."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparator and set the units from counts before any outcome."
+    test: "Pass / fail per item from data/research/sentaud/premise_{comparator,replay,units,pilot,sanity,pit}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-AUD-SENT-CLOCK (PRIMARY) ------------------------------------------------------------------------------------
+  H-AUD-SENT-CLOCK:
+    title: "PRIMARY desk audit: the sentiment card's 'rising' label is a clock: its next-6 h attention hit rate is within 0.10 of hour-matched flat tickers'"
+    h0: "|d| >= 0.10, in a part (d = hit share of rising events - hour-matched hit share of flat controls)"
+    h1: "|d| < 0.10, in each part"
+    statement: "Labels: the live desk.sentiment trend replayed at the desk cadence (hh:09, hh:39 UTC) from 2026-11-15 17:09 to 2026-12-28 12:39 at times whose UTC hour has RSS-collector evidence (a desk_collect.log pass, an item seen, or an archived card's last_collect), for the 186 tickers on the archived cards. Events: 'rising' rows, the first per ticker, then none within 6 h; controls: 'flat' rows with a non-null z_mentions, deduplicated the same way. E = the label's floor hour. Outcome: n_fwd = items naming the ticker with creation time min(pub_ts, seen_ts) in [E, E + 6 h) and seen_ts <= E + 7 h; baseline = the mean of the same count over [E - d days, E - d days + 6 h), d = 1..7, over the windows whose 6 hours all have evidence; known iff the outcome window's 6 hours have evidence and >= 3 baseline windows do; hit iff n_fwd > baseline. d = share of rising hits - sum_h w_h share of flat hits in UTC hour h (w_h = rising events in hour h / rising events, hours holding both). In each part, |d| < 0.10."
+    rationale: "The label compares the last 6 h with a 7-day all-hours baseline, so busy publishing hours can read 'rising' every day (rising rows run from 0.12 % of rows at 04 UTC to 0.67 % at 13 UTC; 86 % rest on <= 2 items, D-SENT-2; an hour-of-week baseline flips 91 %, D-SENT-1). If the label carries no attention information beyond the clock, it should become hour-of-week or leave the card."
+    test: "UNITS (sentaud.events.clock_units, frozen; premise counts): known rising events A 43 on 20 days, B 49 on 10 days; flat controls 914 / 809. Part A = E < 2026-12-17, Part B = E >= 2026-12-17. STATISTIC (sentaud.run.clock_cell): d per part; UTC-day cluster bootstrap (days drawn jointly for rising and flat rows, B 2,000): lb95 / ub95; TOST p_boot = max((1 + #{d* >= 0.10}) / (B + 1), (1 + #{d* <= -0.10}) / (B + 1)). ANALYTIC COMPANION: the two-proportion z with a day-cluster design effect: the CR1 day-clustered linearised SE of d (run.cr_se_diff), TOST p = max(Phi((d - 0.10) / se), 1 - Phi((d + 0.10) / se)), with the design effect reported. GATE: >= 40 known rising events on >= 5 days per part, else that part is inconclusive. DESCRIPTIVE: shares per part; the falling arm (falling vs flat, same estimator); rising events on <= 2 vs >= 3 items; BTC / ETH only; mean outcome and baseline counts per group; archived printed labels only (same estimator, pooled, B 500); D-SENT-1 beside it."
+    success: "A part passes iff its gate holds and TOST p_boot < 0.05 (the 90 % band of d inside (-0.10, +0.10)); it fails (contradicts) iff lb95 > 0.10 or ub95 < -0.10. BLOCK VERDICT RULE (primary, alone at 5 %)."
+    mde: "Premise placebo (pseudo-rising events drawn from flat controls with the rising per-hour counts): day-bootstrap SD of d 0.055 (A) / 0.045 (B); TOST power at d = 0 is 0.14 / 0.44, at d = 0.05 0.09 / 0.25; contradiction needs d of about 0.2 or more. Support is unlikely on this sample: IP-1 later read H-AUD-SENT-CLOCK-L."
+    decision: "Supports: the label is a clock; replace the 7-day all-hours baseline with an hour-of-week one (D-SENT-1) or drop 'rising' / 'falling' from sentiment.md, and add a minimum count (D-SENT-2) - a desk display change; sentiment has no decision weight (H-SENT1 proposed). Contradicts: the label sees attention bursts beyond the clock; keep it and say so on the card (the D-SENT-2 minimum count still applies). Inconclusive: no change until the later read."
+    prior: 0.200
+    family: SENT
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-TONE-LLM (secondary) ------------------------------------------------------------------------------------
+  H-AUD-TONE-LLM:
+    title: "Desk audit: where both speak, the sign of the lexicon tone agrees poorly with the SENT LLM polarity (sign kappa < 0.30, ub95 < 0.40)"
+    h0: "kappa_sign >= 0.40, in a part"
+    h1: "kappa_sign < 0.40 with the point below 0.30, in each part"
+    statement: "Headlines: RSS store items (seen_ts < 2026-12-29, the first of each normalised title) with at least one SENT LLM tuple whose doc_id is desk:<feed>:<h> or whose normalised title equals the item's (301 matched, all by doc_id). Lexicon class: the stored item tone (= desk.text.tone(title)) >= 0.05 positive, <= -0.05 negative, else neutral. LLM class: sum(w x polarity) / sum(w) over the headline's tuples (w = magnitude x certainty x novelty, nulls 0.5 / 0.5 / 1.0, as challenge.news_features), the same +-0.05 band. On headlines where both classes are non-neutral, Cohen's kappa of the two signs is below 0.40 (ub95) with its point below 0.30, in each part. Pre-stated: kappa about 0.1-0.3 (a small hand lexicon against a reader of the whole headline)."
+    rationale: "The news card prints the lexicon tone per item and sentiment.md prints z_tone; the challenge card already uses the LLM tuples. If the cheap lexicon does not agree in sign where it speaks, it should be dropped or relabelled on the cards. (The 3-class kappa is capped at 0.356 by the marginals: the lexicon is neutral on 52 % of headlines, the LLM on 4 %; it is reported, not tested.)"
+    test: "UNITS (sentaud.events.tone_units, frozen): 143 headlines where both are non-neutral; split at the median matched day 2026-12-12: Part A 64 on 5 days, Part B 79 on 10 days. STATISTIC (sentaud.run.tone_cell): kappa per part; UTC-day (seen_ts) cluster bootstrap (B 2,000): lb95 / ub95; p_boot = (1 + #{kappa* >= 0.40}) / (B + 1). ANALYTIC COMPANION: kappa's Fleiss-Cohen-Everitt (1969) large-sample SE, p = Phi((kappa - 0.40) / se). GATE: >= 50 such headlines on >= 4 days per part; VOID (inconclusive, run false) if fewer than 300 headlines are matched. DESCRIPTIVE: the 3-class kappa with kappa_max; the lexicon's neutral share where the LLM is polar; sign agreement; Spearman of tone and polarity; the joint table."
+    success: "A part passes iff its gate holds, ub95 < 0.40 and kappa < 0.30; it fails (contradicts) iff lb95 >= 0.40. BLOCK VERDICT RULE (the only secondary, alone at 5 %)."
+    mde: "Premise null SE of kappa from the subset marginals: 0.122 (A, n 64), 0.112 (B, n 79); approximate pass power 0.40 / 0.45 at kappa 0.20, 0.75 / 0.82 at 0.10. IP-1 later read H-AUD-TONE-LLM-L (blocked: tuple extraction stopped 2026-12-21)."
+    decision: "Supports: drop the per-item lexicon tone and z_tone from the cards, or relabel them 'lexicon tone (poor agreement with the LLM reading)' - a desk display change. Contradicts: the lexicon is a fair cheap proxy for headline polarity where it speaks (it still leaves about half the headlines neutral). Inconclusive: no change."
+    prior: 0.167
+    family: SENT
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads ----------------------------------------------------------------------------------------------
+  H-AUD-SENT-CLOCK-L:
+    title: "Later read of H-AUD-SENT-CLOCK on January-February 2027 (labels replayed at the desk cadence)"
+    statement: "H-AUD-SENT-CLOCK's frozen statistic and units rule on labels replayed with E in [2027-01-01, 2027-02-28 12:00] (sentaud.later.read_clock); tickers = the union on archived cards with as_of in the window; collector evidence and items with seen_ts before 2027-03-01 00:00; Part A' = January, Part B' = February; read once, on or after 2027-03-08."
+    rationale: "IP-1: TOST power at d = 0 is 0.14 / 0.44 in the parent's parts; two more months roughly double the events."
+    test: "sentaud.later.read_clock (frozen; refuses before 2027-03-08): run.clock_cell per part (gate >= 40 known rising events on >= 5 days; B 2,000). Needs the desk_collect loop and the RSS store (pruned at 120 days / 200 MB, so January is kept until about 2027-05)."
+    success: "As the parent per part: A' supports iff it passes, contradicts iff it fails; B' supports iff A' supports and B' passes, contradicts iff B' fails; overall supports iff both, contradicts iff either."
+    prior: 0.200
+    family: SENT
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-TONE-LLM-L:
+    title: "Later read of H-AUD-TONE-LLM on headlines whose SENT tuples the pinned extractor writes after 2026-12-29 (blocked until extraction resumes)"
+    statement: "H-AUD-TONE-LLM's frozen statistic (sign kappa where both are non-neutral) on RSS headlines first seen from 2026-12-29 whose tuples were extracted after 2026-12-29 by prompt_version sent-session-v1 with prompt_sha256 1d0c2530...0531 (data/research/sent_llm/forward_from.json); Part A' / B' split at the median matched day; read once when >= 300 such headlines are matched (sentaud.later.read_tone)."
+    rationale: "IP-1: approximate pass power 0.40 / 0.45 at kappa 0.20 in the parent's parts. Tuple extraction stopped on 2026-12-21, so the read waits for the desk's own extraction pipeline; this block calls no model and starts none."
+    test: "sentaud.later.read_tone (frozen; refuses until >= 300 matched headlines exist): run.tone_cell per part (gate >= 50 on >= 4 days; B 2,000). A changed extractor, model or prompt is a different track and does not count."
+    success: "As the parent per part, two-part rule as above."
+    prior: 0.167
+    family: SENT
+    tier3a_eligible: false
+    status: proposed
