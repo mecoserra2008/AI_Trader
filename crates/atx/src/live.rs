@@ -2093,7 +2093,13 @@ impl<'a> Desk<'a> {
                         let r = self.close(&id, "time stop (watchdog)").await;
                         let err = r.as_ref().err().map(|e| format!("{e:#}"));
                         println!("{} time stop {id}: {}", Utc::now().format("%FT%TZ"), err.as_deref().unwrap_or("closed"));
-                        self.jw("time_stop", json!({"trade_id": id, "now_ms": now, "ok": r.is_ok(), "error": err}), &self.versions(None))?;
+                        // "time_stop" is not a journal event type (exec.rs EVENT_TYPES), so the old `?` here killed the watchdog after
+                        // every time stop and, when the close failed, before any later id was processed (DCHK-6 D-EXE-3). Journal it as
+                        // a position_update and never let a journal error stop the loop.
+                        let ev = json!({"kind": "time_stop", "trade_id": id, "now_ms": now, "ok": r.is_ok(), "error": err});
+                        if let Err(e) = self.jw("position_update", ev, &self.versions(None)) {
+                            println!("{} watchdog: journal write failed: {e:#}", Utc::now().format("%FT%TZ"));
+                        }
                     }
                 }
                 Err(e) => println!("{} watchdog: state unreadable: {e:#}", Utc::now().format("%FT%TZ")),
