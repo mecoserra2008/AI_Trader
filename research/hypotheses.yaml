@@ -37692,3 +37692,118 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LIQCOST (agent LIQCOST; registered 2026-12-29 BEFORE any statistic on a LIQCOST target): IDEATION-9 2026-12-29i
+  # section 6 items 6, 11, 17, programme LIQCOST: primary MEC-LQ-STOPSLIP, secondaries MEC-LQ-PEGCOST and MEC-LQPX, and the
+  # IP-1 later read MEC-LQ-STOPSLIP-L. What a liquidation cascade costs our orders, and what Bybit's liquidation print price
+  # is. Charter v3 (META3): kind cap mechanical measurement 0.10 (prior = min(analyst / 3, cap)); PS-1 premise step
+  # D-LIQCOST-P committed in a305ced before this block (research/reports/liqcost_premise_2026-12-29.md); TW-1 (nothing is
+  # tuned: windows 5 / 60 min, thresholds 1.5 / 1.25 ratio, 2 bp, 20 bp, gates fixed a priori); SC-1 (tier3a false,
+  # tier3a_eligible false, run true on every row); IP-1 (MEC-LQ-STOPSLIP-L below); RB-1 (liqcost.run refuses unless every
+  # data/research/liqcost/premise_<step>.json exists with all checks passed); AC-1. Measurement only: no orders, no
+  # downloads, no config / risk.yaml / engine / crate / desk-loop / lake writes; stop budgets unchanged; derived data go to
+  # data/research/liqcost/. Code: src/ai_trader/research/liqcost/ (common, data, premise, run, record, later), frozen at
+  # a305ced; live.gates.liquidation_flags (through liqgate.data.cluster_minutes), stoptape.common (tape_slip, woodruff,
+  # analytic_q_p, apply_rule), stoptape.data.sample and costaud.measure.peg_rows imported read-only; tests
+  # tests/test_liqcost.py.
+  #
+  # COMPARATORS (premise, a): config/risk.yaml:82-83 stop_slip_bps mid 25 / illiquid 60; crates/at-risk/src/live.rs:10 and
+  #   :608-609 (max_loss with the tier's stop_slip_bps); costaud/measure.py:207 peg_rows (execv1c f3_repeg); the engine's
+  #   peg slip 1.3 bp; crates/at-flow/src/collector.rs:97 (price = Bybit allLiquidation p; S = Buy -> side long).
+  # SOURCES (reproduced exactly in the premise): STOPTAPE p99 S mid 29.05 / 52.04 bp, illiquid 29.46 / 51.59 bp (Nov / Dec;
+  #   the crypto sample rebuilt from MSTAPE equals events_slim.parquet); COSTAUD peg cost mid 3.174 / 3.349 bp, illiquid
+  #   3.983 / 4.195 bp, peg_rows equal on 3 symbol-days; LIQGATE 631,508 raw / 483,834 deduplicated prints, 335 no-print
+  #   hours (250 / 85), 10,709 cluster minutes on 185 symbols (3,511 / 7,198).
+  # PREMISE (PS-1; disclosed as seen before registering): the counts below; print offsets on BTC 12-01, ETH 11-21, SOL 12-18
+  #   only (long medians -28 to -48 bp, short +28 to +48 bp; 0-17 % of prints inside the containing candle's traded range):
+  #   the sign says bankruptcy price, so MEC-LQPX is registered as stated; c3 mid equals the lake's flow_3s mid on 30,620 /
+  #   30,621 candles (proxy rule >= 99.9 %); placebo-window SDs (cluster minutes shifted 3 days). Not seen: any statistic of
+  #   S, peg cost or print offsets split by the true labels, or any offset beyond the 3 symbol-days.
+  #
+  # COVERAGE RULE (every id; LIQGATE's, a85cc69): a (symbol, minute) is covered iff the symbol has a flow_1m row (positive
+  #   close) in that minute AND >= 1 liquidation print on any symbol falls in its UTC hour. Uncovered minutes are unknown.
+  # PRINTS: lake liquidations with event_ts in [2026-11-08, 2026-12-29 00:00) and known_ts <= 2026-12-29 00:00 UTC, one row
+  #   per (symbol, event_ts, side, price, size), the earliest known revision (liqgate.data.build_liq). USD = price x size.
+  # CLUSTER MINUTES: R-FLOW-2 (notional > trailing 24h q99 with zeros, >= 3 prints) on covered minutes, per symbol, through
+  #   live.gates.liquidation_flags (liqcost.data.build_clusters; equal to LIQGATE's clusters.parquet).
+  # SEGMENTS: clean_holdout only (all data post-cutoff). Internal split, one Nov-Dec regime: Part A = November (11-08 ..
+  #   11-30), Part B = December (12-01 .. 12-28), by event / decision / print time. Not an LLM-cutoff holdout.
+  # INFERENCE: UTC-day cluster bootstrap within each part (B 2,000, seeds fixed in liqcost.run; lb95 / ub95 = 5th / 95th
+  #   percentile; p = (1 + #{draws on the null side}) / (B + 1), floor 1 / 2001). Analytic companions are not floored.
+  # WEIGHTING: STOPSLIP one stop event = one unit (STOPTAPE's unit; one event per (symbol, trigger second), its worst S,
+  #   reported as a sensitivity); PEGCOST one peg row (decision x side, COSTAUD's unit), tier-matched; LQPX one print.
+  # BLOCK VERDICT RULE: MEC-LQ-STOPSLIP is the primary (mid tier; its decisive p Holm-adjusted over the two tiers mid and
+  #   illiquid). The two secondaries (PEGCOST, LQPX) are Holm-adjusted over their decisive p (the larger of the two parts' p);
+  #   a secondary supports only if it passes its rule AND its Holm-adjusted p < 0.05. Two-part ids: Part A supports iff it
+  #   passes, contradicts iff it fails; Part B supports iff A supports and B passes, contradicts iff B fails; overall supports
+  #   iff both support, contradicts iff either contradicts, else inconclusive. One clean_holdout row per hypothesis id
+  #   (parts in metrics); a part below its gate is inconclusive (never a pass).
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') from origin's
+  #   ledger on the test date, on the decisive p and on the analytic companion p; Holm over all three tests beside. No DSR.
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-LIQCOST-0 data_quality.
+  #
+  D-LIQCOST-0:
+    title: "Descriptive: LIQCOST premise outputs (comparators, reproductions of LIQGATE, STOPTAPE and COSTAUD, the c3 proxy check, the 3 symbol-day print sign, units, placebo pilot, PIT, sanity)"
+    statement: "Every D-LIQCOST-P check passes: the cited lines and constants exist; LIQGATE's prints, coverage and cluster minutes reproduce exactly; STOPTAPE's sample and p99s reproduce; COSTAUD's peg rows (3 symbol-days) and tier means reproduce; c3 mid equals the lake's flow_3s mid on >= 99.9 % of candles; units, PIT and the metric sanity cases hold."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and the published numbers before reusing the code."
+    test: "Pass / fail per item from data/research/liqcost/premise_{comparator,liqgate,stoptape,costaud,lqpx,units,pilot,sanity,pit}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- MEC-LQ-STOPSLIP (PRIMARY) -------------------------------------------------------------------------------------
+  MEC-LQ-STOPSLIP:
+    title: "PRIMARY mechanical measurement: the mid-tier p99 stop slip inside own-coin liquidation-cluster windows (the cluster minute to +5 min) is at least 1.5x the p99 outside them"
+    h0: "R = p99(S | inside) / p99(S | outside) <= 1 (mid tier), in a part"
+    h1: "R > 1 with R >= 1.5 (mid tier), in each part"
+    statement: "On STOPTAPE's crypto stop events (MSTAPE tape facts; S = stoptape.common.tape_slip, bp beyond the stop level), the p99 of S on mid-tier events whose trigger minute m has an own-coin R-FLOW-2 cluster minute c with c <= m <= c + 5 exceeds the p99 on mid-tier events with no cluster minute in [m - 5, m] and all 6 minutes covered, by a ratio of at least 1.5, in November and in December. Pre-stated: R about 1.5-2 (latency hurts most when the book moves fastest)."
+    rationale: "The risk engine sizes every trade so that the stop loss plus the tier's stop_slip_bps stays within USD 2 (live.rs:10, :608-609). STOPTAPE found the mid p99 above every grid value (52 bp in December) and located the tail in latency. If cascades carry the tail, a cascade-aware (per-state) stop budget is the fix; if not, one budget per tier is right."
+    test: "UNITS (liqcost.data.stop_units, frozen): STOPTAPE's crypto sample (data/research/stoptape/events_slim.parquet, mid 155,901 / illiquid 401,418 events, 11-09 .. 12-28), trigger minute m = floor(t_trig / 1 min); label in / out / unknown by C.window_label([m - 5, m]); unknown excluded. Premise counts: mid inside 4,817 (9 days) / 26,176 (24), outside 16,345 / 108,558; illiquid inside 5,837 / 27,638, outside 30,762 / 337,172. STATISTIC (liqcost.run._stop_cell): R per tier and part; UTC-day cluster bootstrap of R (days resampled jointly for inside and outside, B 2,000): lb95 / ub95; p = (1 + #{draws <= 1}) / (B + 1). ANALYTIC COMPANION: ln R over the delta-method SE from the two day-clustered Woodruff quantile SEs (stoptape.common.woodruff), p = P(Z > z), not floored. GATE: >= 200 inside events on >= 5 days per tier-part, else that part is inconclusive. Holm over the two tiers on their decisive p (the larger part p). DESCRIPTIVE: p99 inside / outside, the inside p99's day-bootstrap band and STOPTAPE's budget rule (grid 25 / 35 / 45 / 60) applied to the inside events alone, shares above each grid value, p99 inside by k = 1 / 2 / 4 sigma, top symbols and the largest day's share inside, and R with one event per (symbol, trigger second)."
+    success: "Mid tier: a part passes iff its gate holds, lb95 > 1, R >= 1.5 and the mid tier's Holm-adjusted (over mid and illiquid) decisive p < 0.05; it fails (contradicts) iff ub95 < 1.25 (any cascade excess is immaterial). BLOCK VERDICT RULE (primary). The illiquid tier is reported by the same rule as an arm."
+    mde: "Placebo pilot (cluster windows shifted 3 days; no cascade): day-bootstrap SD of ln R 0.37-0.94 (Nov) and 0.19-0.54 (Dec) on 53-1,657 placebo inside events; the true windows hold 4,817-27,638, so the SD is roughly 0.2-0.3. At R = 1.5 power is about 0.5-0.8 in December, lower in November (9 inside days): IP-1 later read MEC-LQ-STOPSLIP-L."
+    decision: "Supports: a per-state stop budget, i.e. a higher stop_slip_bps while the coin's own liquidation cluster is recent (the inside p99 band and STOPTAPE's rule on the inside events give the number), or a confirmation that the gate's 2-sigma minimum while elevated already covers it. Both are risk-engine parameters: the user's call; nothing is changed here. Contradicts: STOPTAPE's December tail is latency on ordinary days, not cascades; one budget per tier is right. Inconclusive: no change; the later read decides."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-LQ-PEGCOST (secondary) ------------------------------------------------------------------------------------
+  MEC-LQ-PEGCOST:
+    title: "Mechanical measurement: COSTAUD's pegged entries decided within 60 minutes after an own-coin cluster minute cost at least 2 bp more than the same tier's other entries"
+    h0: "D <= 0, in a part"
+    h1: "D > 0 with D >= 2 bp, in each part"
+    statement: "D = sum over tiers k of w_k (mean peg cost of post rows of tier k - mean of other rows of tier k), w_k = post rows of tier k / all post rows (tiers with both), over COSTAUD's crypto peg rows (meas/full/peg joined to meas/full/taker: decision time t, tier liquid / mid / illiquid, finite cost; cost = fill vs the decision mid if filled within 15 min, else taker chase + 3.5 bp fee gap), where post = an own-coin cluster minute c in [t/1min - 60, t/1min - 1] (it ended within the 60 min before t) and other = none and all 60 minutes covered. Pre-stated: D about 2-4 bp (adverse selection and wider books right after a cascade)."
+    rationale: "The execution rule is 'post at the touch, taker chase after about 15 min, never wait for a supportive book' (H-F5, EXEC-V1C), and the engine books 1.3 bp. If entries right after a cascade cost materially more, the desk should wait 60 minutes or go taker after cascades."
+    test: "UNITS (liqcost.data.peg_units, frozen): premise counts post / other rows liquid 1,446 / 4,325 (Nov) and 7,076 / 18,988 (Dec), mid 2,226 / 13,224 and 8,688 / 67,764, illiquid 2,374 / 25,890 and 8,430 / 200,751; post rows on 9 / 24 days. STATISTIC (liqcost.run.pegcost): D per part; UTC-day cluster bootstrap of D (B 2,000): lb95 / ub95; p = (1 + #{draws <= 0}) / (B + 1). ANALYTIC COMPANION: OLS cost ~ post + tier fixed effects + UTC-hour fixed effects, CR1 day-clustered SE, one-sided p of beta_post > 0 with t(G - 1). GATE: >= 200 post rows on >= 5 days per part. DESCRIPTIVE: per tier means, 15-min fill rates and p90 post vs other; post rows split by the latest cluster minute's dominant liquidation side into fade (a long peg after long liquidations, a short peg after short liquidations) and follow."
+    success: "A part passes iff its gate holds, lb95 > 0 and D >= 2 bp; fails (contradicts) iff ub95 < 2 bp. BLOCK VERDICT RULE (secondary, Holm over PEGCOST and LQPX)."
+    mde: "Placebo pilot: SD of D 0.38-0.42 bp (Nov), 0.11-0.12 bp (Dec); MDE at 80 % power about 1.0 / 0.3 bp, below the pre-stated 2 bp. Power near 1 at D = 2 bp in both parts."
+    decision: "Supports: an execution rule after cascades (wait 60 min, or go taker), a desk execution rule; the 2-sigma minimum while elevated is unchanged. Contradicts: the touch is no worse after cascades by 2 bp or more; the standing execution rule needs no exception. Inconclusive: no change."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-LQPX (secondary) ------------------------------------------------------------------------------------------
+  MEC-LQPX:
+    title: "Mechanical measurement: Bybit's allLiquidation print price is the bankruptcy price, not a traded level: long liquidations print more than 20 bp below the 3 s mid, short liquidations more than 20 bp above (medians)"
+    h0: "median o_long >= -20 bp or median o_short <= +20 bp, in a part"
+    h1: "median o_long < -20 bp and median o_short > +20 bp, in each part"
+    statement: "For each deduplicated print (SPYUSDT refused), o = 1e4 ln(p / mid), with mid from COSTAUD's c3 cache (flow_3s): o_pre against the close mid of the last 3 s candle closed at or before event_ts, o_post against the close mid of the candle containing it, both candles usable (mid > 0, book_cov >= 0.5); the registered o is the one nearer zero in the H1 direction (max for long, min for short). The median of o over long prints is below -20 bp and over short prints above +20 bp, in November and in December. Pre-stated: medians about -30 to -50 / +30 to +50 bp (maintenance margin rates)."
+    rationale: "collector.rs:97 stores p as the price, and every desk USD sum is price x size (tape.py:87-88, challenge.py:305, flow_anomaly.py:236); the tape card prints the largest print's price as a level. If p is the bankruptcy price, the card's prices are not traded levels, any map built on recorded print prices is offset, and the USD sums understate notional slightly."
+    test: "UNITS (liqcost.data.px_units, frozen): premise counts usable prints long 133,922 (Nov) / 227,287 (Dec), short 20,241 / 102,172; 22 / 28 days. STATISTIC (liqcost.run.lqpx): median o per side and part; UTC-day cluster bootstrap of each median (B 2,000): long p = (1 + #{draws >= -20}) / (B + 1), short p = (1 + #{draws <= 20}) / (B + 1); part p = the larger. ANALYTIC COMPANION: the day-clustered share of o below -20 (long) / at or below +20 (short) against 1/2 with t(G - 1) (stoptape.common.analytic_q_p at q = 0.5); part p = the larger. GATE: >= 1,000 prints per side-part. DESCRIPTIVE: pre / post medians, quantiles, share of prints inside the containing candle's traded range, USD at the mid over USD at p, medians by print USD (< 1k / 1k-10k / 10k-100k / >= 100k), BTC+ETH vs the rest, per-symbol median quantiles (symbols with >= 50 prints)."
+    success: "A part passes iff ub95(median o_long) < -20 and lb95(median o_short) > +20; fails (contradicts) iff lb95(median o_long) > -20 or ub95(median o_short) < +20. BLOCK VERDICT RULE (secondary, Holm over PEGCOST and LQPX)."
+    mde: "Over 20,000 prints per side-part; the MDE of a median is well under 1 bp; the binding uncertainty is day clustering (22 / 28 days). Power near 1 if the 3 symbol-day offsets are typical; per-coin maintenance margins vary, so the median could sit near 20 bp for majors only."
+    decision: "Supports: label the tape card's 'largest print' price as a bankruptcy price (not a traded level); shift any map built on recorded print prices by the measured offset; note the USD understatement on the cards (a desk display change, the desk's call). Contradicts: prints are near traded levels; recorded prices can be used as places. Inconclusive: no change."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later read ----------------------------------------------------------------------------------------------
+  MEC-LQ-STOPSLIP-L:
+    title: "Later read of MEC-LQ-STOPSLIP on January-February 2027 mid-tier stop events (STOPTAIL's forward events)"
+    statement: "MEC-LQ-STOPSLIP's frozen mid-tier statistic on STOPTAIL's mid-tier crypto stop events (data/research/stoptail events + tape, S = stoptape.common.tape_slip via stoptail.read.load_sample) with trigger days 2027-01-01 .. 2027-02-28; Part A' = January, Part B' = February; prints, coverage and cluster minutes as the parent on [2027-01-01, 2027-03-01) with known_ts <= 2027-03-08 00:00 UTC; read once, on or after 2027-03-08."
+    rationale: "IP-1: the parent's holdout power at R = 1.5 is about 0.5-0.8 in December and lower in November (9 inside days); one Nov-Dec regime."
+    test: "liqcost.later.read (frozen; refuses before 2027-03-08): run._stop_cell per part (gate >= 200 inside events on >= 5 days; B 2,000). Days whose STOPTAIL events or tape are missing are skipped and counted; void (inconclusive, run false) if there are no events."
+    success: "A' supports iff it passes (lb95 > 1 and R >= 1.5), contradicts iff ub95 < 1.25; B' supports iff A' supports and B' passes, contradicts iff B' fails; overall supports iff both, contradicts iff either. One tier, no Holm."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
