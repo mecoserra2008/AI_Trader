@@ -29461,3 +29461,207 @@ hypotheses:
     prior: 0.045
     family: CORR-B
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block SURF: option-implied densities as forecasts of BTC / ETH log returns (IDEATION 2026-12-29 section 4.1, primary
+  # SURF-1 plus SURF-2 and SURF-3, which the spec runs on the same design matrix). Written 2026-12-29 BEFORE any SURF
+  # statistic. MEASUREMENT ONLY: no option trading, no orders, no downloads, nothing in the desk, loops or PIPELINE.md changed.
+  #
+  # STEP 0, DONE BEFORE THIS BLOCK (META2 rule 5, reproduce before reuse): the 08:00 UTC deribit_svi summary is point in time.
+  #   Code src/ai_trader/research/surf/pit_check.py, outputs scratchpad/surf/pit/*.json. (A) all 2,474 BTF raw trade samples per
+  #   coin (2020-01-01 .. 2026-10-09) have every print strictly before 08:00 UTC (median last print 10 s / 15 s before 08:00);
+  #   (B) the lake rows equal the BTF surface_daily_svi_v2.csv on all 2,474 common days (max |diff| 0.0); (C) 28 random days per
+  #   coin refitted from the raw files with the harness equal the lake (max |diff| 0.0); (D) 20 random days per coin in the tick
+  #   window (2024-11-21 .. 2026-12-26, including 2 post-import days and two 3,000-cap days for BTC), rebuilt from the
+  #   independent tick prints with the fetch rule (newest ~3,000-4,000 prints strictly before 08:00, paged as the fetcher pages)
+  #   and refitted, equal the lake exactly; a deliberate one-hour leak (a 09:00 fit) moves them by a median 0.63 / 0.55 vol pt,
+  #   so the check has power. A first rebuild that capped at exactly 3,000 prints missed on 3 cap days (0.4-1.1 vol pt); the
+  #   fetcher keeps up to ~4,000 (pages of 1,000 deduplicated), and with that rule the same days match exactly. known_ts =
+  #   event_ts + 60 s on every row, event 08:00 UTC. Not a timestamp issue but disclosed: the smile model svi_v2 was chosen
+  #   (BTF HARNESS.md 4a, 2026-09-27) after looking at the full 2020-2026 history, a method-selection contamination of the
+  #   inputs that the holdout does not remove.
+  #
+  # SEEN BEFORE WRITING (disclosed): H-VCL4 (DVOL / SVI ATM7 in HAR lower 7d QLIKE: IS t -1.44 / -0.75, HO t -1.98 / -3.77),
+  #   H-WS08-22 (DVOL in log-HAR; RR25 adds nothing to the RV level), H-WS08-12 (implied predictors move the tails), the SVIX,
+  #   OPTW2 and OPTW3 reports (B6 next-day selection look-ahead, Ctx3 expiry drop, O7 control look-ahead: none of those objects is
+  #   used here), META2 (process rules, priors), the IDEATION spec. Before this block I computed only: the PIT check above (input
+  #   values on 48 + 40 days, no outcome); the sample counts below (availability of prices and SVI rows, no outcome value); the
+  #   density code on synthetic inputs (a flat smile reproduces the lognormal to 3e-6). No density was scored against a return,
+  #   no kappa, HAR, GARCH or score statistic was computed.
+  #
+  # DATA (read only; lake as of 2026-12-29 06:00 UTC). SVI: lake alt_series source=deribit_svi, entity BTC / ETH, iv_atm_7,
+  #   iv_rr25_7, iv_bf25_7, iv_atm_30, iv_basis_ann_30, iv_ts_slope_30_7 (both coins 2020-01-01 .. 2026-12-28, 2,554 days;
+  #   known 08:01). Prices: 1h last closes of the Bybit USDT perpetual (BTCUSDT from 2020-03-25, ETHUSDT from 2021-03-15); hours
+  #   before the first Bybit bar use the Deribit perpetual 1h closes (BTC-PERPETUAL / ETH-PERPETUAL, the options' own venue);
+  #   returns are computed within one venue; no gaps in either series. ETH: the deribit_svi ETH summary covers 2020-2026 like
+  #   BTC (the ETH TICK history, 2024-11+, is shorter but is used only for the PIT check), so both coins have the same sample.
+  # ORIGINS: every UTC day with an SVI row, origin o = 08:00 UTC. Predictors: returns of 1h bars closing at or before o and the
+  #   SVI row of day d (all prints < 08:00). Targets: r_h = sum of 1h log returns closing in (o, o + h], h = 1 d or 7 d (daily,
+  #   overlapping for 7 d). The fit uses only information <= 08:00; the 60 s fit latency matters for trading, not for this
+  #   measurement. Segments by origin: fit = outcome window ends <= 2024-01-01 00:00 (BTC / ETH 7d: 1,424 origins from
+  #   2020-01-31; 1d: 1,430); llm_in_sample (IS) = outcome window ends <= 2026-07-01 00:00 (7d 2,336 per coin, 1d 2,342; fit
+  #   origins are part of IS; the week before the cutoff is purged for 7d); clean_holdout (HO) = origin >= 2026-07-01 08:00 and the
+  #   outcome complete by the data end (7d 174 per coin, last origin 2026-12-21; 1d 180; 25 Monday origins).
+  #
+  # MODELS (all free parameters fitted on the fit origins only, then frozen; src/ai_trader/research/surf/models.py, density.py):
+  #   RND*: the 7d risk-neutral density of u = ln(S_T / F) from the 08:00 smile: pivots sigma_25P = ATM + BF - RR/2, ATM-forward
+  #     ATM, sigma_25C = ATM + BF + RR/2 at 7 d (Black-76 undiscounted deltas, the harness convention, which inverts rr25 / bf25
+  #     exactly); vanna-volga smile (Castagna-Mercurio second-order approximation; first order where the root is undefined;
+  #     vols floored at 5 %) between the 5-delta put and call strikes (computed with the pivot wing vols); outside, total implied
+  #     variance linear in ln K/F with the boundary VV slope clipped to Lee's bounds; Breeden-Litzenberger by central differences
+  #     on u = s v, v in [-12, 12] step 0.01, s = ATM sqrt(7/365); negative density set to 0 and renormalised (negative mass kept as
+  #     a diagnostic). Forecast: r = basis_ann_30 h/365 + m_Q h/7 + sqrt(kappa_h h/7) (u - m_Q), m_Q = E_Q[u]; kappa_h (one
+  #     variance factor per coin and horizon) by maximum likelihood on the fit origins. The 1d arm is the same 7d smile scaled by
+  #     sqrt(1/7) (and its own kappa_1).
+  #   HAR-t (the baseline): ln RV_h = b0 + b1 ln RV_d + b2 ln RV_w + b3 ln RV_m by OLS (RV = sum of squared 1h log returns; RV_d =
+  #     the 24 h before o, RV_w / RV_m = means of the last 7 / 30 daily RVs), sigma2 = exp(fit + s_e^2/2); density r = sqrt(c
+  #     sigma2) T_nu with T_nu unit-variance Student-t, mean 0, (c, nu) by maximum likelihood. Giving HAR-t its own variance
+  #     factor c matches RND*'s kappa.
+  #   GARCH-t: GARCH(1,1)-t, zero mean, on the 08:00 -> 08:00 daily log returns of the origin sequence (arch MLE on the fit
+  #     origins), filtered over the whole sequence with frozen parameters; h-day variance = sum of the 1..h-step forecasts; density
+  #     as HAR-t with its own (c, nu).
+  #   MIX: 0.5 RND* + 0.5 HAR-t (linear pool).
+  #   Every log score uses a density floor of 1e-6 (units of the log return), for all models alike.
+  # COMMON TEST: d_t = mean over the coins with an outcome on date t of [score(candidate) - score(HAR-t)] (positive = candidate
+  #   better); Diebold-Mariano t with Newey-West lag max(h, floor(4 (n/100)^(2/9))) and the HLN factor, one-sided (t, n-1 df).
+  #   SEGMENT RULE (IS row): supports iff mean d > 0 and one-sided p < 0.05; contradicts iff mean d < 0 and one-sided p (less) <
+  #   0.05; inconclusive otherwise. BLOCK RULE (HO row, the protocol): supports iff IS supports and the HO mean has the same sign
+  #   with one-sided p < 0.05; contradicts iff IS contradicts or the HO is significantly opposite (p < 0.05); inconclusive
+  #   otherwise. The IS row carries the segment verdict, the HO row the block verdict, and both carry both segments' statistics.
+  # MULTIPLE TESTING: the primary H-SURF-1 is the gatekeeper at raw one-sided 5 %. The eight secondary confirmatory ids (H-SURF-1a,
+  #   -1b, -1c, -1d, -1e, -1g, -2, -3) form one Holm family at 5 % on their IS one-sided p (the IS verdict uses the Holm-adjusted
+  #   p; the HO uses raw p < 0.05); BH q at 10 % reported. D- ids are descriptive (verdict field 'inconclusive' as a
+  #   placeholder, the classification in the metrics). Family label SURF (ledger FORECAST, N = ledger.n_trials('FORECAST') =
+  #   1,119 on 2026-12-29); a Bonferroni-at-N p for the primary is reported as information (the DSR analogue for a score claim).
+  # POWER / MDE (one-sided 5 %, power 80 %; d in units of the sd of the daily d_t): 7d IS N_eff ~ 2,336 / 7 x ~1.5 (two coins,
+  #   correlated) ~ 500: d >= 0.11 sd; HO N_eff ~ 174 / 7 x 1.5 ~ 37: d >= 0.41 sd, so the 7d HO is likely inconclusive unless
+  #   the gain is large; 1d IS N_eff ~ 3,500: d >= 0.04 sd; HO ~ 270: d >= 0.15 sd.
+  # PRIORS (META2 rule 10): min(analyst prior / 3, the cell rate 'vol / risk, measure (forecasts)' 0.199). An unconditional
+  #   'forecast beats baseline' claim (rule 9 does not apply).
+  # DEFERRED (not registered now): SURF-4 (needs the BTC 5m gap policy), SURF-5, SURF-6 (needs the FPT pipeline reproduced),
+  #   SURF-7. They get their own block if run.
+  H-SURF-1:
+    title: "PRIMARY: a variance-rescaled 7d risk-neutral density beats log-HAR-t on log score for BTC / ETH 7d log returns"
+    statement: "At daily 08:00 UTC origins, the RND* density (vanna-volga smile from the 08:00 deribit_svi ATM7 / RR25_7 / BF25_7, Breeden-Litzenberger, one variance factor kappa_7 per coin fitted on the fit origins) has a higher mean log score for the 7d log return than the log-HAR-t density, date-averaged over BTC and ETH."
+    rationale: "Option prices aggregate expectations of variance, skew and tails (events, positioning) that past realised variance cannot see; H-VCL4 / H-WS08-22 showed the ATM level adds to HAR; the smile shape (skew, kurtosis) is the untested part. The variance risk premium makes the raw RND too wide, hence one frozen rescaling factor."
+    test: "Block COMMON TEST on the 7d log score, RND* vs HAR-t, IS (all IS origins, including the fit window) and HO."
+    success: "Block SEGMENT RULE (IS row) and BLOCK RULE (HO row) at raw one-sided 5 %."
+    prior: 0.183
+    family: SURF
+    status: proposed
+  H-SURF-1a:
+    title: "1d arm: the 7d RND scaled by sqrt(1/7) (own kappa_1) beats log-HAR-t on log score for BTC / ETH 1d log returns"
+    statement: "At daily 08:00 UTC origins, RND* for h = 1 d (the 08:00 7d smile density, scale sqrt(kappa_1 / 7), kappa_1 per coin on the fit origins) has a higher mean log score for the next-24 h log return than the 1d log-HAR-t density, date-averaged over BTC and ETH."
+    rationale: "Same mechanism; the 1d arm has six times the holdout power."
+    test: "Block COMMON TEST with h = 1 (non-overlapping daily outcomes)."
+    success: "Block SEGMENT RULE with the Holm-adjusted IS p (secondary family); BLOCK RULE with raw HO p < 0.05."
+    prior: 0.15
+    family: SURF
+    status: proposed
+  H-SURF-1b:
+    title: "RND* has a lower CRPS than log-HAR-t for BTC / ETH 7d log returns"
+    statement: "The mean CRPS of the 7d RND* density is lower than that of the 7d log-HAR-t density (score difference = CRPS(HAR-t) - CRPS(RND*) > 0), date-averaged over BTC and ETH."
+    rationale: "CRPS rewards sharpness and calibration on the outcome scale and is less tail-sensitive than the log score."
+    test: "Block COMMON TEST on CRPS (computed numerically on a per-origin grid of 2,001 points over +-14 model sd for every model)."
+    success: "Block SEGMENT RULE with the Holm-adjusted IS p; BLOCK RULE with raw HO p < 0.05."
+    prior: 0.167
+    family: SURF
+    status: proposed
+  H-SURF-1c:
+    title: "BTC alone: RND* beats log-HAR-t on 7d log score"
+    statement: "As H-SURF-1 for BTC only (d_t = the BTC score difference)."
+    rationale: "The user asked for BTC and ETH separately; the two coins' option markets differ in depth."
+    test: "Block COMMON TEST, BTC origins only."
+    success: "Block SEGMENT RULE with the Holm-adjusted IS p; BLOCK RULE with raw HO p < 0.05."
+    prior: 0.15
+    family: SURF
+    status: proposed
+  H-SURF-1d:
+    title: "ETH alone: RND* beats log-HAR-t on 7d log score"
+    statement: "As H-SURF-1 for ETH only (d_t = the ETH score difference)."
+    rationale: "ETH options are thinner (fewer strikes and prints per 08:00 sample), so its smile may carry more noise."
+    test: "Block COMMON TEST, ETH origins only."
+    success: "Block SEGMENT RULE with the Holm-adjusted IS p; BLOCK RULE with raw HO p < 0.05."
+    prior: 0.15
+    family: SURF
+    status: proposed
+  H-SURF-1e:
+    title: "Tails: RND* has a lower 5 % + 95 % quantile (tick) loss than log-HAR-t for BTC / ETH 7d log returns"
+    statement: "The sum of the tick losses at the 5 % and 95 % quantiles of the 7d RND* density is lower than for the 7d log-HAR-t density (difference HAR-t minus RND* > 0), date-averaged over BTC and ETH."
+    rationale: "H-WS08-12: implied predictors move the tails; the smile's skew should place the 5 % / 95 % quantiles better than a symmetric t."
+    test: "Block COMMON TEST on the summed tick loss (quantiles by inverting each model's CDF on the CRPS grid)."
+    success: "Block SEGMENT RULE with the Holm-adjusted IS p; BLOCK RULE with raw HO p < 0.05."
+    prior: 0.12
+    family: SURF
+    status: proposed
+  H-SURF-1g:
+    title: "Touch probabilities: RND* has a lower Brier score than log-HAR-t for 7d +-1 and +-2 implied-sd touches"
+    statement: "For barriers b = k x iv_atm_7 x sqrt(7/365), k in {1, 2}, up and down (4 events per origin; realised on the running max / min of the hourly log closes over (o, o + 7 d]), the summed Brier score of the RND* touch probabilities is lower than that of log-HAR-t (difference HAR-t minus RND* > 0), date-averaged over BTC and ETH. Touch probability of each model: the reflection approximation P(max >= b) = min(1, 2 (1 - G(b))), P(min <= -b) = min(1, 2 G(-b)) from its 7d terminal CDF G, clipped to [0.001, 0.999]."
+    rationale: "The desk's touch tools need terminal and path probabilities; if the smile places tail mass better it should price touches better (the shared discrete-monitoring and reflection approximations affect both models alike)."
+    test: "Block COMMON TEST on the summed Brier score."
+    success: "Block SEGMENT RULE with the Holm-adjusted IS p; BLOCK RULE with raw HO p < 0.05."
+    prior: 0.12
+    family: SURF
+    status: proposed
+  D-SURF-1h:
+    title: "Descriptive: calibration of RND*, HAR-t, GARCH-t and MIX (PIT histograms, Berkowitz LR3)"
+    statement: "For each model, coin, horizon and segment: the 10-bin PIT histogram (chi-square) and the Berkowitz (2001) LR3 test of z = Phi^-1(PIT) ~ AR(1) N(mu, s2) against iid N(0, 1). 7d: non-overlapping Monday origins; 1d: all daily origins."
+    rationale: "A better score can hide a miscalibrated density; the PIT shows where (centre, tails, scale)."
+    test: "Berkowitz LR3 (chi2, 3 df); PIT chi-square (9 df)."
+    success: "Descriptive. Classification per cell: calibrated iff Berkowitz p >= 0.05, else miscalibrated (with the sign of mean z and sd z)."
+    prior: 0.5
+    family: SURF
+    status: proposed
+  D-SURF-1i:
+    title: "Descriptive: quantile coverage (Kupiec, Christoffersen) at 1 %, 5 %, 95 %, 99 % for RND* and HAR-t"
+    statement: "Hit rates of r below the alpha-quantile, alpha in {0.01, 0.05, 0.95, 0.99}, per model, coin, horizon (7d Monday origins; 1d daily) and segment, with Kupiec POF and Christoffersen independence / conditional-coverage LRs."
+    rationale: "Tail calibration is what a risk tool needs; the tick-loss test (H-SURF-1e) compares, this checks absolute coverage."
+    test: "Kupiec POF (chi2 1), Christoffersen LR_ind (chi2 1), LR_cc (chi2 2)."
+    success: "Descriptive. A cell is 'covered' iff p_cc >= 0.05 (p_pof >= 0.05 where no hits)."
+    prior: 0.5
+    family: SURF
+    status: proposed
+  D-SURF-1j:
+    title: "Descriptive: 90 % model confidence set over {HAR-t, GARCH-t, RND*, MIX} on the log score"
+    statement: "Hansen-Lunde-Nason MCS (T_max, moving-block bootstrap, block 30, B 999, seed 8; ws08_predict.mcs_tmax) on the date-averaged negative log score, per horizon and segment."
+    rationale: "Is RND* (or the pool) in the set of best models, and is HAR-t excluded?"
+    test: "MCS at alpha 0.10."
+    success: "Descriptive: the surviving set is reported."
+    prior: 0.5
+    family: SURF
+    status: proposed
+  D-SURF-1k:
+    title: "Descriptive: what the rescaling factor kappa says about the variance risk premium"
+    statement: "kappa_7 and kappa_1 per coin (fit window), their implied VRP in vol points ATM7 x (1 - sqrt(kappa)) and in variance ATM7^2 x (1 - kappa), and ML kappa_7 refitted per calendar year and on the HO (descriptive only, not used by any forecast)."
+    rationale: "kappa < 1 means the risk-neutral variance exceeds the physical variance by that ratio: a premium paid for variance insurance."
+    test: "ML kappa per year and segment; likelihood-ratio 95 % interval."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: SURF
+    status: proposed
+  D-SURF-1m:
+    title: "Descriptive: smile-reconstruction check of the vanna-volga wings against the stored 10-delta vols"
+    statement: "On the days in BTF surface_daily_svi_v2.csv (2020-01-01 .. 2026-10-09), the VV smile's 10-delta put / call vols (strikes by the harness delta convention) minus the svi_v2 p10_7 / c10_7; and the negative-mass diagnostics of the BL densities."
+    rationale: "The lake stores only ATM / RR25 / BF25; the check measures how far the 3-point smile misses the wing the full surface sees."
+    test: "Mean, median and 5 / 95 % of the vol differences per coin and year."
+    success: "Descriptive, no verdict."
+    prior: 0.5
+    family: SURF
+    status: proposed
+  H-SURF-2:
+    title: "The implied term slope ln(IV7^2 / IV30^2) improves the 7d realised-variance forecast beyond log-HAR + IV30 (BTC / ETH)"
+    statement: "For next-7d RV (sum of squared 1h log returns), the log-HAR + ln(IV30^2 x 7/365) + ln(IV7^2 / IV30^2) forecast has lower QLIKE than log-HAR + ln(IV30^2 x 7/365), date-averaged over BTC and ETH."
+    rationale: "Vol expectations hypothesis: the term structure carries the expected vol path beyond the 30d level (IDEATION SURF-2)."
+    test: "Forecast exp(X b + s_e^2/2), OLS refitted every 30 origins on an expanding window of origins whose 7d target ended before the refit origin (minimum 365 such origins), per coin. Block COMMON TEST on QLIKE = RV/F - ln(RV/F) - 1 with d_t = QLIKE(base) - QLIKE(full). Reported, no verdict: the EH regression of ln(RV7_fwd / 7) - ln(RV_m) on ln IV7^2 - ln IV30^2 (HAC lag 8), beta against 0 and 1."
+    success: "Block SEGMENT RULE with the Holm-adjusted IS p; BLOCK RULE with raw HO p < 0.05."
+    prior: 0.167
+    family: SURF
+    status: proposed
+  H-SURF-3:
+    title: "Richer puts (RR25_7 more negative) predict a larger downside-semivariance share of next-7d BTC / ETH variance beyond HAR-RS"
+    statement: "In the pooled BTC + ETH regression of logit(RS-_7 / (RS-_7 + RS+_7)) (share clipped to [0.01, 0.99]; RS from 1h returns over (o, o + 7 d]) on coin fixed effects, ln RS-_d / _w / _m, ln RS+_d / _w / _m (past 1 / 7 / 30 days, per day) and z(-RR25_7) (z against the coin's previous 365 origins, minimum 180), the slope on z(-RR25_7) is positive."
+    rationale: "Skew prices crash fear; if the fear is informative it shows up as realised downside asymmetry (IDEATION SURF-3)."
+    test: "Pooled OLS per segment (IS origins; HO origins re-estimated on the HO alone); Driscoll-Kraay SE (scores summed over coins per date, Bartlett lag 7); one-sided t on the slope."
+    success: "Block SEGMENT RULE on the slope with the Holm-adjusted IS p; BLOCK RULE with raw HO p < 0.05."
+    prior: 0.133
+    family: SURF
+    status: proposed
