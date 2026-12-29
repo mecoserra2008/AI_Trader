@@ -32966,3 +32966,218 @@ hypotheses:
     prior: 0.15
     family: TRAIT
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block GATEAUD (agent GATEAUD; registered 2026-12-29 BEFORE any statistic on a GATEAUD target): audits of live gates and
+  # risk-engine parameters (IDEATION-4 2026-12-29d section 6.1; primary AUD-D3). Charter v3 (META3, adopted 7818fac): kind
+  # caps, PS-1 premise step, TW-1 (nothing is tuned here), SC-1, IP-1, RB-1, AC-1. Measurement only: no orders, no downloads,
+  # no change to any live gate, config/risk.yaml, the stop cap, a desk loop or the risk engine; data/lake is only read;
+  # derived data go to data/research/gateaud/. Code: src/ai_trader/research/gateaud/ (common, premise, d3, cap, corr, nu,
+  # jmp, ptp, run, later). Tests: tests/test_gateaud.py. H-STOP1 and the stop cap are user-pinned: H-AUD-CAP reports a
+  # measured bias and an alternative estimator only; any change is the user's call.
+  #
+  # PREMISE STEP D-GATEAUD-P (PS-1; committed 6108512 before this registration; research/reports/gateaud_premise_2026-12-29.md;
+  # counts, mechanics and live-code reproductions only; every check passed):
+  #   AUD-D3: 18 / 18 jump-gate states journaled by the live risk engine (6 days, 12-03..12-27, incl. BTC at ratio 37.19)
+  #     reproduced by live/gates.py replay() + self_series() on the gate's own cache (ratio within 1e-5, mu within 2e-5 rel).
+  #     Two fit windows: M4b / M5 (self-excitation, releases) on BTC lake 5m bars before 2026-07-01; the liquidation mark and
+  #     THRESHOLD (= liq.json excess_ratio_at_lag[60], checked) on the WS05 flow panel 2026-11-07 17:46 .. 11-26 23:58. Post-fit
+  #     valid pool bins: Part A 68,724 (15 days with data), Part B 101,706 (16 days); elevated 22 % / 20 %; 606 / 835
+  #     episodes; sum of mu over elevated bins 56.1 / 92.9. 1,047 of 294,721 liquidation prints known > 60 s after their
+  #     minute are dropped.
+  #   AUD-CAP: stop_posterior.compute() on stop_cap.json's winners = 3.969887871675609 exactly; the replay stepper equals
+  #     trend_sleeves.walk trade for trade on all 23 L symbols. STOP_K 4.0 is a ceiling (stop_k = min(4.0, 0.99 cap)), so the
+  #     cap binds only downward. Spec A stream (stop 4.0) trades / winners per year 2022..2026: 387/113, 351/102, 431/102,
+  #     448/105, 386/103 (counts only): the HO holds about 50 winners, so a later read at 150 HO winners is registered.
+  #   AUD-CORR: 9 / 9 data/live/corr_cache.json values with lake 1h bars reproduced to 7e-15 (n 718); DASH, TAO, XMR, ZEC
+  #     (in the cache) have no lake 1h bars. The same-bet rule also clusters by sector and config/sectors.yaml files BTCUSDT
+  #     under 'meme' (11 meme coins are the same bet as BTC whatever their correlation): reported, not tested. Universe 55
+  #     crypto perps; non-btc_beta symbol-origins IS 2,505 / 5,305 (282 origins), HO 326 / 504 (21).
+  #   AUD-NU: risk.sigma.sigma_risk equals the tailx house-frame route at 3 dates x {4h, 1d}; spec_in_force = robust_bc on
+  #     every date (H-SIGMA-1 gate failed 2026-12-11). The frozen nu was fitted under the clock log-HAR (R-WS04-2 says about
+  #     2.8 under robust_bc); at k = 4 a unit-variance t gives 0.55 % (nu 3.53) vs 0.62 % (nu 2.8). Valid bars 4h IS 211,687 /
+  #     HO 24,955 (implied 4 sigma 1,166 / 137); 1d IS 35,192 / HO 4,140 (192 / 23).
+  #   TRT-JMP: flow_1m closes equal the gate cache's on 99.999 % of pool minutes; flow_1m has no n3, and 'row present'
+  #     reproduces n3 >= 17 on 99.79 % of pool minutes (book_cov thresholds 98.8-99.0 %). Only 44 of 179 non-pool crypto perps
+  #     have at least half of BTC's minutes in both parts (power far below the ideation's 150-200 coins: later read).
+  #   AUD-PTP: desk/contract.py p_tp_driftless and agent/session.py p_first reproduce 1 / (1 + m) on 3 brackets; REF_P_TP 0.25.
+  #     The lake's 5m last bars hold BTCUSDT only, to 2026-09-27: re-specified on 1h bars (universe L gap-free to 12-28; HO
+  #     origins 123 per symbol). The jump-MC p_null secondary (execution/gate.py) is not run (dropped at registration).
+  # SEEN BEFORE WRITING (disclosed, META2 rule 8): the counts above; the journaled gate states; stop_cap.json; corr_cache.json;
+  #   TAILX's 1h pooled-t refits (nu 3.40-3.77, P(|z| > 4) 0.67-0.76 %); H-JD4's calibration numbers and H-WS05-11b's CI (via
+  #   the ideation). No jump count, breach count, stress correlation, cap path, MAE or first-passage outcome was computed.
+  #
+  # ======================================= COMMON DEFINITIONS (all ids) =====================================================
+  # TIME: ms UTC. Every lake read is as of 2026-12-29 00:00 UTC (data end 2026-12-28 24:00). Historical lake bars count as
+  #   known at their close (backfill convention of TAILX / FIX). llm_in_sample before 2026-07-01, clean_holdout from it.
+  # UNIVERSE L: the 23 perps of agent.trend_sleeves.UNIVERSE_L (= live/gates.py POOL).
+  # INFERENCE: B = 2000 bootstrap draws, seed 20261229, unless stated. Newey-West = Bartlett kernel.
+  # BLOCK VERDICT RULE: H-AUD-D3 (primary) uses its raw test. Secondary set S = {H-AUD-CAP, H-AUD-CORR, H-AUD-NU, H-TRT-JMP,
+  #   H-AUD-PTP}: Holm within each segment over the ids of S that have that segment (llm_in_sample: CAP, CORR, NU, PTP;
+  #   clean_holdout: all five). Two-segment ids: IS supports iff the registered conditions hold and the Holm-adjusted p <
+  #   0.05; contradicts iff the registered contradiction condition holds; HO supports iff IS supports and HO passes the same
+  #   test (Holm-adjusted); overall supports iff both segments support, contradicts iff either contradicts, else
+  #   inconclusive. Clean-only ids (H-AUD-D3, H-TRT-JMP) use an internal Part A / Part B split: one clean_holdout row; both
+  #   parts must pass (Part results in metrics). One row per segment per id; overall verdict in metrics.
+  # HARSH READINGS: Sidak of each raw p at ledger.n_trials('FORECAST') and at n_trials('PROGRAM') on the test date (reported,
+  #   not the verdict). SC-1: none of these is a trading claim: tier3a_eligible false, tier3a false on every row.
+  # PRIORS: min(analyst / 3, charter v3 kind cap): desk-number audit 0.30, persistent per-asset trait 0.15 (ideation values).
+  # REPRODUCE FIRST (RB-1): gateaud.run refuses to compute any target unless every premise_<part>.json and D-GATEAUD-0's
+  #   output exist with all checks passed.
+  # LATER READS (IP-1): H-AUD-D3-L, H-AUD-CAP-L, H-AUD-CORR-L, H-AUD-NU-L, H-TRT-JMP-L, H-AUD-PTP-L run frozen code from
+  #   gateaud.later (the results commit freezes it), each refusing before its read date; ledger entries in
+  #   research/ledger/forward_reads.yaml (feed passive) are added with the results commit.
+  #
+  D-GATEAUD-0:
+    title: "Descriptive: GATEAUD reproductions and point-in-time spot checks (premise step re-run plus >= 10 Lake.read_asof spot checks per source)"
+    statement: "Re-run of every D-GATEAUD-P reproduction (journaled gate states, stop_posterior.compute, the walk stepper, corr_cache, sigma_risk, p_tp functions, the flow_1m proxy), plus point-in-time spot checks of at least 10 values per source against ai_trader.storage.lake.Lake.read_asof with as_of at the value's own time: lake 1h, 4h and 1d last bars (bar close known at its close), the gate cache's 1m closes against flow_3s (last 3 s close of the minute, date partition), flow_1m closes, liquidation prints."
+    rationale: "Charter v3 PS-1 / RB-1 and the brief: every source GATEAUD reads is checked against the point-in-time reader before any target is computed."
+    test: "Pass / fail per item, written to data/research/gateaud/d0.json; a failure is a diary mistake entry and blocks the dependent ids until explained."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-AUD-D3 (PRIMARY) ----------------------------------------------------------------------------------------------
+  H-AUD-D3:
+    title: "PRIMARY: the live D3 jump gate's frozen threshold still marks excess jump risk out of its fit window: in post-fit 5m bins the gate calls elevated, realised Lee-Mykland jumps are at least THRESHOLD (1.543) times the gate's own no-excitation baseline mu"
+    statement: "In each part (A: bins opening in [2026-11-27, 2026-12-13), B: [2026-12-13, 2026-12-29) UTC), R_el = sum y / sum mu over valid elevated pool bins has a one-sided 95 % lower bound above 1 and a point estimate >= 1.5429160428195066."
+    rationale: "src/ai_trader/live/gates.py:83 THRESHOLD (liq.json excess_ratio_at_lag[60]) and :70 MIN_STOP_SIGMA 2: while ratio >= THRESHOLD, live entries need a stop >= 2 sigma (crates/at-risk/src/live.rs refusal). The liquidation mark and the threshold were fitted on 2026-11-07..11-26, the self-excitation on BTC 5m bars before 2026-07-01; no out-of-fit check exists. If the gate's excess does not transfer, it refuses or widens live entries for no measured risk."
+    test: "Data: data/live/gates_cache/flow1m_*.parquet (the gate's own 1m cache, 23 pool symbols, 2026-11-07..12-28, read as is); lake liquidations (event_ts in the cache window minus 31 h; prints known > 60 s after the end of their minute dropped); CPI / NFP / FOMC releases from data/research/news/events/events.parquet with schedule_known_ts <= scheduled_ts. Per symbol: live/gates.py replay() (ratio per minute, live formulas) and five_minute() + self_series() (mu, y per 5m bin) on the full cache. Bin state = ratio at the bin-open minute; elevated = ratio >= THRESHOLD. Valid bin: finite LM z (five valid minutes), mu finite > 0, ratio finite, bin-open minute valid. y = LM 5m jump (|r / f| / sigma_bv > 4.3046). R_el per part; day-cluster bootstrap (resample UTC days of the part with replacement): lb95 = 5th percentile, ub95 = 95th; p = (1 + #{draws <= 1}) / (B + 1). Descriptive: R_non (non-elevated bins), relative risk R_el / R_non, calibration sum y / sum (mu x ratio) in elevated bins (band [0.67, 1.5]), the split by dominant component (self vs liquidation), counts."
+    success: "supports iff both parts have lb95 > 1 and R_el >= THRESHOLD; contradicts iff ub95 < THRESHOLD in both parts (the gate over-blocks); else inconclusive. Raw (primary). Segment clean_holdout (internal split; one row)."
+    mde: "From H-WS05-11b's CI and the premise counts (sum mu elevated 56 / 93): ln-ratio SE about 0.12-0.15 per part; lb95 > 1 has power 0.8 at a true ratio about 1.45; the point condition has power about 0.8 only if the true elevated ratio is about 1.8-1.9 or more."
+    decision: "Keep D3 and THRESHOLD (supports), or refit D3 on a rolling window or retire it (contradicts). Any change is the desk's / user's call; nothing is applied here."
+    prior: 0.183
+    family: jumps
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-CAP (secondary) -------------------------------------------------------------------------------------------
+  H-AUD-CAP:
+    title: "The pinned stop-cap posterior (H-STOP1) is biased down by truncation: replayed on the spec A stream it controls, the applied cap falls below 3.5 sigma by 150 closed winners while the winners' MAE under a 6-sigma stop keeps a 90 % quantile at least 0.5 sigma above it"
+    statement: "At the first Monday 00:00 UTC by which >= 150 replayed winners have closed: applied cap < 3.5 AND truth_q90 - cap >= 0.5, with bootstrap p < 0.05 (Holm), in both segments (HO at the winners available)."
+    rationale: "src/ai_trader/risk/stop_posterior.py:8-12 / :213-252 (closed WINNERS only), :33-36 (its own note: winners' MAE is truncated at the cap, so the posterior can drift down more easily than up), :257 compute(); agent/trend_sleeves.py:237 stop_k = min(4.0, 0.99 cap). As the cap falls, stops tighten, more would-be winners are stopped out, and the truncation tightens: a feedback the pinned rule does not see. The size was never measured."
+    test: "Stream: WS16 spec A (trend_zoo_ew) on universe L, the trade layer of trend_sleeves.walk (entry |s| >= 0.30 at a 4h close at the close price, exit at the first close with s x side <= 0, stop on 1h bars with gap fills, re-arm after a stop), 4h frames research.frame.market_frame as of the data end (signals causal; stop sigma = sigma_risk_next, robust_bc), 1h paths from lake 1h bars; net R = trend_sleeves.net_r (live costs). REPLAY: the stop multiple of an entry at a 4h close in [Monday_w, Monday_w+1) is stop_k(cap_w); cap_w = stop_posterior.compute(winners closed before Monday_w, Monday_w).applied_cap_sigma, winners = net R > 0, MAE / sigma over the 1h bars from the entry close to the exit (exit bar included for stop exits), sigma = the entry's per-4h-bar sigma (the pinned function, unchanged; prior 4.0; bounds [2.5, 6.0]). IS: walk flat from 2022-01-01, prior until the first Monday. HO: restarted flat from 2026-07-01 with the prior; statistic at the last Monday (2026-12-28). TRUTH: each replayed entry walked again with a 6.0-sigma stop (the hard upper bound) and the same signal exit; truth_q90 = 90 % quantile of MAE / sigma over its 6-sigma winners (net R > 0) among the entries made before the statistic's Monday. Inference: stationary bootstrap of entry weeks (mean block 4 weeks) over the entries before that Monday; per draw, cap* = compute() on the first 150 (IS) / all (HO) resampled winners and truth* from the resampled 6-sigma winners; p = (1 + #{not (cap* < 3.5 and gap* >= 0.5)}) / (B + 1). The cap's feedback on later stops is not re-simulated inside the bootstrap (disclosed). Descriptive: the full weekly cap path, winners' MAE q90 under the capped stops, the drift per 10 winners, and an alternative estimator (not applied): the q90 of MAE / sigma from a right-censored lognormal fit over ALL closed trades (stopped trades censored at their stop distance)."
+    success: "STD rule (BLOCK VERDICT RULE; Holm over S per segment). Contradicts iff the opposite holds with p_opp < 0.05: share of draws with (cap* < 3.5 and gap* >= 0.5) <= 0.05."
+    mde: "Not a sampling claim at heart (the update is deterministic given the winners). IS reaches 150 winners (about 105 a year); HO has about 50, so its power is low (later read H-AUD-CAP-L)."
+    decision: "Whether H-STOP1's winners-only update needs a censored estimator before the paper book has enough winners to move the cap. USER DECISION: H-STOP1 is user-pinned; nothing is applied."
+    prior: 0.217
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-CORR (secondary) ------------------------------------------------------------------------------------------
+  H-AUD-CORR:
+    title: "The live 'same bet' rule (720 h correlation of 1h log returns to BTC > 0.7 = btc_beta) misses stress co-movers: at least 30 % of the crypto perps it classes outside btc_beta move with BTC above 0.7 in the next 720 h's BTC stress hours"
+    statement: "Pooled share s = sum over Monday origins of #{non-btc_beta symbols with stress correlation > 0.7} / #{non-btc_beta symbols with a stress correlation}; s >= 0.30 with a one-sided 95 % lower bound > 0.15, in both segments."
+    rationale: "crates/at-risk/src/live.rs:645 clusters_of (btc_beta if corr > threshold, the symbol is BTC, or unknown), :657 correlated(); crates/atx/src/live.rs:994 btc_corr (mainnet 1h klines over 720 h, aligned log returns, Pearson, min_obs 300); config/risk.yaml:87-95 and :67 (max_same_direction 2). It drives the hedge refusal and the same-direction limit. Correlations rise in stress; a calm-window rule may class stress co-movers as independent."
+    test: "Universe: lake Bybit 1h last bars of every crypto USDT perp (TradFi and SPYUSDT excluded; 55 perps). Hourly grid, r_h = ln(c_h / c_{h-1}) where both bars exist. Origins: Mondays 00:00 UTC; IS 2021-01-04..2026-05-25, HO 2026-07-06..2026-11-23. Classification at origin o: Pearson of the 719 returns of the bars opening in [o - 720 h, o) against BTC's, pairwise complete; < 300 pairs = unknown = btc_beta (fail closed); a symbol needs 720 h of history at o. Outcome: stress hours = bars opening in [o, o + 720 h) with |r_btc| >= the 90 % quantile of |r_btc| over the previous 2160 hours (point in time); stress correlation = Pearson over stress hours with both returns (>= 30 pairs, else dropped and counted). Share s pooled over origins; SE by Newey-West (lag 8 weeks) on the linearised residuals c_t - s n_t; lb95 = s - 1.645 SE; p = Phi(-(s - 0.15) / SE) when s >= 0.30, else 1. Descriptive: the same share among btc_beta symbols, the mean stress correlation, co-stop rates (symbol and BTC both down > 2 trailing-720 h sd in the same hour) of non-btc_beta vs btc_beta symbols, and the sector overlap (config/sectors.yaml files BTCUSDT under 'meme')."
+    success: "STD rule (Holm over S per segment). Contradicts iff the one-sided 95 % upper bound s + 1.645 SE < 0.30."
+    mde: "IS about 2,500 symbol-origins over 282 overlapping weekly origins: SE about 0.03-0.04, MDE about 0.09. HO 21 origins / 326 symbol-origins: SE about 0.07-0.09 (underpowered; later read H-AUD-CORR-L)."
+    decision: "Tighten the live same-bet rule (stress correlation, a lower threshold or a longer window) or keep it. A rule change is the user's / desk's call."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-NU (secondary) --------------------------------------------------------------------------------------------
+  H-AUD-NU:
+    title: "The frozen Student-t tails (nu 4h 3.53, 1d 3.57) with the stop sigma in force (robust_bc) misprice the 4-sigma breach rate by 25 % or more"
+    statement: "The ratio of observed to implied 4-sigma breaches lies outside [0.8, 1.25] (90 % bootstrap interval entirely outside the band) at 4h or 1d (Holm over the two horizons), in both segments."
+    rationale: "config/settings.yaml:116 (risk_sigma.nu, WS04 R-WS04-2), src/ai_trader/risk/sigma.py:456 _rbc_point / :467 sigma_risk (robust_bc in force: the H-SIGMA-1 switch gate failed on 2026-12-11). nu was fitted under the clock log-HAR, not robust_bc; it feeds VaR, the desk-t densities and the tail reading of the 4-sigma stop prior."
+    test: "Universe L, lake 4h and 1d last bars from the start of each symbol's history (bars from 2022-01-01 scored). z_b = ret_b / sig_b from tailx.data.house_frame + standardise (sig_b = robust_bc sigma_rbc_next of bar b - 1, the forecast for b; valid bars only). Breach: |z| > k, k in {3, 4, 5}; primary k = 4. Implied count = n_bars x P(|X| > k), X a unit-variance t with the frozen nu. Ratio = observed / implied. Block bootstrap by UTC day (4h) or UTC ISO week (1d): p_over = (1 + #{draws <= 1.25}) / (B + 1), p_under = (1 + #{draws >= 0.8}) / (B + 1); horizon p = min(p_over, p_under) (direction chosen by the data, so the nominal level is 10 % two-sided, disclosed); id p = Holm-min over the two horizons (2 x the smaller, capped at 1). Segments: IS bars 2022-01-01..2026-06-30, HO 2026-07-01..2026-12-28 (both segments' directions must agree). Descriptive: k = 3 and 5, the nu that would match the observed 4-sigma rate."
+    success: "STD rule (Holm over S per segment). Contradicts iff the 90 % interval lies inside [0.8, 1.25] at both horizons."
+    mde: "4h IS: about 1,166 implied breaches, ln-ratio SE about 0.05 (good power). 4h HO: about 137 implied, SE about 0.13; power at a true ratio of 1.25 about 0.05, at 1.5 about 0.45 (later read H-AUD-NU-L). 1d HO: about 23 implied (very low power)."
+    decision: "Refit nu for the robust_bc stop sigma (and the tail reading of the 4-sigma prior and the desk-t densities) or keep it."
+    prior: 0.117
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-TRT-JMP (secondary) -------------------------------------------------------------------------------------------
+  H-TRT-JMP:
+    title: "Per-coin 5m jump intensity relative to BTC is a stable trait on linear crypto perps outside the D3 pool, so the gate's BTC proxy under-protects high-jump coins"
+    statement: "Across eligible non-pool coins, Spearman(x_A, x_B) >= 0.5 with bootstrap p(rho <= 0.3) < 0.05 (Holm), AND the Part A top tercile's pooled Part B jump count is >= 1.5 x BTC's on the same bins; x = ln((jumps + 0.5) / (BTC jumps + 0.5)) on the 5m bins where the coin and BTC are both valid."
+    rationale: "src/ai_trader/live/gates.py:85-88 POOL / PROXY and the 'Coverage' docstring: a non-pool symbol gets BTC's self-excitation and release state plus its own liquidation term. If jump intensity is a coin trait, high-jump coins are under-protected."
+    test: "Data: lake flow_1m linear (rollup of flow_3s), latest revision per (symbol, minute) known at the data end, 2026-11-04..12-27 (3 days of warm-up before Part A). Minute validity = a flow_1m row exists (premise: matches the gate's n3 >= 17 on 99.79 % of pool minutes). Jumps: gates.five_minute + ws05_tails.lm_detect (the gate's LM 5m definition) per coin and for BTC with the same rule. Parts: A = bins opening in [2026-11-07, 2026-12-03), B = [2026-12-03, 2026-12-28). Universe: linear USDT perps in flow_1m outside the pool, TradFi and SPYUSDT excluded. Eligible: >= 30 Part A jumps, and in each part at least half as many valid common bins as BTC has valid bins (Part B jump counts are not used for eligibility). Coin bootstrap (resample coins with replacement): lb90 = 10th percentile, p = (1 + #{draws <= 0.3}) / (B + 1) when the two point conditions hold, else 1."
+    success: "supports iff rho >= 0.5, top-tercile ratio >= 1.5 and the Holm-adjusted p < 0.05 (clean_holdout row, internal split); contradicts iff the 90th percentile of the bootstrap rho < 0.3; else inconclusive."
+    mde: "About 30-44 eligible coins: Spearman SE about 0.15; power for p(rho <= 0.3) < 0.05 at a true 0.5 about 0.35 (later read H-TRT-JMP-L)."
+    decision: "Widen the D3 pool, or scale the proxy state per coin, for live entries on non-pool symbols; or keep the BTC proxy."
+    prior: 0.150
+    family: jumps
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-PTP (secondary) -------------------------------------------------------------------------------------------
+  H-AUD-PTP:
+    title: "The driftless first-passage p_tp the live desk must use (desk/contract.py, R-BUDGET-1) is miscalibrated in the large by 0.02 or more for desk-style brackets"
+    statement: "The equal-weight mean over the 9 bracket cells of mean(y - p_tp) has a 90 % interval (Newey-West) entirely outside [-0.02, 0.02], in both segments with the same sign."
+    rationale: "src/ai_trader/desk/contract.py:49 p_tp_driftless (gambler's ruin in log space) and :35 P_TP_TOL 0.10; src/ai_trader/agent/session.py:114 p_first; crates/at-risk/src/intent.rs:605-607 (engine E[R] uses p_tp). The 0.10 tolerance and the driftless value were never measured on realised first passage."
+    test: "Universe L; lake 1h last bars (premise: 5m last bars exist for BTC only); origins daily 00:00 UTC, both sides; entry = close of the 1h bar ending at the origin; sigma_4h = robust_bc forecast for the 4h bar opening at the origin (tailx house frame, the D-TAILX-0 path); bracket in log space: stop d = k sigma_4h, target m d, k in {1.5, 2.5, 4}, m in {1.5, 2, 3}, p_tp = 1 / (1 + m) (= the live functions). y = 1 if the target level is reached first on bar highs / lows over the following bars, 0 if the stop is, worst-case ordering (a bar touching both counts as the stop: 'tie'); neither within 8 weeks: y = p_tp. Origins need the full 8-week window in the data. IS origins 2021-01-01..2026-04-30, HO 2026-07-01..2026-10-31. Statistic: per origin day, the mean over the 9 cells of the cell mean of (y - p) over symbols and sides (days with all 9 cells); pooled mean and Newey-West SE (lag 60 days, covering the 8-week overlap); p = one-sided normal p beyond the band in the observed direction (min of p(mean > 0.02), p(mean < -0.02); nominal 10 % two-sided, disclosed). Per cell: the same, Holm over the 9 cells (descriptive). Descriptive: share of ties and open paths, a best-case bound (ties as targets), by side, and BTC on 5m vs 1h on common IS origins (resolution check)."
+    success: "STD rule (Holm over S per segment; HO must have the same sign). Contradicts iff the 90 % interval lies inside [-0.02, 0.02]."
+    mde: "IS about 23 x 1,780 origins x 2 sides per cell: pooled NW SE about 0.01, MDE beyond the band about 0.025-0.03. HO 123 days: SE about 0.03-0.04 (underpowered; later read H-AUD-PTP-L)."
+    decision: "Keep the driftless p_tp as the desk default (and the 0.10 tolerance), or replace it in the live E[R] gate with a calibrated table."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- later reads (IP-1; passive; frozen gateaud.later) ---------------------------------------------------------------
+  H-AUD-D3-L:
+    title: "Later read of H-AUD-D3 with frozen code on Part C: gate-elevated pool bins opening in [2027-01-01, 2027-01-31) UTC"
+    statement: "H-AUD-D3's statistic and test, unchanged, on Part C alone: lb95 > 1 and R_el >= THRESHOLD."
+    rationale: "Part A / B are one Nov-Dec regime; a month with new liquidation regimes is the only clean test left once they are read."
+    test: "Read once, on or after 2027-02-01, by ai_trader.research.gateaud.later (refuses earlier, and refuses if fewer than 20 Part C days have valid bins). Data: data/live/gates_cache (written by the live gate loop; it keeps 90 days, so the read must run before 2027-04-01) and lake liquidations. Segment clean_holdout."
+    success: "supports iff Part C passes (lb95 > 1 and R_el >= THRESHOLD); contradicts iff ub95 < THRESHOLD; else inconclusive."
+    mde: "30 days: ln-ratio SE about 0.10-0.12."
+    prior: 0.183
+    family: jumps
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-CAP-L:
+    title: "Later read of H-AUD-CAP on the holdout replay continued to 150 winners (from 2026-07-01, restarted from the prior)"
+    statement: "H-AUD-CAP's statistic and test, unchanged, at the first Monday by which >= 150 replayed winners closed after 2026-07-01."
+    rationale: "The HO holds about 50 winners (premise count); 150 arrive around the second half of 2027."
+    test: "Read once, on or after 2027-09-06, by ai_trader.research.gateaud.later (refuses earlier); if fewer than 150 HO winners have closed by then, re-read on the first Monday they have, or on 2028-01-03 at the winners available, whichever first. Data: lake 1h / 4h bars of universe L (collector). Segment clean_holdout."
+    success: "supports iff cap < 3.5, gap >= 0.5 and the bootstrap p < 0.05; contradicts iff p_opp < 0.05; else inconclusive."
+    mde: "As H-AUD-CAP IS."
+    prior: 0.217
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-CORR-L:
+    title: "Later read of H-AUD-CORR on Monday origins 2027-01-04..2027-06-28"
+    statement: "H-AUD-CORR's statistic and test, unchanged, on the later origins."
+    rationale: "HO power at 21 origins is low (IP-1)."
+    test: "Read once, on or after 2027-08-01, by ai_trader.research.gateaud.later (refuses earlier). Data: lake 1h bars (collector). Segment clean_holdout."
+    success: "supports iff s >= 0.30 and lb95 > 0.15; contradicts iff ub95 < 0.30; else inconclusive."
+    mde: "26 origins: SE about 0.07."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-NU-L:
+    title: "Later read of H-AUD-NU on 4h and 1d bars 2027-01-01..2027-06-30"
+    statement: "H-AUD-NU's statistic and test, unchanged, on the later bars."
+    rationale: "HO power at plus or minus 25 % is low (IP-1)."
+    test: "Read once, on or after 2027-07-15, by ai_trader.research.gateaud.later (refuses earlier). Data: lake 4h / 1d bars of universe L. Segment clean_holdout."
+    success: "supports iff the 90 % interval lies outside [0.8, 1.25] at 4h or 1d (Holm over the two) in the direction of the H-AUD-NU in-sample result; contradicts iff it lies inside at both; else inconclusive."
+    mde: "About 25,000 4h bars, about 137 implied 4-sigma breaches."
+    prior: 0.117
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-TRT-JMP-L:
+    title: "Later read of H-TRT-JMP: the Nov-Dec 2026 per-coin trait (Parts A and B pooled) against January 2027 (bins opening in [2027-01-01, 2027-02-01))"
+    statement: "Spearman(x_AB, x_C) >= 0.5 with bootstrap p(rho <= 0.3) < 0.05, and the AB top tercile's Part C jump count >= 1.5 x BTC's, on coins eligible in AB (frozen per-coin values saved by the results run) with at least half of BTC's valid bins in Part C."
+    rationale: "Part A / B give 30-44 coins; a third month adds an independent outcome window (IP-1)."
+    test: "Read once, on or after 2027-02-07, by ai_trader.research.gateaud.later (refuses earlier) from data/research/gateaud/jmp_trait_AB.parquet (written by the results run) and lake flow_1m for January 2027. Segment clean_holdout."
+    success: "As H-TRT-JMP on (AB, C)."
+    mde: "As H-TRT-JMP."
+    prior: 0.150
+    family: jumps
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-PTP-L:
+    title: "Later read of H-AUD-PTP on daily origins 2027-01-01..2027-04-30"
+    statement: "H-AUD-PTP's statistic and test, unchanged, on the later origins."
+    rationale: "HO power at the 0.02 band is low (IP-1)."
+    test: "Read once, on or after 2027-07-01, by ai_trader.research.gateaud.later (refuses earlier). Data: lake 1h / 4h bars of universe L. Segment clean_holdout."
+    success: "supports iff the 90 % interval lies outside [-0.02, 0.02] with the sign of the H-AUD-PTP in-sample result; contradicts iff it lies inside; else inconclusive."
+    mde: "About 120 days: SE about 0.03-0.04."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
