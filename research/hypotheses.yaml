@@ -38886,3 +38886,167 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+  # Block MICROREP (agent MICROREP; registered 2026-12-29 BEFORE any statistic on a MICROREP target): IDEATION-10 2026-12-29j
+  # programme 2 (research/ideation/2026-12-29j_candidates.md sections 6.3, 6.5, 6.8, 6.15, 6.17 and the launch table of
+  # section 8). H-AS1 and H-RV4 on new books (the 20 Bybit spot books; mid / illiquid crypto perps outside the 20 Tier-A
+  # perps; six more venues of the xvenue tape) and two RV traits. Premise D-MICROREP-P committed alone in d2ac5a7
+  # (research/reports/microrep_premise_2026-12-29.md). Code src/ai_trader/research/microrep/ frozen there; tests
+  # tests/test_microrep.py (offline).
+  #
+  # SOURCES (read-only): flow_3s linear and spot through Lake.read_asof at 2026-12-29 20:00 UTC, one UTC day partition at a
+  #   time, 2026-11-07 .. 2026-12-28 (H-AS1's window); UNTESTED-2's 3 s cache (the parents' own sample, RB-1 only); COSTAUD's
+  #   turnover / rank table data/research/costaud/turnover.parquet; lake instruments (symbol_type at the read time); the xvenue
+  #   journal data/journal/xvenue (minutes 2026-11-15 .. 2026-12-29 20:00 UTC, extracted to data/research/microrep/
+  #   xv_minutes.parquet in the premise); the local desk archive research/desk/<date>/<HHMM>/xs.json (2026-12-06 .. 2026-12-29
+  #   20:00 UTC; untracked in git; first-seen = not rewritten later than 2 h after the snapshot time). Outputs:
+  #   data/research/microrep/. Nothing downloaded.
+  # RB-1 (premise, all passed): H-AS1's frozen as1 (sha256 = repl.as1f.AS1_SHA256) re-run equals the published Part A / B h30
+  #   0.43577 / 0.44136 bp (t 13.27 / 10.08) and 359,460 / 736,466 events; H-RV4's rv4 equals 0.84874 / 0.88410 (t 15.61 /
+  #   17.35; 991 / 4,151 events); H-TRT-BASIS's rho 0.896516 (n 41) rebuilt with its own code. The port AS1Stream equals as1()
+  #   exactly on the cache and on the lake (17,376 Tier-A symbol-hours); rv4_events equals rv4()'s events on 20 / 20 pairs.
+  #   Every run refuses to start unless data/research/microrep/premise.json has all_pass (common.gate).
+  # SEEN BEFORE REGISTERING (counts and mechanics only; disclosed): H-AS1's pooled statistic drops a whole hour when any
+  #   symbol's markout is NaN (polars NaN propagation), hence the event-level primary below; the tape's prem_mid_bp is the log
+  #   ratio and equals the stored mids; Upbit KAVA sits at +1,208 bp (kept); freshness 0.18 (Deribit, BTC / ETH only) .. 0.97;
+  #   XV7 spike counts per venue (A / B): OKX 723 / 863, Coinbase 1,064 / 1,878, Hyperliquid 885 / 1,191, Deribit 232 / 457,
+  #   Bybit spot 1,439 / 2,409, Upbit 1,366 / 2,819 (Binance 1,167 / 1,945, the pilot); 59 RV4HL pairs; the mid tier holds 18
+  #   symbols / 86 symbol-days in Part A and 42 / 220 in Part B (illiquid 42 / 560 and 123 / 1,132); the premise gate '>= 20
+  #   mid symbols per part' was re-specified from counts to '>= 10 symbols and >= 50 symbol-days'; 37 TRT-BASISSD tokens.
+  #   Pilots: AS1 on 2026-12-29 00:00-20:00 (outside the window; pilot means not printed); XV7 on Binance (no XV7 venue).
+  #
+  # AS1 STATISTIC (REP-AS1-SPOT, REP-AS1-MID, REP-AS1-MID-L): untested2.flow3s.as1's events and markouts, computed by
+  #   common.AS1Stream: candle t is an event iff book_cov >= 0.5, the mid is usable, OFI_t != 0 and |OFI_t - mean| / sd >= 2
+  #   over the trailing 1,200 candles (>= 600 valid, sd > 0); markout_h = sign(OFI_t) x 1e4 x (ln mid_{t+h} - ln mid_t), h =
+  #   30 s (registered), 3 / 60 / 300 s (reported); NaN when the later mid is unusable. Per part the event-level mean over events
+  #   with a valid markout (bp). Inference: symbol-day cluster bootstrap (clusters resampled with replacement, 2,000 draws,
+  #   seed 20261229 + offsets in the code); bootstrap p of 'mean > h0' = (1 + #draws <= h0) / 2001 and of 'mean < material' =
+  #   (1 + #draws >= material) / 2001 (floor 1 / 2001); analytic companion (not floored): OLS on a constant with symbol-day
+  #   clustered CR1 SEs, t(G - 1). Parts: A = event days before 2026-12-03, B = from 2026-12-03 (H-AS1's split). A part
+  #   supports iff p(mean > h0) < 0.05 and mean >= material; contradicts iff p(mean < material) < 0.05; overall supports iff
+  #   both parts support, contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(mean > h0).
+  #   Reported (no verdict weight): H-AS1's own pooled hourly statistic (NW lag 2) per part, 60 / 300 s, per-symbol CR1 t.
+  # XV STATISTIC (REP-RV4-XV7, TRT-RV4HL): b = 1e4 ln(mid_venue / mid_Bybit-perp) on the 1-minute grid, NaN unless both legs
+  #   have a mid and no poll error in that row; spike at t iff |b_t - med_t| >= 3 x MAD_t and >= 5 bp, med / MAD = the median
+  #   and the raw (unscaled) median absolute deviation of the valid b in the previous 60 minutes (>= 30 valid); events more than
+  #   60 minutes apart (the last flag updates at every accepted flag, as H-RV4); closure R = (b_t - b_{t+60}) / (b_t - med_t),
+  #   needs b_{t+60} valid; clipped closure Rc = min(max(R, 0), 1). Parts: A = spikes before 2026-12-08, B = from 2026-12-08.
+  #   Inference: coin-day cluster bootstrap as above; CR1 companion.
+  # BLOCK VERDICT RULE. REP-AS1-SPOT is the primary (raw). Secondaries REP-AS1-MID, REP-RV4-XV7, TRT-BASISSD, TRT-RV4HL: Holm
+  #   over the four decisive p; a secondary supports only if it passes its own rule and its Holm-adjusted p < 0.05; it
+  #   contradicts if its own fail condition holds. Within-id arms: REP-AS1-MID's illiquid tier (Holm over the two tiers),
+  #   REP-RV4-XV7's six venues (Holm over the six). Reported: Holm over all five ids, on the bootstrap / permutation p and on the
+  #   analytic companion.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of each id's ledger family (adverse_selection -> MM,
+  #   relative_value -> RV, TRAIT -> FORECAST) and of PROGRAM from origin's ledger files on the test date, on the decisive p and
+  #   on the analytic companion. No DSR (no Sharpe claim).
+  # SEGMENTS. Every sample is after research.knowledge_cutoff (2026-07-01): one regime (November-December 2026, Christmas
+  #   included); Part A / Part B are an internal split, not an LLM-cutoff holdout. Each id writes one clean_holdout row with the
+  #   parts in its metrics.
+  # IP-1. REP-AS1-MID's power at H-AS1's 0.44 bp is about 0.56 (A) / 0.89 (B) and at 0.2 bp 0.20 / 0.37 (pilot sd of
+  #   symbol-day means 2.28 bp on 8 mid symbols): the later read REP-AS1-MID-L is registered here (ledger entry in the next
+  #   commit). The other ids' power is above 0.5 at the stated effects (spot SE about 0.013 bp; XV7 pooled SE 0.005-0.0065,
+  #   per venue 0.009-0.032; TRT-RV4HL 0.80 at rho 0.4; TRT-BASISSD 0.91 at rho 0.5): no other later read.
+  # PRIORS: min(analyst / 3, charter v3 cap): replications of a strict survivor cap 0.20, per-asset traits cap 0.15.
+  # FAMILIES: adverse_selection (REP-AS1-SPOT, REP-AS1-MID, REP-AS1-MID-L; as H-AS1), relative_value (REP-RV4-XV7; as
+  #   H-RV4 / H-REP-RV4-XV), TRAIT (TRT-BASISSD, TRT-RV4HL), OTHER (D-MICROREP-0).
+  # TIER 3A: no id is a trading claim: tier3a_eligible false, tier3a false.
+  # DECISIONS (none applied by this block; desk / user): REP-AS1-SPOT / -MID: price the post-OFI adverse selection in spot-leg
+  #   cost reads and in per-tier peg slip (E[R]); REP-RV4-XV7: label the xvenue tape's divergence alerts as transient below 60
+  #   min on the venues that pass; TRT-BASISSD: the basis flag as |basis - centre_i| / sd_i >= k per coin (queue 4) instead of
+  #   25 bp for all; TRT-RV4HL: per-pair alert windows.
+  #
+  D-MICROREP-0:
+    title: "Descriptive: MICROREP reproductions (RB-1), ports, counts, tiers, xvenue scale checks, snapshot checks and pilots (premise step outputs)"
+    statement: "Every gating D-MICROREP-P check passes: H-AS1's and H-RV4's published numbers rebuilt with their frozen code; H-TRT-BASIS's rho rebuilt; AS1Stream equals as1() on the cache and on the lake; rv4_events equals rv4()'s events; the lake pass counts; tiers with >= 10 mid symbols and >= 50 symbol-days per part; the xvenue log ratio equals the tape's prem_mid_bp and every venue sits on the Bybit price scale; desk snapshots first-seen; synthetic-extreme checks."
+    rationale: "Charter v3 PS-1 / RB-1."
+    test: "Pass / fail per item from data/research/microrep/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: OTHER
+    tier3a_eligible: false
+    status: proposed
+  # ---- REP-AS1-SPOT (PRIMARY) -------------------------------------------------------------------------------------------
+  REP-AS1-SPOT:
+    title: "PRIMARY replication: after an extreme-OFI 3 s candle the Bybit spot mid keeps moving in the OFI direction (H-AS1 on the 20 spot books)"
+    h0: "event-level mean 30 s markout <= 0 bp, or the point estimate < 0.2 bp, in at least one part"
+    h1: "event-level mean 30 s markout > 0 (bootstrap p < 0.05) with a point estimate >= 0.2 bp in Part A and in Part B"
+    statement: "On the 20 Bybit spot books in flow_3s (AAVE, BEAM, BNB, BTC, DOGE, ENA, ETH, HYPE, LINK, LIT, NEAR, PEPE, PUMP, SOL, SUI, TRUMP, UNI, WLD, XAUT, XRP; untested2.flow3s.SPOT), 2026-11-07 .. 2026-12-28, the AS1 STATISTIC (each book's own OFI and mid) has an event-level mean 30 s markout > 0 with a point >= 0.2 bp (pre-stated smaller than the perps' 0.44 bp) in each part."
+    rationale: "H-AS1 supports on 20 Tier-A perps (+0.436 / +0.441 bp at 30 s, 1.1 M events; COSTAUD reproduced it). Adverse selection after one-sided flow should be a venue mechanic, not a perp one. Spot legs (REP-COST-SPOT's cost reads, any spot-hedged sleeve) price the same post-OFI move if it holds."
+    test: "as1rep.run spot then as1rep.stats: the AS1 STATISTIC with h0 = 0 and material = 0.2 bp; reported: H-AS1's pooled statistic, 60 / 300 s, per-book CR1 t, books with t > 2 / < -2."
+    success: "A part supports iff its bootstrap p of mean > 0 is < 0.05 and its mean >= 0.2 bp; contradicts iff its bootstrap p of mean < 0.2 bp is < 0.05; overall supports iff both parts support, contradicts iff either contradicts, else inconclusive. Primary (raw p)."
+    mde: "Pilot (2026-12-29): sd of symbol-day means 0.27 bp; projected SE 0.014 (A, 385 symbol-days) / 0.012 bp (B, 500); MDE about 0.03 bp; P(point >= 0.2) at a true 0.3 bp about 1."
+    decision: "Supports: the post-OFI adverse selection is filed as a venue-wide fact and priced in spot-leg cost reads (desk / user). Contradicts: AS1 is a perp-book phenomenon (leverage, liquidation flow); spot books absorb one-sided flow."
+    prior: 0.200
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- REP-AS1-MID (secondary) ------------------------------------------------------------------------------------------
+  REP-AS1-MID:
+    title: "Replication: H-AS1's continuation holds on the live mid-tier crypto perps outside the 20 Tier-A perps (illiquid tier as a Holm arm)"
+    h0: "event-level mean 30 s markout on mid-tier symbol-days <= 0 bp in at least one part"
+    h1: "event-level mean 30 s markout > 0 (bootstrap p < 0.05) in Part A and in Part B"
+    statement: "On flow_3s linear perps whose latest instruments symbol_type is '' (plain crypto; TradFi and innovation excluded) outside the 20 Tier-A perps (untested2.flow3s.PERPS), 2026-11-07 .. 2026-12-28, symbol-days whose live tier is mid have an event-level mean 30 s markout (AS1 STATISTIC) > 0 in each part. Tier of (symbol, day d) = costaud.common.tier_for (live_small.tiers: first tier whose rank / turnover / spread conditions hold) on the latest day d' in [d - 7, d - 1] where COSTAUD's turnover table has turnover_ok for the symbol: its rank and turnover_ok, and the median spread_bps of d''s usable candles (premise e; data/research/microrep/tiers.parquet). Symbol-days without a tier are excluded."
+    rationale: "H-AS1 was measured on the 20 Tier-A perps only. The peg rule posts at the touch; if a thinner book's touch moves against a late poster after an adverse extreme OFI candle, peg slip in E[R] needs a tier term. Pre-stated: the bp effect may be larger on thinner books; the sign is the test."
+    test: "as1rep.run linear then as1rep.stats: the AS1 STATISTIC with h0 = 0 and material = 0 on tier 1 (mid); the illiquid tier (tier 2) as the Holm arm (Holm over the two tiers' decisive p); liquid non-Tier-A symbol-days and untiered events reported (descriptive); H-AS1's pooled statistic, 60 / 300 s and per-symbol t reported."
+    success: "A part supports iff its bootstrap p of mean > 0 is < 0.05 (and the mean >= 0); contradicts iff its bootstrap p of mean < 0 is < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. The illiquid arm counts as passing iff it passes the same rule and its Holm-adjusted p (over the two tiers) < 0.05."
+    mde: "Pilot sd of symbol-day means 2.28 bp (8 mid symbols, 2026-12-29); projected SE 0.25 (A, 86 symbol-days) / 0.15 bp (B, 220); power about 0.56 / 0.89 at 0.44 bp, 0.20 / 0.37 at 0.2 bp. Illiquid: sd 0.71 bp, SE 0.030 / 0.021 bp. IP-1 later read REP-AS1-MID-L."
+    decision: "Supports: a per-tier peg-slip term in E[R] after an adverse extreme OFI candle (desk / user). Contradicts: on thin books the extreme candle is the whole move; posting rules need no tier term."
+    prior: 0.200
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  REP-AS1-MID-L:
+    title: "Later read of REP-AS1-MID on January 2027 flow_3s (the frozen mid-tier statistic, one part)"
+    statement: "microrep.later.run (frozen in d2ac5a7 with sha256 pins of common.AS1Stream, common.seg_test and costaud.common.tier_for; refuses before 2027-02-03): flow_3s linear 2026-12-25 .. 2027-01-31 read one day partition at a time at the read time (the lake, else data/archive/flow_3s); AS1Stream over every plain-crypto symbol outside the 20 Tier-A perps with 2026-12-31 as warm-up; events from 2027-01-01 00:00 to 2027-02-01 00:00 UTC; tier per (symbol, day) from the latest day in the previous 7 with >= 14,400 candles: turnover = (buy + sell notional) x 28,800 / candles, rank = ordinal rank of turnover among that day's covered linear perps, spread = median spread_bps of usable candles (COSTAUD's measure.turnover definition, premise e's rule); the event-level mean 30 s markout on mid-tier symbol-days > 0."
+    rationale: "IP-1: REP-AS1-MID's Part A rests on 86 mid symbol-days (power about 0.56 at H-AS1's effect); January has the full 238-perp collector from day 1."
+    test: "Symbol-day cluster bootstrap (2,000 draws, seed 20261229) with the CR1 companion; the illiquid tier reported (descriptive)."
+    success: "Supports iff the bootstrap p of mean > 0 is < 0.05; contradicts iff the bootstrap p of mean < 0 is < 0.05; else inconclusive (also if the flow days are missing). One id, no Holm; read regardless of REP-AS1-MID's verdict."
+    prior: 0.200
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- REP-RV4-XV7 (secondary) ------------------------------------------------------------------------------------------
+  REP-RV4-XV7:
+    title: "Replication: cross-venue spikes against the Bybit perp close within the hour on six more venues (H-RV4 on the xvenue tape, 1-minute)"
+    h0: "mean clipped 60-min closure <= 0.5, or the point < 0.6, in at least one part"
+    h1: "mean clipped 60-min closure > 0.5 (bootstrap p < 0.05) with a point >= 0.6 in Part A and in Part B"
+    statement: "On the xvenue tape (11 coins: BTC, ETH, SOL, XRP, DOGE, SUI, HYPE, ZEC, KAVA, SOPH, RARE; minutes 2026-11-15 .. 2026-12-29 20:00 UTC), pooled over the six venues OKX, Coinbase, Hyperliquid, Deribit, Bybit spot and Upbit (USDT via usdt_krw; every coin a venue quotes, Upbit KAVA included), the spikes of the XV STATISTIC have a mean clipped 60-minute closure > 0.5 with a point >= 0.6 in each part. A 1-minute-mid replication, pre-stated as lower resolution than H-RV4's 3 s basis; Upbit and Deribit expected weaker."
+    rationale: "H-RV4 (perp-spot basis spikes close about 85 % within the hour) and H-REP-RV4-XV (Binance-Bybit perps, 0.82 / 0.86) are the day's mechanical survivors; the tape's other venues are a new universe for the same mechanism."
+    test: "xv7.run: per part the coin-day cluster bootstrap of mean Rc (h0 0.5, material 0.6) pooled over the six venues; per-venue arms with Holm over the six decisive p; reported: CR1 companions, the unclipped median R, the share with R >= 0.5, median |excursion|, Binance (descriptive) and the parent-rule arm (H-RV4's rule on the 1-minute clock: trailing 1,440-minute mean / sd, >= 720 valid, |z| >= 3, 60-minute separation and horizon; median over pairs with >= 10 events, one-sample t of median - 0.5)."
+    success: "A part supports iff its bootstrap p of mean > 0.5 is < 0.05 and its mean >= 0.6; contradicts iff its bootstrap p of mean < 0.6 is < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. A venue arm passes iff it passes the same rule and its Holm-adjusted p (over the six) < 0.05."
+    mde: "Binance pilot: per-spike sd of Rc 0.316, coin-day design effect 2.43; projected pooled SE 0.0065 (A, 5,709 spikes) / 0.0050 (B, 9,617); per venue 0.009 .. 0.032 (Deribit A 232 spikes); power at a true 0.7 against the 0.6 point >= 0.93 per venue."
+    decision: "Supports: the tape's divergence alerts labelled transient (or suppressed below 60 min) on the venues that pass; the basis mechanics filed as venue-wide (desk). Contradicts: off-Bybit divergences persist (different users, KYC or fiat rails), so a divergence alert is information."
+    prior: 0.200
+    family: relative_value
+    tier3a_eligible: false
+    status: proposed
+  # ---- TRT-BASISSD (secondary) ------------------------------------------------------------------------------------------
+  TRT-BASISSD:
+    title: "Per-coin trait: the dispersion of a coin's printed perp-index basis persists from Part A to Part B beyond turnover"
+    h0: "partial Spearman <= 0"
+    h1: "partial Spearman > 0 (permutation p < 0.05) and >= 0.3"
+    statement: "Over the desk's xs.json snapshots (research/desk/<date>/<HHMM>/, first-seen; Part A directories 2026-12-06 .. 12-17, Part B 2026-12-18 .. 2026-12-29 20:00 UTC), for crypto tokens with >= 100 prints of basis_bp.mark_index in each part (37 at registration): sd_p = the sample sd of the printed basis in part p, turnover_p = the mean of ln turnover_24h_usd; the partial Spearman of sd_A and sd_B given the ranks of turnover_A and turnover_B is > 0 and >= 0.3."
+    rationale: "xs.py FLAG_RULES basis_abs_bp 25 is one threshold for every coin; H-TRT-BASIS found the basis level persistent (Spearman 0.90, 5 coins carry 89 % of flags). If dispersion is also a coin trait, a flag scaled per coin (queue 4) is the fix."
+    test: "basissd.run: v1ccost.common.trait_test (partial Spearman: Pearson correlation of the residuals of rank(sd_A) and rank(sd_B) on an intercept and the ranks of turnover_A and turnover_B; permutation p over 2,000 permutations of the B residuals, floor 1 / 2001; Fisher z companion SE 1 / sqrt(n - 5), its one-sided p of rho < 0.3 and its 90 % band). Reported: raw Spearman, TradFi tokens (descriptive), Part B flag counts under 25 bp and under a per-coin rule calibrated on Part A's pooled flag rate (descriptive)."
+    success: "Supports iff p_perm < 0.05 and rho >= 0.3 (and the block rule's Holm-adjusted p < 0.05); contradicts iff the Fisher one-sided p of rho < 0.3 is < 0.05; else inconclusive. Decisive p = p_perm."
+    mde: "n 37: partial Fisher SE 0.177; power of the rule 0.91 at rho 0.5, 0.74 at 0.4."
+    decision: "Supports: the basis flag as |basis - centre_i| / sd_i >= k per coin instead of 25 bp for all (desk). Contradicts: basis noise is common; centring alone (queue 4) is enough."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- TRT-RV4HL (secondary) --------------------------------------------------------------------------------------------
+  TRT-RV4HL:
+    title: "Per-pair trait: a coin-venue pair's 60-minute spike closure persists from Part A to Part B"
+    h0: "Spearman <= 0"
+    h1: "Spearman > 0 (permutation p < 0.05) and >= 0.3"
+    statement: "For coin-venue pairs on the seven non-reference venues of the xvenue tape (Binance, Bybit spot, Coinbase, Deribit, Hyperliquid, OKX, Upbit) with >= 10 spikes of the XV STATISTIC in each part (59 pairs at registration), the Spearman correlation of the pair's mean clipped closure in Part A and in Part B is > 0 and >= 0.3."
+    rationale: "If closure speed is a pair's habit, the tape can quiet the pairs whose spikes always close (per-pair alert windows); if not, one window fits every pair."
+    test: "xv7.run: common.spearman_trait (permutation p over 2,000 permutations of Part B's ranks; Fisher z SE 1 / sqrt(n - 3), its one-sided p of rho < 0.3 and its 90 % band). Reported: the within-venue partial Spearman (ranks residualised on venue dummies), the six XV7 venues only, venue means."
+    success: "Supports iff p_perm < 0.05 and rho >= 0.3 (and the block rule's Holm-adjusted p < 0.05); contradicts iff the Fisher one-sided p of rho < 0.3 is < 0.05; else inconclusive. Decisive p = p_perm."
+    mde: "n 59: Fisher SE 0.134; power of the rule 0.80 at rho 0.4, 0.96 at 0.5."
+    decision: "Supports: per-pair (or per-venue, if the within-venue partial is small) alert windows on the xvenue tape (desk). Contradicts: closure is a market-wide speed."
+    prior: 0.133
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
