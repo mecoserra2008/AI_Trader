@@ -12,13 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 15:29 UTC.
+Last updated: 2026-12-29 16:16 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-9 | 2026-12-29 | Ninth screen on areas not mined today: liquidations (7.5 weeks), Deribit/GX option measurements and audits, news/sentiment card audits, cross-venue tape, infrastructure numbers. Candidates only. |
+| DESKFIX-4 | 2026-12-29 | DCHK-9's safe fixes: free-disk guards on the three January extractors (wrapper if pinned), liveness for GX disk stops / bounded / weekly loops and 15 unmapped loops, LQ3 map age on the tape line, tape coverage shown as unknown, sentiment card RSS-only, governor 'killed' end lines. |
+| LIQMAP | 2026-12-29 | IDEATION-9 #2: how much the printed geometry liquidation map overstates when price trades into it (AUD-LQMAP-CAL), map decay, net use, forced share of OI drops; exact checks D-LQ-SIDE/D-LQ-CARD; dedupe and coverage rules from LIQGATE. |
 
 ## Queue (next first)
 
@@ -41,6 +42,7 @@ Last updated: 2026-12-29 15:29 UTC.
 | 12d | V1CFWD user decisions (before outcomes are known): does a flat-coin day with a healthy producer count as 'marked' in the Fb/Fc/FcP coverage clauses (recommended yes; without it FcP passes coverage in 74 % of historical windows); ZEC into the lake (~3–7 MB) or the v1c' slot empty by design | V1CFWD | - |
 | 12e | PKTAUD user decisions: PRIOR_NET_R 0.10 sits exactly on the live E[R] minimum 0.10 (measured costs would put it at ~0.092 and block every trend entry): keep as a documented expectation or add an explicit margin; per-tier paper peg slip after fixing the 51-min paper timing (new paper version) | PKTAUD | - |
 | 12f | Packet v2 (compact-4) ready to apply (research/proposals/packet_v2/, 96f43e9): items 1–6 bundle every packet fix; item 7 optional. Switching restarts H-AI1/H-AI2 (compact-3 had 3 closed AI trades of 60 needed); scorecard needs a packet_version split first. User decision. Also: rulelive/frames.py:108 labels daily bars with bar_hours 4.0 — D-RL-RULE-8's daily figures need a re-read; rule_exit_intents hard-codes crypto (fix before the first TradFi trend position) | PACKETV2 | - |
+| 12g | DISK (urgent, user): the 20 GB floor arrives ~01-06 (01-01..01-11 by rate); prune the 100 archived Nov–Dec flow_3s days from the lake (~18 GB; floor moves to ~01-18..28) or upload the archive to a private Hugging Face dataset first; GX recorder: keep only if disk is freed (6 of 40 option days qualify; settlement stalls), else stop and mark H-GX reads data-failed | DCHK-9 | - |
 | 13 | Scanner (BiG360) nightly DAG run for the FUNDX 12-31 snapshot: user-approved; jobs need up to 9 GB, so run ~12-30 21:00 UTC with the research pipeline paused; must finish before 01-01 01:30 UTC | User | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
@@ -57,6 +59,9 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | LIQGATE | **Small coins' own liquidation cascades raise their own next-hour jump risk** (H-REP-WS05-10-NP: RR 2.5 Nov / 4.3 Dec on 55/116 non-pool coins, survives program-wide; pool coins only 1.1/2.4) — keep the gate's own-liquidation term for non-pool coins. Per-coin liquidation burstiness persists (H-TRT-LQBURST rho 0.56, survives program-wide). The term's decay calibration is unsettled (late Nov under-reads, Dec over-reads ~4x; later read Feb). Prints are not late in cascades. Coverage rule: 335 of 1,224 hours had no print. Commits 732f2f6, a85cc69, 4d68c00, 693a701, aff21eb. |
+| 2026-12-29 | DCHK-9 | 14 checks, 9 mismatches: the challenge card's LQ3 map is frozen at 12-09; collector downtime (29.5 % of minutes) is counted as zero liquidations in 16 % of tape snapshots and 9 % of card windows (feeds H-CH3D-1); F_liq has no USD floor (a 5k floor changes 9 of 1,348 H-CH3D-1 verdicts; needs challenge3d.v2); liveness cannot see GX disk stops, missed bounded/weekly slots, 15 unmapped loops; DuckDB ignores the governor's memory cap (58 allocation failures); the sentiment card claims Reddit; 23 % of lake liquidation rows are repeat ingestions. Disk floor ~01-06. Commits f0428aa, 2db2dec. |
+| 2026-12-29 | IDEATION-9 | 88 raw ideas, 20 specified in 7 programmes (LIQGATE, LIQMAP, LIQCOST, XVTF, SENTAUD, OPTREC, INFRAUD) plus 31 exact checks; flagged the frozen LQ3 map, collector downtime read as zero, F_liq without a floor, liveness blind spots, the disk floor, DuckDB ignoring governor caps. Commit c4c86c7. |
 | 2026-12-29 | PACKETV2 | Proposal only (96f43e9): packet compact-4 as two patches. Over 192 past packets: the trend-cap text changes in 156 (wrong in 14); the parser fix moves R-PX-10 out of 23; timeframe-aware cells change 95 and add 4h/daily cells to every card line (4h differs from 1h on 733 of 1,533); round-robin slots take 'symbols with all cell rules cut' from 42 to 0; net unrealised R lowers 81 rows by ~0.018 R; asset class changes none yet. With switches off, v2 equals v1 in 192/192; 24 proposal tests and 137 related tests pass on a patched copy. Nothing live changed. |
 | 2026-12-29 | PKTAUD | The engine's E[R] costs are close enough to measured costs (AUD-ER-MEAS supports both segments: −0.006 to −0.010 R per trade vs a 0.02 R margin; illiquid −0.02 R). Packet checks: the 8 rule slots are filled symbol by symbol, so 42 of 977 later candidate symbols lost all their cell rules (19 of 156 sessions); re-labelled 4h-R9 rules still show on 1h-R9 states (parser reads any R digit); the crypto class is hard-coded; 16 of 17 grade-A rules never appear. The numbers in the packet equal the engine's on 2,113 rows. PRIOR_NET_R 0.10 equals the live minimum 0.10 (no margin). Commits dd33500, 804e41c, 57783ea. |
 | 2026-12-29 | STOPTAIL | Registered before January data (05c9bc1, 0c271e7, 44c7dbc): AUD-STL-AGE (mid-tier p99 slip of coins listed < 730 days exceeds older coins' by > 10 bp) and AUD-STL-EST35 (older coins' p99 < 35 bp), first 30 qualifying days from 2027-01-01, read 2027-02-01..03-04; reproductions exact; stoptail_tape loop added (2485b8f). The disk floor (~01-15..20) is the main risk to this read. |
