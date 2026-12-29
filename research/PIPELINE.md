@@ -12,15 +12,15 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 07:40 UTC.
+Last updated: 2026-12-29 07:46 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| GATEAUD | 2026-12-29 | IDEATION-4 #1 (desk-number audits): live jump gate threshold 1.543 (Nov fit) tested on December (AUD-D3), the stop-cap update learning only from winners (AUD-CAP; any change is the user's call, H-STOP1 is pinned), the 'same bet' BTC-correlation rule vs stress-hour correlation, and three more gate/risk settings. Measurement only. Prior ≤ 0.30. |
 | REPL | 2026-12-29 | IDEATION-4 #4: replications of today's survivors on new data (H-FIX-5 on Binance interval switches as primary; H-TAILX-1, H-FCAP-2 on Binance; H-RV4 cross-venue; REP-AS1F forward). Prior ≤ 0.20. |
 | D-TCAL-2 | 2026-12-29 | Tool fix: refit the option half-spread model (TCAL overstates 2024–26 spreads 1.6–2.2x vs the real mid), validate out of sample on recorder days, shadow only (svix_fwd / H-SVIX-F1 keep the old model). |
+| IDEATION-5 | 2026-12-29 | Fifth screen under charter v3: more audits of desk inputs (config mappings, instrument metadata, fee tables, decision-packet numbers, BTC field, challenge scores, liveness thresholds) plus exact D-id consistency checks; replications of the later survivors (D3, FREAD, LQ4F, MEC-MARK, RSF, peg cost); per-coin traits that set per-coin parameters. Candidates only. |
 
 ## Queue (next first)
 
@@ -30,7 +30,8 @@ Last updated: 2026-12-29 07:40 UTC.
 | 2 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
 | 3 | Desk threshold decisions from READAUD (pending the desk): rs_sigma_4h_abs 2.5 -> ~3.1 (the 4h flag fires at 2.1x nominal); centre the basis flag per coin; stop trigger mark vs last (~7 % of stop crossings differ; the user's call) | READAUD | - |
 | 4 | Cost-budget decisions from COSTAUD (desk/user): crypto slippage per leg liquid 0.5 / mid 2.0 / illiquid 3.5 bp plus per-symbol overrides > 5 bp; peg slip 2.0/3.5/4.5 bp; mid stop budget 25 -> 35 bp (user's call); TradFi slippage per symbol, exclude CORZ/MARA; log fill vs trigger on every live stop | COSTAUD | - |
-| 5 | IDEATION-5 when the queue empties | User: new hypotheses | - |
+| 5 | Desk/user decisions from GATEAUD: config/sectors.yaml files BTCUSDT under 'meme' (makes 11 meme coins the same bet as BTC); the H-STOP1 stop cap drifts up toward 6.0 as winners accrue (user-pinned: keep, cap at the 4.0 prior, or raise the MAE floor); label D3 intensity as an upper reading | GATEAUD | - |
+| 6 | The top programmes from IDEATION-5 | User: new hypotheses | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -46,6 +47,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | GATEAUD | **H-AUD-D3 supports**: the live jump gate's elevated bins carry 2.0–3.7x the baseline jump rate in both December halves (above its 1.543 threshold), though its intensity number reads 1.5–2x high. The H-STOP1 cap update drifts *up* (4.94–5.21 vs a 4.3 truth; H-AUD-CAP contradicts) because near-zero-MAE winners widen the fit; trend stops stay at 4.0 (STOP_K is a ceiling) but the placement check loosens. The stress-correlation 'same bet' finding is a selection artefact (Forbes-Rigobon: 0.03–0.04). p_tp is calibrated (H-AUD-PTP contradicts the miscalibration claim). Found: config/sectors.yaml files BTCUSDT under 'meme'. Six later reads 2027-02..09. Nothing changed. Commits 6108512, ebbecb9, afd6e5a. |
 | 2026-12-29 | DESKFIX | READAUD's D-XS-1 bugs fixed in the desk snapshot (12ced86): REST funding history paged to 91 days with a per-symbol cache (tokens with < 80 d windows 32/60 -> 1/60; steady-state calls unchanged at 269, ~50 s); ann_pct_7d is now the calendar 7-day sum × 365/7; run-rates labelled as such, with the 7-day run-rate and a decay-adjusted 24h cost printed beside them. 7 new offline tests; desk tests 88 passed. No thresholds, flags, risk or pinned code changed. |
 | 2026-12-29 | COSTAUD | Measured costs vs the engine (flow_3s, Nov/Dec split; 185 k taker exits, 614 k stop triggers). Taker exit slippage: liquid 0.36, mid 1.46, illiquid 2.91 bp against a flat 2 bp (H-AUD-SLIPT inconclusive: illiquid is above, mid below). Pegged entries cost 1.75/3.32/4.17 bp vs the 1.3 bp assumed (H-AUD-SLIPT-P supports, survives program-wide). Stop p99 after calibrating the 3 s method to the ms tape: mid ~31 bp vs its 25 bp budget (supports), illiquid ~31 vs 60. TradFi cost belongs to the symbol, not the session (CORZ/MARA dead books). Recommendations only; nothing applied. Later read H-AUD-TFSLIP-L 2027-04-05. Commits 222961a, 1800122, c285012, 67a64e2. |
 | 2026-12-29 | READAUD | Two desk bugs found (D-XS-1): the '90 d' funding percentile uses one 200-print REST page for most symbols (median window 22–66 days; 453 flags would change), and ann_pct_7d is ~2.5x off across interval switches; now DESKFIX. D-CELL-1 is not a bug (0 mismatches in 19,953 snapshots). Supports: the last-print funding run-rate overstates what is paid (7d realised 0.15–0.17 of it, 24h 0.30–0.35; survives program-wide), the printed liquidation map locates forced flow (~2x), the 4h relative-strength flag fires at 2.1x nominal, the printed basis is right but 5 coins carry 89 % of flags, mark vs last changes the trigger hour on ~7 % of crypto stop crossings. Per-coin weekend factors lose to the pooled ones (contradicts). Commits a90031d, 759d90c, c4f3f5c. |
