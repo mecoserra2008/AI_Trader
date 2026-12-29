@@ -1,0 +1,107 @@
+
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FWDREG (programme FWDREG; registered 2026-12-29, before 2026-12-30 00:00 UTC, BEFORE any statistic on the data it
+  # reads): three post hoc leads of today's UNTESTED-1 run that only new, forward data can settle. META2 rule 2: a post hoc
+  # lead is tested only as a NEW block on NEW data. Each id is a passive forward read with a fixed sample size, a stopping
+  # rule and frozen code; the code refuses to read before its count is reached. Measurement only: no orders, no downloads,
+  # no new loop (scripts/ops/desk_start.sh untouched), no change to desk configs, books or PIPELINE.md.
+  # Code: src/ai_trader/research/fwdreg/ (common, s3r, ofi5, f3b, repro). Tests: tests/test_fwdreg.py. Derived data:
+  # data/research/fwdreg/ (git-ignored); nothing is ever written to data/lake.
+  #
+  # LEADS (research/reports/untested1_2026-12-29.md, "Leads (exploratory, not registered)"):
+  #   S3R  H-S3 contradicts: low-vol-cell shocks (|z| >= 4) reversed over 24 h, -0.339 sigma, t -2.15, 76 events in 20 hourly
+  #        clusters from 2026-11-08 (normal/high cells -0.079, t -0.71). The desk retired R-PX-1 (commit f5f1b6c).
+  #   OFI5 H-F1's predictive slope (1-minute OFI EMA -> next-5-minute mid return) was negative in 14 of 20 Tier-A perps in
+  #        Part A (median t -1.42; 1000PEPE -2.21, WLD -2.49, UNI -2.28); pooled time-clustered t -1.24 (A), -0.26 (B).
+  #   F3B  H-F3: spot-vs-perp taker divergence, flat in Part A (every |t| < 1), positive in Part B at every horizon (+0.08 ..
+  #        +0.12 sigma, t 1.56 .. 1.96, 650 events, 2026-12-03 .. 12-27).
+  #
+  # WHAT WAS SEEN BEFORE REGISTERING (disclosed; none of it is FWDREG evidence): the UNTESTED-1 and LIQPIT reports, META2,
+  #   RESEARCH_PROTOCOL; UNTESTED-1's saved outputs (events_results.json, flow_results.json, f3_events.parquet); the ledger
+  #   files. Data structure only: flow_1m partition dates; the symbols present in flow_1m linear on 2026-12-27 (238, each
+  #   with 1,440 minutes) and the bybit instruments symbol_type of each (200 crypto). REPRODUCTIONS ONLY (pre-registration
+  #   data, no new statistic): the frozen code was run on UNTESTED-1's own windows at the stamp 2026-12-29 03:05 UTC and
+  #   returned H-S3 (low -0.33902, t -2.1504, 76 / 20; normal/high -0.07896, t -0.7138, 138 / 28), H-F3 (all 16 per-part
+  #   horizon means and t, 210 / 650 events) and H-F1 (all 40 per-perp Part A / B predictive t; 14 / 20 negative in A,
+  #   median -1.4166) with max |diff| <= 1.2e-16. No statistic was computed on any data after 2026-12-28, nor on the 181-perp
+  #   OFI universe's flow at any date, nor with the new pooled OFI statistic on any data.
+  #
+  # COMMON RULES (fixed before any statistic):
+  #   Forward stamps: S3R shock bars with event_ts >= 2026-12-30 00:00 UTC; OFI5 decision days from 2026-12-30; F3B from
+  #     2027-01-01 (UTC days). The registration commit precedes 2026-12-30 00:00 UTC; every observation that enters a
+  #     statistic is after it. Feature warm-up may use earlier minutes (EMA, depth, z windows), never outcomes.
+  #   STOPPING RULE: one read, made when the id's count is reached, on exactly the FIRST n units in time (later units are
+  #     ignored). No interim look: before the count, read() refuses and returns no statistic; status() returns counts only
+  #     and computes no outcome statistic. BACKSTOP: if a count is not reached by 2028-06-30, one read is made on what exists
+  #     if it is at least the id's backstop minimum (S3R 30 clusters, OFI5 20 days, F3B 40 days), with the same rule and
+  #     flagged backstop_read; otherwise the id closes unread (ledger status window_closed_unread, no row).
+  #   REPRODUCE BEFORE READING (META2 rule 5): read() first re-runs the reproduction above at the stamp 2026-12-29 03:05 UTC
+  #     and refuses if any published number differs by more than 1e-6. S3R also refuses if the regime / burn-in settings it
+  #     reads from config/settings.yaml differ from their values at registration. A refusal is a diary mistake entry; it
+  #     cannot change a definition here.
+  #   VERDICT (one clean_holdout row per id, recorded with ai_trader.research.hypotheses.record at the read): supports iff
+  #     the registered sign with one-sided p < 0.05 (F3B: Holm-adjusted over its four horizons); contradicts iff the opposite
+  #     sign with one-sided p (opposite direction) < 0.05 (F3B: Holm-adjusted); else inconclusive.
+  #   MULTIPLE TESTING at each read: Sidak p = 1 - (1 - p)^N with N = ai_trader.research.ledger.n_trials(family) on the read
+  #     date, and Holm over the reads made that day, both reported (no effect on the verdict).
+  #   Families: S3R `shock` (ledger TREND); OFI5 and F3B `flow` (ledger FORECAST). Neither label is inside a ledger component's
+  #     `covers`, so each read counts once.
+  #   PRIORS (META2 rule 10: min(analyst / 3, cell rate); post hoc leads <= 0.05): S3R 0.12 / 3 = 0.04 (direction, conditional
+  #     claim about a near-martingale target, cap 0.049); OFI5 0.10 / 3 = 0.033 -> 0.03; F3B 0.10 / 3 = 0.033 -> 0.03 (H-F3's
+  #     own META2 prior was 0.047; a lead flat in Part A).
+  #   MDE convention: one-sided 5 %, power 0.80, Student t, standard deviations taken from the published standard errors
+  #     (SE = |mean / t|), never from new data.
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-FWDREG-S3R:
+    title: "Forward read: large shocks in calm (low-vol) cells reverse over the next 24 h on the 23-perp 1h universe, first 80 calm-shock hours from 2026-12-30 (H-S3 lead, opposite of H-S3's calm side)"
+    h0: "The mean cluster-averaged signed 24 h forward return after calm-cell shocks is >= 0."
+    h1: "It is < 0: after a |z| >= 4 shock in cell R1, R4 or R7 the next 24 h move against the shock (reversal)."
+    statement: "Over the first 80 low-side clusters (shock hours) with event_ts >= 2026-12-30 00:00 UTC, the mean of the per-hour average of sz = sign(shock) x fwd_z_24 over shocks whose cell is R1, R4 or R7 is negative."
+    data: "Lake Bybit linear 1h 'last' bars of the 23 symbols of research/vector_study.py UNIVERSE (BTC ETH SOL XRP DOGE ADA LINK LTC BCH AVAX DOT BNB TRX NEAR ATOM ETC FIL UNI AAVE XLM SUI ENA HYPE; accruing passively), through research.frame.market_frame(sym, '1h', as_of, flow=True) on each symbol's full history (listing burn-in as market_frame), Lake.read_asof at the read stamp."
+    definition: "Exactly UNTESTED-1's H-S3 run (src/ai_trader/research/untested1/events.py h_s3, block UNTESTED1 654c89f): regimes.label(frame, 1.0) gives the v0 cell at the shock bar; events = evaluate.shock_events(frame, 4.0, 24) (|z| >= 4, declustered 24 bars per symbol over the full history); outcome fwd_z_24 from evaluate.forward_paths x the shock sign; an event counts once its 24-bar window is complete (finite outcome). Low side = cells R1, R4, R7. Cluster = all low-side events with the same event_ts, averaged. Frozen code: ai_trader.research.fwdreg.s3r (events, cluster, read)."
+    test: "Newey-West t over the 80 time-ordered cluster means with the automatic lag floor(4 (n / 100)^(2/9)) = 3, Student t(n - 1), one-sided H1 mean < 0. Information (no verdict): normal/high cells (R2, R3, R5, R6, R8, R9) over the same span, by-cell means."
+    read_rule: "Read once, when the 80th low-side cluster with event_ts >= 2026-12-30 00:00 UTC has a complete 24 h window, on exactly the first 80 clusters. fwdreg.s3r.read refuses before (backstop 2028-06-30, minimum 30 clusters); fwdreg.s3r.status gives counts only. Expected around mid-2027 at the Nov-Dec rate (20 clusters in 50 days); the rate depends on how often the market sits in calm cells."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff mean < 0 with one-sided p < 0.05; contradicts iff mean > 0 with one-sided p < 0.05; else inconclusive. One read."
+    mde: "Cluster sd from H-S3's published SE: 0.339 / 2.150 x sqrt 20 = 0.705 (90 % chi-square range 0.56-0.97). n 80: MDE 0.198 sigma (range 0.157-0.271); power 0.81 at -0.20, 0.60 at -0.15, 0.996 at the lead's -0.339. Rejected sizes: 60 (MDE 0.229, power 0.70 at -0.20) and 100 (MDE 0.177, about 50 more days)."
+    forward_only: true
+    prior: 0.04
+    family: shock
+    lead_source: "research/reports/untested1_2026-12-29.md (H-S3 contradicts: low cells -0.339 sigma, t -2.15, 76 events / 20 clusters; Leads: 'a registered forward read with a fixed count would settle it'); R-PX-1 retired in f5f1b6c"
+    status: proposed
+  H-FWDREG-OFI5:
+    title: "Forward read: 1-minute order-flow imbalance partly reverses over the next 5 minutes on 181 Bybit crypto perps that did not produce the lead, first 60 valid days from 2026-12-30 (H-F1 predictive-sign lead)"
+    h0: "The mean over days of the cross-symbol mean daily correlation between the OFI EMA and the next-5-minute mid return is >= 0."
+    h1: "It is < 0 (short-horizon reversal of order-flow pressure)."
+    statement: "For each symbol of the frozen 181-perp universe and UTC day, the Pearson correlation between ema(m) and y5(m) over the day's minutes is computed; its cross-symbol daily mean, averaged over the first 60 valid days from 2026-12-30, is negative."
+    data: "Lake flow_1m venue bybit category linear (the exact 1-minute rollup of flow_3s, written by the existing 08:20 UTC daily job; accruing passively), read one day partition at a time with Lake.read_asof at the read stamp, on a complete 1-minute grid per symbol starting 2026-12-29 00:00 UTC (warm-up only)."
+    universe: "Frozen list in ai_trader.research.fwdreg.ofi5.UNIVERSE: Bybit linear USDT perps whose instruments symbol_type is '' (crypto; PAXG / XAUT excluded) and that are present in flow_1m on 2026-12-27 (200, each with 1,440 minutes), minus the 20 perps that produced the lead (untested1.flow.PERPS: BTC ETH SOL XRP HYPE NEAR 1000PEPE ENA DOGE SUI TRUMP WLD UNI LINK BNB AAVE LIT XAUT BEAM PUMPFUN). 181 symbols, never re-derived; a symbol with no data on a day is simply not eligible. The 20 lead perps are reported over the same days as information (no verdict)."
+    definition: "Exactly UNTESTED-1's H-F1 features (untested1.flow.f1_symbol, block UNTESTED1): ofi_n(m) = ofi(m) / Dbar(m), Dbar = mean over m-60 .. m-1 of (depth_bid_25 + depth_ask_25) / (2 mid) (>= 45 valid, > 0); ema = EMA of ofi_n, span 5 (alpha 1/3, ignore nulls); y5 = 1e4 (ln mid(m + 5) - ln mid(m)) on the grid. NEW pooled statistic (the lead was per symbol; this block defines it): per symbol-day, IC = Pearson corr(ema, y5) over minutes m of that UTC day with both finite; eligible iff >= 720 such minutes; daily mean over eligible symbols; a day is VALID iff >= 30 symbols are eligible and the next day's partition exists. Frozen code: ai_trader.research.fwdreg.ofi5 (f1_features, symbol_day_ic, daily, read)."
+    test: "Mean of the daily means over the first 60 valid days, Newey-West SE (lag 2), Student t(59), one-sided H1 mean < 0. Information (no verdict): the Spearman version, the mean share of symbols with IC < 0, and the 20 lead perps over the same days."
+    read_rule: "Read once, when 60 valid days from 2026-12-30 are complete, on exactly the first 60. fwdreg.ofi5.read refuses before (backstop 2028-06-30, minimum 20 days); fwdreg.ofi5.status gives a presence-only upper bound on valid days. Expected around early March 2027 if the collector keeps near-full coverage."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff mean < 0 with one-sided p < 0.05; contradicts iff mean > 0 with one-sided p < 0.05; else inconclusive. One read."
+    mde: "In units of the sd of the daily mean (s_d): T 60 gives MDE 0.325 s_d (T 40: 0.40; T 90: 0.26). s_d is not estimated from data (that would be a statistic on the universe); analytically, with about 1,300 valid minutes per symbol-day, a null IC sd of about sqrt(3 / 1,300) = 0.048 (EMA and 5-minute overlap inflate the variance about 3x), about 150 eligible symbols and a cross-symbol correlation of daily ICs of 0.05-0.30, s_d is 0.011-0.027 and the MDE is an IC of 0.004-0.009. The lead's per-symbol IC, converted from its t under the same 3x inflation, is about -0.02 (Part A, median t -1.42, n about 15,550 minutes) and -0.01 (Part B, median t -0.94). The read reports the realised SE, hence the achieved MDE."
+    note: "A mid-quote measurement at a 5-minute horizon: a confirmed reversal is a microstructure fact (liquidity provision / quote pressure), not a tradable edge after costs; any monetisation would be its own block."
+    forward_only: true
+    prior: 0.03
+    family: flow
+    lead_source: "research/reports/untested1_2026-12-29.md, Leads: H-F1 predictive sign negative in 14 of 20 perps (median t -1.4; 1000PEPE, WLD, UNI below -2; pooled t -1.24 A / -0.26 B)"
+    status: proposed
+  H-FWDREG-F3B:
+    title: "Forward read: when spot and perp taker flow diverge, the perp follows spot over the next 5-60 minutes, 20 Tier-A pairs, first 120 valid days from 2027-01-01 (H-F3 Part B lead)"
+    h0: "At every horizon h in {5, 15, 30, 60} minutes the mean hourly-clustered signed forward return (sigma units) is <= 0."
+    h1: "At some horizon it is > 0 (the perp moves in the spot-flow direction), after Holm over the four horizons."
+    statement: "Over divergence events with m in [2027-01-01 00:00 UTC, end of the 120th valid day), the hourly-cluster mean of z_h = sign(z_spot) x (ln mid(m + h) - ln mid(m)) / (sigma1 sqrt h) is positive at one or more of h = 5, 15, 30, 60 with Holm-adjusted one-sided p < 0.05."
+    data: "Lake flow_1m venue bybit, category spot and linear (accruing passively via the existing daily job), the 20 Tier-A spot symbols of config/settings.yaml paired with their perps (PEPEUSDT <-> 1000PEPEUSDT, PUMPUSDT <-> PUMPFUNUSDT, otherwise the same name; spot flow exists only for these 20), read one day partition at a time with Lake.read_asof at the read stamp, on complete 1-minute grids starting 2026-12-31 00:00 UTC (warm-up only)."
+    definition: "Exactly UNTESTED-1's H-F3 (untested1.flow.f3_features and the h_f3 event loop, block UNTESTED1): D = buy - sell notional (missing minutes 0); E = EMA of D, span 15, carried; z = (E - mean) / sd over the trailing 1,440 minutes of observed E (>= 720, sd > 0); event at m: |z_spot| > 1.5 and |z_perp| > 1.5 with opposite signs, no event of the same perp in the 60 minutes before; sigma1 = RMS of 1-minute perp mid log returns over m-59 .. m (>= 45 valid, > 0). Statistic per horizon: events averaged within the UTC hour of m, Newey-West t (lag 1) over the time-ordered hourly means, Student t(n - 1). VALID day: >= 10 of the 20 pairs have >= 720 minutes present on both legs and the next day's partitions exist. Frozen code: ai_trader.research.fwdreg.f3b (f3_features, pair_events, horizon_stats, decide, read)."
+    test: "Holm over the four one-sided p (H1 > 0) and, separately, over the four opposite-direction p. Information (no verdict): bps means, event and hour counts per horizon."
+    read_rule: "Read once, when 120 valid days from 2027-01-01 are complete; all events from 2027-01-01 00:00 to the end of the 120th valid day. fwdreg.f3b.read refuses before (backstop 2028-06-30, minimum 40 days); fwdreg.f3b.status gives counts only. Expected around early May 2027."
+    segments: "clean_holdout only (one row)."
+    success: "clean_holdout supports iff some horizon has mean > 0 with Holm-adjusted one-sided p < 0.05 and none contradicts; contradicts iff some horizon has mean < 0 with Holm-adjusted one-sided p (opposite direction) < 0.05 and none supports; else inconclusive. One read."
+    mde: "Hourly sd per horizon from Part B's published SE (mean / t x sqrt hours): h5 1.10, h15 1.12, h30 0.87, h60 0.83; Part B had about 13 event hours per day, so 120 days give about 1,555 hours. MDE at the first Holm step (one-sided 1.25 %): h5 0.086, h15 0.087, h30 0.068, h60 0.065 sigma (single-horizon 5 %: 0.069, 0.070, 0.055, 0.052). Power at Part B's own effects 0.88-0.98; at half of them 0.30-0.46. Rejected sizes: 90 days (MDE 0.075-0.10) and 150 days (later than the January-to-spring read the lead asks for)."
+    forward_only: true
+    prior: 0.03
+    family: flow
+    lead_source: "research/reports/untested1_2026-12-29.md (H-F3 inconclusive: Part A every |t| < 1; Part B +0.08..0.12 sigma, t 1.6-2.0, 650 events; Leads: 'a forward read on January data would tell')"
+    status: proposed
