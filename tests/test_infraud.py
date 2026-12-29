@@ -90,3 +90,106 @@ def test_guard_refuses_outside_paths(tmp_path):
 
     with pytest.raises(SystemExit):
         C.guard(tmp_path / "x.json")
+
+
+# ------------------------------------------------------------------------------------------------ MEC-COL-STALL estimators
+from ai_trader.research.infraud import premise as P  # noqa: E402
+from ai_trader.research.infraud import stall as ST  # noqa: E402
+
+
+def test_silent_and_pairs():
+    row = np.array([[True, True, False, True, True]])
+    act = np.array([[True, False, False, False, True]])
+    sil = ST.silent(row, act)
+    assert sil.tolist() == [[False, True, True, True, False]]
+    el = np.ones_like(sil)
+    assert ST.stall_pairs(sil, el).tolist() == [[False, True, True, False, False]]
+    el[0, 2] = False
+    assert ST.stall_pairs(sil, el).tolist() == [[False, False, False, False, False]]
+
+
+def test_hourly_requires_hour_aligned_grid_and_full_eligibility():
+    import pytest
+
+    pairs = np.zeros((1, 120), bool)
+    pairs[0, 70] = True
+    el = np.ones((1, 120), bool)
+    el[0, 5] = False
+    ev, eh, hrs = ST.hourly(pairs, el, 3_600_000)
+    assert ev.tolist() == [[False, True]] and eh.tolist() == [[False, True]] and hrs.tolist() == [3_600_000, 7_200_000]
+    with pytest.raises(ValueError):
+        ST.hourly(pairs, el, 60_000)
+
+
+def test_share_cell_pass_fail_and_gate():
+    rng = np.random.default_rng(0)
+    n = 6000
+    days = np.arange(n) // 240
+    groups = days * 100 + (np.arange(n) % 25)
+    hi = (rng.random(n) < 0.03).astype(float)
+    lo = np.zeros(n)
+    a = ST.share_cell(hi, groups, days, 1)
+    b = ST.share_cell(lo, groups, days, 1)
+    assert a["gate_ok"] and a["pass"] and not a["fail"] and a["p"] < 0.05 and a["p_an"] < 0.05
+    assert b["gate_ok"] and b["fail"] and not b["pass"]
+    small = ST.share_cell(hi[:100], groups[:100], days[:100], 1)
+    assert not small["gate_ok"] and not small["pass"] and not small["fail"]
+
+
+def test_cr1_share_matches_binomial_for_singleton_clusters():
+    y = np.r_[np.ones(10), np.zeros(990)]
+    e, u = ST.cluster_sums(y, np.arange(1000))
+    r = ST.cr1_share(e, u, 0.005)
+    assert abs(r["share"] - 0.01) < 1e-12 and 0.95 < r["deff"] < 1.05
+
+
+def test_two_seg_and_power():
+    assert ST.two_seg(True, False, True, False) == ("supports", "supports", "supports")
+    assert ST.two_seg(False, False, True, False) == ("inconclusive", "inconclusive", "inconclusive")
+    assert ST.two_seg(True, False, False, True) == ("supports", "contradicts", "contradicts")
+    assert ST.power(20000, 1) > ST.power(20000, 10) > ST.power(2000, 10)
+
+
+def test_connections_chunk_by_25_across_categories():
+    txt = ("flow:\n  symbols_per_conn: 25\n  streams:\n"
+           "    - {category: linear, depth: 1000, symbols: [BTCUSDT, ETHUSDT]}\n"
+           "    - {category: linear, depth: 50, symbols: [" + ", ".join(f"S{i}USDT" for i in range(30)) + "]}\n"
+           "    - {category: spot, depth: 1000, symbols: [BTCUSDT, ETHUSDT]}\n")
+    c = P.connections(txt)
+    assert [x["label"] for x in c] == ["linear/1000 BTCUSDT+1", "linear/50 S0USDT+24", "linear/50 S25USDT+4", "spot/1000 BTCUSDT+1"]
+    assert [x["conn"] for x in c] == [0, 1, 2, 3]
+
+
+def test_eligibility_needs_another_active_symbol_on_the_connection():
+    conns = [{"conn": 0, "stream": 0, "category": "linear", "symbols": ["A", "B"], "label": "linear/1000 A+1"},
+             {"conn": 1, "stream": 1, "category": "linear", "symbols": ["C"], "label": "linear/200 C+0"}]
+    act = np.array([[True, False, True], [False, False, True], [True, True, True]])
+    G = {"conns": conns, "cats": {"linear": {"symbols": ["A", "B", "C"], "index": {"A": 0, "B": 1, "C": 2}}},
+         "act": {"linear": act}, "live": np.array([True, True, False]), "up": {"linear": np.array([True, True, True])}}
+    lv, cn = P.eligibility(G, "linear")
+    assert lv.tolist() == [[True, True, False]] * 3
+    assert cn[0].tolist() == [False, False, False]      # B inactive at 0, 1; minute 2 not live
+    assert cn[1].tolist() == [True, False, False]
+    assert cn[2].tolist() == [False, False, False]      # alone on its connection
+
+
+def test_run_units_on_a_synthetic_grid():
+    from ai_trader.research.infraud import run as R
+
+    m = 180                                             # three hours from 0; split at hour 2
+    row = np.ones((2, m), bool)
+    act = np.ones((2, m), bool)
+    act[0, 10:13] = False                               # A silent 3 minutes in hour 0 (B flows): an event
+    row[0, 70] = False                                  # A: one missing row in hour 1: no event
+    act[:, 130:135] = False                             # both silent in hour 2: connection not flowing -> ineligible (conn)
+    conns = [{"conn": 0, "stream": 0, "category": "linear", "symbols": ["A", "B"], "label": "linear/1000 A+1"}]
+    G = {"conns": conns, "cats": {"linear": {"symbols": ["A", "B"], "index": {"A": 0, "B": 1}}}, "row": {"linear": row},
+         "act": {"linear": act}, "live": np.ones(m, bool), "up": {"linear": np.ones(m, bool)}, "T0": 0, "split": 2 * 3_600_000}
+    u = R.units(G, "linear", ["A", "B"], "conn")
+    got = {(s, int(h)): y for s, h, y in zip(u["sym"], u["hour"] // 3_600_000, u["y"], strict=True)}
+    assert got == {("A", 0): 1.0, ("A", 1): 0.0, ("B", 1): 0.0}     # B hour 0 ineligible: its only peer A was silent
+    v = R.units(G, "linear", ["A", "B"], "lv")
+    got = {(s, int(h)): y for s, h, y in zip(v["sym"], v["hour"] // 3_600_000, v["y"], strict=True)}
+    assert got[("A", 2)] == 1.0 and got[("B", 2)] == 1.0 and set(v["part"][v["hour"] >= 7_200_000]) == {"B"}
+    lit = R.units(G, "linear", ["A", "B"], "conn", literal=True)
+    assert lit["y"].sum() == 0

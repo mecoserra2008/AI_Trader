@@ -113,7 +113,7 @@ def heartbeat_label(s: str) -> str | None:
 
 
 def log_files(stem: str) -> list[Path]:
-    return sorted(LOGS.glob(f"{stem}_2026*.log"))
+    return sorted(LOGS.glob(f"{stem}_20[0-9][0-9]*.log"))
 
 
 def iter_log(paths: list[Path]) -> Iterator[tuple[str, int, str]]:
