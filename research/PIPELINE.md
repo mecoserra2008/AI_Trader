@@ -10,22 +10,22 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 04:21 UTC.
+Last updated: 2026-12-29 04:33 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| OPTMS | 2026-12-29 | IDEATION-2 #4: realised Deribit option taker cost from the irreplaceable trade ticks vs the quote-based cost model (META2's condition for reopening option trades); a descriptive re-costing of a failed option strategy only if the primary supports. Prior 0.087. |
 | SCALE | 2026-12-29 | IDEATION-2 #2: depth within 100 bp vs turnover and vol (Nov/Dec split); gated SCALE-2 = v1c crypto sleeve Sharpe retained at USD 10k–1M per trade with an impact model from flow_3s (capacity for the server plan). Prior 0.087. |
 | TAILX+FCAP | 2026-12-29 | IDEATION-2 #3 and #5, run as two blocks: per-coin 4σ exceedance persistence beyond a pooled Student-t (informs per-coin stop caps), then extreme-funding onsets forecastable beyond the coin's own funding state (informs the desk funding guard). Measurement only. Priors 0.10. |
+| IDEATION-3 | 2026-12-29 | Third screen: today's leads as new-data designs (LEADS-2: R9 exits continue down, OFI sign crossover, age-conditioned priors, cross-venue delisting notices) plus 20–30 fresh candidates aimed at mechanical, rule-driven targets with many post-cutoff events, execution/cost measurements and forward calibration audits of the desk's own forecasts. Candidates only. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
-| 2 | IDEATION-3: the remaining IDEATION-2 candidates (below the top programmes) plus today's leads (R9 exits continue down, OFI sign flip with horizon, age-conditioned beta/vol priors from LIFE) | User: new hypotheses | - |
+| 1 | The top programmes from IDEATION-3, in its recommended order | User: new hypotheses | - |
+| 2 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -41,6 +41,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | OPTMS | Realised Deribit taker cost is far below the quote model against the mark (ratio 0.11 IS / 0.14 HO, H-OPTMS-1 supports), but its own registered flag fired: the mark is not the book mid, and against the real mid takers pay about the full half-spread (0.96–1.00×). The real gap is the TCAL quote model, which overstates 2024–26 spreads 1.6–2.2×. At honest costs a fixed-time straddle seller pays ~0.46 % vs 0.40 % gross: the META2 reopening condition is not met in substance; the gated re-costing (H-OPTMS-2) is inconclusive. Option monetisation stays closed; H-OPTMS-6 forward read from 12-30 (optms_f6 loop added, 95fe896). Commits a83abe9, 1b3fcab. |
 | 2026-12-29 | LIFE | No strict survivor. The richer delisting-hazard model does not beat turnover-only in sample (H-LIFE-1 IS t −1.02; the ridge penalty, tuned on only ~10 notices, was nearly flat), though it ranks the 28 holdout notices much better (AUC 0.87 vs 0.73, t 3.98). IS-only supports: OKX/KuCoin notices raise the Bybit delisting odds ×5.2; listing age improves the vol prior (QLIKE 0.517 -> 0.459) and the beta (SE 0.52 -> 0.38). Bybit delists about 2 days after the notice with normal volume, so survivorship cost is the price move, not illiquidity. Later read H-LIFE-1L on 2027-08-02 needs the notice scrape and closed-perp bars refreshed (the user's call). Commits ee63330, d6f045a. |
 | 2026-12-29 | UNTESTED-2 | Ledger: 22 missing forward reads added (70ff0cb); H-GX-1..6/11 and H-LIVE1/2, H-CONF1 are stalled (recorder / logging stopped). Results (459c98f): **H-AS1 supports** (3 s markouts after |OFI z| ≥ 2: +0.44 bp at 30 s in both halves, 1.1 M events, survives program-wide deflation; adverse selection well under one spread, not a signal); **H-RV4 supports** (perp-spot basis spikes revert ~85 % in 60 min, but the median spike is 4.9 bp: noise, untradable); H-FPT-8 and H-FPT-10 support IS only; H-F5 inconclusive (waiting for a supportive book is worse than posting at the touch, +3.6 bp slippage). H-WS01-11 not due (104 of 200 closed trades). |
 | 2026-12-29 | FWDREG | Three passive fixed-size forward reads registered with frozen code before their data existed (297dc71, d94a3b9): H-FWDREG-S3R calm-shock reversal (first 80 calm-shock clusters from 12-30; MDE 0.20σ; read ~mid-2027), H-FWDREG-OFI5 OFI 5-min reversal on 181 perps excluding the lead's 20 (60 days; ~Mar 2027), H-FWDREG-F3B spot-vs-perp divergence (120 days from 01-01; ~May 2027). Each refuses before its count and re-runs the published reproductions first (all exact). Backstop read 2028-06-30. |
