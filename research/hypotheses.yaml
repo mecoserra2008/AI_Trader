@@ -37264,3 +37264,200 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LIQGATE (agent LIQGATE; registered 2026-12-29 BEFORE any statistic on a LIQGATE target): IDEATION-9 2026-12-29i
+  # section 6, programme LIQGATE: primary REP-WS05-10-NP, secondaries AUD-D3LIQ-DECAY, TRT-LQBURST, TRT-LQELAST, MEC-LQ-LAG,
+  # plus a BTC-matched arm of the primary (added in the premise, before outcomes). The live D3 gate adds ONE pooled
+  # liquidation term (src/ai_trader/live/gates.py:79-83 LIQ_GAMMA 0.005973 per minute, half-life 30.83 min, base 0.00292;
+  # :257 le = LIQ_GAMMA * L / LIQ_BASE_1M) to every symbol and writes each of the ~216 non-pool coins with a cluster minute in
+  # the last 7 h as a proxy = BTC's release + self state plus the coin's OWN liquidation term (:33-36, :521, :543-553). For
+  # one lone cluster minute the term implies a mean hazard ratio of 2.14 over (0, 60] min (2.76 over (0, 15], 1.93 over
+  # (15, 60]). Charter v3 (META3): kind caps (replication of a strict survivor 0.20 with a smaller effect pre-stated; desk
+  # audit 0.30; per-asset trait 0.15; mechanical measurement 0.10; incremental conditioner beyond an incumbent input 0.02;
+  # prior = min(analyst / 3, cap)); PS-1 premise step D-LIQGATE-P committed in 732f2f6 before this block
+  # (research/reports/liqgate_premise_2026-12-29.md); TW-1 (nothing is tuned: the live gate's frozen constants, R-FLOW-2's
+  # q99 / 3-print rule, WS05's 10-min episode gap and matched cells, fixed thresholds); SC-1 (tier3a false, tier3a_eligible
+  # false, run true on every row); IP-1 (later reads below for NP, DECAY, LQBURST, LQELAST: single Nov-Dec regime, and
+  # pessimistic-design-effect power below 0.8 in at least one part); RB-1 (liqgate.run refuses unless every
+  # data/research/liqgate/premise_<part>.json exists with all checks passed); AC-1. Measurement only: no orders, no
+  # downloads, no config / desk / loop / lake / live-gate / crate writes; derived data go to data/research/liqgate/. Code:
+  # src/ai_trader/research/liqgate/ (common, data, np_, decay, traits, lag, premise, run, record, later), frozen at 732f2f6;
+  # live gates.py (liquidation_flags, five_minute, self_series, liq_kernel, release_marks), ws05_tails.lm_detect,
+  # gateaud.d3 (read_cache, read_liq, panel) imported read-only; tests tests/test_liqgate.py.
+  #
+  # SOURCES (reproduced exactly in the premise): H-WS05-10 (WS05 pool, 1m LM jumps, matched cell, 760 episodes): RR by lag
+  #   bin 14.45 / 5.56 / 6.96 / 6.31 / 4.69 / 1.88, (0, 60] pooled 7.08. H-AUD-D3 (GATEAUD): R_el A 3.741 [lb 1.525], B
+  #   2.003 [1.392]; calibration 0.725 / 0.484; liquidation-dominated elevated bins 4.01x / 1.58x mu. H-REP-D3PX-BN (D3X):
+  #   R_el 2.61 / 2.48, CAL 0.48 / 0.44, RR 2.66 / 1.97; coin's own elevated state where BTC's is not 4.94 / 5.56.
+  #
+  # PREMISE (PS-1; counts and mechanics only; disclosed as seen before registering): see the premise report. Coverage: 335
+  #   of 1,224 hours (11-08 .. 12-28) have no print on any symbol (250 in November, 85 in December); covered minutes 49.5 % /
+  #   86.3 %; 483,834 distinct prints (631,508 raw rows). Units: NP non-pool 1,151 / 3,020 episodes (55 / 116 coins, 19 / 27
+  #   days, sum mu in windows 51.7 / 135.4); DECAY 6,303 / 9,149 liquidation-dominated (0, 60] bins (sum lambda 81.5 /
+  #   138.0); LQBURST 75 coins; LQELAST 47 coins; LAG 79,668 / 154,342 cluster prints and 74,619 / 175,205 other prints.
+  #   Proxy check: flow_1m 5m jump flags vs the gate cache's on the pool, Dice 0.986 (rule >= 0.9). PIT 18 / 18; sanity
+  #   13 / 13. Seen: GATEAUD's 0.0 s median print lag; the reproduced numbers above.
+  #
+  # COVERAGE RULE (every id): a (symbol, minute) is covered iff the symbol has a flow_1m row in that minute AND >= 1
+  #   liquidation print on any symbol falls in its UTC hour. Uncovered minutes are unknown, never zero: the R-FLOW-2 detector
+  #   (gates.liquidation_flags, the live function) sees them as null; liquidation sums run over covered minutes only.
+  # PRINTS: lake liquidations with event_ts in [2026-11-08, 2026-12-29) and known_ts <= 2026-12-29 00:00 UTC, one row per
+  #   primary key (earliest known revision). H-AUD-D3LIQ-DECAY uses GATEAUD's replay instead (prints known > 60 s after
+  #   their minute dropped, as the live gate would not have had them).
+  # CLUSTER MINUTES: R-FLOW-2 (notional > trailing 24 h q99 with zeros included, >= 3 prints) by gates.liquidation_flags on
+  #   each symbol's covered minutes, over the whole history; EPISODES: cluster minutes within 10 min merged (WS05).
+  # JUMPS: the gate's 5m Lee-Mykland jump (|r / f| / sigma_bv > 4.3046; gates.five_minute + ws05_tails.lm_detect) on flow_1m
+  #   minute closes (a present row = a valid minute; the proxy check passed). Signals on the full history, then split.
+  # SEGMENTS: clean_holdout only (liquidations start 2026-11-08). Internal split Part A = November (2026-11-08 .. 11-30),
+  #   Part B = December (2026-12-01 .. 12-28), one Nov-Dec regime; for H-AUD-D3LIQ-DECAY only, GATEAUD's post-fit parts
+  #   (2026-11-27 .. 12-12 / 12-13 .. 12-28), because November before 11-27 is the term's own fit window.
+  # INFERENCE: UTC-day cluster bootstrap (B 2,000, seed 20261229; lb95 / ub95 = 5th / 95th percentile; p = (1 + #{draws on
+  #   the null side}) / (B + 1), floor 1 / 2001). Traits: permutation p over coin shuffles (10,000; floor 1 / 10001).
+  # WEIGHTING: pooled ratios sum obs / sum exp (events and bins weighted by their expected count; the coin-equal-weighted
+  #   ratio is descriptive); traits one coin = one unit; LAG one print = one unit.
+  # BLOCK VERDICT RULE: H-REP-WS05-10-NP is the primary (raw test). The five secondaries (-NP-BTC, DECAY, LQBURST, LQELAST,
+  #   LAG) are Holm-adjusted over their decisive p (the larger of the two parts' p; the single p of a trait); a secondary
+  #   supports only if it passes its rule AND its Holm-adjusted decisive p < 0.05. Two-part ids: Part A supports iff it
+  #   passes, contradicts iff it fails; Part B supports iff A supports and B passes, contradicts iff B fails; overall
+  #   supports iff both support, contradicts iff either contradicts, else inconclusive. One clean_holdout row per id (parts
+  #   in metrics); D-LIQGATE-0 one pooled row.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials('FORECAST') and n_trials('PROGRAM') from origin's
+  #   ledger on the test date, on the decisive p and on the analytic companion p (not floored). Holm over all six tests
+  #   reported beside. No DSR (no Sharpe claim).
+  # FAMILIES: the replication keeps the original's label (jumps); DESKAUD, TRAIT, LIQ; all map to FORECAST.
+  #
+  D-LIQGATE-0:
+    title: "Descriptive: LIQGATE premise outputs (comparator constants, reproductions of H-WS05-10 / H-AUD-D3 / H-REP-D3PX-BN, coverage, units, flow_1m proxy, PIT, sanity)"
+    statement: "Every D-LIQGATE-P check passes: the gate's liquidation constants equal WS05's liq.json and reproduce its hazard table; H-WS05-10's event study, H-AUD-D3 and H-REP-D3PX-BN reproduce exactly; the coverage rule's counts (335 no-print hours); flow_1m 5m jump flags agree with the gate cache's at Dice >= 0.9; cluster and jump flags are unchanged under truncation; the metric sanity cases hold."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparator and the published numbers before reusing the code."
+    test: "Pass / fail per item from data/research/liqgate/premise_{constants,repro_ws05,repro_gateaud,repro_d3x,coverage,proxy,units,pit,sanity}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-REP-WS05-10-NP (PRIMARY) ------------------------------------------------------------------------------------
+  H-REP-WS05-10-NP:
+    title: "PRIMARY replication of H-WS05-10 on the coins outside the D3 pool: after a non-pool coin's own R-FLOW-2 liquidation episode, its own 5m jump rate in (0, 60] min exceeds its matched baseline"
+    statement: "H0: RR <= 1 / H1: RR > 1, in each part (November, December), where RR = sum of the coin's own 5m LM jumps in the 5m bins opening in [e + 1, e + 60] min after each episode's last cluster minute e, divided by the sum of the matched-cell baseline rates over the same bins, pooled over the non-pool coins with >= 3 episodes in the part. Pre-stated smaller effect than the pool's (WS05 1m: 7.08 over (0, 60]): RR about 2.0 at 5m (small coins jump more on their own news; the gate implies 2.14 for one cluster minute)."
+    rationale: "The live gate gives every non-pool coin with a recent cluster minute its own liquidation term at the pooled gamma (gates.py:543-553). That term was fitted on the 23 pool coins only. If a small coin's own cascade does not raise its own jump hazard, the term forces >= 2 sigma stops for nothing; if it does, the term is earned (or too small)."
+    test: "UNIVERSE: flow_1m symbols not in gates.POOL with >= 3 episodes (with >= 1 valid window bin) in the part (premise: 55 / 116 coins). EVENTS (liqgate.np_.symbol_events, frozen): episodes of the coin's cluster minutes (10-min merge); window = 5m bins with open minute in [e + 1, e + 60]; valid bins only (finite LM z, finite log f and log sigma, mu > 0). BASELINE: WS05's matched cell per coin AND part: terciles of log f (hour-of-day factor) and log sigma (spot bipower) over the part's valid bins; cell rate = (sum y + 0.5) / (n + 1) over valid bins outside every [episode start, end + 240 min]. TEST: RR pooled over events; UTC-day cluster bootstrap over event days (B 2,000, seed 20261229): lb95 / ub95 = 5th / 95th percentile, p = (1 + #{draws <= 1}) / (B + 1). ANALYTIC COMPANION: delta method on ln RR with the UTC-day cluster sandwich (d3x.common.delta_ratio), p = P(Z > z). DESCRIPTIVE: the pool coins on the same code and parts; coin-equal-weighted RR; by turnover tercile; windows with / without a BTC-elevated bin; (RR - 1) / (2.14 - 1) as the scale of the gate's implied excess."
+    success: "Part passes iff lb95 > 1; part fails (contradicts) iff ub95 < 1.25 (the excess is below a quarter, far under the 2.14 the gate implies). BLOCK VERDICT RULE, raw (primary)."
+    mde: "Premise (expected count = sum of the gate's mu over window bins, no outcomes): 51.7 (A) / 135.4 (B). SE ln RR = sqrt(DE / E): 0.24 / 0.15 at design effect 3.0, 0.39 / 0.24 at 7.9. Power at RR 2.0: 0.89 / 1.00 (DE 3.0), 0.55 / 0.89 (DE 7.9). MDE RR about 1.8 (A) / 1.45 (B) at DE 3.0."
+    decision: "Supports: the own-liquidation term for non-pool coins is earned; keep it (its scale is read with -NP-BTC and the implied-scale descriptive). Contradicts: drop the own term for non-pool coins and keep the BTC proxy alone. Inconclusive: no change. A gate change is the user's call; nothing is applied here."
+    prior: 0.200
+    source_survivor: H-WS05-10
+    family: jumps
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-REP-WS05-10-NP-BTC (secondary) ------------------------------------------------------------------------------
+  H-REP-WS05-10-NP-BTC:
+    title: "BTC-matched arm of H-REP-WS05-10-NP: a non-pool coin's own liquidation episode raises its 5m jump hazard beyond what BTC's proxy state (elevated or not) already implies"
+    statement: "H0: RR_btc <= 1 / H1: RR_btc > 1, in each part, where RR_btc is H-REP-WS05-10-NP's ratio with the matched cells further split by BTC's proxy state (gates.py ratio = release multiplier + self / mu on BTC's own gate-cache flow, no liquidation term; elevated iff >= THRESHOLD). Pre-stated: RR_btc about 1.5."
+    rationale: "BTC is elevated in 27-46 % of the window bins (premise). The decision 'own term vs BTC proxy alone' needs the excess beyond BTC's state: if own cascades only coincide with BTC-elevated periods, BTC's state already carries them."
+    test: "The same events, windows, outcome and coins as the primary, restricted to bins with a valid BTC state (liqgate.data.btc_proxy_state on data/live/gates_cache BTCUSDT; ok = finite ratio and mu > 0). BASELINE: 18 cells per coin and part = 9 WS05 cells x BTC elevated / not; cell rate as the primary. TEST: RR_btc pooled; the same UTC-day bootstrap (p = share of draws <= 1). ANALYTIC COMPANION: delta method on ln RR_btc, day sandwich."
+    success: "Part passes iff lb95 > 1; fails iff ub95 < 1.25. BLOCK VERDICT RULE (secondary, Holm over the five secondaries)."
+    mde: "Premise: sum mu 51.7 / 135.4 as the primary; power at RR_btc 1.5: 0.52 / 0.86 (DE 3.0), 0.27 / 0.51 (DE 7.9)."
+    decision: "Supports: own cascades add hazard beyond BTC's state, so the own term is not redundant with the proxy. Contradicts with the primary passing: the BTC proxy carries the post-cascade excess; the own term is redundant (simplify to BTC alone). Inconclusive: no change."
+    prior: 0.020
+    source_survivor: H-WS05-10
+    family: jumps
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-D3LIQ-DECAY (secondary) ---------------------------------------------------------------------------------
+  H-AUD-D3LIQ-DECAY:
+    title: "Audit of the D3 gate's liquidation term after its fit window: in pool bins where the liquidation term carries most of the gate's excess, realised 5m jumps are fewer than the gate projects (C_liq < 1)"
+    statement: "H0: C_liq >= 1 / H1: C_liq < 1, in each part (2026-11-27 .. 12-12, 12-13 .. 12-28), where C_liq = sum y / sum lambda (lambda = mu x ratio, the gate's projection) over the (0, 60] min bucket of lag since the last cluster minute. Pre-stated: C_liq about 0.6 (GATEAUD's calibration in elevated bins 0.73 / 0.48)."
+    rationale: "H-AUD-D3 found the gate's intensity reads 1.4-2x high in elevated bins. This asks whether the liquidation term carries that over-read; if so, its gamma could be rescaled in a new gate version (fewer refused tight stops after cascades)."
+    test: "REPLAY (liqgate.decay.panel, frozen): gateaud.d3.panel on data/live/gates_cache (23 pool coins) with GATEAUD's liquidation read (late prints dropped); per 5m bin: liq = gamma L(m) / base_1m with L = gates.liq_kernel of the replay's cluster minutes before the bin-open minute m; release = ratio - self - liq; lag = m - (last cluster minute before m). SAMPLE: GATEAUD's ok bins, covered at m (COVERAGE RULE), not a release bin, ratio > 1, liq >= 0.5 (ratio - 1), lag in (0, 60] (verdict), (0, 15], (15, 60], (60, 180] (descriptive). TEST: C_liq pooled; UTC-day bootstrap: p = (1 + #{draws >= 1}) / (B + 1). ANALYTIC COMPANION: delta method on ln C_liq, day sandwich, p = P(Z < z). DESCRIPTIVE: the implied scale of the term k = (sum y - sum mu (release + self)) / sum (mu x liq) and implied gamma k x 0.005973; the elevated-only subset."
+    success: "Part passes iff ub95 < 1; fails (contradicts) iff lb95 > 1 (the term under-reads). BLOCK VERDICT RULE (secondary, Holm)."
+    mde: "Premise: sum lambda 81.5 (A) / 138.0 (B) in 6,303 / 9,149 bins (all elevated). At C 0.6, SE ln C = sqrt(DE / (0.6 sum lambda)): power 0.66 / 0.85 (DE 3.0), 0.35 / 0.50 (DE 7.9)."
+    decision: "Supports: the liquidation term over-reads after November; a rescaled gamma (the implied scale) is a candidate for a new gate version (the user's call). Contradicts: the term under-reads; keep or raise it. Inconclusive: no change; GATEAUD's over-read is not located in the term at this power."
+    prior: 0.167
+    source_survivor: H-AUD-D3
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-TRT-LQBURST (secondary) -------------------------------------------------------------------------------------
+  H-TRT-LQBURST:
+    title: "Trait: the share of a coin's liquidation USD that lands in R-FLOW-2 cluster minutes persists from November to December beyond turnover and volatility"
+    statement: "H0: rho <= 0 / H1: rho > 0, where rho is the rank-based partial Spearman, across coins, between logit CS in Part A and logit CS in Part B, each residualised (OLS on ranks) on its own part's rank of ln turnover and ln sigma_1h. CS = (U_cl + 1000) / (U_tot + 2000), U = liquidation USD in covered minutes, U_cl the part in the coin's cluster minutes. Pre-stated: rho about 0.3; the claim needs rho >= 0.2."
+    rationale: "The gate uses one pooled gamma for every coin. If cascade concentration is a coin trait beyond liquidity and vol, a per-tier or per-coin scale of the liquidation term (and a per-coin note on R-FLOW-2) has a basis."
+    test: "liqgate.traits.burst_table / burst_stats (frozen). Coins with >= 100 covered prints, >= 3 cluster minutes, positive turnover (mean flow_1m notional per present minute) and sigma_1h (RMS of hour-end to hour-end flow_1m log returns, > 24 returns) in BOTH parts (premise: 75 coins, 52 non-pool). TEST: permutation p over 10,000 coin shuffles of Part B's residuals (one-sided). ANALYTIC COMPANION: Fisher z with n - 3 - 2 degrees, p = P(Z > z). Raw Spearman and the non-pool subset reported (descriptive)."
+    success: "Passes iff rho >= 0.2 and permutation p < 0.05; contradicts iff the Fisher one-sided 95 % upper bound of rho < 0.2. BLOCK VERDICT RULE (secondary, Holm)."
+    mde: "Premise: n 75; Fisher SE 0.12; MDE rho 0.29; power 0.83 at rho 0.3, 0.52 at 0.2."
+    decision: "Supports (with DECAY or the NP implied scale): license a per-tier scaling of the gate's liquidation term and a per-coin R-FLOW-2 note (a new gate version, the user's call). Otherwise one pooled gamma stays."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-TRT-LQELAST (secondary) -------------------------------------------------------------------------------------
+  H-TRT-LQELAST:
+    title: "Trait: a coin's liquidation elasticity (liquidation USD per unit of OI notional per sigma-scaled 4h move) persists from November to December beyond turnover"
+    statement: "H0: rho <= 0 / H1: rho > 0, where rho is the rank-based partial Spearman across coins between ln E in Part A and ln E in Part B, each residualised on its own part's rank of ln mean 4h turnover. E = sum liquidation USD (covered minutes) / sum (OI notional at the bar open x |r_4h| / sigma_4h x cov / 240) over 4h bars with cov >= 120 of 240 minutes covered for the symbol. Pre-stated: rho about 0.3; the claim needs rho >= 0.2."
+    rationale: "geometry.py's liquidation map uses one leverage mix for every coin; a persistent per-coin scale would justify per-coin map scales (with LIQMAP's calibration)."
+    test: "liqgate.traits.elast_table / elast_stats (frozen). Lake open_interest 4h and bars 4h (Bybit last, 92 symbols), latest known row per (symbol, t), known_ts <= AS_OF. r_4h = log close change over consecutive bars; sigma_4h = RMS of the previous 180 r_4h (>= 120 present; point in time); OI notional = OI x the previous close. Eligible: >= 10 bars, >= 20 prints, E > 0 and turnover > 0 in BOTH parts (premise: 47 coins). TEST: permutation p over 10,000 coin shuffles. ANALYTIC COMPANION: Fisher z (n - 3 - 1), p = P(Z > z)."
+    success: "Passes iff rho >= 0.2 and permutation p < 0.05; contradicts iff the Fisher one-sided 95 % upper bound < 0.2. BLOCK VERDICT RULE (secondary, Holm)."
+    mde: "Premise: n 47; Fisher SE 0.15; MDE rho 0.36; power 0.65 at rho 0.3, 0.38 at 0.2."
+    decision: "Supports: a per-coin scale on the geometry map's est_usd is a candidate (with LIQMAP's AUD-LQMAP-CAL; the desk's call). Otherwise one leverage mix stays."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-MEC-LQ-LAG (secondary) --------------------------------------------------------------------------------------
+  H-MEC-LQ-LAG:
+    title: "Mechanical: liquidation prints arrive late during the coin's own cascades (p90 of known_ts - event_ts in cluster minutes >= 2 s and >= 2x the other minutes')"
+    statement: "H0: ratio <= 1 / H1: ratio > 1, in each part (November, December), where ratio = p90(lag | prints in the coin's own cluster minutes) / p90(lag | other covered prints), lag = known_ts - event_ts in seconds (collector.rs: known_ts = max(received, T)). The claim needs the point ratio >= 2 and p90(cluster) >= 2 s."
+    rationale: "gates.LiqCache reads prints with known_ts <= as_of every 60 s. If prints lag by tens of seconds inside cascades, the term arrives a cycle late and should be keyed to the first print's event time once known."
+    test: "liqgate.lag (frozen). Prints in covered minutes of their symbol (reconnect replays in uncovered minutes are excluded by the COVERAGE RULE). Lags on a 50 ms grid to 600 s (one overflow cell); each p90 = the upper edge of the cell holding the 90th percentile, floored at 0.05 s. TEST: UTC-day cluster bootstrap of the ratio (B 2,000; per-day histograms): p = (1 + #{draws <= 1}) / (B + 1). ANALYTIC COMPANION: the share of cluster prints above p90(other), H0 share <= 0.10, delta method with the UTC-day sandwich, p = P(Z > z)."
+    success: "Part passes iff lb95 > 1 and ratio >= 2 and p90(cluster) >= 2 s; fails (contradicts) iff ub95 < 2. BLOCK VERDICT RULE (secondary, Holm)."
+    mde: "Premise: 79,668 / 154,342 cluster prints and 74,619 / 175,205 other prints on 20 / 27 days with cluster prints; with a design effect of 10, the SE of the share above p90(other) is about 0.003, so the bootstrap ratio is resolved far below the 2x claim."
+    decision: "Supports: key the gate's liquidation term to the first print's event time (a gate change, the user's call). Otherwise nothing changes: the gate's lag is its 60 s cycle."
+    prior: 0.100
+    family: LIQ
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads (frozen code liqgate.later; each refuses before its read date) ----------------------------------
+  H-REP-WS05-10-NP-L:
+    title: "Later read of H-REP-WS05-10-NP with frozen code on Part C: non-pool episodes ending in [2027-01-01, 2027-03-01) UTC"
+    statement: "H-REP-WS05-10-NP's statistic and test, unchanged, on Part C alone: lb95 > 1."
+    rationale: "Parts A / B are one Nov-Dec regime and Part A's power at the pessimistic design effect is 0.55; a new two-month sample is the clean test (IP-1)."
+    test: "Read once, on or after 2027-03-08, by ai_trader.research.liqgate.later H-REP-WS05-10-NP-L (refuses earlier). Data rebuilt from the lake (liquidations from 2026-11-08, flow_1m) with AS_OF 2027-03-01 into data/research/liqgate/later/; coverage rule, detector, jump definition, cells, bootstrap and companion unchanged. Segment clean_holdout."
+    success: "supports iff Part C passes (lb95 > 1); contradicts iff ub95 < 1.25; else inconclusive."
+    mde: "Two months at December's density: sum mu about 250-300, SE ln RR about 0.10-0.17."
+    prior: 0.200
+    family: jumps
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-D3LIQ-DECAY-L:
+    title: "Later read of H-AUD-D3LIQ-DECAY with frozen code on Part C: pool bins opening in [2027-01-01, 2027-02-01) UTC on the gate cache"
+    statement: "H-AUD-D3LIQ-DECAY's statistic and test, unchanged, on Part C alone, (0, 60] bucket: ub95 < 1."
+    rationale: "Power at the pessimistic design effect is 0.35 / 0.50 in Parts A / B (IP-1)."
+    test: "Read once, on or after 2027-02-08 and before 2027-04-01 (the gate cache keeps 90 days), by ai_trader.research.liqgate.later H-AUD-D3LIQ-DECAY-L (refuses outside that window). Data: data/live/gates_cache (needs the live gate loop to keep writing it) and lake liquidations; AS_OF 2027-02-01. Segment clean_holdout."
+    success: "supports iff Part C passes (ub95 < 1); contradicts iff lb95 > 1; else inconclusive."
+    mde: "One month at December's density: sum lambda about 250, SE ln C about 0.13-0.21."
+    prior: 0.167
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-TRT-LQBURST-L:
+    title: "Later read of H-TRT-LQBURST with frozen code: December 2026 against January-February 2027"
+    statement: "H-TRT-LQBURST's statistic and test, unchanged, with Part A = 2026-12-01 .. 12-31 and Part B = 2027-01-01 .. 02-28: rho >= 0.2 and permutation p < 0.05."
+    rationale: "November's coverage is 49.5 % and power at rho 0.2 is 0.52; the December universe (215 non-pool coins) gives more coins (IP-1)."
+    test: "Read once, on or after 2027-03-08, by ai_trader.research.liqgate.later H-TRT-LQBURST-L (refuses earlier); data rebuilt from the lake with AS_OF 2027-03-01. Segment clean_holdout."
+    success: "supports iff rho >= 0.2 and permutation p < 0.05; contradicts iff the Fisher 95 % upper bound < 0.2; else inconclusive."
+    mde: "About 130-170 eligible coins: Fisher SE about 0.08, MDE rho about 0.2."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  H-TRT-LQELAST-L:
+    title: "Later read of H-TRT-LQELAST with frozen code: December 2026 against January-February 2027"
+    statement: "H-TRT-LQELAST's statistic and test, unchanged, with Part A = 2026-12-01 .. 12-31 and Part B = 2027-01-01 .. 02-28: rho >= 0.2 and permutation p < 0.05."
+    rationale: "Only 47 of 92 coins are eligible on November's coverage (power 0.65 at rho 0.3) (IP-1)."
+    test: "Read once, on or after 2027-03-08, by ai_trader.research.liqgate.later H-TRT-LQELAST-L (refuses earlier); data rebuilt from the lake with AS_OF 2027-03-01. Segment clean_holdout."
+    success: "supports iff rho >= 0.2 and permutation p < 0.05; contradicts iff the Fisher 95 % upper bound < 0.2; else inconclusive."
+    mde: "About 80-90 eligible coins: Fisher SE about 0.11, MDE rho about 0.27."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
