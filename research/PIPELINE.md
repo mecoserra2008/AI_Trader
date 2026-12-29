@@ -10,7 +10,7 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-28 03:41 UTC.
+Last updated: 2026-12-29 01:17 UTC.
 
 ## Running
 
@@ -18,14 +18,20 @@ Last updated: 2026-12-28 03:41 UTC.
 |---|---|---|
 
 
+| CORR | 2026-12-29 | Forecasting next-7d average pairwise correlation and dispersion of the 23 liquid coins (HAR on Fisher-z + DVOL, funding dispersion, OI build-up) vs EWMA/DCC; then one book use (correlation-informed cluster weighting) under §3a. From IDEATION (prior 0.165). |
+| SURF | 2026-12-29 | Option-implied 7d densities (rescaled by one IS variance factor) vs log-HAR-t on log score/CRPS for BTC/ETH, plus calibration and tails. Measurement only; first a point-in-time check of the 08:00 SVI fit. From IDEATION (prior 0.183). |
+| COTRISK | 2026-12-29 | COT speculator crowding predicts next-4-week semivariance against the crowd's side beyond HAR-RS (28 futures); then a crowding-aware futures-sleeve cap in v1c under §3a. Targets v1c's futures-trend tail. From IDEATION (prior 0.133). |
+| PAPER-FIX | 2026-12-29 | Apply the adversarial review (26 wrong, 26 misattributed, 18 overclaims) to the dissertation-format paper; counts at a0115d0. |
+
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | FSKEW-FIN: the financial-futures skew sort (filler) | Hit the §3a flag in INTAKE3 (+0.26, p 0.12) but cut v1c walk-forward. Filler only. | 0.03 |
-| 2 | ETF-FLOW: US spot-BTC ETF premium/discount and flows (measurement) | META2 item 3. Needs the user's approval of a ~2 MB free download (daily NAVs). | 0.05 |
-| user | FUT-BREADTH: V11 on the missing futures markets (paid history) | The book-level prior is about 0.08 per META2; the paid data is the user's call. | 0.02–0.08 |
-| deferred | VGATE: block spec A entries in BTC's top 30-day realised-vol tercile | The only main sub-row that clears (trend in low vol +0.68 R IS / +0.79 R HO), but 2 of 102 clears is consistent with chance, and VOLMON showed vol rules shrink winners. Wait for the Book v1c forward read (2027-06-26). | 0.05 |
+| 1 | XSPIT (with LIQ-1 first): five new PIT cross-sectional characteristics (leverage build-up, Amihud illiquidity, taker chase, MAX, realised skew) beyond IX/XS1, on the TRENDX PIT panel and the Binance 1h panel; LIQ-1 (Abdi-Ranaldo vs measured spreads on flow_3s) first, for costs | IDEATION rank 3 by EIV; monetisation needs LIQ-1 | 0.049 |
+| 2 | POSFAC: a positioning factor (Bybit/Deribit funding, CME basis over T-bill, RR25, L/S) improves the FUNDR-F1 72h funding-regime forecast; read H-LEV6/H-LEV7 alongside | IDEATION | 0.150 |
+| 3 | XMACRO: crypto weekend realised variance predicts Monday ES/NQ variance beyond VIX9D and HAR | IDEATION | 0.183 |
+| 4 | LIQPIT: liquidity estimators validated on flow_3s (post-cutoff only) | IDEATION | 0.087 |
+| 5 | Untested registered ids: H-AS2, H-F2, H-F3 (flow_3s now has depth and spot), H-PAN3 (fold into XSPIT), H-MS5b, H-NNX-10, H-AN1 | Run before new ids where possible | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
