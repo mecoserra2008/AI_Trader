@@ -110,13 +110,16 @@ def share_stats(df: pl.DataFrame, flag: str = "flip") -> dict:
     m, se, dfree = st["mean"], st["se"], st["df"]
     from scipy import stats
 
-    ok = math.isfinite(se) and se > 0 and dfree > 0
+    ok = math.isfinite(se) and se >= 0 and dfree > 0          # se == 0 (no flip anywhere): the bounds equal the share
     q = float(stats.t.ppf(0.95, dfree)) if ok else float("nan")
     lb, ub = (m - q * se, m + q * se) if ok else (float("nan"), float("nan"))
-    p = C.t_sf((m - LB_BAR) / se, dfree) if (ok and m > BAR) else 1.0
-    p_norm = C.norm_sf((m - LB_BAR) / se) if (ok and m > BAR) else 1.0
+    p = C.t_sf((m - LB_BAR) / se, dfree) if (ok and se > 0 and m > BAR) else (0.0 if (ok and m > BAR) else 1.0)
+    p_norm = C.norm_sf((m - LB_BAR) / se) if (ok and se > 0 and m > BAR) else (0.0 if (ok and m > BAR) else 1.0)
     v = "supports" if (m > BAR and lb > LB_BAR) else ("contradicts" if (ok and ub < BAR) else "inconclusive")
-    return {**st, "share": m, "lb95": lb, "ub95": ub, "t_q95": q, "p": float(p), "p_normal": float(p_norm), "verdict": v}
+    n_events = int(np.nansum(y))
+    G12 = int(len(set(zip(df["symbol"].to_list(), df["day"].to_list(), strict=True))))
+    return {**st, "share": m, "lb95": lb, "ub95": ub, "t_q95": q, "p": float(p), "p_normal": float(p_norm), "verdict": v,
+            "events": n_events, "symbol_days": G12, "rule_of_three_ub_symbol_days": (3.0 / G12) if (n_events == 0 and G12) else None}
 
 
 def part_summary(df: pl.DataFrame) -> dict:

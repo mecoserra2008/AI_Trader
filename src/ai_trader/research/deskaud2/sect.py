@@ -250,15 +250,18 @@ def permutation(bl: list[dict], observed: float, B: int = B_PERM, seed: int = C.
     for b in bl:
         if "r" not in b or len(b["r"]) == 0:
             continue
-        labs = b["labs"]
-        n = len(labs)
-        L = np.stack([labs[rng.permutation(n)] for _ in range(B)])
-        w = L[:, b["iu"]] == L[:, b["ju"]]
+        _, codes = np.unique(b["labs"], return_inverse=True)      # integer label codes (memory: no string arrays)
+        codes = codes.astype(np.int16)
+        n = len(codes)
+        perms = np.stack([codes[rng.permutation(n)] for _ in range(B)])   # same draw sequence as before
         r = b["r"]
-        AW += w @ r
-        NW += w.sum(1)
-        AC += (~w) @ r
-        NC += (~w).sum(1)
+        for a in range(0, B, 200):                                         # chunks of draws bound memory
+            L = perms[a:a + 200]
+            w = L[:, b["iu"]] == L[:, b["ju"]]
+            AW[a:a + 200] += w @ r
+            NW[a:a + 200] += w.sum(1)
+            AC[a:a + 200] += (~w) @ r
+            NC[a:a + 200] += (~w).sum(1)
     with np.errstate(invalid="ignore", divide="ignore"):
         d = AW / NW - AC / NC
     d = d[np.isfinite(d)]
