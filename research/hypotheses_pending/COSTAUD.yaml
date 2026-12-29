@@ -1,0 +1,189 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block COSTAUD: cost numbers inside sizing and E[R] (IDEATION-4 2026-12-29d section 6.2: AUD-SLIPT primary, AUD-TFSLIP,
+  # TRT-PEG; the AUD-SLIPT arms 'stop slip p99 vs the tier budget' and 'pegged-entry slip vs 1.3 bp' get their own ids).
+  # Written 2026-12-29 ~07:20 UTC BEFORE any COSTAUD statistic on a target, after the premise step D-COSTAUD-P (commit
+  # 222961a, research/reports/costaud_2026-12-29_premise.md: comparators from live code, the tier proxy, counts and mechanics only). MEASUREMENT ONLY: no orders, no
+  # downloads; config/fees.yaml, risk tiers, the engine, the desk and its loops are not changed (the desk applies any new
+  # budget later); data/lake is only read; flow_3s is never pruned or deleted. Derived data go to data/research/costaud/ and
+  # machine outputs to scratchpad/costaud/out/. Code: src/ai_trader/research/costaud/ (common, build, measure, premise,
+  # repro, stats, later, record); tests/test_costaud.py.
+  #
+  # ALL DATA ARE POST-CUTOFF (flow_3s starts 2026-11-07; research.knowledge_cutoff 2026-07-01). Every claim is a clean_holdout-
+  # only claim with an INTERNAL DATE SPLIT (as SCALE / MICRO); no llm_in_sample segment is recorded:
+  #   PART A = decision / trigger times in [2026-11-07 00:00, 2026-12-01 00:00) UTC (104 linear symbols, collector gaps);
+  #   PART B = [2026-12-01 00:00, 2026-12-29 00:00) UTC (238 linear symbols from 2026-12-05).
+  # One regime (Nov-Dec 2026, Christmas included); not an LLM-cutoff holdout. Read every verdict as such.
+  #
+  # PREMISE STEP (D-COSTAUD-P, committed before this block; scratchpad outputs summarised in its commit):
+  #   (a) Comparators reproduced from live code: config/fees.yaml classes.crypto / tradfi slippage_bps 2.0 (no symbol
+  #       overrides), risk.yaml costs.slippage_bps 2.0, taker / maker 5.5 / 2.0 (crypto) and 2.75 / 0 (TradFi); fees.rs
+  #       exit_bps = taker + slippage (7.5 / 4.75 bp); live_small.entry slip 1.3 bp, window 15 min; tiers liquid / mid /
+  #       illiquid = rank <= 10 / <= 50 / any, turnover >= 100M / 20M / 3M USD, quoted spread <= 3 / 10 / 30 bp, notional
+  #       cap 200 / 100 / 50 USD, stop_slip 10 / 25 / 60 bp; at-risk tests project_fee_file_loads_with_the_agreed_schedule
+  #       and tiers_from_rank_and_turnover pass; the Python port of tier_for reproduces every Rust test case.
+  #       WHAT THE NUMBERS MEAN IN LIVE CODE (premise findings that shape the ids below):
+  #       - the 2 bp is charged on every market leg in E[R] (intent.rs cost) AND inside the live sizing budget at the stop
+  #         (live.rs risk_to_stop: s x (taker + slippage)); the tier stop_slip enters only max_loss (the 2 USD cap check);
+  #       - the tier rule runs at the decision on the venue's 24 h turnover rank among ALL Trading USDT linear perps and
+  #         the instantaneous REST touch spread; it is applied to TradFi perps too (live TSLAUSDT traded as 'illiquid');
+  #       - live stops trigger on MarkPrice (risk.yaml stop_trigger_by). flow_3s has no mark price: the stop arm uses the
+  #         trade-through trigger of H-WS10-3 (primary) and a mid-through trigger (robustness, a smoother mark proxy);
+  #       - the live account's own records (data/live/state.json, SEEN): 13 closed trades, 2 stop exits: BTCUSDT liquid
+  #         2026-11-20 3.0 bp; TSLAUSDT 'illiquid' 2026-12-07 11:46 UTC (06:46 ET, pre-market) 132.9 bp, above its 60 bp
+  #         budget. n = 2: an anecdote, disclosed; it raised no prior.
+  #   (b) Tier proxy: the proxy rank (previous-day turnover rank among collected
+  #       linear perps) against the venue rank among all 502 Bybit crypto USDT perps (altwk 15-minute klines) plus the
+  #       collected TradFi perps, 23 days 11-07 .. 12-17, 3,131 crypto symbol-days: flow vs kline turnover median log
+  #       ratio -0.001; rank <= 10 agrees on 99.6 %, rank <= 50 on 95.2 %; the rank + turnover part of the tier rule agrees
+  #       on 97.7 %. The proxy is kept (disclosed), no redesign.
+  #   (c) Counts: crypto decisions liquid / mid / illiquid: Part A 3,168 / 8,371 / 15,545
+  #       (9 / 34 / 52 perps, 9 tiered days: a tier needs the previous day >= 50 % covered), Part B 13,198 / 38,712 / 105,993
+  #       (12 / 57 / 133 perps, 25 days). TradFi: 37 perps; decisions us_cash / extended / closed_weekday / weekend: A 2,316 /
+  #       5,624 / 14,800 / 15,996, B 13,493 / 20,541 / 22,524 / 27,053 (about 4 weekends per part): not data-blocked. Stop
+  #       triggers mid / illiquid / TradFi: A 21,270 / 36,973 / 84,524, B 134,830 / 365,058 / 310,242 (>= 2,000 needed).
+  #       TRT-PEG: 67 crypto perps with >= 60 pegs at 4 h closes in each part.
+  #   (d) Sanity (usable candles, book_cov >= 0.5): 188.1 M candles; zero / null spread 0; missing depth25 0.25 %;
+  #       span < 25 bp 2.4 % (depth truncated: walk overstated, conservative); no trade in the candle 70 %.
+  #   (e) Pilot SE (partial 2026-12-29 00:00-06:00 UTC, outside the window): SD of symbol-mean taker slip 1.28 bp (mid, 15 perps), 2.69 bp
+  #       (illiquid, 57); per-part SE about 0.47 / 0.50 bp with an equal day component; MDE about 1.2 bp (upper bound).
+  #
+  # SEEN BEFORE WRITING (META2 rule 8): the IDEATION-4 text; META3's charter v3; the reports of MICRO (top-of-hour spread
+  #   +4.7 %, per-coin markout persistence 0.77, H-AS1 sensitivity), SCALE (impact Y 4.38, depth model), LIQPIT, EXEC-V1C
+  #   (REPEG: 842 / 842 filled within 60 min, mean cost +1.63 bp vs the decision mid on the v1c coins, taker half-spread
+  #   0.49 bp there), H-WS10-3 (liquid PART perps: taker <= 2 bp, stop p99 <= 25 bp), UNTESTED-2 (H-AS1); the two live stop
+  #   exits above; and the premise counts. No slip, fill-cost or fill-rate statistic on the test window was computed.
+  #
+  # AS_OF = 2026-12-29 06:30:00 UTC for every lake read (known_ts <= AS_OF). Window: decision / trigger times in
+  #   [2026-11-07 00:00, 2026-12-29 00:00) UTC; an outcome needing data at or after 12-29 00:00 is missing.
+  # READER (the OF-CHUNK + LAKE-TIEBREAK path, as MICRO): lake flow_3s venue bybit category linear, *.parquet only (stale
+  #   *.parquet.tmp skipped, never deleted); one UTC day partition at a time (untested2.flow3s.DayPart) with Lake.read_asof
+  #   (READER asof-v2), 8 symbols per call, DuckDB 192 MB, one thread, one governor heavy slot, written once to the cache
+  #   data/research/costaud/c3/<day>.parquet (symbol, ms, mid, low, high, spread_bps, depth_bid_25, depth_ask_25,
+  #   book_span_bps, book_cov, buy / sell notional, late). The MICRO cache lacks depth and trade high / low, so this is one
+  #   new read; its shared columns are checked against the MICRO cache in D-COSTAUD-0. Per symbol, candles sit on the full
+  #   3 s grid (missing = null; duplicate ms keep the last). A candle is USABLE iff mid finite > 0, book_cov >= 0.5 and
+  #   spread_bps finite >= 0. Instruments (symbol_type, tick): MICRO's PIT history (data/research/micro/instruments.parquet,
+  #   known_ts <= 05:30), the latest snapshot known at t (before the first snapshot, 2026-11-07 15:59, the first one).
+  #
+  # COMMON DEFINITIONS
+  #   DECISION: every 15 min on the UTC clock (:00 :15 :30 :45; IDEATION-4's fixed grid, TW-1); the decision candle i is the
+  #     usable 3 s candle closing at the grid time t (event_ts = t - 3 s).
+  #   TIER at a decision (the live rule, at-risk tier_for, first tier whose every condition holds), with PIT inputs:
+  #     rank and turnover = the symbol's previous UTC day: turnover = (buy + sell notional) x 28,800 / candles present,
+  #     only if >= 14,400 candles were present (else no tier that day); rank = ordinal rank of that turnover among all
+  #     collected linear perps that day (crypto and TradFi; the proxy of (b)); spread = spread_bps of the decision candle.
+  #     Crypto tiers only for symbol_type '' (live excludes innovation). Notional q = the tier cap (200 / 100 / 50 USD).
+  #   TAKER SLIP (bp, positive = cost; IDEATION-4 'sent 1 s after the decision', here the next 3 s candle): fill state = candle
+  #     i + 1 (must be usable); buy fill = mid(i+1) x exp((spread(i+1) / 2 + walk_ask) / 1e4), sell symmetric; walk = 12.5 x
+  #     q / depth_25 of the side (the side's notional within 25 bp spread evenly; MICRO H-MIN-1s); slip_side = side x 1e4 x
+  #     ln(fill / mid(i)). The decision's value = the mean of the buy and sell slips (the 3 s mid drift cancels; it is the
+  #     two-sided cost of an exit at a random time). A missing or zero depth drops the decision (counted).
+  #   STOP SLIP (bp vs the stop level; H-WS10-3 method): from every decision with a tier (crypto) or every decision (TradFi),
+  #     both sides, levels L = mid(i) exp(-/+ k sigma) for k in {1, 2, 4}, sigma = trailing 1 h sigma (sqrt(mean r^2 x 1200)
+  #     over the previous 1,200 3 s log mid returns, >= 600 valid; WS10). Trigger = first candle j > i whose trade low (long)
+  #     / high (short) is at or through L, within 24 h and before the first run of > 10 missing candles (else censored).
+  #     Fill = the exit-side touch of the first usable candle among j + 1 .. j + 3, minus / plus the walk at q; slip = 1e4 x
+  #     ln(L / fill) (long), 1e4 x ln(fill / L) (short). Tier and q from the entry decision (the live budget is fixed at
+  #     entry); part and day from the trigger time. Robustness: trigger on the candle-close mid.
+  #   PEG COST (bp vs the decision mid, maker fee excluded; EXEC-V1C REPEG = execv1c.common.f3_repeg): a PostOnly limit at
+  #     the touch (touch from mid and spread on the tick grid, execv1c touch), re-pegged each 3 s to the previous candle's
+  #     touch; filled at the first print strictly through it (queue-safe: the queue ahead is not modelled; flow_3s has no
+  #     level-1 size; IDEATION-4's queue model reduces to this); window 300 candles (15 min), >= 80 % present (else dropped).
+  #     Filled: cost = side x 1e4 x ln(limit / mid(i)). Unfilled: taker chase at the window end (fill state = first usable of
+  #     i + 301 .. i + 303) = its taker slip vs mid(i) + (taker - maker fee) = + 3.5 bp crypto / 2.75 TradFi. The engine's
+  #     comparator is maker + 1.3 bp (fees.rs round_trip_frac_pegged), so the claim compares the cost with 1.3.
+  #   INFERENCE: two-way cluster-robust mean (Cameron-Gelbach-Miller, clusters UTC day x symbol; weekend_id x symbol for the
+  #     weekend arm), t with df = min(G_day, G_symbol) - 1, one-sided. Quantiles: day-cluster bootstrap (2,000, seed
+  #     20261229), p = (1 + #draws on the null side) / 2,001.
+  #
+  # BLOCK VERDICT RULE. A part supports iff its one-sided p in the registered direction < 0.05; contradicts iff the opposite
+  #   one-sided raw p < 0.05. 'At least one of two arms' ids (tiers mid / illiquid; sessions closed_weekday / weekend): per
+  #   arm the decisive p = max over parts of the one-sided p; Holm over the two arms inside the id; an arm supports iff its
+  #   Holm-adjusted decisive p < 0.05 (both parts pass), contradicts iff any part contradicts. The id supports iff any arm
+  #   supports, contradicts iff every arm contradicts, else inconclusive; its p for the block = the smallest Holm-adjusted
+  #   arm p. The primary uses that p raw; the four secondaries (H-AUD-SLIPT-S, H-AUD-SLIPT-P, H-AUD-TFSLIP, H-TRT-PEG) enter
+  #   Holm over the four with it (H-TRT-PEG at its own registered 10 % level, see below). Each row reports Sidak at
+  #   ledger.n_trials(family) and at PROGRAM on the test date. SC-1: every row tier3a false, tier3a_eligible false.
+  # ROBUSTNESS (no verdict): without 2026-12-09 .. 12-18 (LAKE-DUP window); equal weight per symbol-day; mid-trigger stops.
+  # PRIORS (charter v3: min(analyst / 3, kind cap); desk-number audit cap 0.30, persistent trait cap 0.15).
+  # FAMILY LABELS: DESKAUD -> FORECAST (already in the FORECAST regex: READAUD added DESKAUD and TRAIT in a90031d; re-checked
+  #   on origin ebbecb9 before this commit, so no ledger regex change here); execution -> TREND_OVERLAY (H-TRT-PEG, as H-EXE1);
+  #   data_quality -> OTHER (D-COSTAUD-0).
+  # IP-1 LATER READ: the weekend arm of H-AUD-TFSLIP has about 4 weekends per part (IDEATION-4: MDE 1.5-2 bp, power < 0.5
+  #   at a 1 bp effect), so H-AUD-TFSLIP-L re-reads both off-hours arms on new data from flow_1m (passive; frozen code
+  #   costaud/later.py committed with this block; read 2027-04-05). The other ids have stated power >= 0.5 (pilot MDE about 1.2 bp per tier and part for the primary; >= 21,000
+  #   triggers per tier and part for the p99 arm; TRT-PEG 67 coins, Spearman SE about 0.12).
+  D-COSTAUD-0:
+    title: "COSTAUD step 0 (descriptive): reproductions (H-AS1 published and MICRO-corrected pooling; SCALE impact Y), >= 10 whole-glob spot checks per source, the c3 cache against the MICRO cache, point in time"
+    statement: "(a) H-AS1 re-run on UNTESTED-2's own cache with outputs redirected gives Part A h30 +0.436 bp and B +0.441 (|diff| <= 1e-3), 1,095,926 events; with MICRO's corrected pooling (missing markouts dropped per event) on the MICRO cache, A +0.444 / B +0.433 (|diff| <= 2e-3). (b) scale.impact.fit on SCALE's bin cache gives Y = 4.38 (|diff| <= 0.005) and equals the published impact_results.json. (c) >= 24 c3 rows and >= 12 instruments snapshots equal a whole-glob Lake.read_asof; 12 symbol-days of the c3 cache equal the MICRO cache on mid, spread_bps, book_cov and notionals (same keys, |diff| <= 1e-9). (d) max known_ts of every c3 read <= AS_OF; tests/test_costaud.py passes (tier_for = the Rust cases; sigma uses only past returns; the stop search = brute force; the peg = execv1c f3_repeg)."
+    rationale: "META2 rule 5 / RB-1: costaud.stats refuses to run unless every item passed."
+    test: "As stated; a failure stops the block before any target statistic."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  H-AUD-SLIPT:
+    title: "PRIMARY: the engine's flat 2 bp market-leg slippage under-costs mid- or illiquid-tier crypto perps: the mean two-sided taker slip beyond the decision mid at the tier notional exceeds 2.0 bp, in both halves of Nov-Dec 2026"
+    statement: "For crypto decisions classed mid (q 100 USD) or illiquid (q 50 USD) by the live tier rule, mean TAKER SLIP > 2.0 bp in at least one of the two tiers, in both Part A and Part B."
+    rationale: "fees.yaml charges every crypto market leg 2.0 bp and the live sizing budgets the same 2.0 bp at the stop, but this was measured only on the majors (H-WS10-3, EXEC-V1C). The live tiers admit coins with quoted spreads up to 10 / 30 bp, so half the spread alone may exceed 2 bp. Near-mechanical; kept because it sets live numbers."
+    test: "Per tier and part: the two-way clustered mean (UTC day x symbol) of the decision values against 2.0, one-sided (mean > 2.0). DESCRIPTIVE: the liquid tier (q 200) against 2.0; the mean, median, half-spread and walk shares; one-side p90 / p99; per UTC hour x tier (N, mean, p90); per symbol (>= 200 decisions); robustness rows."
+    success: "BLOCK VERDICT RULE (at least one of the tiers mid / illiquid, Holm over two inside the id, both parts; raw p for the block)."
+    mde: "About 1.2 bp per tier and part (pilot SE, an upper bound); Part A has 9 days (df 8)."
+    decision: "A tier that supports gets its own market-leg slippage in E[R] and the sizing budget (fees.yaml symbol overrides or a tier slippage; the desk applies it), set to the measured mean rounded up to 0.5 bp; the server package's cost table takes the same. A null keeps 2.0 flat."
+    prior: 0.233
+    family: DESKAUD
+    status: proposed
+  H-AUD-SLIPT-S:
+    title: "Arm of AUD-SLIPT: the 99th percentile of stop-market slip beyond the stop level exceeds the tier's stop_slip budget (25 bp mid, 60 bp illiquid), in both halves"
+    statement: "For crypto stop simulations whose entry decision is classed mid or illiquid, the p99 of STOP SLIP > the tier's stop_slip_bps in at least one of the two tiers, in both parts."
+    rationale: "max_loss (the 2 USD cap) budgets 25 / 60 bp of stop slip for mid / illiquid coins; if more than 1 % of stops slip further, the hard cap is breached more often than the design assumes. H-WS10-3 checked only the liquid tier (p99 <= 25)."
+    test: "Per tier and part: day-cluster bootstrap of the p99 (2,000); p_gt = (1 + #{p99* <= budget}) / 2,001 (registered direction p99 > budget); p_lt symmetric. DESCRIPTIVE: the mean stop slip against 2.0 (the sizing number) with the two-way clustered test; p90, p99.9, share above budget; by k; per UTC hour; the liquid tier vs 10 bp; mid-trigger robustness; censoring counts."
+    success: "BLOCK VERDICT RULE (secondary; at least one tier; both parts)."
+    mde: ">= 21,000 triggers per tier and part: the bootstrap p99 is resolved to a few bp; MDE about 5 bp around a 25 bp budget (stated, not piloted)."
+    decision: "A tier that supports: recommend raising its stop_slip_bps to the measured p99 (rounded up to 5 bp). The tier budgets are live_small values the user set: any change is the user's call; this block only recommends. A contradiction says the budget is conservative."
+    prior: 0.167
+    family: DESKAUD
+    status: proposed
+  H-AUD-SLIPT-P:
+    title: "Arm of AUD-SLIPT: the all-in pegged-entry cost beyond the decision mid (maker fee excluded; a 15-minute miss chased by a taker) exceeds the engine's 1.3 bp on mid- or illiquid-tier crypto perps, in both halves"
+    statement: "For crypto decisions classed mid or illiquid, mean PEG COST > 1.3 bp in at least one of the two tiers, in both parts."
+    rationale: "Live and paper entries are costed maker + 1.3 bp (H-EXE1 on the majors; EXEC-V1C found the mean 0.3 bp above it even on the v1c coins). Wider books may fill less often at the touch and chase more."
+    test: "Per tier and part: two-way clustered mean (day x symbol) of PEG COST against 1.3, one-sided. DESCRIPTIVE: 15-minute fill rate, mean cost of fills and of chases, p90 / p99; the liquid tier vs 1.3."
+    success: "BLOCK VERDICT RULE (secondary; at least one tier; both parts)."
+    mde: "As the primary: about 1.2-1.5 bp per tier and part."
+    decision: "A supporting tier gets its own peg slip in E[R] (risk.yaml live_small.entry.slip_bps per tier; the desk applies it). A null keeps 1.3."
+    prior: 0.183
+    family: DESKAUD
+    status: proposed
+  H-AUD-TFSLIP:
+    title: "TradFi perps cost more than the 2.0 bp the engine assumes ('not yet measured', fees.yaml): outside US cash hours the mean two-sided taker slip at USD 100 exceeds 2.0 bp, in both halves"
+    statement: "For decisions on TradFi linear perps (symbol_type stock, ETF, commodity or forex), mean TAKER SLIP at q = 100 USD > 2.0 bp in the closed-weekday session or in the weekend session (at least one), in both parts."
+    rationale: "fees.yaml:22 keeps the crypto 2 bp for TradFi books 'not yet measured'. Bybit TradFi perps trade around the clock while their underlyings do not; makers may quote wide when the reference market is closed. The live desk enters stock perps (memory: stock expansion via Bybit perps)."
+    test: "All usable TradFi decisions (no tier condition: exits happen whenever stops and targets trigger). SESSION of the decision time (America/New_York): weekend = research.calendar tradfi_weekend (Fri 17:00 ET -> Sun 18:00 ET), first; else on NYSE trading days us_cash 09:30-16:00 ET (13:00 on 2026-11-27 and 12-24), extended 04:00-09:30 and close-20:00 ET; everything else, NYSE holidays 2026-11-26 and 12-25 included, closed_weekday. Per arm and part: two-way clustered mean (closed_weekday: day x symbol; weekend: weekend_id x symbol) against 2.0, one-sided. DESCRIPTIVE: us_cash and extended rows with the same test; per asset type; per symbol x session; per UTC hour; the tier-eligible subset; stop slip by session (mean, p99, share > 25 / 60 bp)."
+    success: "BLOCK VERDICT RULE (secondary; at least one of the arms closed_weekday / weekend; both parts)."
+    mde: "Closed weekday: 37 perps x 17-22 days, about 0.5-1 bp; weekend: 4 weekends per part, about 1.5-2 bp (IDEATION-4); hence H-AUD-TFSLIP-L."
+    decision: "TradFi slippage in fees.yaml per session or per symbol (the desk applies it); the hours in which the desk enters TradFi perps; weekend MM vs directional calls on TradFi. A null says TradFi books are as cheap as the crypto majors at our size even off-hours."
+    prior: 0.217
+    family: DESKAUD
+    status: proposed
+  H-TRT-PEG:
+    title: "Per-coin pegged-entry quality is a stable trait: the coin's 15-minute fill rate of a PostOnly peg at the touch (re-pegged every 3 s, queue-safe fills) at each 4 h close in November ranks its December fill rate (Spearman >= 0.5, one-sided 90 % lower bound > 0.3)"
+    statement: "Across collected crypto perps (symbol_type '') with >= 60 simulated pegs in each part: Spearman(fill_A, fill_B) >= 0.5 and the coin-bootstrap 10th percentile > 0.3."
+    rationale: "If peg quality is a coin trait, the live and paper entry can use a per-coin window and chase time instead of 15 minutes for all. MICRO found per-coin markouts persistent (0.77), which makes an execution trait plausible."
+    test: "Pegs at each 4 h close (00, 04, .., 20 UTC; decision candle closing at the close), both sides, PEG COST's simulator; fill_P(coin) = share filled within 15 min in part P (no tier condition, q 100). Spearman with 10,000 coin-bootstrap resamples (seed 20261229, average ranks for ties); p = (1 + #{rho* <= 0.3}) / 10,001. DESCRIPTIVE: the 5-minute markout of filled pegs and the median time to fill, their persistence; share of coins at fill 1.0 (a ceiling makes ranks noisy)."
+    success: "Supports iff rho >= 0.5 and the Holm-adjusted p (Holm over the four secondaries) < 0.10 (IDEATION-4's 90 % bound); contradicts iff the bootstrap 95th percentile of rho* < 0.3; else inconclusive."
+    mde: "67 coins: Spearman SE about 0.12; power about 0.6 at a true rho of 0.65."
+    decision: "A per-coin peg window and taker-chase time for live and paper entries (15 min fixed now). A null keeps one rule for every coin."
+    prior: 0.150
+    family: execution
+    status: proposed
+  H-AUD-TFSLIP-L:
+    title: "LATER READ (IP-1) of H-AUD-TFSLIP on new data: outside US cash hours the mean two-sided taker slip of TradFi perps at USD 100, from flow_1m, exceeds 2.0 bp in January-March 2027"
+    statement: "Decision times every 15 min in [2027-01-04 00:00, 2027-03-29 00:00) UTC; value = spread_bps / 2 + 0.5 x (12.5 x 100 / depth_ask_25 + 12.5 x 100 / depth_bid_25) of the flow_1m bar starting at the decision (book_cov >= 0.5; spread and both depths > 0); universe = linear perps whose instruments symbol_type is not '' or innovation; mean > 2.0 in closed_weekday or weekend, in both Part A' (< 2027-02-15) and Part B' (>= 2027-02-15)."
+    rationale: "The weekend arm of H-AUD-TFSLIP has about 4 weekends per part (power < 0.5 at a 1 bp effect); 12 new weekends from the permanent 1-minute tier settle it without flow_3s retention."
+    test: "Frozen code src/ai_trader/research/costaud/later.py (committed with this registration); sessions = costaud.premise.session_of with NYSE holidays 2027-01-01, 01-18 and 02-15 added; test and rule as H-AUD-TFSLIP (two-way clusters, Holm over the two arms, both parts). later.run refuses before 2027-04-05. Feed: passive (flow_1m accrues; recomputed at the read)."
+    success: "clean_holdout only: BLOCK VERDICT RULE at the raw level (a single later read)."
+    mde: "12 weekends: about 0.8-1.0 bp on the weekend arm (IDEATION-4's 1.5-2 bp at 4 weekends, scaled by sqrt 3)."
+    prior: 0.217
+    family: DESKAUD
+    status: proposed
