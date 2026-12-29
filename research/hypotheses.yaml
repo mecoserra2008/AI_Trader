@@ -34132,3 +34132,134 @@ hypotheses:
     family: TRAIT
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DESKAUD-2: audits of four desk inputs no audit had touched (IDEATION-5 2026-12-29e section 6.3: AUD-SECT
+  # primary; AUD-FLD, AUD-TIERFLAP, AUD-DECAY secondaries). Written 2026-12-29 BEFORE any DESKAUD-2 statistic on a target,
+  # after the premise step D-DESKAUD2-P (research/reports/deskaud2_premise_2026-12-29.md, committed 5ad409e before this
+  # block). MEASUREMENT ONLY: no orders, no downloads; config/ (sectors.yaml, risk.yaml), the risk engine, crates, desk code,
+  # desk loops and data/lake are not changed; DESKCAL's hash-pinned functions are not edited. Code:
+  # src/ai_trader/research/deskaud2/ (common, sect, fld, tier, decay, premise, d0, run, record); tests/test_deskaud2.py.
+  # Derived data and outputs: data/research/deskaud2/ (git-ignored).
+  #
+  # FAMILY: DESKAUD (ledger family FORECAST, via the trials.yaml regex). D-DESKAUD2-0: data_quality (OTHER). Priors:
+  #   charter v3 kind cap 'audit of a number the desk uses' 0.30; prior = min(analyst / 3, 0.30); AUD-DECAY shaded to 0.10
+  #   because READAUD's descriptive decay column (0.64 IS / 0.50 HO on Bybit) was seen before the idea.
+  # SEGMENTS: llm_in_sample before 2026-07-01, clean_holdout from 2026-07-01 (research.knowledge_cutoff). AUD-TIERFLAP has
+  #   only post-cutoff data (flow from 2026-11-07): one clean_holdout row with an internal split (Part A November, Part B
+  #   December).
+  # MULTIPLE TESTING: the primary H-AUD-SECT at its raw level. Holm over the fixed secondary set S = {H-AUD-FLD,
+  #   H-AUD-TIERFLAP, H-AUD-DECAY} per segment over the ids that have that segment (llm_in_sample: FLD, DECAY;
+  #   clean_holdout: FLD, TIERFLAP, DECAY), on each id's decisive p (defined per id); a segment that 'supports' by its own
+  #   rule but whose Holm-adjusted p >= 0.05 is recorded inconclusive. HARSH READING (reported, no verdict): Sidak at
+  #   ledger.n_trials('FORECAST') and n_trials('PROGRAM') on the test date, applied to each id's ANALYTIC COMPANION p (the
+  #   larger over its segments). Companions are analytic so that a strong effect is not floored by a bootstrap's 1 / 2001:
+  #   SECT t on the NW SE; FLD normal on the NW SE; TIERFLAP t on the two-way cluster SE; DECAY week-clustered t on
+  #   share(y < ln 0.8) > 0.5. No DSR: no Sharpe claim. tier3a: false and tier3a_eligible: false on every row (no trade).
+  # RB-1: deskaud2.run refuses to start unless data/research/deskaud2/out/d0.json has pass_core true.
+  # IP-1 LATER READS (registered here, frozen code deskaud2.sect / fld / decay): H-AUD-SECT-L (label-clean 2027-H1
+  #   origins), H-AUD-FLD-L (2027-Q1 printed lines, the only test fully outside the field's fit and the LLM's knowledge),
+  #   H-AUD-DECAY-L (the live printed decay_24h_pct, 2027-01 .. 02). AUD-TIERFLAP's power is about 0.85; no later read.
+  #
+  # SEEN BEFORE WRITING (META2 rule 8): IDEATION-5's DESKAUD-2 text; META3 (charter v3); the GATEAUD, READAUD and COSTAUD
+  #   reports and premise files (H-AUD-CORR's stress shares and co-stop ratios 0.76 / 0.77; READAUD's decay column 0.64 /
+  #   0.50 and deciles 0.44 / 0.20 bottom, 1.01 / 0.72 top; COSTAUD's tier counts); the D-DESKAUD2-P counts and
+  #   reproductions; the FLD pilot SEs on 2023 origins (outside both segments; no bias printed); D-DESKAUD2-0 run once as a
+  #   code check (reproductions and PIT spot checks only, pass_core true). No residual correlation by sector label, no touch
+  #   outcome inside a segment, no flip share and no realised Binance funding was computed.
+  #
+  # ---- D-DESKAUD2-0 (reproductions + PIT) ------------------------------------------------------------------------------
+  D-DESKAUD2-0:
+    title: "DESKAUD-2 step 0 (descriptive): every live comparator reproduced from code and point-in-time spot checks of at least 10 values per source"
+    statement: "(a) journal_sector_labels: every journaled live risk decision's 'sector:<s>' equals the effective map (config/sectors.yaml overrides > sectors; crates/atx/src/live.rs:976-990) - 41 / 41. (b) corr_cache: data/live/corr_cache.json values with lake 1h bars reproduced by the btc_corr rule (<= 1e-9). (c) k5_vs_lake: 5m-kline hh:55 closes equal lake 1h closes on every overlap hour. (d) field_lines_replay: every printed live_nn field line's p_touch (4 decimals) and close equal field.cards.card replayed at the line's data cutoff (min(as_of, data_max_ts)) with the frozen field (<= 1e-6). (e) tier_rust_cases: the Python tier_for equals the 8 cases of crates/at-risk tiers_from_rank_and_turnover. (f) decay_xs_repro: desk/xs.py funding_stats on lake funding (prints up to the printed last_ts) equals every printed decay_24h_pct of the post-fix snapshots. (g) PIT: >= 10 spot checks per source - lake 1h bars (labelled and BTC) and flow_1m and lake funding against Lake.read_asof at known_ts (equal) and known_ts - 1 ms (absent); 5m klines against lake 1h; Binance read-out windows with calc_ts <= t + 60 s and realised prints after t; live_nn lines with data_max_ts and state_known_ts <= as_of."
+    rationale: "RB-1: deskaud2.run refuses to start unless (a)-(g) passed (pass_core)."
+    test: "deskaud2.d0; a failure stops every test before any target statistic."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- H-AUD-SECT (PRIMARY) ----------------------------------------------------------------------------------------------
+  H-AUD-SECT:
+    title: "PRIMARY: the live same-bet rule's sector labels carry same-bet information beyond btc_beta - among pairs of crypto perps the rule does not already cluster by btc_beta, same-sector pairs have a BTC-residual 1h correlation over the next 720 h more than 0.05 above cross-sector pairs"
+    statement: "Pooled Delta = (sum of within-sector pair residual correlations / within pairs) - (sum of cross-sector pair residual correlations / cross pairs) over the segment's origins; Delta > 0.05 with a one-sided 95 % lower bound > 0, in both segments."
+    rationale: "crates/atx/src/live.rs:976-990 sectors() (overrides > sectors), :994-1035 btc_corr; crates/at-risk/src/live.rs:645-655 clusters_of (sector:<s> unless 'other', plus btc_beta), :657-664 correlated() (one shared label = the same bet); config/risk.yaml:67 max_same_direction 2, :87-95 correlation (threshold 0.7, 720 h, min_obs 300, ignore_sectors [other]). The sector clause binds the same-direction limit and the hedge refusal for coins the correlation rule calls independent. Crypto sector factors beyond BTC are weak in the literature; a null means the clause costs entries for nothing."
+    test: "PANEL: hourly closes of the 103 labelled crypto perps (effective live sector, not 'other', not BTC) and BTCUSDT: lake Bybit 1h last bars (as of 2026-12-29 00:00) first; hours the lake lacks filled from data/research/dcx/raw/k5 (close of the 5m bar opening at hh:55; equal to the lake on every overlap hour); r_h = ln(c_h / c_{h-1}). ORIGINS: Mondays 00:00 UTC; IS 2021-01-04 .. 2026-05-25 (282; outcome windows end before 2026-07-01), HO 2026-07-06 .. 2026-11-23 (21). AT ORIGIN o: classification = Pearson of the 719 returns of the bars opening in [o - 720 h, o) with BTC's, pairwise complete, < 300 pairs = unknown = btc_beta, corr > 0.7 = btc_beta; a coin needs 720 h of history; beta = OLS slope on BTC over the same returns; residual e_h = r_h - beta r_btc,h over the 720 returns of the bars opening in [o, o + 720 h) (truncated at the data end; 5m klines end 2026-12-18). ELIGIBLE coin: labelled, non-btc_beta, >= 300 finite outcome returns. PAIR: Pearson of two eligible coins' residuals on >= 300 complete hours (else dropped and counted); within = same effective sector. STATISTIC: the pooled ratio-of-sums Delta above (pair-weighted). SE: Newey-West (Bartlett, lag 5 weekly origins) of the linearised per-origin terms u_o = (aW_o - mW nW_o) / sum nW - (aC_o - mC nC_o) / sum nC, SE = sqrt(T lrv(u)); 95 % one-sided bounds and p from Student-t with T - 1 df; p (for Holm / deflation) = t_sf(Delta / SE) when Delta > 0.05, else 1. RECORDED ARMS (no verdict): label-permutation null within origins (labels shuffled among each origin's eligible coins, 2,000 draws, seed 20261229; p of Delta* >= Delta); per sector s (pairs within s vs cross pairs with a leg in s; sectors with >= 30 within pairs in the segment) Delta_s with the same SE and p, Holm over sectors; co-stop rate (hours with |z_btc| < 1 where both legs move > 2 sd the same way, sd = trailing 720 h sd at o) within vs cross; counts (eligible coins, btc_beta share, dropped pairs)."
+    success: "Per segment: supports iff Delta > 0.05 and the one-sided 95 % lower bound > 0; contradicts iff the one-sided 95 % upper bound < 0.05; else inconclusive. Overall (STD): supports iff both segments support; contradicts iff both contradict. Raw level (primary). A sector s 'earns its place' (recorded, no verdict) iff Delta_s > 0.05 with Holm-adjusted p < 0.05 in IS and the same sign in HO."
+    mde: "IS: 282 origins, 17,404 within / 121,114 cross label pairs, but 14,855 within pairs fall in 2025-26 (5m klines widen the cross-section from 2024-12), so the pair-weighted IS is mostly Dec 2024 .. May 2026; the ideation's SE about 0.012 gives MDE about 0.03 above the bar. HO: 21 origins, 10,201 / 71,776 pairs; SE about 0.02, power about 0.5 at Delta 0.10 (IP-1 later read H-AUD-SECT-L). No out-of-segment pilot exists (PS-1(e) not met, disclosed in the premise)."
+    decision: "Supports: keep sector clusters in the live same-bet rule and refresh config/sectors.yaml (92 printed symbols are unmapped, DCHK-5 D-SECT-3); the per-sector arms say which sectors earn their place. Contradicts: drop the sector clause and keep btc_beta only (frees max_same_direction 2 and the hedge refusal for independent coins). A rule change is the user's / desk's call; nothing is changed here. Labels are a 2026-11-08 snapshot applied to all history (hindsight in the label, disclosed); only 2027 origins are label-clean."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-FLD (secondary) -------------------------------------------------------------------------------------------
+  H-AUD-FLD:
+    title: "The BTC field card's printed touch probabilities (+-1 / 2 / 3 % at 1h / 4h / 24h) are miscalibrated in the large by more than 0.03 at one or more horizons"
+    statement: "For horizon h, bias_h = mean over origins and the six levels of (touched - p_touch); the 90 % CI of bias_h lies entirely outside [-0.03, +0.03] at one or more horizons after Holm over the three horizons, at the same horizon and with the same sign in both segments."
+    rationale: "src/ai_trader/live/nn.py:470-495 field_card (index latest = btc_field_2026-11-13.json, fit_as_of 2026-11-13 22:00; state_asof; field.cards.card moves (0.01, 0.02, 0.03), n_paths 4000, seed 0; p rounded to 4 decimals); desk/geometry.py:257-279 (touch prices close x (1 + x %)); desk/snapshot.py:266-268 (prints 'touch 1h +-1 %, 4h +-1 / +-2 %'); field/cards.py:39-63. The numbers are printed every cycle and were never audited (IDEATION-4 mapped them to H-FPT-21 by mistake)."
+    test: "REPLAY (identical to the live code; D-DESKAUD2-0 (d)): the BTC 1h market frame (field.state.load_frame) loaded once, filtered per origin to rows known at as_of = T + 3 min, profile and state rebuilt per origin, card(...) with the live field; origin kept iff the state's last bar closed at T. ORIGINS: the 4h grid T (00:00, 04:00, ... UTC); IS 2024-01-01 .. 2026-06-29 20:00 (5,466; T + 24 h <= 2026-07-01); HO 2026-07-01 .. 2026-12-27 20:00 (1,080; truth to 2026-12-29 00:00). TRUTH: Bybit BTCUSDT 1h last bars from the lake; touched(+m, h) = max high of the h bars opening in [T, T + h) >= close x (1 + m), touched(-m, h) = min low <= close x (1 - m), close = the card's close; an origin needs all h bars. STATISTIC per horizon: d_o = mean over the six levels of (y - p); bias = mean of d_o; SE Newey-West (Bartlett) with lag 6 / 6 / 12 origins for 1h / 4h / 24h; p_h = normal sf((|bias| - 0.03) / SE) (one-sided: the 90 % CI outside the band); Holm over the three horizons within a segment; a horizon FIRES iff Holm-adjusted p_h < 0.05. Decisive p of a segment (block Holm) = the smallest Holm-adjusted p_h. RECORDED ARMS (no verdict): per-level bias, 10-bin reliability, Brier, and the Brier of a unit-variance Student-t (nu 3.53) reflection touch at the house sigma (descriptive stand-in for the analytic-t secondary); HO split at 2026-11-14 00:00 into in-fit (816 origins) and out-of-fit (264) origins; the frozen cutoff field btc_field_cutoff_2026-07-01.json replayed on the HO origins (the same model class fit before HO); every printed line (hourly, truth as above from its last_bar_close; NW lag max(6, 2h) lines)."
+    success: "Per segment: supports iff some horizon fires; contradicts iff every horizon's 90 % CI lies inside +-0.03; else inconclusive. Overall: supports iff the same horizon fires in both segments with the same sign of bias (and the block Holm p < 0.05 in each segment); contradicts iff every horizon is inside the band in both segments; else inconclusive."
+    mde: "Pilot on the 2,184 4h origins of 2023 (outside both segments; SEs only): SE IS 0.0009 / 0.0016 / 0.0046, HO 0.0021 / 0.0036 / 0.0103 (1h / 4h / 24h), so HO MDE |bias| about 0.035 / 0.039 / 0.056 (one-sided 5 %, 80 %)."
+    decision: "Supports: print the field's touch probabilities with the measured bias label, or replace them with the analytic-t touch (FPT ANALYTIC-T) in geometry.md, the snapshot and livedash (a desk tool change and version bump). Contradicts: keep printing them; the jump overlay does not distort path probabilities at desk levels. FIT-WINDOW CAVEAT (premise): the live field was fit through 2026-11-13, so IS and the HO before 11-14 are in its fit window; if the in-fit segments pass but the out-of-fit arms disagree, the desk should wait for H-AUD-FLD-L before relabelling."
+    prior: 0.167
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-TIERFLAP (secondary) --------------------------------------------------------------------------------------
+  H-AUD-TIERFLAP:
+    title: "The live tier rule's single spread reading misclassifies mid and illiquid candidates: in more than 10 % of decision rows the tier from the decision minute's spread differs from the tier from the trailing 15-minute median spread"
+    statement: "Flip share > 0.10 with a one-sided 95 % lower bound > 0.05, in both parts (Part A November, Part B December)."
+    rationale: "crates/at-risk/src/live.rs:240-241 tier_for (first tier whose rank, turnover AND spread conditions hold), :877-880 (spread from the facts' REST book at the decision; no tier = TooIlliquid refusal); crates/atx/src/live.rs:1039-1044 ranks(), facts(); config/risk.yaml:80-83 (spread <= 3 / 10 / 30 bp; caps 200 / 100 / 50 USD; stop_slip 10 / 25 / 60 bp). One touch reading sets the notional cap, the stop budget and refusals."
+    test: "ROWS: every 15-minute grid time t (UTC :00 :15 :30 :45) on 2026-11-07 .. 2026-12-28 for the 202 collected crypto linear perps (COSTAUD taker files: cls crypto, symbol_type ''), with the previous UTC day's rank and turnover from data/research/costaud/turnover.parquet (days >= 50 % covered); POPULATION = rows whose rank / turnover admit mid or illiquid but not liquid (tier with spread ignored = mid or illiquid). (a) spread_now = lake flow_1m spread_bps (time-weighted) of the minute opening at t - 1 min; (b) spread_med = median of flow_1m spread_bps over the minutes opening in [t - 15 min, t), >= 12 of 15 present; rows lacking either dropped. FLIP = tier_for(rank, turnover, a) != tier_for(rank, turnover, b), 'no tier' counting as a tier. SHARE per part with the Cameron-Gelbach-Miller two-way (symbol, UTC day) cluster-robust SE; 95 % one-sided bounds and p from Student-t with df = min(G) - 1; p = t_sf((share - 0.05) / SE) when share > 0.10, else 1 (normal-approximation p recorded too). Decisive p = max(p_A, p_B). RECORDED ARMS (no verdict): flips into or out of 'no tier'; the 3 s arm (COSTAUD's decision-candle spread spread_dec, 3 s time-weighted ending at t, in place of (a)); tier transition table; flip share by rank / turnover class."
+    success: "clean_holdout only, internal split: supports iff both parts support (share > 0.10 and lb95 > 0.05) and the block Holm p < 0.05; contradicts iff both parts' one-sided 95 % upper bound < 0.10; else inconclusive."
+    mde: "Part A 23,293 rows on 9 days (df 8), Part B 143,318 rows on 24 days; the ideation's clustered SE about 0.01 gives MDE about 0.03 above 0.10; judged power 0.85. The minute TWA smooths 3 s draws (premise: REST books vs the minute spread, median ln ratio -0.0004, 93.5 % in the same band), so the minute-based share is a lower bound for the live single reading."
+    decision: "Supports: feed tier_for a 15-minute median spread (or add hysteresis) instead of one REST reading. It sets the notional cap, the stop budget and refusals of every live trade: a hard limit, so USER DECISION; the desk proposes. Contradicts: spread readings are stable at the tier thresholds; keep the instantaneous rule."
+    prior: 0.150
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- H-AUD-DECAY (secondary) -----------------------------------------------------------------------------------------
+  H-AUD-DECAY:
+    title: "The decay-adjusted 24 h funding cost DESKFIX added to xs.json (decay_24h_pct: AR(1) 0.85 per 8 h toward the 90-day mean) still overstates the payer's realised 24 h funding at decile extremes, on Binance USDT-M perps: median ln(realised / decay cost) < ln 0.8"
+    statement: "Median over eligible origins of y = ln(REALISED / EXPECTED) < ln 0.8, one-sided, in both segments."
+    rationale: "src/ai_trader/desk/xs.py:43 FUNDING_PHI_8H 0.85, :193-198 decay_cost, :201-231 funding_stats (decay_24h_pct, ann_pct_decay_24h), docstring :15-22; live since 12ced86 (2026-12-29 07:35 UTC). Only pre-fix data can be scored historically, by computing the formula on past origins; the live printed field is read by H-AUD-DECAY-L. READAUD's descriptive decay column (Bybit 7 d: 0.64 / 0.50) was seen, hence the shaded prior."
+    test: "DATA: data/research/relx/binance_funding (180 perps, prints with ts, calc_ts, rate; to 2026-11-30). ORIGIN t: each 00:00 UTC settlement with >= 90 days of prints before it; read-out from prints with ts <= t (calc_ts <= t + 60 s): window = prints with ts in (t - 90 d, t]; last = the print at t; pct = desk/xs.py pct_rank (mid-rank, 3 decimals); mu = the window mean; interval_h = the spacing of the last two prints. ELIGIBLE: pct >= 0.90 or <= 0.10; last != 0; one spacing among the prints in [t - 7 d, t + 7 d] (no interval switch; needs data to t + 7 d); all 24 / interval_h settlements in (t, t + 24 h] present. s = sign(last). EXPECTED = s x desk.xs.decay_cost(last, mu, interval_h, 24) (the live function, imported); EXPECTED <= 0 dropped and counted. REALISED = s x the sum of the rates settled in (t, t + 24 h]; y = ln(REALISED / EXPECTED), REALISED <= 0 gives -inf. SEGMENTS by origin: IS t + 24 h <= 2026-07-01 (eligible 19,466; EXPECTED <= 0 at 1,893); HO t >= 2026-07-01 (eligible 3,059; 164). TEST: cluster bootstrap of the median (clusters = Monday-anchored UTC weeks of t, B 2,000, seed 20261229); p_reg = (1 + #{median* >= ln 0.8}) / (1 + B) (decisive p for the block Holm); 90 % interval from the bootstrap quantiles. COMPANION (analytic, for deflation): share(y < ln 0.8) - 0.5 with the week-clustered SE, one-sided normal p (median < ln 0.8 iff the share > 0.5). RECORDED (no verdict): top vs bottom decile medians; by interval; the last-print run-rate ratio on the same origins for scale."
+    success: "Per segment: supports iff median < ln 0.8 and p_reg < 0.05 (and the block Holm p < 0.05); contradicts iff the 90 % bootstrap interval lies inside [ln 0.8, ln 1.25]; else inconclusive. Overall STD (both segments)."
+    mde: "IS about 17,600 usable origins, week-clustered SE of the median about 0.03 (READAUD's Bybit arm), MDE about 0.08 beyond ln 0.8; HO about 2,900, SE about 0.06."
+    decision: "Supports: the printed holding-cost line still overstates at extremes; correct it (a per-decile multiplier, a faster bottom-decile decay, or per-coin phi from TRT-FPHI) and label it an upper-side estimate meanwhile (a desk tool change and version bump). Contradicts: the decay-adjusted cost is fair on another venue; READAUD's 0.64 / 0.50 was a Bybit or 7-day property; keep it."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads (passive; frozen code) -------------------------------------------------------------------------
+  H-AUD-SECT-L:
+    title: "Later read of H-AUD-SECT with frozen code on label-clean origins: Monday origins 2027-01-04 .. 2027-06-28"
+    statement: "H-AUD-SECT's statistic, SE and segment rule, unchanged (deskaud2.sect at the registration commit), on Monday origins 2027-01-04 .. 2027-06-28 with outcome windows to 2027-07-28; the sector file as it stands at the registration (2026-11-08 labels, so every origin is after the labels were set)."
+    rationale: "IP-1: the HO has 21 origins (power about 0.5 at Delta 0.10), and all historical origins use hindsight labels."
+    test: "As H-AUD-SECT. Panel: lake Bybit 1h last bars of the labelled perps (52 labelled perps have lake 1h bars; the 5m kline cache ends 2026-12-18, so a wider cross-section needs a kline refresh: the user's call; the read states its coverage). Read on or after 2027-08-02."
+    success: "Supports iff Delta > 0.05 and the one-sided 95 % lower bound > 0; contradicts iff the upper bound < 0.05; else inconclusive."
+    decision: "As H-AUD-SECT; the label-clean read decides it if H-AUD-SECT is inconclusive."
+    prior: 0.200
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-FLD-L:
+    title: "Later read of H-AUD-FLD with frozen code on printed field lines with as_of in [2027-01-01, 2027-04-01): bias of the printed touch probabilities per horizon"
+    statement: "Every printed live_nn field line in the window (whichever field file it names), truth from Bybit BTCUSDT 1h bars over [last_bar_close, + h); per horizon bias = mean of the per-line mean over six levels of (y - p), Newey-West with lag max(6, 2h) lines; p_h = normal sf((|bias| - 0.03) / SE), Holm over horizons."
+    rationale: "IP-1: the live field was fit through 2026-11-13, so the historical segments are in its fit window; 2027-Q1 lines are outside both the fit and the LLM's knowledge."
+    test: "deskaud2.fld (printed-line arm of run.fld) at the registration commit. Read on or after 2027-04-02 (24 h truth). If the field file changes inside the window, lines are grouped by file and the frozen rule is applied to the pooled lines and reported per file."
+    success: "Supports iff some horizon fires (Holm p < 0.05) with the sign of the corresponding H-AUD-FLD segment bias; contradicts iff every horizon's 90 % CI is inside +-0.03; else inconclusive."
+    decision: "As H-AUD-FLD (keep, relabel or replace the printed touch probabilities)."
+    prior: 0.167
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-AUD-DECAY-L:
+    title: "Later read of H-AUD-DECAY on the live printed field: recorded xs.json decay_24h_pct at decile extremes, snapshots 2027-01-01 .. 2027-02-28, against the next 24 h of Bybit lake funding"
+    statement: "Rows: recorded research/desk/*/*/xs.json tokens of lake funding perps with funding status ok, printed pct >= 0.90 or <= 0.10, last != 0, decay_24h_pct set, snapshot as_of in [2027-01-01, 2027-03-01). s = sign(last); EXPECTED = s x decay_24h_pct / 100 (<= 0 dropped and counted); REALISED = s x the sum of lake Bybit funding rates with event_ts in (as_of, as_of + 24 h]; y = ln(REALISED / EXPECTED), REALISED <= 0 = -inf. Part A January, Part B February; per part cluster bootstrap of the median (clusters = UTC day of as_of, B 2,000), p = (1 + #{median* >= ln 0.8}) / (1 + B); decisive p = max(p_A, p_B)."
+    rationale: "The formula went live 2026-12-29; H-AUD-DECAY scores it on Binance history only. Snapshots repeat a token every 30 min, hence day clusters."
+    test: "Frozen deskaud2.decay helpers (boot_median, test); read on or after 2027-03-08."
+    success: "Supports iff both parts' median < ln 0.8 and decisive p < 0.05; contradicts iff both parts' 90 % intervals lie inside [ln 0.8, ln 1.25]; else inconclusive."
+    decision: "As H-AUD-DECAY, on the number the desk actually prints."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
