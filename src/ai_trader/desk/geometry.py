@@ -39,6 +39,8 @@ LEG_KEEP = 3
 LIQ_LEVERAGE = (10.0, 25.0, 50.0)
 LIQ_MMR = 0.005
 LIQ_BIN_FRAC = 0.0025
+# printed text only (LIQMAP H-AUD-LQMAP-CAL): est_usd overstates where price trades into a bin; numbers, bins and JSON unchanged
+LIQ_EST_LABEL = "est. liq USD (upper bound; realised ~ 1/12 in sum, 1/20 at the median, LIQMAP)"
 
 
 def _r(x, nd: int = 6):

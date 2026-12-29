@@ -76,7 +76,8 @@ FUND_PCT_LO, FUND_PCT_HI = 0.10, 0.90
 OI_MIN, MOVE_MIN_SIG = 0.01, 0.5
 IMB_AGAINST, LARGE_AGAINST = -0.03, -0.10
 LIQ_RATIO = 2.0
-LQ3_SHOW_MAX_AGE_D = 7.0      # display only (DCHK-9 D-LQ3-1): the card's LQ3 line is hidden once the map is older than this
+LQ3_SHOW_MAX_AGE_D = 20.0     # display only (DCHK-9 D-LQ3-1; 7 -> 20 d after LIQMAP H-AUD-LQ3-DECAY): the card's LQ3 line is hidden once the map is older than this
+LQ3_AGE_WARN_D = 7.0          # display only: past this age the LQ3 line carries an age warning (the map keeps ~87 % of its location value to 20 d)
 ZONE_SIG1H, ZONE_CONF = 2.0, 2
 DRIVER_SIG24 = 0.5
 NEWS_MIN, NEWS_AGAINST = 3, -0.25
@@ -1384,9 +1385,19 @@ def card_lines(c: dict, as_of: datetime | None = None) -> list[str]:
         def lrow(x):
             return "-" if not x else f"{x['price']:.6g} ({x['dist_logpct']:+.1f}%, {_f(x.get('dist_sig24'), '+.1f')}s24) {x['k_usd']}k"
         age_txt = f", {lq_age:.1f} d old" if lq_age is not None else ""
+        if lq_age is not None and lq_age > LQ3_AGE_WARN_D:
+            age_txt += f" WARNING > {LQ3_AGE_WARN_D:.0f} d (LIQMAP: ~87 % of location value kept to {LQ3_SHOW_MAX_AGE_D:.0f} d; refresh with scripts/lq2_build.py)"
         L.append(f"- LQ3 map ({lm['map_as_of'][5:16]}{age_txt}, model): shorts above nearest {lrow(lm['short_liq_above'].get('nearest'))}, largest "
                  f"{lrow(lm['short_liq_above'].get('largest_10pct'))}; longs below nearest {lrow(lm['long_liq_below'].get('nearest'))}, largest "
                  f"{lrow(lm['long_liq_below'].get('largest_10pct'))}; +-5% {lm['sum5_k_usd']['short_above']}k S / {lm['sum5_k_usd']['long_below']}k L (places, not targets)")
+    om = po.get("oi_model_7d") or {}
+    if om.get("status") == "ok":   # printed text only (LIQMAP H-AUD-LQMAP-CAL): oi_model_7d's numbers as stored, unrounded, plus the label
+        from ai_trader.desk.geometry import LIQ_EST_LABEL
+
+        def orow(rows):
+            return "-" if not rows else f"{rows[0]['price']} ({rows[0]['dist_pct']}%) ${rows[0]['est_usd']}"
+        L.append(f"- OI model 7d, {LIQ_EST_LABEL}: largest longs below {orow(om.get('long_liq_below'))}; shorts above "
+                 f"{orow(om.get('short_liq_above'))}; total ${om['total_est_usd']['long_below']} L / ${om['total_est_usd']['short_above']} S (places, not targets)")
     piv = c["levels"]["pivots"][:5]
     L.append("- levels: " + "; ".join(f"{p['kind']} {p['price']:.6g} ({_f(p['dist_sig24'], '+.1f')}s24)" for p in piv))
     zc = c["levels"].get("srz") or {}
@@ -1427,7 +1438,8 @@ def digest(doc: dict) -> list[str]:
     except (KeyError, TypeError, ValueError):
         as_of = None
     lq_age = _lq3_age_d(doc["lq3_map"].get("as_of"), as_of)
-    lq_txt = "" if lq_age is None else (f" ({lq_age:.1f} d old" + (f"; hidden on the cards, > {LQ3_SHOW_MAX_AGE_D:.0f} d)" if lq_age > LQ3_SHOW_MAX_AGE_D else ")"))
+    lq_txt = "" if lq_age is None else (f" ({lq_age:.1f} d old" + (f"; hidden on the cards, > {LQ3_SHOW_MAX_AGE_D:.0f} d)" if lq_age > LQ3_SHOW_MAX_AGE_D else
+                                                                  (f"; WARNING > {LQ3_AGE_WARN_D:.0f} d, shown to {LQ3_SHOW_MAX_AGE_D:.0f} d)" if lq_age > LQ3_AGE_WARN_D else ")")))
     L = [f"# 72h challenge {doc['as_of'][:16]}Z ({doc['version']}; advisory, never an order)",
          (f"LQ3 map as of {doc['lq3_map'].get('as_of') or '-'}{lq_txt}; base rates {doc['base_rates'].get('built') or doc['base_rates'].get('status')}; "
           f"runtime {doc['runtime_s']}s; errors {len(doc['errors'])}"),

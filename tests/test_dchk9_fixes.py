@@ -193,14 +193,15 @@ def _card(map_as_of: datetime) -> dict:
             "levels": {"pivots": []}, "drivers": [], "news": {}, "key_obs": [], "supportive": [], "conditions": []}
 
 
-def test_lq3_line_prints_age_and_hides_after_7_days():
+def test_lq3_line_prints_age_and_hides_after_20_days():
+    # LIQMAP H-AUD-LQ3-DECAY contradicts the 7-day cut: the hide threshold is now 20 d (was 7 d, f64fa1c)
     fresh = CH.card_lines(_card(AS_OF - timedelta(days=2)), AS_OF)
-    stale = CH.card_lines(_card(AS_OF - timedelta(days=9.5)), AS_OF)
+    stale = CH.card_lines(_card(AS_OF - timedelta(days=21.5)), AS_OF)
     old_style = CH.card_lines(_card(AS_OF - timedelta(days=9.5)))            # no as_of: the previous text
     lq = [x for x in fresh if "LQ3" in x]
     assert len(lq) == 1 and "2.0 d old, model" in lq[0] and "shorts above nearest" in lq[0]
     lq = [x for x in stale if "LQ3" in x]
-    assert lq == ["- LQ3 map hidden: 9.5 d old (> 7 d; refresh with scripts/lq2_build.py)"]
+    assert lq == ["- LQ3 map hidden: 21.5 d old (> 20 d; refresh with scripts/lq2_build.py)"]
     assert any("LQ3 map (12-20T00:00, model)" in x and "d old" not in x for x in old_style)
     assert len(fresh) == len(stale) == len(old_style)
 
@@ -211,7 +212,7 @@ def test_lq3_display_change_leaves_verdict_inputs_alone():
     doc = {"version": CH.VERSION, "as_of": AS_OF.isoformat(), "runtime_s": 1.0, "errors": [], "cards": [c],
            "lq3_map": {"as_of": (AS_OF - timedelta(days=30)).isoformat()}, "base_rates": {"status": "not built"}}
     lines = CH.digest(doc)
-    assert "(30.0 d old; hidden on the cards, > 7 d)" in lines[1]
+    assert "(30.0 d old; hidden on the cards, > 20 d)" in lines[1]
     assert json.dumps(c, sort_keys=True) == before and CH.VERSION == "challenge3d.v1"
 
 

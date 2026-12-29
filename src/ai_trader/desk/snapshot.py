@@ -271,7 +271,8 @@ def _zone_cards(syms: list[str], as_of: datetime) -> dict:
 
 def digest_geometry(g: dict) -> list[str]:
     L = [f"# Geometry {g['as_of'][:16]}Z - {g['note']}",
-         ("Per token: price | ATR14 1h (% of price) | 24h POC [VAL-VAH] | 7d POC | largest est. liq cluster below (L) / above (S) (a model); then the "
+         ("Per token: price | ATR14 1h (% of price) | 24h POC [VAL-VAH] | 7d POC | largest est. liq cluster below (L) / above (S) (a model; "
+          f"{G.LIQ_EST_LABEL}); then the "
           "nearest live levels (unswept swings, untouched leg origins, periods, profile, round) above / below: dist log %, A = 1h ATRs")]
     f = g.get("btc_field")
     if f:
@@ -293,7 +294,7 @@ def digest_geometry(g: dict) -> list[str]:
         lq = ""
         if lm.get("status") == "ok":
             lb, sa = lm["long_liq_below"][:1], lm["short_liq_above"][:1]
-            lq = " | est liq: " + (f"L {_px(lb[0]['price'])} ${_usd(lb[0]['est_usd'])}" if lb else "L -") + " / " + (f"S {_px(sa[0]['price'])} ${_usd(sa[0]['est_usd'])}" if sa else "S -")
+            lq = " | est liq (upper bound): " + (f"L {_px(lb[0]['price'])} ${_usd(lb[0]['est_usd'])}" if lb else "L -") + " / " + (f"S {_px(sa[0]['price'])} ${_usd(sa[0]['est_usd'])}" if sa else "S -")
         why = f" [{'; '.join(t['why'])}]" if t.get("why") else ""
         L.append(f"**{t['symbol'][:-4]}** {_px(t['price'])} | ATR1h {_px(a)} ({_p(100 * a / t['price'] if a else None, 2, False)}%) | "
                  f"24h POC {_px(p24.get('poc'))} [{_px(p24.get('val'))}-{_px(p24.get('vah'))}] | 7d POC {_px(p7.get('poc'))}{lq}{why}")
