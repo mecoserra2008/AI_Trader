@@ -38409,3 +38409,158 @@ hypotheses:
     forward_only: true
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TFRISK-D (agent TFRISK; registered 2026-12-29 BEFORE any of these checks was computed): IDEATION-10 2026-12-29j
+  # (411227f) section 7, the exact checks section 8 orders first: D-TF-SIGFN, D-TF-FALLBACK, D-TF-CORR, D-TF-D2,
+  # D-V1C-STOP, D-PLY-LIQ, D-PLY-2, D-XS3-PIN, D-XV-CONS, D-LQPX-MMR, D-LQ2-CACHE (11). D-ER-FUNDSIGN is left to V1CCOST,
+  # which folds it into its premise D-V1CCOST-P (PIPELINE), so it is not registered here. The TFRISK premise D-TFRISK-P and
+  # the hypotheses AUD-SIG-TFSESS / AUD-CORR-TF / AUD-D3-TFPX / AUD-SIGRANGE-TF follow in later commits (charter v3 PS-1 /
+  # RB-1 order).
+  # Every id is a DESCRIPTIVE D-id: deterministic counts, replays and code facts; no prior, no trial count, no DSR, no tier
+  # 3a. Nothing is fixed by this block. Read-only: data/live (gates.json, corr_cache.json, intents, done, pending),
+  # data/journal/live/*/risk_decision.jsonl, data/journal (live_xs_v3, xvenue), research/desk/<date>/<HHMM>/ (tape.json,
+  # xs.json), data/lake (bars, open_interest, liquidations, instruments, flow_1m), data/research/{pktaud, markk, liqcost,
+  # lq2}, origin's source tree. Outputs: data/research/tfrisk/. Code: src/ai_trader/research/tfrisk/ (dchecks.py).
+  # SPYUSDT is excluded from every count (it appears in the bars and in corr_cache.json; it is only named as present).
+  # DATA CUT: lake rows with known_ts < 2026-12-29 20:00 UTC; journals, archives and live files as they are at the run.
+  # Seen before writing (disclosed), from code reading and a few counts (some of which ran outside the governor; disclosed
+  #   in the premise report and a diary mistake entry):
+  #   - live code: atx live takes intent.sigma.per_bar as given (at-risk live.rs:818-831); the Python intents fill it from
+  #     the frame's sigma_risk_next (execution/gate.py:261-267, agent/trend_sleeves.py 4h frame); risk/sigma.py
+  #     spec_in_force: settings risk_sigma spec robust_bc, shadow loghar_cr_range, switch_on 2026-12-11, and
+  #     data/journal/sigma_shadow/gate.jsonl decided pass false on 2026-12-11; robust_bc = features/vol_models.run
+  #     (lambda 0.94, clip 4, bias-corrected, use_weekend False) on close-to-close returns of the frame's own bars;
+  #   - gates.py writes own states for the 23-coin POOL and 'proxy:BTCUSDT+own_liq' states for symbols with liquidation
+  #     cluster flags in the window; live.rs gate_check reads BTCUSDT for unlisted symbols; the live gates.json at 19:32
+  #     listed 80 symbols (23 own, 57 proxy incl. NVDA, SOXL, XAG, XAU, XAUT); data/live/gates_cache holds flow1m input
+  #     files (11-07..12-28), not archived gates states; gates.json is not archived anywhere;
+  #   - corr_cache.json: a lazily written dict of 15 rows (TSLAUSDT 0.34 at 2026-12-04 08:43 and SPYUSDT are the TradFi
+  #     rows), built by atx live btc_corr from mainnet REST 1h last klines (min_obs 300, cache 6 h);
+  #   - the TSLA live intent of 2026-12-04 (sigma.per_bar 0.0096, '3.85 x robust sigma 4h') and its risk_decision line
+  #     (jump_symbol BTCUSDT, elevated, accepted);
+  #   - both players readers (live/players.py read_asof; desk/snapshot.py read_recent) partition liquidations by the
+  #     primary key (symbol, event_ts, side, price, size); ret_24h_pct is in xs.json tokens[].regime, not in tape.json;
+  #   - the xs.json v3 block carries id / line_as_of / age_min but no version (join on id to the journal);
+  #   - no desk / packet / dashboard code reads the xvenue alerts (grep); liveness reads logs/xvenue_tape.log;
+  #   - lq2.py:140 stores singleOpenInterest or openInterest / 2 and :146 the hour-end OI at the bar open; consumers are
+  #     scripts/lq2_build.py (fits, site) and research/liqmap (corrects it); data/research/lq2/universe.json carries a
+  #     risk-limit mmr for 27 symbols (a recon summary said 17 / 27 equal 1 / (2 max_leverage) within 1 bp);
+  #   - counts: 343 linear TradFi instruments (stock 260, ETF 71, commodity 8, forex 4); TradFi 1h last bars for 37
+  #     symbols (14 from 2026-03..06, 23 from 11-05), index 1h for the same 14, mark 1h for 37 from 11-04/05;
+  #     er_trades.parquet holds 2,428 stop exits, 12 of them exiting on or after 2026-11-01 (8 coins).
+  # VERDICT SCHEME (as DCHK9 / INFRAUD-D): one `pooled` row per id, verdict `inconclusive` as the D-id placeholder; the
+  #   outcome is metrics.result in {match, mismatch, gap, descriptive}, metrics.bug, metrics.premise (confirmed / moved /
+  #   wrong), the rate (count / denominator), the impact and metrics.fix_class in {safe-to-fix-now, needs-new-version,
+  #   user-decision} or null.
+  # FAMILY: DESKAUD (maps to FORECAST in research/ledger/trials.yaml); D-ids enter no DSR and no Sidak / Holm set.
+  #
+  D-TF-SIGFN:
+    title: "Exact check: which sigma function, on which bars, with which range term, sets a TradFi stop"
+    statement: "Side A (the ideation, IDEATION-10 section 4): the house stop sigma is a 1h robust sigma whose input is the 1h kline range (high / low), so TradFi kline extremes (INFRAUD D-UPD-1) inflate it. Side B (live code): atx live uses intent.sigma.per_bar as given (crates/at-risk/src/live.rs:818-831); intents take it from the market frame's sigma_risk_next (execution/gate.py:261-267 SymbolState.sigma_per_bar; agent/trend_sleeves.py 4h frames for the trend sleeves) = risk.sigma.stop_sigma_column under spec_in_force (risk/sigma.py:150-164, settings risk_sigma, data/journal/sigma_shadow/gate.jsonl)."
+    rationale: "AUD-SIG-TFSESS and AUD-SIGRANGE-TF compare TradFi outcomes with the live stop sigma; PS-1(a) requires the live function to be named and reproduced before either is registered."
+    test: "tfrisk.dchecks.d_tf_sigfn (frozen). (1) Code facts at origin: cited() on at-risk live.rs (per_bar use), execution/gate.py sigma_per_bar, research/frame.py add_robust_vol, features/vol_models.py VolModel / run, risk/sigma.py spec_in_force / stop_sigma_column / sigma_risk; spec_in_force(as_of) on 2026-12-04 08:43, 2026-12-15 15:00 and 2026-12-28 15:00 UTC; whether a 5m sigma store exists for any TradFi symbol (risk.sigma_store.path). (2) Reproduction on 3 TradFi symbol-days: TSLAUSDT 4h at 2026-12-04 08:43 (the live intent), NVDAUSDT 1h at 2026-12-15 15:00, XAUUSDT 1h at 2026-12-28 15:00: risk.sigma.sigma_risk(sym, freq, as_of).sigma against an independent re-implementation of robust_bc (lambda 0.94, clip 4 sigma, slow 0.999 bias correction, warmup 30) on lake last bars of that freq read with known_ts <= as_of (close-to-close log returns, listing burn-in as market_frame), and the TSLA intent's sigma.per_bar (rounded to 4 decimals in the intent). (3) Range input: does any function on the in-force path read high or low."
+    success: "Result = match iff the 3 reproductions agree within 1e-6 relative (and the TSLA intent within its 4-decimal rounding) and the in-force spec is robust_bc on all 3 dates; else mismatch. metrics.premise for AUD-SIGRANGE-TF = 'wrong' iff no in-force path for a TradFi symbol reads the kline high / low (the range terms live only in the shadow spec loghar_cr_range, which also needs a 5m store TradFi does not have), else 'confirmed'. Decides the comparator of AUD-SIG-TFSESS and whether AUD-SIGRANGE-TF is registered as specified, re-specified or dropped."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-TF-FALLBACK:
+    title: "Exact check: TradFi entries that read the BTC jump state (own / proxy / raw fallback) and whether the D3 floor bound them"
+    statement: "Side A: crates/at-risk/src/live.rs:416-458 gate_check reads the symbol's own gates.json entry, else GATE_FALLBACK_SYMBOL BTCUSDT's; no state at all counts as elevated. src/ai_trader/live/gates.py jump_states writes 'own' states for the 23-coin POOL and 'proxy:BTCUSDT+own_liq' states (BTC's self and release terms plus the symbol's own liquidation mark) for symbols with liquidation cluster flags in the window. Side B: atx live decisions journaled in data/journal/live/<date>/risk_decision.jsonl (decision.gates.jump_symbol, jump.source, jump.elevated, stop_sigma, rejections) and data/live/{done,pending}/*.json; intents in data/live/intents; paper intents and decisions (data/exec, data/journal/<date>)."
+    rationale: "IDEATION-10 finding 1: TradFi perps read BTC's Hawkes state. How often that bound a real TradFi entry sets the urgency of AUD-D3-TFPX. gates.json is not archived, so the D3 history must be rebuilt for the hypothesis, not read."
+    test: "tfrisk.dchecks.d_tf_fallback (frozen). TradFi = instruments symbol_type in {stock, ETF, commodity, forex}, SPYUSDT excluded. Over every atx live risk_decision line and every done / pending decision since 2026-11-27 (D3 live): count decisions per (TradFi / crypto) x path, path = own (jump_symbol == symbol and source 'own'), proxy (jump_symbol == symbol and source starts 'proxy:'), raw fallback (jump_symbol == BTCUSDT != symbol), none (no gates block); among TradFi ones: elevated at the decision, stop_sigma < 2, rejected with jump_gate_tight_stop. Count TradFi intents in data/live/intents and paper intents / decisions with TradFi symbols; whether the paper engine reads gates.json (grep of origin's execution / at-exec paper code). Context, not a rate: in the live gates.json at the run, the TradFi symbols listed (proxy) vs absent (raw fallback) among the 36 TradFi perps in flow_1m on 2026-12-28."
+    success: "Result = descriptive; rate = TradFi atx-live decisions that read the raw BTC fallback / TradFi atx-live decisions since 11-27; bound = those refused by D3 (jump_gate_tight_stop). bug = false (the fallback is the registered design D3). Decides the urgency of AUD-D3-TFPX (a gates version is the user's call either way)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-TF-CORR:
+    title: "Exact check: TradFi entries in corr_cache.json, their valid hours and zero-return share"
+    statement: "Side A: atx live btc_corr (crates/atx/src/live.rs:993-1036): mainnet REST 1h last klines over [now - 720 h, now), aligned on common open_ts, consecutive-common-bar log returns, Pearson iff >= 300 returns (risk.yaml live_small.correlation), cached 6 h in data/live/corr_cache.json, written only for symbols an entry touches; clusters_of (at-risk live.rs:645-654) labels btc_beta iff corr > 0.7 or None. Side B: lake Bybit 1h last bars (the GATEAUD twin research/gateaud/corr.py corr_at, which reproduced the crypto rows within 0.02 and skipped TradFi)."
+    rationale: "AUD-CORR-TF's comparator is the live correlation; PS-1(a) asks for it reproduced on TradFi rows, and for the share of flat (zero-return) hours that the ideation says deflates it."
+    test: "tfrisk.dchecks.d_tf_corr (frozen). For every TradFi row of corr_cache.json other than SPYUSDT: corr_at(sym, ts_ms) on lake bars; aligned returns n; share of the TradFi leg's returns that are exactly 0; share of the window's hours by session class (costaud session_of with the full 2026 NYSE holiday and early-close tables of research/tradfi_session_study.py). Context for all 36 TradFi perps in flow_1m on 2026-12-28 (no correlation computed): aligned return count and zero-return share of each symbol's last-price leg in the 720 h before 2026-12-28 00:00 UTC, and how many reach min_obs 300."
+    success: "Result = match iff every TradFi cache row is reproduced within 0.03 (REST includes the in-progress bar; the lake does not); else mismatch. rate = reproduced / TradFi rows. Descriptive: zero-return shares. Decides AUD-CORR-TF's comparator (lake twin usable iff match)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-TF-D2:
+    title: "Exact check: TradFi intents inside D2 release windows, and the session each release lands in"
+    statement: "Side A: gates.py:68-70 / :129-138 (CPI / NFP / FOMC windows release - 5 min .. + 30 min) applied by atx live to every symbol (at-risk live.rs:446). Side B: TradFi intents and decisions (as D-TF-FALLBACK) and data/research/news/events/events.parquet."
+    rationale: "08:30 ET releases fall in the stocks' extended session; whether D2 ever binds a TradFi entry decides whether a TradFi D2 test is worth specifying (POW today)."
+    test: "tfrisk.dchecks.d_tf_d2 (frozen). Count TradFi intents / decisions since 2026-11-27 whose decision time, or its re-peg window [t, t + 15 min], touches a release window; per kind the session class (session_of, full 2026 tables) of every release 2026-03-09..2026-12-28 at its release minute."
+    success: "Result = descriptive; rate = TradFi intents touching a window / TradFi intents. Decides whether D2 binds on TradFi at all (if 0, no TradFi D2 candidate is specified)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-V1C-STOP:
+    title: "Exact check: trend stop exits marked on 1h last bars vs the first mark-price crossing"
+    statement: "Side A: agent/trend_sleeves.py walk (stop checked on 1h last bars, long low <= stop / short high >= stop, gap fills at the open; exit stamped at the bar). bookv1's forward v1c exits come from research/trend_spec.walk via the BOOKX specs cache and journal day / R only (no stop level), so they cannot be replayed from the journal; the replayable unit is PKTAUD's WS16 stream (data/research/pktaud/er_trades.parquet, trend_sleeves.walk). Side B: live stops trigger on mark (exchange-side); 1m mark bars in data/research/markk/<sym>.parquet from 2026-11-01."
+    rationale: "MARKSTOP found 5.8-7.4 % of crossings differ between last and mark; whether v1c's forward marks need a mark-trigger version depends on how many of its stop exits move hour."
+    test: "tfrisk.dchecks.d_v1c_stop (frozen). Units: er_trades rows with why == 'stop', exit_ms >= 2026-11-01 and a markk file. For each: walk exit hour H_L = the 1h bar that triggered (exit_ms - 1 h, trend_sleeves' stamp); mark trigger = the first 1m mark bar at or after the entry bar's start + 1 h (the walk's first checked bar) with low <= stop (long) / high >= stop (short); H_M = its hour. Count H_M != H_L, H_M missing within the data, and the signed hour lag."
+    success: "Result = mismatch iff >= 10 % of the units change hour; else match; rate = changed / units (n reported; with n about 12 this is a count, not an estimate). Decides whether v1c' forward marks need a mark-trigger version (needs-new-version if mismatch)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-PLY-LIQ:
+    title: "Exact check: the players card's liquidation sums (duplicates, downtime, no USD floor) and the pattern words they set"
+    statement: "Side A: live/players.py:97-106 and desk/tape.py:225-234 _players_liq sum price x size of liquidations over 4h / 24h per side; pattern() (:137-178) prints 'long flush' / 'short squeeze' (24h) and 'long- / short-liquidation burst (4h)' when one side >= 2x the other with no USD floor; downtime windows count as 0. Side B: the lake liquidations table and the archived snapshots research/desk/<date>/<HHMM>/tape.json (tokens[].players.pattern, liq_4h_24h_usd, funding, oi, dvol, cell; tokens[].liq coverage), with ret_24h_pct from the same snapshot's xs.json tokens[].regime."
+    rationale: "IDEATION-10 said the reader sums raw rows (23 % duplicates) and zero-fills downtime. A display-only players.v2 needs the count of lines that would change."
+    test: "tfrisk.dchecks.d_ply_liq (frozen). (0) Replay: pattern() on each archived token's inputs (liq from liq_4h_24h_usd) must equal the archived line. (a) Dedupe: for 30 snapshots (seeded draw), the 24h / 4h per-side USD from raw lake rows (no dedupe) vs primary-key-distinct rows vs the archived numbers; lines whose words change when the raw sums are used. (b) Coverage: lines whose 24h liquidation window holds collector downtime (tape.json tokens[].liq coverage < 1 for the 24h window, or the snapshot's own coverage field) -> the liquidation word would print 'unknown'. (c) Floor: pattern() re-run with any side below USD 5,000 treated as 0 for the dominance words; lines whose words change."
+    success: "Result = mismatch iff the replay holds and (a), (b) or (c) changes >= 5 % of lines; rate = the largest of the three shares; metrics.premise for the duplicate claim = 'wrong' iff the reader's sums equal the primary-key-distinct sums on all 30 snapshots. Decides a players.v2 reader (display only; safe-to-fix-now if mismatch: the card is 'information only')."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-PLY-2:
+    title: "Exact check: OI words printed with a missing 24h return"
+    statement: "Side A: live/players.py:160-168: with ret_24h_pct missing (None), 'OI rising' prints ' into the drop (new shorts)' and 'OI falling' prints ' into the rise (short covering)'. Side B: archived tape.json players lines joined to the same snapshot's xs.json tokens[].regime.ret_24h_pct."
+    rationale: "A missing input printed as a direction is a display bug."
+    test: "tfrisk.dchecks.d_ply_2 (frozen). Over all archived snapshots with both files: token lines whose regime ret_24h_pct is None (or the regime status is not ok) and whose pattern contains 'into the drop (new shorts)' or 'into the rise (short covering)'; denominators: all lines, lines with OI words."
+    success: "Result = mismatch iff >= 1 such line; rate = such lines / lines with OI words. fix_class safe-to-fix-now (print 'OI rising (price change unknown)')."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-XS3-PIN:
+    title: "Exact check: the version, refit quarter and age of the xs_v3 line the xs card prints"
+    statement: "Side A: desk/xs.py:324-358 read_v3_lines / v3_context: the latest data/journal/live_xs_v3 line with as_of <= the snapshot's as_of, printed with age_min; the archived xs.json v3 block carries id / line_as_of / age_min, no version. Side B: the journal lines (id, version, model_id, models.spec_sha256 / weights_sha256)."
+    rationale: "AUD-XSV3-Q90 scores the printed bands; the comparator must be the line actually printed, with its version and age."
+    test: "tfrisk.dchecks.d_xs3_pin (frozen). Over all archived xs.json: v3 present; id joined to a journal line; that line's version, model_id and hashes; age_min distribution; snapshots printing a line older than 60 / 120 min; distinct versions."
+    success: "Result = mismatch iff >= 5 % of snapshots print a line older than 120 min or a line absent from the journal; else match. Descriptive: versions and refit quarters. Decides AUD-XSV3-Q90's comparator and a stale-line label."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-XV-CONS:
+    title: "Exact check: who reads the xvenue tape's alerts"
+    statement: "Side A: scripts/xvenue_tape.py writes 'div:', 'prem:' and 'lead:' alerts into data/journal/xvenue/<date>.jsonl (alerts list) and logs/xvenue_tape.log ALERT lines. Side B: every reader in origin's tree (src/, scripts/, research/ledger/loops.yaml, scripts/ops/desk_start.sh)."
+    rationale: "REP-RV4-XV7's alert arm is a desk audit only if a desk path reads the alerts."
+    test: "tfrisk.dchecks.d_xv_cons (frozen). git grep at origin for 'xvenue' and the alert keys in src/ and scripts/ (excluding the producer); classify each hit as producer, liveness, research (mids / counts), or desk / packet / dashboard; count alerts by kind over the journal days."
+    success: "Result = descriptive; rate = desk / packet / dashboard readers of the alerts. If 0, REP-RV4-XV7's alert arm is research-only (not a desk audit)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-LQPX-MMR:
+    title: "Exact check: per-symbol bankruptcy offset of liquidation prints vs the tier-1 MMR proxy 1 / (2 max_leverage) and geometry's flat 0.5 %"
+    statement: "Side A: desk/geometry.py:39-40 (LIQ_LEVERAGE 10 / 25 / 50, LIQ_MMR 0.005 for every symbol). Side B: LIQCOST's per-print offsets data/research/liqcost/px_units.parquet (o = 1e4 ln(price / 3 s mid), the registered MEC-LQPX offset); lake instruments max_leverage (snapshot nearest the print); data/research/lq2/universe.json risk-limit mmr where present."
+    rationale: "AUD-LQMAP-MMR needs a per-symbol margin; if the offset tracks 1 / (2 max_leverage), the proxy is usable without the risk-limit download."
+    test: "tfrisk.dchecks.d_lqpx_mmr (frozen). Per (symbol, side) with >= 50 prints: median |o| in bp; proxy = 1e4 / (2 max_leverage) from the newest instruments snapshot; flat = 50 bp. Shares within 10 bp of the proxy and of the flat number; the same against universe.json mmr where present; the proxy against universe.json mmr (exact agreement count)."
+    success: "Result = match iff >= 80 % of (symbol, side) cells lie within 10 bp of the proxy; else mismatch; rate = that share. Decides AUD-LQMAP-MMR's alternative (proxy usable iff match) and whether geometry's flat 0.5 % is close."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-LQ2-CACHE:
+    title: "Exact check: the LQ2 cache's halved, hour-early OI and every consumer of it"
+    statement: "Side A: research/lq2.py:140 (singleOpenInterest, else openInterest / 2) and :146 (the hour-end OI stored at the bar's open); LIQMAP's premise: cache oi[t] = lake oi[t + 1 h] / 2. Side B: data/research/lq2/cache/*.npz against lake open_interest 1h; origin's source tree for readers."
+    rationale: "Any consumer that reads the cache's OI levels as lake OI is off by 2x and one hour; fitted scales absorb the factor, levels do not."
+    test: "tfrisk.dchecks.d_lq2_cache (frozen). (1) For BTCUSDT and two other cache symbols with lake OI: ratio cache oi[t] / lake oi[t + 1 h] (median, sd, n) and the same at lag 0. (2) git grep at origin for lq2.load_cached, 'lq2' / 'cache' paths and lq3 readers; per consumer: whether it reads OI levels or changes, and whether its output is scale-invariant (code citation)."
+    success: "Result = descriptive; premise confirmed iff the lag-1 ratio median is 0.5 within 1e-3. bug = true iff a consumer outside LIQMAP reads cache OI levels in lake units without a fitted scale. Decides a refit flag / label on the LQ3 site and card."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
