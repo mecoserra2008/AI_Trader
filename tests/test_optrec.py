@@ -169,3 +169,72 @@ def test_gx7_read_void_and_refusal(monkeypatch):
     monkeypatch.setattr(G, "scan", lambda now=None: [{"expiry": None, "qualifies": True}] * 5)
     with pytest.raises(RuntimeError):
         G.read(now=datetime(2027, 1, 10, tzinfo=UTC))
+
+
+def _synthetic_day(root, bump_k: float = 90000.0):
+    """One synthetic recorder day (BTC, 2027-01-05): hour-07 prints, 07:59 / 08:00-08:02 tob, per-expiry forward."""
+    import numpy as np
+
+    from ai_trader.research import opx_surface as X
+
+    d = datetime(2027, 1, 5, tzinfo=UTC)
+    E = datetime(2027, 1, 29, 8, tzinfo=UTC)
+    S0, F0 = 95400.0, 95500.0
+    ks = [80000, 85000, 88000, 90000, 92000, 94000, 95000, 96000, 98000, 100000, 103000, 105000, 110000, 115000]
+    insts = []
+    for k in ks:
+        cps = ["P"] if k < 95000 else (["C", "P"] if k in (95000, 96000) else ["C"])
+        insts += [(k, c) for c in cps]
+    tau = (E - d.replace(hour=7, minute=50)).total_seconds() / (365 * 86400)
+
+    def mark(k, c):
+        x = np.log(k / F0)
+        iv = 0.5 + 2.0 * x * x + (0.08 if k == bump_k else 0.0)
+        return float(X.b76_price(F0, k, tau, iv, 1.0 if c == "C" else -1.0)) / F0
+
+    tr, tob, fw = [], [], []
+    for j, (k, c) in enumerate(insts):
+        name = f"BTC-29JAN27-{k}-{c}"
+        m = mark(k, c)
+        for t in (d.replace(hour=7, minute=10), d.replace(hour=7, minute=50)):
+            tr.append({"event_ts": t, "recv_ts": t, "instrument": name, "trade_id": f"{j}-{t.minute}", "direction": "buy", "price": m,
+                       "amount": 1.0, "iv": 50.0, "mark_price": m, "index_price": S0, "block_trade_id": None, "combo_id": None})
+        for t in (d.replace(hour=7, minute=59), d.replace(hour=8), d.replace(hour=8, minute=1), d.replace(hour=8, minute=2)):
+            tob.append({"snap_ts": t, "instrument": name, "expiry_ts": E, "bid_price": m * 0.98, "ask_price": m * 1.02, "bid_amount": 5.0,
+                        "ask_amount": 5.0, "mark_price": m, "mark_iv": 50.0, "underlying_price": F0, "index_price": S0})
+    for t in (d.replace(hour=7, minute=59), d.replace(hour=8)):
+        fw.append({"snap_ts": t, "expiry_ts": E, "underlying_price": F0, "estimated_delivery_price": S0})
+    ts = pl.Datetime("ms", "UTC")
+    for sub, rows, hours in (("trades", tr, None), ("tob", tob, None), ("fwd", fw, None)):
+        df = pl.DataFrame(rows).with_columns([pl.col(c).cast(ts) for c in ("event_ts", "recv_ts", "snap_ts", "expiry_ts") if c in rows[0]])
+        if sub == "trades":
+            df = df.with_columns(pl.col("block_trade_id").cast(pl.Utf8), pl.col("combo_id").cast(pl.Utf8))
+        p = root / sub / "2027-01-05"
+        p.mkdir(parents=True, exist_ok=True)
+        col = "event_ts" if sub == "trades" else "snap_ts"
+        for hh in ("07", "08"):
+            part = df.filter(pl.col(col).dt.hour() == int(hh))
+            if part.height:
+                part.write_parquet(p / f"BTC_{hh}.parquet")
+    return d.date()
+
+
+def test_svixin_arms_end_to_end_on_a_synthetic_day(tmp_path):
+    from ai_trader.research.optw2 import cost as CO
+    from ai_trader.research.svix import signals as SG
+
+    try:
+        CO.model()
+        SG.smiles("BTC")
+    except Exception:  # noqa: BLE001
+        pytest.skip("local cost model / SVIX fits not available")
+    d = _synthetic_day(tmp_path / "rec")
+    fits = tmp_path / "fits"
+    fits.mkdir()
+    cells = S.day_cells("BTC", d, fits=fits, root=tmp_path / "rec")
+    assert cells.height >= 8 and cells["quoted"].all() and cells["F_rec"].is_not_null().all()
+    b = cells.filter(pl.col("instrument") == "BTC-29JAN27-90000-P").row(0, named=True)
+    assert b["fire"] and b["fire_q"] and b["q"] == b["q_q"] == -1          # mark above the smile: sell
+    st = S.statistic(cells, n_boot=50)
+    assert st["n"] >= 1 and st["P"] == 1.0 and not st["gate"] and st["verdict"] == "inconclusive"
+    assert S.descriptive(cells)["quoted_share"] == 1.0
