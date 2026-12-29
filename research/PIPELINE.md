@@ -12,21 +12,24 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 06:27 UTC.
+Last updated: 2026-12-29 06:33 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-4 | 2026-12-29 | Screen under charter v3 (META3): desk-number audits (cap 0.30), replications of today's five survivors on new universes (0.20), per-asset traits (0.15), mechanical measurements (0.10); plus the D-TCAL-2 option quote-model refit as a tool fix. Candidates only. |
+| GATEAUD | 2026-12-29 | IDEATION-4 #1 (desk-number audits): live jump gate threshold 1.543 (Nov fit) tested on December (AUD-D3), the stop-cap update learning only from winners (AUD-CAP; any change is the user's call, H-STOP1 is pinned), the 'same bet' BTC-correlation rule vs stress-hour correlation, and three more gate/risk settings. Measurement only. Prior ≤ 0.30. |
+| COSTAUD | 2026-12-29 | IDEATION-4 #2: measured market-order and stop slippage per tier and hour vs the engine's 2 bp and the 25/60 bp stop budgets (AUD-SLIPT), TradFi slippage that fees.yaml marks 'not yet measured', pegged entries. The only flow_3s job. |
+| READAUD | 2026-12-29 | IDEATION-4 #3: numbers the desk prints every cycle (funding run-rates in carry ideas, decay-adjusted), plus two exact bug checks: regime cells on a 200-day window vs the full-history labeller (D-CELL-1) and the '90-day' funding percentile window (D-XS-1). Pinned DESKCAL code is not edited. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | The top programmes from IDEATION-4, in its recommended order | Charter v3 | 0.10–0.30 |
-| 2 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
-| 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
+| 1 | REPL (IDEATION-4 #4): replications of today's survivors on Binance/other venues (REP-FIX5-BN, REP-TAILX-BN, REP-FCAP-BN, REP-RV4-XV; REP-AS1F forward, keep January flow_3s until ~2027-01-21) | Charter v3 | 0.18–0.20 |
+| 2 | D-TCAL-2: refit the option half-spread model as a shadow beside svix_fwd (tool fix) | META3 pending | - |
+| 3 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
+| 4 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -42,6 +45,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | IDEATION-4 | 97 raw ideas, 20 specified, 4 programmes under charter v3: GATEAUD (live gates and risk settings), COSTAUD (sizing costs), READAUD (printed desk numbers, two possible bugs), REPL (replications of survivors). 35 desk numbers inventoried with file:line. Expected 1–3 strict survivors, mostly near-mechanical (value is the decision). Data asks: Bybit 1m mark klines, Binance funding from 12-01, the all-perp collector, OKX funding. Commit 72db5fa. |
 | 2026-12-29 | MICRO | No survivor (flow_3s, post-cutoff). Spreads at :00–:01 are only ~4.7 % wider than the median minute, below the registered 10 % (H-MIN-1 contradicts), but enough to avoid entries at :00–:02 (the :09/:39 cycle is fine). Per-coin adverse selection is a persistent trait (Spearman 0.77 Nov->Dec) but book traits don't predict it (H-L2-MKH inconclusive; use each coin's trailing-month markout as its taker haircut). No OFI reversal out to 60 min (H-L2-OFIX); liquidation-driven flow and settlement basis inconclusive. TICK-1 data-blocked (51/52 tick changes in one snapshot gap). Side finding: H-AS1's 'no decay by 5 min' holds in December only. Commits 82a5790, 367305a. |
 | 2026-12-29 | META3 | Across 109 of today's claims: 5 audited survivors (H-TAILX-1, H-FCAP-2, H-FIX-5, H-AS1, H-RV4) vs priors summing to 9.9 (×2.0). The whole miss is one kind: 'X improves the forecast of Y beyond Y's own history' went 0/55 (P 0.003); every other kind scored on its priors. 19 of 25 in-sample passes went inconclusive in the holdout with no sign flips (short holdouts). Charter v3 adopted (prior caps by kind, exhausted additions, git and premise-check rules). Live: R-PX-1 retired, optms_f6 loop; pending the user: USD 0.5M per-trade cap for the server, data refreshes, stalled recorders. Commit 9d62766. |
 | 2026-12-29 | LEADS-2 (light) | No strict survivor. R9 exits lean down on 44 futures in sample (0.525, Holm 0.049, fragile; HO t 0.58), not separable from the leverage effect; the LIFE-9 age gain was shrinkage, not age (H-L2-AGE-B contradicts: shrink young coins to pooled, no age curve); cross-venue notices vs Bybit spot delistings inconclusive (4 exposed coins). Forward reads: H-L2-R9F (first 60 R9 days from 2027-01-01, ~May 2027), H-L2-XVD (needs the notice-feed refresh). Commits 5338194, 584b153, 96ff3ef. |
