@@ -143,6 +143,50 @@ class Bybit:
         rows = [{"event_ts": datetime.fromtimestamp(int(x["fundingRateTimestamp"]) / 1000, UTC), "rate": float(x["fundingRate"])} for x in r["list"]]
         return _frame(rows, {"event_ts": pl.Datetime("us", "UTC"), "rate": pl.Float64}, kt)
 
+    def funding_history_paged(self, symbol: str, start: datetime, *, stop_at: datetime | None = None, max_pages: int = 12,
+                              limit: int = 200) -> tuple[pl.DataFrame, dict]:
+        """Settlements back to `start`, paged backwards by endTime (Bybit v5 funding/history: newest first, <= 200 a page;
+        endTime alone returns the 200 prints up to it). Stops at the first page that reaches `stop_at` (the newest print
+        already cached: the pages now overlap it) or `start`, at a short page (the listing start), or after max_pages.
+
+        Returns (frame with event_ts >= start, each row stamped with its own page's known_ts; meta). meta["reached"] is
+        "stop_at", "start", "listing" or "max_pages" ("error" when a later page failed: the pages so far are kept). A
+        failing first page raises, as funding_history does."""
+        frames, end, pages, reached = [], None, 0, "max_pages"
+        while pages < max_pages:
+            p = {"category": "linear", "symbol": symbol, "limit": limit}
+            if end is not None:
+                p["endTime"] = end
+            try:
+                r, kt = self.get("/v5/market/funding/history", **p)
+            except Exception:
+                if not frames:
+                    raise
+                reached = "error"
+                break
+            pages += 1
+            rows = [{"event_ts": datetime.fromtimestamp(int(x["fundingRateTimestamp"]) / 1000, UTC), "rate": float(x["fundingRate"])} for x in r["list"]]
+            if not rows:
+                reached = "listing"
+                break
+            f = _frame(rows, {"event_ts": pl.Datetime("us", "UTC"), "rate": pl.Float64}, kt)
+            frames.append(f)
+            oldest = f["event_ts"].min()
+            if stop_at is not None and oldest <= stop_at:
+                reached = "stop_at"
+                break
+            if oldest <= start:
+                reached = "start"
+                break
+            if len(rows) < limit:
+                reached = "listing"
+                break
+            end = int(oldest.timestamp() * 1000) - 1
+        schema = {"event_ts": pl.Datetime("us", "UTC"), "rate": pl.Float64, "known_ts": pl.Datetime("us", "UTC")}
+        out = pl.concat(frames).unique("event_ts", keep="first").sort("event_ts") if frames else pl.DataFrame(schema=schema)
+        out = out.filter(pl.col("event_ts") >= start)
+        return out, {"pages": pages, "reached": reached}
+
     def open_interest(self, symbol: str, interval: str = "1h", limit: int = 200) -> pl.DataFrame:
         r, kt = self.get("/v5/market/open-interest", category="linear", symbol=symbol, intervalTime=interval, limit=limit)
         rows = [{"event_ts": datetime.fromtimestamp(int(x["timestamp"]) / 1000, UTC), "oi": float(x["openInterest"])} for x in r["list"]]

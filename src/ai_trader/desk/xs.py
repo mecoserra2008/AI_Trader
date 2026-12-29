@@ -10,9 +10,17 @@ Conventions (user convention: every spread or relative measure is a log price ra
   TradFi perps (stock / ETF / commodity / forex) are ranked against their own equal-weight TradFi basket when it has >= 3
   members, never mixed into the crypto basket.
   Funding: last settled rate, its mid-rank percentile among the settlements of the last 90 days that are known at as_of
-  (REST history, <= 200 settlements, so the window can be shorter: n and window_days are reported), the predicted
-  next rate from the ticker, and annualised rates = rate x (24 / interval_h) x 365 (positive = longs pay shorts; a short
-  collects it). OI changes are log changes (%) of the 1h OI series. Basis = 1e4 ln(mark / index) and 1e4 ln(last / index).
+  (lake, or REST paged back to 91 days through desk.funding_cache; n and window_days report the window actually used,
+  shorter when a contract is younger or paging failed), the predicted next rate from the ticker, and run-rates
+  ann_pct_last / ann_pct_predicted = rate x (24 / interval_h) x 365 (positive = longs pay shorts; a short collects it).
+  These are run-rates, not holding costs: READAUD H-AUD-FREAD found only 15-35 % of ann_pct_last paid over 24 h - 7 d
+  when the last print is in its 90-day top / bottom decile. ann_pct_7d = sum of the rates settled in (as_of - 7 d, as_of]
+  x 365 / 7 (calendar time, each print at its own interval; READAUD D-XS-1 bug 2: annualising the 7-day mean at the
+  current interval mis-stated it after an interval switch, printed / true a median 2.5x). decay_24h_pct = the
+  decay-adjusted cost of the next 24 h in % of notional: sum over n = 24 / interval_h settlements of
+  mu + 0.85^(j interval_h / 8) (last - mu), mu = the window mean (READAUD's fixed AR(1) formula, fread.origin_features);
+  ann_pct_decay_24h = decay_24h_pct x 365.
+  OI changes are log changes (%) of the 1h OI series. Basis = 1e4 ln(mark / index) and 1e4 ln(last / index).
   None of this is a signal: R-XS-2 / R-XS-3 (relative momentum ranks backwards and the quintile spread loses after costs),
   R-AVOID-1 (funding contrarian and OI-price divergence failed), R-CARRY-1 (carry premium has decayed).
 """
@@ -32,6 +40,7 @@ from ai_trader.desk.public import closed
 HORIZONS = {"1h": 1, "4h": 4, "24h": 24, "7d": 168}
 VOL_WINDOW_H = 168
 FUNDING_WINDOW = timedelta(days=90)
+FUNDING_PHI_8H = 0.85   # funding AR(1) per 8 h (FUNDR, fixed a priori in READAUD's registration; = readaud.fread.PHI_8H, not refit)
 TRADFI_TYPES = ("stock", "ETF", "commodity", "forex")
 EXCLUDE = frozenset({"SPYUSDT"})
 FLAG_RULES = {  # deterministic reasons for the geometry agent to look at a token (not signals)
@@ -181,8 +190,17 @@ def annualise(rate: float | None, interval_h: float | None) -> float | None:
     return 100.0 * rate * (24.0 / interval_h) * 365.0
 
 
+def decay_cost(last: float, mu: float, interval_h: float, hours: float, phi_8h: float = FUNDING_PHI_8H) -> float:
+    """Expected sum of the next n = hours / interval_h settled rates under AR(1) decay of the last print towards mu at
+    phi_8h per 8 h: sum_j mu + phi^(j interval_h / 8) (last - mu) (READAUD fread.origin_features decay7, a priori 0.85)."""
+    n = round(hours / interval_h)
+    steps = np.arange(1, n + 1) * interval_h / 8.0
+    return float(np.sum(mu + phi_8h ** steps * (last - mu)))
+
+
 def funding_stats(hist: pl.DataFrame | None, as_of: datetime, *, predicted: float | None = None, interval_h: float | None = None) -> dict:
-    """Last settled funding known at as_of, its 90d percentile / z, the 7d mean and annualised rates (% / yr)."""
+    """Last settled funding known at as_of, its 90d percentile / z, the 7d mean, run-rates (% / yr), the calendar 7-day
+    run-rate and the decay-adjusted 24 h cost."""
     out: dict = {"status": "none", "predicted": predicted, "interval_h": interval_h, "ann_pct_predicted": _r(annualise(predicted, interval_h), 1)}
     if hist is None or hist.height == 0:
         return out
@@ -195,14 +213,22 @@ def funding_stats(hist: pl.DataFrame | None, as_of: datetime, *, predicted: floa
         interval_h = (ts[-1] - ts[-2]).total_seconds() / 3600
     last = float(r[-1])
     sd = float(np.std(r, ddof=1)) if len(r) > 2 else float("nan")
-    m7 = h.filter(pl.col("event_ts") > as_of - timedelta(days=7))["rate"].mean()
+    h7 = h.filter(pl.col("event_ts") > as_of - timedelta(days=7))
+    m7 = h7["rate"].mean()
+    # calendar 7-day run-rate: needs prints back to the start of the 7 days (else a young contract would read low)
+    iv_old = (ts[1] - ts[0]).total_seconds() / 3600 if len(ts) > 1 else (interval_h or 8.0)
+    covers7 = ts[0] <= as_of - timedelta(days=7) + timedelta(hours=iv_old)
+    s7 = float(h7["rate"].sum()) if h7.height and covers7 else None
+    mu = float(np.mean(r))
+    dec24 = 100.0 * decay_cost(last, mu, interval_h, 24.0) if interval_h else None
     out.update({
         "status": "ok", "last": last, "last_ts": ts[-1].isoformat(), "pct": _r(pct_rank(r, last), 3),
         "z": _r((last - float(np.mean(r))) / sd, 2) if sd > 0 else None, "n": len(r),
         "window_days": _r((ts[-1] - ts[0]).total_seconds() / 86400, 1), "interval_h": interval_h,
         "mean_7d": float(m7) if m7 is not None else None,
-        "ann_pct_last": _r(annualise(last, interval_h), 1), "ann_pct_7d": _r(annualise(float(m7) if m7 is not None else None, interval_h), 1),
+        "ann_pct_last": _r(annualise(last, interval_h), 1), "ann_pct_7d": _r(100.0 * s7 * 365.0 / 7.0, 1) if s7 is not None else None,
         "ann_pct_predicted": _r(annualise(predicted, interval_h), 1),
+        "decay_24h_pct": _r(dec24, 4), "ann_pct_decay_24h": _r(dec24 * 365.0, 1) if dec24 is not None else None,
     })
     return out
 

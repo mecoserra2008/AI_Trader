@@ -25,6 +25,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "2")
 import polars as pl
 
 from ai_trader.desk import DESK_VERSION
+from ai_trader.desk import funding_cache as FC
 from ai_trader.desk import geometry as G
 from ai_trader.desk import news as N
 from ai_trader.desk import sentiment as S
@@ -133,6 +134,17 @@ def _p(x, nd=1, sign=True):
     return f"{x:+.{nd}f}" if sign else f"{x:.{nd}f}"
 
 
+SHORT_WINDOW_D = 80.0
+
+
+def _fpct(f: dict) -> str:
+    """'p95', or 'p95/33d' when the funding window was shorter than SHORT_WINDOW_D days (READAUD D-XS-1)."""
+    if f.get("pct") is None:
+        return "-"
+    w = f.get("window_days")
+    return f"p{100 * f['pct']:.0f}" + (f"/{w:.0f}d" if w is not None and w < SHORT_WINDOW_D else "")
+
+
 def _px(x):
     if x is None:
         return "-"
@@ -156,20 +168,21 @@ def digest_xs(x: dict) -> list[str]:
     L = [f"# XS {x['as_of'][:16]}Z (1h bars to {_hm(x['bar_close'])}) - {x['note']}",
          f"Crypto EW basket n={b['crypto_members']}: " + " | ".join(f"{k} {_p(v, 0)}bp" for k, v in b["crypto_ret_bp"].items())
          + (f"; TradFi EW n={b['tradfi_members']}: " + " | ".join(f"{k} {_p(v, 0)}" for k, v in b["tradfi_ret_bp"].items()) if b["tradfi_members"] else ""),
-         "rs = Delta ln(P / EW basket) in bp (sd = vol-standardised); funding ann % (90d pct); OI log %; basis 1e4 ln(mark/index)"]
+         ("rs = Delta ln(P / EW basket) in bp (sd = vol-standardised); fund = last-print run-rate ann % (pct of the 90d window; "
+          "'/Nd' = the window was only N days); OI log %; basis 1e4 ln(mark/index)")]
     cells: dict[str, int] = {}
     for t in toks:
         c = t["regime"].get("cell")
         if c:
             cells[c] = cells.get(c, 0) + 1
     L.append("v0 cells: " + (", ".join(f"{k} x{v}" for k, v in sorted(cells.items(), key=lambda kv: -kv[1])) or "none") + f" (of {len(toks)}; others not in lake / short)")
-    hdr = "| sym | sec | cell | rs1h | rs4h | rs24h (sd) | rs7d | fund ann% (pct) | OI24h | basis |"
+    hdr = "| sym | sec | cell | rs1h | rs4h | rs24h (sd) | rs7d | fund run-rate ann% (pct) | OI24h | basis |"
     crypto = [t for t in toks if t["asset_class"] == "crypto" and t["rs_bp"].get("24h") is not None]
     crypto.sort(key=lambda t: -t["rs_bp"]["24h"])
 
     def row(t):
         f = t["funding"]
-        pct = f"p{100 * f['pct']:.0f}" if f.get("pct") is not None else "-"
+        pct = _fpct(f)
         return (f"| {t['symbol'][:-4]} | {t['sector'][:8]} | {t['regime'].get('cell') or '-'} | {_p(t['rs_bp'].get('1h'), 0)} | {_p(t['rs_bp'].get('4h'), 0)} | "
                 f"{_p(t['rs_bp'].get('24h'), 0)} ({_p(t['rs_sigma'].get('24h'))}) | {_p(t['rs_bp'].get('7d'), 0)} | {_p(f.get('ann_pct_last'))} ({pct}) | "
                 f"{_p(t['oi'].get('chg_pct', {}).get('24h'))} | {_p(t['basis_bp'].get('mark_index'))} |")
@@ -181,9 +194,21 @@ def digest_xs(x: dict) -> list[str]:
         L.append("TradFi rs24h vs TradFi basket: " + ", ".join(f"{t['symbol'][:-4]} {_p(t['rs_bp']['24h'], 0)}" for t in tf[:10]))
     fu = [t for t in toks if t["funding"].get("pct") is not None]
     fu.sort(key=lambda t: t["funding"].get("ann_pct_last") or 0.0)
-    L.append("## Funding (last settled, ann %; pct of 90d window)")
-    L.append("Most negative: " + ", ".join(f"{t['symbol'][:-4]} {_p(t['funding']['ann_pct_last'])}% (p{100 * t['funding']['pct']:.0f})" for t in fu[:6]))
-    L.append("Most positive: " + ", ".join(f"{t['symbol'][:-4]} {_p(t['funding']['ann_pct_last'])}% (p{100 * t['funding']['pct']:.0f})" for t in fu[::-1][:6]))
+    L.append("## Funding (ann %, + = longs pay; pct of the 90d window)")
+    L.append("last / pred = last-print and predicted RUN-RATES, not holding costs (READAUD H-AUD-FREAD: 15-35 % of the last-print "
+             "run-rate is paid over 24h-7d at decile extremes); 7d = settled sum x 365/7; dec24h = decay-adjusted next-24h cost "
+             "(AR(1) 0.85 / 8h toward the window mean), annualised")
+
+    def fline(t):
+        f = t["funding"]
+        return (f"{t['symbol'][:-4]} last {_p(f.get('ann_pct_last'))} pred {_p(f.get('ann_pct_predicted'))} 7d {_p(f.get('ann_pct_7d'))} "
+                f"dec24h {_p(f.get('ann_pct_decay_24h'))} ({_fpct(f)})")
+    L.append("Most negative: " + ", ".join(fline(t) for t in fu[:6]))
+    L.append("Most positive: " + ", ".join(fline(t) for t in fu[::-1][:6]))
+    short = [t for t in toks if t["funding"].get("window_days") is not None and t["funding"]["window_days"] < SHORT_WINDOW_D]
+    if short:
+        L.append(f"Funding window < {SHORT_WINDOW_D:.0f} d on {len(short)} tokens (young contract or paging failed): "
+                 + ", ".join(f"{t['symbol'][:-4]} {t['funding']['window_days']:.0f}d" for t in sorted(short, key=lambda t: t["funding"]["window_days"])[:10]))
     oi = [t for t in toks if t["oi"].get("chg_pct", {}).get("24h") is not None]
     oi.sort(key=lambda t: -abs(t["oi"]["chg_pct"]["24h"]))
     L.append("OI 24h movers: " + ", ".join(f"{t['symbol'][:-4]} {_p(t['oi']['chg_pct']['24h'])}% (px {_p((t['ret_bp'].get('24h') or 0) / 100)}%)" for t in oi[:8]))
@@ -391,7 +416,11 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
     b1h = {s: lb[s].tail(400) for s in fresh}
     b1h.update(_vec(pmap(lambda s: by.kline(s, "1h", 400), need1h), need1h, "kline1h", errors))
     fund = {s: lfund[s] for s in fund_fresh}
-    fund.update(_vec(pmap(lambda s: by.funding_history(s, 200), needf), needf, "funding", errors))
+    # REST perps: paged back to 91 days through the per-symbol cache (READAUD D-XS-1: one 200-print page was 22-66 days)
+    rest_fund, _fi = FC.funding_rest(by, root, needf, t_lake, pmap=pmap, errors=errors, write=write)
+    fund.update(rest_fund)
+    fund_rest_info = {"symbols": len(needf), "pages": sum(m.get("pages", 0) for m in _fi.values()),
+                      "incomplete": sorted(s for s, m in _fi.items() if m.get("reached") in ("max_pages", "error"))}
     oi = _vec(pmap(lambda s: by.open_interest(s, "1h", 200), syms), syms, "oi", errors)
     lap("xs_rest")
     v3 = X.v3_context(X.read_v3_lines(root / "data" / "journal" / "live_xs_v3", t_lake), t_lake)
@@ -518,7 +547,7 @@ def run(root: Path | None = None, *, out_root: Path | None = None, watch: list[s
     snap_dir = out_root / as_of.strftime("%Y-%m-%d") / as_of.strftime("%H%M")
     index = {"desk_version": DESK_VERSION, "as_of": as_of.isoformat(), "started": started.isoformat(), "snapshot": snap_dir.relative_to(root).as_posix() if snap_dir.is_relative_to(root) else str(snap_dir),
              "universe": len(syms), "geometry_tokens": geo_syms, "tape_tokens": tape_syms, "http_calls": http.calls,
-             "runtime_s": round(time.monotonic() - t0, 1), "timings_s": timings, "errors": errors,
+             "funding_rest": fund_rest_info, "runtime_s": round(time.monotonic() - t0, 1), "timings_s": timings, "errors": errors,
              "point_in_time": "every domain built at as_of = the data cut after the last network response"}
     if write:
         snap_dir.mkdir(parents=True, exist_ok=True)
