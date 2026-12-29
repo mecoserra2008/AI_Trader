@@ -212,6 +212,9 @@ def bias_rule(st: dict, d: int, seg: str) -> dict:
 # ============================================================================ hour of day
 def hod_stat(df: pl.DataFrame, col: str = "y_rb", lag: int = 2, n_boot: int = C.B_BOOT) -> dict:
     S, N, days, syms = cells(df, col, by_hour=True)       # (days, syms, 24)
+    hrs = np.flatnonzero(N.sum(axis=(0, 1)) > 0)          # hours present (all 24 on real data)
+    S, N = S[:, :, hrs], N[:, :, hrs]
+    H = len(hrs)
     Sh, Nh = S.sum(axis=(0, 1)), N.sum(axis=(0, 1))
     yh = Sh / Nh
     b = np.log(yh)
@@ -225,10 +228,10 @@ def hod_stat(df: pl.DataFrame, col: str = "y_rb", lag: int = 2, n_boot: int = C.
         G = e[k:].T @ e[:-k]
         V += (1 - k / (lag + 1)) * (G + G.T)
     V *= nd / (nd - 1)
-    R = np.hstack([-np.ones((23, 1)), np.eye(23)])
+    R = np.hstack([-np.ones((H - 1, 1)), np.eye(H - 1)])
     rb = R @ b
     W = float(rb @ np.linalg.solve(R @ V @ R.T, rb))
-    p = C.chi2_sf(W, 23)
+    p = C.chi2_sf(W, H - 1)
     rng = np.random.default_rng(C.SEED + 7)
     spreads = np.empty(n_boot)
     ns = S.shape[1]
@@ -239,7 +242,7 @@ def hod_stat(df: pl.DataFrame, col: str = "y_rb", lag: int = 2, n_boot: int = C.
         bb = np.log(sh / nh)
         spreads[i] = bb.max() - bb.min()
     spread = float(b.max() - b.min())
-    return {"b_hour": b.tolist(), "spread": spread, "argmax": int(b.argmax()), "argmin": int(b.argmin()), "wald": W, "p_wald": p,
+    return {"b_hour": b.tolist(), "hours": hrs.tolist(), "spread": spread, "argmax": int(hrs[b.argmax()]), "argmin": int(hrs[b.argmin()]), "wald": W, "p_wald": p, "df": H - 1,
             "spread_p95": float(np.nanquantile(spreads, 0.95)), "spread_ci90": [float(np.nanquantile(spreads, 0.05)), float(np.nanquantile(spreads, 0.95))],
             "n": int(N.sum()), "days": nd}
 
