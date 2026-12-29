@@ -31277,3 +31277,89 @@ hypotheses:
     prior: 0.033
     family: LIFE
     status: proposed
+
+  # ================================================================ UNTESTED-2 batch 2 (2026-12-29): flow_3s ids
+  # Operationalises H-AS1, H-RV4 and H-F5 on the lake's flow_3s, declared before any statistic on their targets (batch 1:
+  # UNTESTED2.yaml). Registered statements and success criteria are unchanged; resolutions of ambiguous text are written
+  # here and are disclosed deviations. Code: src/ai_trader/research/untested2/ (flow3s, f5_entries). Derived data:
+  # data/research/untested2/ only. Seed 20261229. AS_OF = 2026-12-29T03:00Z for every lake read.
+  #
+  # WHAT WAS SEEN BEFORE REGISTERING. The H-F5 decision list only (101 unique entries of the stress harness's 4h units on 13
+  # Tier-A perps, 2026-11-07 .. 2026-12-28; no price after a decision was read). Related known results (not evidence here):
+  # H-F1 (UNTESTED-1: L1 OFI explains the same-minute mid, R2 median 0.41, but its 5-minute prediction has a NEGATIVE sign,
+  # median t -1.4), IX (alts mean-revert at 5 m - 4 h), EXECV1C (touch fills on the v1c coins), LIQPIT (spread / impact
+  # measurement on the same table), H-OF6 / H-OF7. No 3 s markout, basis excursion or timed-entry statistic has been computed.
+  #
+  # DATA. flow_3s, venue bybit, read one UTC day partition at a time (forward_tests._DayPartition.read_asof: known_ts <=
+  #   AS_OF, latest revision per key, asof-v2 order; 8 symbols per call), event_ts 2026-11-07 00:00 .. 2026-12-29 00:00 UTC
+  #   (52 days), Tier-A: the 20 spot symbols of UNTESTED-1 and their perps (PEPEUSDT <-> 1000PEPEUSDT, PUMPUSDT <->
+  #   PUMPFUNUSDT, else the same name). Columns kept: linear symbol, event_ts, mid, ofi, obi_l1, low, high, spread_bps,
+  #   book_cov; spot symbol, event_ts, mid, book_cov. Written per day to data/research/untested2/f3/ (heavy pass through the
+  #   governor's heavy slot), then processed per symbol. Candle index t = event_ts (candle open); 'mid at t' = mid at the
+  #   close of candle t. A mid is usable iff finite and book_cov >= 0.5. Events whose forward window passes 2026-12-29 00:00
+  #   are dropped.
+  # SPLIT (all post-cutoff, internal): Part A = event_ts 2026-11-07 .. 2026-12-02 23:59:57 UTC (in-sample role), Part B =
+  #   2026-12-03 .. 2026-12-28 23:59:57 (holdout role), as UNTESTED-1 (Part B one day longer). One clean_holdout row per id
+  #   with both parts in the metrics.
+  # MULTIPLE TESTING. Batch Holm over the decisive Part A p-values of H-AS1, H-RV4, H-F5; Sidak at
+  #   N = ledger.n_trials(<family>, 2026-12-29) and at the program N. Ledger families: adverse_selection -> MM,
+  #   relative_value -> RV; execution was unmapped and is added to TREND_OVERLAY (stops, exits and entry timing applied to
+  #   trend trades) in research/ledger/trials.yaml in this same commit, before any statistic.
+  # META2 PRIORS: H-F5 0.108, H-AS1 0.087 (triage); H-RV4 <= 0.200 (registered 0.6 / 3; the triage gives forward ids no
+  #   cell).
+  #
+  # ---- H-AS1 (large-OFI 3 s candles are toxic: the mid keeps moving their way; family adverse_selection) ----
+  #   Per perp: z_t = (ofi_t - mean) / sd over the trailing hour (candles t-1200 .. t-1 with finite ofi and book_cov >= 0.5,
+  #   >= 600 of them, sd > 0); candle t needs book_cov >= 0.5. EVENT: |z_t| >= 2 (every such candle; overlap is handled by
+  #   clustering). Markout m_h = sign(ofi_t) x 1e4 x (ln mid_{t+h} - ln mid_t), h = 3, 30, 60, 300 s (1, 10, 20, 100 candles
+  #   ahead). Per perp and horizon: events averaged within each UTC hour, then the time-clustered pooled series = the
+  #   per-hour mean over perps of those hourly means; NW t (lag 2) on the pooled hourly series, and per perp the NW t of its
+  #   own hourly series.
+  #   RULE (registered: positive markout at 30 s and 60 s with t > 2 across Tier-A perps): supports iff in Part A the pooled
+  #   mean > 0 with t > 2 at BOTH 30 s and 60 s AND in Part B the pooled mean > 0 with one-sided p < 0.05 at both;
+  #   contradicts iff in Part A the pooled mean < 0 with t < -2 at both 30 s and 60 s; else inconclusive. Decisive p = the
+  #   larger of the two Part A one-sided p-values. Reported, no verdict: the half-life claim (m_300 / m_60 and the horizon of
+  #   the peak mean markout; 'impact decaying with a half-life under 2 minutes' is descriptive), per-perp counts with t > 2.
+  #
+  # ---- H-RV4 (perp-spot basis extremes revert within the hour; family relative_value; forward, no feed) ----
+  #   Registered sample condition (>= 14 days of collection) is met (52 days). Per pair: b_t = ln mid_perp,t - ln mid_spot,t
+  #   on candles where both mids are usable. Trailing 1-day mean mu_t and sd s_t of b over candles t-28800 .. t-1 (>= 14,400
+  #   usable, s_t > 0); z_t = (b_t - mu_t) / s_t. EVENT: |z_t| >= 3, declustered (no event of the same pair in the previous
+  #   1,200 candles = 60 min). Reversion fraction R = (b_t - b_{t+1200}) / (b_t - mu_t), b at exactly 60 minutes later
+  #   (usable, else the event is dropped); measured AT 60 minutes (resolution of 'within 60 min'; the best fraction over the
+  #   hour is reported, no verdict). Per pair (>= 10 events, else excluded): median R_s.
+  #   RULE (registered: median reversion > 50 % within 60 min with t > 2 across symbols): supports iff in Part A the median
+  #   over pairs of R_s > 0.5 AND the one-sample t over pairs of (R_s - 0.5) > 2, AND in Part B the median over pairs > 0.5
+  #   with one-sided t p < 0.05; contradicts iff in Part A the median over pairs < 0.5 with t < -2; else inconclusive.
+  #   Decisive p = the Part A one-sided p of that t. Reported: pooled event-level median, hourly-clustered mean of R.
+  #
+  # ---- H-F5 (order-flow-timed passive entries cut entry cost; family execution) ----
+  #   Decisions (frozen before any outcome): data/research/untested2/f5_entries.parquet -- entries of the stress harness's
+  #   4h units (trend_4h, geo_struct, geo_pivot_bo, geo_flag_bo, zoo_ensemble; stress.run_unit with base params, signals on
+  #   the full history at AS_OF) with entry_ts in [2026-11-07, 2026-12-29) on the 13 Tier-A perps that are in universe L
+  #   (BTC ETH SOL XRP HYPE NEAR ENA DOGE SUI UNI LINK BNB AAVE); unique (symbol, decision time t = the 4h close, side): 101.
+  #   Decision mid m0 and touch (bid0, ask0) = execv1c.common.touch(mid, spread_bps, tick) of the last candle before t
+  #   (event_ts = t - 3 s); tick = instruments.tick_size (Lake.read_asof). Window: the 300 candles with event_ts in
+  #   [t, t + 15 min) (H-LT2's 15-minute fill horizon).
+  #   IMMEDIATE (benchmark): a limit at the touch re-pegged every 3 s from candle 0 (execv1c.common.f3_repeg: strict
+  #   trade-through of the previous candle-close touch). DELAYED: wait for the first candle j >= 0 (state at its close)
+  #   with book_cov >= 0.5 and side x obi_l1_j >= 0.2 (top of book leaning to the trade side), then the same re-pegged limit
+  #   from candle j + 1 with the touch at the close of j. Either variant unfilled at t + 15 min (or DELAYED never armed)
+  #   is chased at the far touch of the last candle (ask for a buy). Entry slippage = side x 1e4 x (fill - m0) / m0 (bp,
+  #   price only; fees reported separately: maker 2 bp passive, taker 5.5 bp chased). Fill rate = share filled passively
+  #   within the window.
+  #   RULE (registered: median slippage improves >= 30 % with fill rate >= 80 %): improvement I = (median S_imm - median
+  #   S_del) / |median S_imm|; per entry D = S_imm - S_del; sign test on D != 0. Supports iff in Part A I >= 0.30 AND the
+  #   DELAYED fill rate >= 0.80 AND the one-sided sign test (D > 0) p < 0.05, AND in Part B I > 0 with the one-sided sign
+  #   test p < 0.05 and the DELAYED fill rate >= 0.80; contradicts iff in Part A (I < 0 with the opposite one-sided sign test
+  #   p < 0.05) OR the DELAYED fill-rate Clopper-Pearson 95 % upper bound < 0.80; else inconclusive. Decisive p = the Part A
+  #   sign-test p. About 50 decisions per part: low power, disclosed.
+  #
+  D-UNT2-1:
+    title: "UNTESTED-2 batch 2 flow_3s inputs are point in time and match the lake's own rollups"
+    statement: "Descriptive. (a) >= 10 flow_3s values per category (linear mid / ofi / obi_l1 and spot mid) in the day files equal a direct Lake.read_asof at AS_OF over a short window, with no known_ts > AS_OF. (b) Reproduction before reuse: per-minute sums of ofi and the last mid of each minute from the day files equal the lake's flow_1m ofi and mid for >= 10 (symbol, minute) pairs (flow_1m is the exact rollup of flow_3s); the instruments tick sizes used by H-F5 are the latest known_ts <= AS_OF."
+    test: "Exact comparison (|diff| <= 1e-6 relative on floats; flow_1m mid is the last 3 s mid of the minute and ofi the sum, per storage.flow)."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per check in the metrics). A failure is a mistake entry and blocks the dependent ids until explained."
+    prior: 0.5
+    family: data_quality
+    status: proposed
