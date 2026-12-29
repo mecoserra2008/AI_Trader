@@ -33370,3 +33370,74 @@ hypotheses:
     prior: 0.217
     family: DESKAUD
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TCAL2: D-TCAL-2, a TOOL RECALIBRATION of the option quoted half-spread model (IDEATION-4 2026-12-29d section 7;
+  # META3: a tool fix, no prior, no trial count). Written 2026-12-29 BEFORE any refit statistic. Descriptive only: no
+  # verdict; one pooled row. RESEARCH / PAPER ONLY; options are not authorised live. No downloads; data/lake, config/,
+  # PIPELINE.md, the Deribit ticks (data/research/deribit_ticks, data/research/options*) and the Tardis files are read only,
+  # one day at a time. Derived data go to data/research/tcal2/ and data/models/tcal_v2/ (both git-ignored); the fitted
+  # coefficients are copied into the report. Code: src/ai_trader/research/tcal2/; tests/test_tcal2.py.
+  #
+  # FAMILY LABEL: TCAL (ledger family OPTIONS; covered by TCAL's declared component k = 12, so it adds no trial and enters
+  #   no DSR). prior: null (a tool step, not a claim).
+  #
+  # TOOLS (v1, unchanged by this block):
+  #   OPTW2 v1 = data/research/optw2/cost_model.json (optw2.cost): ln(half / mid) = beta' [1, min(|ln K/F|, 0.5),
+  #     ln clip(dte, 0.25, 120), ln clip(iv, 0.1, 3), 1{hod = 00, 04, 12, 16, 20}], median regression per coin, expanding
+  #     monthly, MIN_DAYS 12, on the TCAL quote panel whose target is the book at each HOUR START. svix_fwd (H-SVIX-F1) reads it.
+  #   TCAL v1 = data/research/tcal/half_model.json: OLS of ln(half / mid) on [1, min(|ln K/S|, 0.5), ln clip dte, ln clip iv]
+  #     on IS panel days. OPTMS and optms.f6 compare against it.
+  #
+  # SEEN BEFORE WRITING (disclosed): the OPTMS report (Tardis 13 days: real hourly median half / TCAL v1 in the 7-day ATM cell
+  #   0.62 BTC, 0.45 ETH; recorder 2026-12-25..28: BTC 0.20-0.23x, ETH 0.38-0.49x TCAL v1, i.e. on the days validated below,
+  #   against v1 only); the code of optw2.cost, tcal.analyse, optms.repro / f6, svix.forward; the schemas and row counts of
+  #   panel.parquet, the Tardis quote files and the recorder tob files (79 Tardis quote days 2019-04-01 .. 2026-10-01, no
+  #   2026-12-01 file; recorder tob days 2026-12-25 .. 12-29, the last incomplete). No v2 fit, error or panel statistic seen.
+  #
+  # STEPS
+  #   (1) Reproduction: optms.repro.tardis_check() (in memory; nothing written under data/research/optms) gives the 7-day ATM
+  #       cell_med_half_over_qhat 0.62 (BTC) and 0.45 (ETH); STOP if either differs from the report's value by > 0.02.
+  #   (2) Cause, descriptive: on the TCAL panel joined to the same instrument-hour's Tardis aggregates, per coin, in the 7-day
+  #       ATM cell (dte 5-9, |delta| 0.40-0.60) and overall: median ln(hour-start rel half / hourly-median rel half) (start-of-
+  #       hour widening) and median ln(hourly-median half / TCAL v1) and ln(... / OPTW2 v1) by calendar year (era misfit).
+  #   (3) Refit. Panel v2 = optw2.cost.panel(coin) rows (the registered quote filter on the hour-start book) inner-joined on
+  #       (day, symbol, hour) with the Tardis quote aggregates; keep n_two_min >= 30 and 0 < rel_med <= 1.0. Target
+  #       y2 = ln(rel_med / 2) = ln of the hourly MEDIAN over the 60 minute-end snapshots of (ask - bid) / 2 / mid.
+  #       Regressors exactly optw2.cost.design (inputs from the panel row: ln K/F, dte, mid IV, hod). QuantReg q 0.5,
+  #       max_iter 1000, p_tol 1e-5. Data window: panel days <= 2026-10-01 (all before 2026-12-29).
+  #       v2 (PRIMARY) = OPTW2's rule: month m uses the fit on panel days < the 1st of m (expanding); months before the 12th
+  #         panel day use the first-12-day fit; months 2020-01 .. 2027-12 (months after the last panel day carry the
+  #         full-panel fit).
+  #       v2r (DECLARED ALTERNATE) = the same, but the fit uses only the latest 12 panel days < the 1st of m.
+  #       v2t (descriptive companion, TCAL's form) = OLS of y2 on TCAL's 4 regressors per coin, all panel days, dte >= 0.25.
+  #       Output data/models/tcal_v2/cost_model_v2.json with cols, models (per coin per month: beta, fit_through, n_days),
+  #       the alternate, the TCAL-form betas, the old v1 betas beside them, provenance (data window, git HEAD, sha256 of the
+  #       code file and of the panel). Its sha256 is written to the diary BEFORE step (4) runs.
+  #   (4) Out-of-sample validation (frozen here): deribit_rec tob, completed UTC days strictly after the last panel day and
+  #       present at run time: 2026-12-25, 12-26, 12-27, 12-28 (12-29 is incomplete and excluded). Hours 00/04/08/12/16/20
+  #       UTC (PRIMARY; the model's hour design); all 24 hours with the nearest panel hour as a secondary. Per instrument-
+  #       hour: snapshots with snap_ts in [h, h + 1 h); two-sided = bid > 0 and ask > bid; require >= 30 two-sided
+  #       snapshots; real = median over two-sided snapshots of (ask - bid) / (ask + bid). Model inputs from the hour's first
+  #       two-sided snapshot: K, F = underlying_price, dte = (expiry_ts - snap_ts) in days, iv = mark_iv / 100,
+  #       mid = (bid + ask) / 2 (coin); the optw2 quote filter on that snapshot (both sizes > 0, (ask - bid) / mid <= 1,
+  #       iv in [0.1, 3], dte >= 0.25); real <= 0.5. model = max(exp(x' beta), 0.5 tick / mid) with tick 0.0005 coin if
+  #       mid >= 0.005 else 0.0001 (optw2.cost.half_vec's floor). |delta| = Black-76 at F, iv. e = ln(real / model).
+  #       Betas: each version's 2026-12 month. Per coin: median |e| over the pooled cell instrument-hours (7-day ATM) and
+  #       over all valid instrument-hours; median e (bias); per day; by tenor {<= 2, 3-10, 11-45, > 45 d} x |delta|
+  #       {0.40-0.61, 0.25-0.40, 0.10-0.25, < 0.10, > 0.61}. Also for OPTW2 v1, TCAL v1, v2r and v2t.
+  #       CRITERION (v2): median |e| <= 0.20 in the 7-day ATM cell AND <= 0.35 overall, for BTC and for ETH.
+  #   (5) Selection and use. If v2 passes, v2 is the recommended shadow model. If v2 fails and v2r passes, v2r is recommended
+  #       PROVISIONALLY, flagged as chosen among two on the validation days, and must pass the same criterion on the next
+  #       >= 20 completed recorder days (from 2026-12-30) before the desk may switch. If neither passes, no recommendation.
+  #       Shadow only: tcal2.shadow computes v2 beside v1; nothing in svix_fwd, any loop or the desk imports it; svix_fwd and
+  #       H-SVIX-F1 keep OPTW2 v1 (principle 8: a tool change starts a new track record); H-OPTMS-6 uses recorder quotes and
+  #       is unaffected.
+  D-TCAL-2:
+    title: "TOOL RECALIBRATION (descriptive): refit the OPTW2 / TCAL option quoted half-spread model on the hourly MEDIAN quoted half-spread (target of v1: the hour-start book), validated out of sample on deribit_rec top of book 2026-12-25..28"
+    statement: "Steps (1)-(5) of the block header: reproduce OPTMS's 0.62 / 0.45 (refuse on > 0.02), locate the cause, refit v2 (expanding, primary) / v2r (trailing 12 days, declared alternate) / v2t (TCAL form), freeze, validate: v2 passes iff median |ln(real / model)| <= 0.20 in the 7-day ATM cell and <= 0.35 overall for both coins."
+    rationale: "OPTMS: the model svix_fwd uses overstates 2024-26 option spreads 1.6-2.2x in the 7-day ATM cell, and more on the recorder days; every later option-cost read inherits it."
+    test: "As stated in the block header; no verdict. Recorded as one pooled row."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail and the error tables in the metrics)."
+    prior: null
+    family: TCAL
+    status: proposed
