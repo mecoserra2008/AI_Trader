@@ -35564,3 +35564,165 @@ hypotheses:
     family: jumps
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FWDREP (IDEATION-7 2026-12-29g programme 3: REP-WICK-F, REP-MARKGAP-F, REP-TFPEG-F, REP-CSPOT-F), registered
+  # 2026-12-29 BEFORE 2027-01-01 00:00 UTC, i.e. before any observation it reads exists. Four forward replications of
+  # today's survivors on January-February 2027 data, with frozen code, fixed windows and a refuse-before-condition guard.
+  # Ids renamed H-FWDREP-* (the ideation's '-F' suffix); each is a forward read and is entered in
+  # research/ledger/forward_reads.yaml. Measurement only: no orders, no downloads, nothing in config/, data/lake, crates or
+  # the desk loops changes (scripts/ops/desk_start.sh untouched). Code: src/ai_trader/research/fwdrep/ (common, wick,
+  # cost, extract, repro). Tests: tests/test_fwdrep.py. Derived data: data/research/fwdrep/ (git-ignored). Committed
+  # reference data: research/hypotheses_pending/FWDREP_frozen.json; pinned code: research/hypotheses_pending/FWDREP_pins.json.
+  #
+  # SOURCE SURVIVORS (strict supports, both parts, 2026-12-29):
+  #   H-MEC-WICK     REPL-2b (registered d52cc7d): Delta = P(safe at +1h | last-only) - P(safe at +1h | both) 0.325 / 0.262
+  #                  (Parts A / B, crypto), lb95 0.266 / 0.240 against the 0.10 bar; analytic p 1.6e-11 / 3.1e-30.
+  #   H-TRT-MARKGAP  RISKTRT (registered c2b92b1): Spearman 0.700 of per-coin mark-vs-last disagreement shares, Oct-Nov vs
+  #                  December, 55 crypto coins (p10 0.575, p95 0.818); Fisher-z p of rho > 0.3 2.9e-5.
+  #   H-REP-TFPEG    COSTREP (registered c4e1aa2): TradFi peg cost 3.38 / 3.12 bp (SE 0.44 / 0.39, df 22 / 27) against 1.3 bp,
+  #                  35 perps; per-symbol cost persists (S2 rho 0.975).
+  #   H-REP-COST-SPOT COSTREP: per-pair spot taker slip, November vs December, Spearman 0.986 over 20 pairs (pair-bootstrap
+  #                  p10 0.954, day-bootstrap p10 0.973; Bonett-Wright Fisher p of rho > 0.3 7.4e-14).
+  #
+  # REPRODUCE BEFORE REUSE (RB-1; labelled reproductions on PRE-registration data, NOT results, no result row;
+  #   fwdrep.repro, data/research/fwdrep/repro.json, every item passes):
+  #   wick     the frozen unit pass on lake 1h last / mark bars at 2026-12-29 09:00 UTC returns H-MEC-WICK's Parts A / B
+  #            exactly (13 statistics each, max |diff| 0: last-only 1,903 / 15,650, both 32,275 / 215,190, days 41 / 44,
+  #            Delta 0.32547 / 0.26218, lb95 0.26636 / 0.23982). START INVARIANCE: units built from bars starting
+  #            2026-11-20 equal the full build for all 233,241 entries from 2026-12-01, so the forward read may start its
+  #            bars at 2026-12-20.
+  #   markgap  the rebuilt units equal RISKTRT's markgap_units.parquet row for row; 55 coins, rho 0.6998557, medians 0.0591 /
+  #            0.0764 and the analytic p exact. The coin-bootstrap quantiles differ from RISKTRT's in the 4th decimal (p10
+  #            0.5752 vs 0.5755) because RISKTRT's polars group_by / join row order is not deterministic; the forward read
+  #            sorts coins by symbol (dry run: p10 0.5758 in symbol order, reproducible). DRY RUN of the forward function
+  #            (wick.markgap_part) on RISKTRT's December window against the frozen Oct-Nov shares: rho exact.
+  #   tfpeg    the 35 perps' peg rows rebuilt from COSTAUD's c3 cache with the frozen code equal COSTAUD's frozen peg files
+  #            row for row (228,916 rows; filled, w, cost, NaN pattern; max |diff| 0); the Part A / B two-way clustered
+  #            means, SEs, dfs, t and p equal COSTREP's stats_results.json exactly. Lake instruments history
+  #            (repl2b.pegf.instruments_history, the forward tick source) equals MICRO's ticks at every December decision
+  #            of the 35 perps. DRY RUN of fwdrep.extract on 2026-12-28: equals COSTAUD's c3 day file for the 35 perps.
+  #   cspot    the 20 pairs' taker rows rebuilt from COSTREP's s3 cache equal its spot/taker files (68,504 rows, max |diff|
+  #            0); rho 0.98647, both bootstraps' quantiles and p, the analytic p and every per-pair mean exact. DRY RUN of
+  #            fwdrep.extract on 2026-12-28: equals COSTREP's s3 day file for the 20 pairs.
+  #
+  # SEEN BEFORE WRITING (META2 rule 8): IDEATION-7; META3 (charter v3); the REPL-2b, RISKTRT and COSTREP reports and their
+  #   saved results; the reproductions above. One NEW statistic on pre-registration (source-window) data, disclosed: the
+  #   TFPEG order arm (Welch t of the dear minus the cheap group's per-symbol means) on November / December 2026: +5.56 /
+  #   +5.16 bp, p 1.1e-4 / 8e-6 (descriptive, computed by the reproduction; the groups are defined on those months). No
+  #   statistic of any kind was computed on data after 2026-12-28 (none exists for the windows below).
+  #
+  # COMMON RULES (fixed before any observation exists):
+  #   WINDOWS: WICK / MARKGAP stop units with entry time in [2027-01-01, 2027-03-01), parts by entry month (jan, feb);
+  #     TFPEG / CSPOT decision times in [2027-01-01, 2027-02-01), halves A = [01-01, 01-16), B = [01-16, 02-01). Warm-up
+  #     inputs (the 168 bars of sigma_1h before an entry) may predate 2027; outcomes never do.
+  #   READS: once each. WICK and MARKGAP together on or after 2027-03-05 (the last entry's 76-bar path ends 2027-03-04
+  #     03:00); TFPEG and CSPOT together on or after 2027-02-03. The code refuses earlier (fwdrep.common.check_date), if
+  #     any pinned file or FWDREP_frozen.json changed (check_pins; restore them from the registration commit), if the
+  #     reproduction has not passed (check_repro), and (WICK / MARKGAP) if fewer than 80 % of the 55 universe symbols have
+  #     last and mark bars through 2027-03-04 03:00. A refusal is a diary mistake entry; it changes no definition here.
+  #   DATA-SHORT RULE: a part below its minimum (stated per id) makes the id inconclusive with data_short in the metrics
+  #     (one clean_holdout row, run: true); no other statistic decides it.
+  #   VERDICT: one clean_holdout row per id (segment note: forward data, after the LLM cutoff and after registration),
+  #     recorded with ai_trader.research.hypotheses.record from data/research/fwdrep/res_*.json. Both parts are required
+  #     (META3's strict rule for clean-only claims).
+  #   MULTIPLE TESTING: Holm over the two ids read together (WICK with MARKGAP; TFPEG with CSPOT), each adjusted p compared
+  #     with its id's level. HARSH READING (no effect on the verdict): Sidak of the decisive p and of the analytic companion
+  #     at ai_trader.research.ledger.n_trials(family) and n_trials('PROGRAM') on the read date.
+  #   PRIORS (charter v3: min(analyst / 3, kind cap); replication of a strict survivor, cap 0.20): WICK 0.75 / 3 -> 0.20;
+  #     MARKGAP 0.70 / 3 -> 0.20; TFPEG 0.70 / 3 -> 0.20; CSPOT 0.80 / 3 -> 0.20. tier3a: false, tier3a_eligible: false (no
+  #     trading claim). TW-1: nothing is tuned. IP-1: each id's power is stated in its mde.
+  #   DATA FEEDS:
+  #     WICK / MARKGAP: lake 1h last and mark bars (venue bybit, linear), written hourly by the live updater (mark 1h from
+  #       2026-10-01). Passive; no loop. Hour resolution, as the sources; 1m mark klines are NOT needed (no January 1m
+  #       mark feed exists; a minute arm would need one).
+  #     TFPEG / CSPOT: lake flow_3s, which keeps only >= 14 days (storage.flow_3s_min_days; pruned oldest-first under the
+  #       50 GB budget). Neither existing extraction loop copies these data in full: repl_as1f copies 20 Tier-A linear
+  #       perps (no TradFi, no spot); repl2b_pegf copies every linear symbol (TradFi included) but only for the first 20
+  #       collected days of 2027, and no spot. So this block adds an idempotent extractor (fwdrep.extract) for January
+  #       2027: linear flow_3s of the 35 TradFi perps -> data/research/fwdrep/tf3/<day>.parquet, spot flow_3s of the 20
+  #       pairs -> data/research/fwdrep/s3/<day>.parquet (COSTAUD's c3 format, Lake.read_asof at the run time, .part file
+  #       and atomic rename, a day on disk never rewritten, no-op before 2027-01-01 02:00 UTC, stops after 2027-02-15). The
+  #       desk must add the loop (none is added here), daily at 12:40 UTC (away from repl_as1f 10:40 and repl2b_pegf 11:40),
+  #       starting before 2027-01-14 at the latest (2027-01-01 data are guaranteed only until then):
+  #         PYTHONIOENCODING=utf-8 timeout 3600 .venv/Scripts/python.exe scripts/ops/governor.py run --mb 900 --slots heavy
+  #           --threads 1 --name fwdrep_x -- .venv/Scripts/python.exe -W ignore -m ai_trader.research.fwdrep.extract
+  #       Missing days reduce the sample; the data-short rule decides if too many are lost.
+  #   Families: WICK DESKAUD (ledger FORECAST, as H-MEC-WICK); MARKGAP TRAIT (FORECAST); TFPEG execution (TREND_OVERLAY);
+  #     CSPOT TRAIT (FORECAST).
+  # ---------------------------------------------------------------------------------------------------------------------
+  H-FWDREP-WICK:
+    title: "Forward replication of H-MEC-WICK on January and February 2027: last-only stop crossings are wicks (last back on the safe side at the next hour's close at least 10 points more often than after crossings where both cross), in each month"
+    h0: "In at least one month, Delta = P(safe at +1h | last-only) - P(safe at +1h | both) <= 0.10."
+    h1: "In both months Delta > 0.10."
+    statement: "For crypto stop units with entry time in January 2027 and, separately, in February 2027, Delta exceeds 0.10 with the day-cluster bootstrap p_reg < 0.05, and the Holm-adjusted (with H-FWDREP-MARKGAP) decisive p < 0.05."
+    data: "Lake Bybit linear 1h last and mark bars (Lake.read_asof at the read time), bars from 2026-12-20, the 55 crypto symbols of FWDREP_frozen.json 'wick_universe' (H-MEC-WICK's crypto symbols). Passive: the live updater writes 1h last and mark bars hourly."
+    definition: "Exactly H-MEC-WICK's units and outcome (repl2b.wick.units_ext, pinned; fwdrep.wick.build_window = repl2b.wick.build with the later bar start, start invariance reproduced): entry at every 1h close E, stop E exp(-/+ k sigma_1h), k in {1.5, 2.5, 4}, long and short, sigma_1h = sd of the previous 168 hourly last log returns (>= 120 finite), path bars i+1 .. i+72 plus 4 more; last-only = fl > 0 and (fm = 0 or fm > fl); both = fl = fm > 0; safe = last close on the safe side of the stop at bar fl + 1. Parts by entry time: jan = [2027-01-01, 2027-02-01), feb = [2027-02-01, 2027-03-01)."
+    test: "Per part: repl2b.wick.delta_stats (UTC-day cluster bootstrap over the days of the crossing hour, B 2,000, seed 20261229): p_reg = (1 + #{Delta* <= 0.10}) / (B + 1), p_opp = (1 + #{Delta* >= 0.10}) / (B + 1). Decisive p = max over the parts of p_reg. ANALYTIC COMPANION: z = (Delta - 0.10) / SE with the day-clustered delta-method SE; p = max over the parts. Minimum per part: >= 30 last-only and >= 30 both units on >= 15 crossing days (else data-short). DESCRIPTIVE: +4h, by k."
+    read_rule: "Read once, on or after 2027-03-05, with H-FWDREP-MARKGAP: python -m ai_trader.research.fwdrep.wick read (refuses earlier, on a changed pinned file, without a passed reproduction, or with < 80 % of the universe covered through 2027-03-04 03:00)."
+    segments: "clean_holdout only (one row; forward data)."
+    success: "Supports iff p_reg < 0.05 in both parts and the Holm-adjusted decisive p < 0.05; contradicts iff p_opp < 0.05 in either part (Delta below the 0.10 bar); else inconclusive (also when data-short)."
+    mde: "Source SE per part 0.034 (Part A, 41 days, 1,903 last-only units) and 0.014 (Part B, 44 days, 15,650): MDE (one-sided 5 %, power 0.8) about 0.04-0.09 above the bar, i.e. Delta 0.14-0.19 per month. The source Deltas 0.26-0.33 give power near 1 if the effect persists; at half the effect (Delta 0.15) power about 0.5-0.95 per month."
+    decision: "Supports: keeping MarkPrice for exchange-side stops becomes a two-period fact (the pending mark-vs-last trigger question, PIPELINE items 4 and 9; any change is the user's decision). A null: December's result was a holiday-book artefact; the trigger question reopens with minute data (a 1m mark feed, the user's call)."
+    forward_only: true
+    prior: 0.200
+    source_survivor: H-MEC-WICK
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  H-FWDREP-MARKGAP:
+    title: "Forward replication of H-TRT-MARKGAP: a coin's December 2026 mark-vs-last stop-trigger disagreement share rank-predicts its share in January 2027 and in February 2027 (Spearman >= 0.5, coin-bootstrap 10th percentile > 0.3)"
+    h0: "In at least one month the rank correlation with December is below 0.5 or not distinguishable from 0.3."
+    h1: "In both months Spearman >= 0.5 with coin-bootstrap p10 > 0.3."
+    statement: "Over the 55 coins of H-TRT-MARKGAP with >= 100 units in the month, Spearman(December share, month share) >= 0.5 and its coin-bootstrap 10th percentile > 0.3, in January and in February 2027, and the Holm-adjusted (with H-FWDREP-WICK) decisive p < 0.10."
+    data: "The same units as H-FWDREP-WICK. Reference: FWDREP_frozen.json 'markgap_december' (per coin December share and units, RISKTRT's Part B, entries 2026-12-01 .. 12-26 03:00, reproduced)."
+    definition: "Disagreement = fl != fm (the first crossing bar differs between last and mark; a unit counts when either crosses). Per coin and month: share = mean disagreement over the month's units; eligible = one of the 55 reference coins with >= 100 units in the month, coins sorted by symbol."
+    test: "Per month: costaud.common.spearman_boot(December share, month share) (coin bootstrap, B 10,000, seed 20261229): rho, p10, p95, p_le03 = (1 + #{rho* <= 0.3}) / (B + 1). Decisive p = max over the months of p_le03. ANALYTIC COMPANION: Fisher-z p of rho > 0.3 (SE 1 / sqrt(n - 3), RISKTRT's), max over the months. Minimum per month: >= 30 eligible coins (else data-short)."
+    read_rule: "Read once, on or after 2027-03-05, with H-FWDREP-WICK (same command and refusals)."
+    segments: "clean_holdout only (one row; forward data)."
+    success: "Supports iff both months pass (rho >= 0.5 and p10 > 0.3) and the Holm-adjusted decisive p < 0.10 (the source rule's 10th-percentile level); contradicts iff p95 < 0.5 in either month; else inconclusive (also when data-short)."
+    mde: "55 coins: Fisher SE of rho about 0.08 at rho 0.7. The pass rule has power about 0.8 at a true rho of 0.6 and about 0.97 at the source's 0.70; month shares are noisier than December's (hour bars only see which hour crossed)."
+    decision: "Supports: a per-coin (or per-class) stop trigger is defensible on persistence over three months; the user's call (a live order parameter). A null: disagreement is not a stable coin trait; one trigger for all, per class at most."
+    forward_only: true
+    prior: 0.200
+    source_survivor: H-TRT-MARKGAP
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  H-FWDREP-TFPEG:
+    title: "Forward replication of H-REP-TFPEG on January 2027: a pegged entry on the 35 TradFi perps costs more than the engine's 1.3 bp beyond the decision mid, and the dear group (FX, sector / rates / vol ETFs, IBIT, IREN) stays dearer than the cheap group (index ETFs, mega-caps, gold), in both halves of the month"
+    h0: "In at least one half the clustered mean peg cost is <= 1.3 bp, or the dear group is not dearer than the cheap group."
+    h1: "In both halves the mean exceeds 1.3 bp and the dear group's mean exceeds the cheap group's."
+    statement: "In half A (2027-01-01 .. 01-15) and half B (01-16 .. 01-31): the two-way (UTC day x symbol) clustered mean peg cost of the side rows exceeds 1.3 bp with one-sided p < 0.05, and the Welch t of the dear minus the cheap group's per-symbol means is positive with one-sided p < 0.05; the Holm-adjusted (with H-FWDREP-CSPOT) decisive p < 0.05."
+    data: "data/research/fwdrep/tf3/<day>.parquet, January 2027, written daily by fwdrep.extract (the loop the desk adds; lake flow_3s linear, the 35 perps, COSTAUD's c3 format). Instruments (tick) from the lake snapshots known at each decision (repl2b.pegf.instruments_history). Frozen groups (FWDREP_frozen.json 'tfpeg_groups', Nov-Dec per-symbol means): cheap (<= 1.5 bp) AAPL GOOGL META MSFT MU NVDA QQQ SPCX SPY TSLA XAU; dear (>= 3.5 bp) EURUSD GDX IBIT IREN IWM SMH TLT USDJPY UVXY XLE (all ...USDT). SPYUSDT has not been collected since 2026-12-06 (config/settings.yaml flow streams: removed by a standing rule), so January is expected to hold 34 perps and a cheap group of 10; the rules below already allow for that."
+    definition: "COSTAUD's frozen simulator, as H-REP-TFPEG (fwdrep.cost.tf_symbol = costaud.measure.run_symbol's TradFi peg rows, reproduced row for row): decisions every 15 minutes on the UTC clock at a usable 3 s candle, decision time t = its close; REPEG PostOnly at the touch for 300 candles (15 min), fill on a print strictly through the limit, coverage >= 80 %; unfilled: taker chase at the window end plus the 2.75 bp TradFi fee gap; USD 100; cost in bp beyond the decision mid, maker fee excluded; side rows with a finite cost."
+    test: "Per half: LEVEL costaud.common.cluster2_mean over (UTC day, symbol), t against 1.3 with min(G) - 1 df: p_gt, p_lt. ORDER: per-symbol means of the side rows (symbols with >= 200 finite side rows), Welch t (scipy ttest_ind, unequal variances) dear minus cheap: p_gt, p_lt. Half p = max(level p_gt, order p_gt). Decisive p = max over the halves (analytic: no bootstrap, so the decisive p is its own analytic companion). Minimum per half: >= 20 symbols with >= 200 finite side rows, >= 8 UTC days, >= 5 symbols of each group (else data-short). DESCRIPTIVE: medians, fill rates, per-symbol means."
+    read_rule: "Read once, on or after 2027-02-03, with H-FWDREP-CSPOT: python -m ai_trader.research.fwdrep.cost read (refuses earlier, on a changed pinned file, without a passed reproduction, or with no January cache files)."
+    segments: "clean_holdout only (one row; forward data)."
+    success: "Supports iff both halves pass both conditions and the Holm-adjusted decisive p < 0.05; contradicts iff in either half the level p_lt < 0.05 (mean below 1.3) or the order p_lt < 0.05 (order reversed); else inconclusive (also when data-short)."
+    mde: "Source two-way SE 0.44 / 0.39 bp on 23 / 28 days; on 15-16 days about 0.55 bp, so the level MDE is about 1.4 bp above 1.3 (a mean of about 2.7 bp; the source 3.1-3.4 bp gives power about 0.8-0.9 per half). Order: source difference about 5.2-5.6 bp with an across-symbol SE about 0.7-0.9 bp; MDE about 2 bp, power near 1. Joint power about 0.7."
+    decision: "Supports: a per-symbol TradFi peg slip in E[R] (about 1.0-1.4 bp for the cheap group, 3-11 bp or no pegs for the dear group), confirmed on a new month (PIPELINE item 5; the desk proposes, the user decides). A null: December holiday books inflated TradFi peg costs; keep 1.3 bp and re-measure."
+    forward_only: true
+    prior: 0.200
+    source_survivor: H-REP-TFPEG
+    family: execution
+    tier3a_eligible: false
+    status: proposed
+  H-FWDREP-CSPOT:
+    title: "Forward replication of H-REP-COST-SPOT on January 2027: a spot pair's December 2026 mean taker slip rank-predicts its mean in each half of January 2027 (Spearman > 0.5 under pair and day bootstraps)"
+    h0: "In at least one half rho <= 0.5."
+    h1: "In both halves rho > 0.5."
+    statement: "Over the 20 spot pairs with >= 200 finite taker decisions in December and in the half, rho = Spearman(December pair mean, half pair mean) >= 0.5 in half A (2027-01-01 .. 01-15) and half B (01-16 .. 01-31), with the Holm-adjusted (with H-FWDREP-TFPEG) decisive p < 0.05, where each half's p = max of the pair-bootstrap and day-bootstrap p of rho* <= 0.5."
+    data: "data/research/fwdrep/s3/<day>.parquet, January 2027, written daily by fwdrep.extract (lake flow_3s spot, the 20 pairs). Reference: FWDREP_frozen.json 'cspot_december_udt' (per pair and UTC day sums and counts of the two-sided taker slip, December 1-28, COSTREP's Part B, reproduced)."
+    definition: "As H-REP-COST-SPOT (fwdrep.cost.spot_symbol = costrep.spot.run_symbol's taker rows, reproduced row for row): decisions every 15 minutes on the UTC clock at a usable 3 s candle; taker at the next candle (costaud.measure.taker_rows), two-sided slip at USD 100 (the mean of the buy and sell slip beyond the decision mid, with the walk at the 25 bp depth)."
+    test: "Per half (fwdrep.cost.trait, COSTTRT's functions): pair bootstrap (10,000, seed 20261229) and day bootstrap (2,000; December days and the half's days resampled separately, seeds 20261230 / 20261231); p = (1 + #{rho* <= 0.5}) / (1 + reps) each; half p = the larger. Decisive p = max over the halves. ANALYTIC COMPANION: Fisher z with the Bonett-Wright SE, p of rho > 0.5, max over the halves. Minimum per half: >= 15 eligible pairs (else data-short). DESCRIPTIVE: per-pair means, MAE of the December pair mean as a forecast."
+    read_rule: "Read once, on or after 2027-02-03, with H-FWDREP-TFPEG (same command and refusals)."
+    segments: "clean_holdout only (one row; forward data)."
+    success: "Supports iff rho >= 0.5 in both halves and the Holm-adjusted decisive p < 0.05; contradicts iff in either half both bootstraps' 95th percentile < 0.5; else inconclusive (also when data-short). Stricter than the source (bar 0.5 instead of 0.3, level 0.05 instead of 0.10), following IDEATION-7's H0."
+    mde: "20 pairs, Bonett-Wright SE of atanh(rho) about 0.29 at rho 0.9: the MDE is a true rho of about 0.85. The source's 0.986 (November to December) leaves a wide margin; power about 0.95 if the ranking persists."
+    decision: "Supports: a per-pair spot slippage table from the trailing month for spot legs (server package, spot hedges). A null: the spot ranking was December-specific; use a class value. Nothing is live on spot."
+    forward_only: true
+    prior: 0.200
+    source_survivor: H-REP-COST-SPOT
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
