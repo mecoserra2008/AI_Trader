@@ -30539,3 +30539,154 @@ hypotheses:
   #   H-MS5b is NOT executable on flow_3s as written (it needs the book_100ms pilot series: the 100 ms tick-state share for
   #     the free-spread screen, 1 s mid returns and depth within 10 bp). It stays with the forward_tests loop; nothing is
   #     recorded here.
+
+  # ================================================================ UNTESTED-1 batch 1 (2026-12-29)
+  # Programme UNTESTED-1 runs registered ids that have no result row (triage: research/reports/untested_triage_2026-12-29.md,
+  # commit b81e711). This block adds NO new hypothesis except the descriptive D-UNT1-0. It OPERATIONALISES 13 registered
+  # ids, declared before any statistic on their targets. Registered statements and success criteria are unchanged; where the
+  # text is ambiguous the resolution is written here and is a disclosed deviation. Code: src/ai_trader/research/untested1/.
+  # Derived data: data/research/untested1/ (never data/lake). All reads point in time via Lake.read_asof at AS_OF =
+  # 2026-12-29T12:00Z unless stated. Seed 20261229. What was seen before registering: the triage (data coverage only); the
+  # ECMDTW report and summary.json (H-ED-1..4 were computed on 2026-12-09 but never recorded, so their numbers are known);
+  # the H-ANA1 result (24h / 72h analogs worse than log-HAR-t; related to H-AN1/H-AN2, different horizon and machinery); the
+  # H-S1/H-S2/H-VC1..5 records (parents of H-S3/H-VC6/H-VC7, whose own forward windows have not been looked at).
+  #
+  # SEGMENT RULES.
+  #   Lake 1h / daily data spanning the cutoff: llm_in_sample before 2026-07-01, clean_holdout from 2026-07-01 (the
+  #     protocol rule: supports iff the registered in-sample criterion holds AND the holdout keeps the sign with a one-sided
+  #     p < 0.05; contradicts as stated per id; else inconclusive). One row per segment.
+  #   Forward-only ids (H-S3, H-VC6, H-VC7: test_from 2026-11-08, data-generated parents): one clean_holdout row; the
+  #     registered criterion plus the protocol's one-sided p < 0.05 in the registered direction.
+  #   flow_1m (post-cutoff only, 2026-11-07 .. 2026-12-27; the lake's exact 1-minute rollup of flow_3s): INTERNAL SPLIT,
+  #     Part A = event_ts 2026-11-07 00:00 .. 2026-12-02 23:59 UTC, Part B = 2026-12-03 00:00 .. 2026-12-27 23:59 UTC.
+  #     Part A plays the in-sample role, Part B the holdout role (supports iff the registered criterion holds in Part A AND
+  #     Part B keeps the sign with one-sided p < 0.05, per id below). One clean_holdout row per id; the full-window registered
+  #     statistic is reported in the metrics.
+  #   Recorded-but-uncomputed history (H-ED-1..4): one pooled row each (K-fold over each pair's whole fold history; 7 of the
+  #     11 replication pairs are post-cutoff only), exploratory, exactly as the ECMDTW report states.
+  #
+  # MULTIPLE TESTING. Verdicts follow each id's own rule. Reported in every row: Holm-adjusted p over this batch's decisive
+  #   one-sided p-values (the in-sample / Part A p for split ids, the holdout p for forward-only ids; H-ED-1..4 keep their own
+  #   declared Holm over ED-1..4 and are outside this set), and a Sidak p at N = ledger.n_trials(<ledger family>, AS_OF) and
+  #   at N = n_trials('PROGRAM'). A 'supports' whose batch-Holm p >= 0.05 is flagged in the report. Ledger families: flow,
+  #   regime, volatility -> FORECAST; panel -> XS; ECMDTW -> RV; shock -> TREND and microstructure -> GEOMETRY (both labels
+  #   were unmapped; added to those regexes in a separate ledger commit before any statistic); data_quality stays OTHER.
+  #
+  # META2 PRIORS (prior = min(registered prior / 3, target x stage cell)): H-ED-4 0.151, H-ED-1 0.100, H-F4 0.087, H-AN1
+  #   0.083, H-ED-3 0.067, H-ED-2 0.050, H-S3 0.049, H-VC6 0.049, H-VC7 0.049, H-F1 0.047, H-F3 0.047, H-PAN6 0.047,
+  #   H-AN2 0.033.
+  #
+  # ---- H-F3 (spot-vs-perp taker divergence predicts the perp; family flow) ----
+  #   Data: flow_1m, venue bybit, category spot and linear, the 20 Tier-A spot symbols of config/settings.yaml paired with
+  #   their perps (PEPEUSDT <-> 1000PEPEUSDT, PUMPUSDT <-> PUMPFUNUSDT, otherwise the same name). Minute taker delta D =
+  #   buy_notional - sell_notional (USDT). Per leg: E = EMA of D with span 15 minutes (missing minutes = 0 flow; the EMA is
+  #   carried); standardised z = (E - mean) / sd over the trailing 1,440 minutes (m-1440 .. m-1, >= 720 valid, sd > 0).
+  #   EVENT at minute m (symbol s): |z_spot| > 1.5 AND |z_perp| > 1.5 AND sign(z_spot) != sign(z_perp); declustered: no
+  #   event of s in the 60 minutes before. Outcome: r_h = ln mid_perp(m + h) - ln mid_perp(m), mid at the minute close,
+  #   h in {5, 15, 30, 60}; signed by sign(z_spot) ("follows spot" > 0) and vol-standardised by sigma1 sqrt(h), sigma1 =
+  #   RMS of the perp's 1-minute mid log returns over m-59 .. m (>= 45 valid, > 0). Statistic per horizon: events averaged
+  #   within the UTC hour of m (one cluster per hour), NW t (lag 1) over the time-ordered hourly series (iid t if < 10).
+  #   By regime cell (descriptive only): the perp's v0 1h cell at m.
+  #   RULE: supports iff in Part A the mean > 0 with t > 2 at h = 15 or h = 60 (registered) AND in Part B, for a horizon
+  #   that passed in Part A, the mean > 0 with one-sided p < 0.05; contradicts iff in Part A the mean < 0 with t < -2 at
+  #   both h = 15 and h = 60; inconclusive otherwise. Bps means and the full window reported.
+  #
+  # ---- H-F1 (L1 OFI explains and predicts the mid; family flow) ----
+  #   Data: flow_1m linear, the 20 Tier-A perps (BTCUSDT, ETHUSDT + the 18 Tier-A linear symbols). DEVIATION: flow_1m stores
+  #   no L1 depth, so 'normalised by average L1 depth' uses the closest stored depth: ofi_n(m) = ofi(m) / Dbar(m), Dbar =
+  #   mean over m-60 .. m-1 of (depth_bid_25 + depth_ask_25) / (2 mid) (base units within 25 bp; >= 45 valid, > 0).
+  #   Contemporaneous: r(m) = 1e4 (ln mid(m) - ln mid(m-1)) on ofi_n(m), OLS per symbol, R2. Predictive: EMA of ofi_n with
+  #   span 5 minutes at m on the next-5-minute return 1e4 (ln mid(m+5) - ln mid(m)) (the 'next 1-5 min return'; h = 1
+  #   reported), OLS per symbol, NW t with lag 5. Pooled (descriptive): per-minute cross-symbol means of the standardised
+  #   regressors and targets ('time-clustered means'), same regressions.
+  #   RULE: a symbol passes iff contemporaneous R2 > 0.2 AND predictive slope > 0 with t > 2. Supports iff in Part A at
+  #   least 10 of the 20 perps pass, BTCUSDT and ETHUSDT both have R2 > 0.2, AND in Part B at least 10 pass; contradicts iff
+  #   in Part A fewer than 5 perps have R2 > 0.2 AND fewer than 5 have predictive t > 2; inconclusive otherwise.
+  #
+  # ---- H-F4 (flow regimes differ on TradFi weekends; family flow) ----
+  #   Data: flow_1m linear, the 20 Tier-A perps; tradfi_weekend from ai_trader.research.calendar (Fri 17:00 ET -> Sun 18:00
+  #   ET). Depth: ln(depth_bid_25 + depth_ask_25) per minute (book_cov >= 0.5). D1 = mean over symbols of [mean weekend -
+  #   mean weekday ln depth]. Impact slope per unit depth: per symbol and flag, OLS of r(m) (bp) on ofi(m) / (depth_25(m) /
+  #   mid(m)) (base units); D2 = mean over symbols of (slope_weekend - slope_weekday). CIs: block bootstrap over calendar
+  #   weeks (Mon 00:00 UTC blocks; B 2,000; seed 20261229). Kendall tau of (ofi z, next-minute return) by flag: descriptive.
+  #   RULE (registered: weekend depth lower AND slope different, CI excludes equality): supports iff in Part A D1 < 0 with
+  #   the 95 % CI upper bound < 0 AND the D2 95 % CI excludes 0, AND in Part B D1 < 0 with one-sided p < 0.05 AND D2 has
+  #   the Part A sign with one-sided p < 0.05; contradicts iff in Part A D1 > 0 with the CI lower bound > 0; else
+  #   inconclusive. Each part holds only 3-4 weekends: low power, disclosed.
+  #
+  # ---- H-S3 (vol state at shock time decides continuation vs reversal; family shock; forward-only) ----
+  #   Data: the 23-symbol 1h universe of research/vector_study.py (H-S1/H-S2's universe), market_frame + v0 label on each
+  #   symbol's FULL history at AS_OF; events = evaluate.shock_events(frame, |z| >= 4.0, decluster 24 bars) (settings
+  #   research.shock_z / shock_decluster_hours); outcome fwd_z_24 from evaluate.forward_paths signed by the shock sign. Events
+  #   with event_ts >= 2026-11-08 00:00 UTC and a complete 24-bar window. Sides: low = cells R1/R4/R7, normal/high = R2, R3,
+  #   R5, R6, R8, R9 (cell at the shock bar). Per side: mean signed z, events averaged per event_ts, NW t over the clusters
+  #   (iid t if < 10 clusters). RULE: if either side has < 30 events the read is not due (nothing recorded; the id stays
+  #   forward). Supports iff low mean > 0 with one-sided p < 0.05 AND normal/high mean < 0 with one-sided p < 0.05;
+  #   contradicts iff either side has the opposite sign with one-sided p < 0.05; inconclusive otherwise.
+  #
+  # ---- H-VC6 (thin vector candles revert; family microstructure; forward-only) ----
+  #   Data and events: vector_study.symbol_events on the 23-symbol 1h universe at AS_OF (features on the full history;
+  #   vector = features.candles.vector_candles is_vector, declustered by vector_events; thin = its `thin` flag); events with
+  #   event_ts >= 2026-11-08 00:00 UTC, thin == True and sz_24 defined. Statistic: vector_study.cluster_t on sz_24. RULE
+  #   (registered): supports iff >= 30 events and mean < 0 with t < -2; contradicts iff >= 30 events and mean > 0 with t >
+  #   2; inconclusive otherwise; < 30 events: not due (nothing recorded).
+  #
+  # ---- H-VC7 (first 1-sigma move after a vector candle goes against it; family microstructure; forward-only) ----
+  #   Events: all declustered vector candles (thin or not) as H-VC6 with event_ts >= 2026-11-08 00:00 UTC and event_ts <=
+  #   last 1h bar - 168 h (the race window is fully observable: no censoring). Outcome: vector_study._vc3_outcome (edge = the
+  #   vector close; race on 1h closes, sigma = sigma_prev of the touch bar); 'against' = 'break'. p = breaks / (breaks +
+  #   rejects); z = (k - 0.52 n) / sqrt(n 0.52 0.48); cluster t reported. RULE (registered): supports iff p > 0.52 with z
+  #   > 2; contradicts iff p < 0.52 with z < -2; inconclusive otherwise.
+  #
+  # ---- H-PAN6 (BTC leads alt sectors by 1-2 hours; family panel) ----
+  #   Data: the 23-symbol 1h universe (market_frame at AS_OF, vol-standardised returns z = r / sigma_prev); sectors from
+  #   config/sectors.yaml (static map dated 2026-11-08: mild classification look-ahead, disclosed); BTC excluded from every
+  #   basket and 'other' excluded, so 6 sectors: meme (DOGE), l1 (11 names), rwa (LINK, XLM), ai (DOT, NEAR), exchange (BNB,
+  #   UNI, HYPE), infra (FIL). Basket z_t = equal-weight mean of the members' z with data at t. Per sector OLS: y_t = a + b1
+  #   x_{t-1} + b2 x_{t-2} + c1 y_{t-1} + c2 y_{t-2} + e (x = BTC z); statistic b1 + b2 with NW t (lag 24). RULE:
+  #   supports iff in llm_in_sample b1 + b2 > 0 with t > 3 for >= 3 of the 6 sectors AND in clean_holdout b1 + b2 > 0 with
+  #   one-sided p < 0.05 for >= 3 sectors; contradicts iff in llm_in_sample b1 + b2 < 0 with t < -3 for >= 3 sectors; else
+  #   inconclusive.
+  #
+  # ---- H-AN1 (analog days vs HAR for next-week BTC RV; family volatility) ----
+  #   Features: the crypto set of scripts/regime_context.py (r7, r30, dd90, lrv30, rv_ratio, ldvol, vrp, fng,
+  #   breadth_below_ma30, alt_rel30, stable30, fund7), computed by its state_vectors code (lake bars, alt_series, funding;
+  #   the FRED part is not needed for this set). Origins: Sundays d = 2022-06-05 + 7k (end of UTC day d). Features z-scored
+  #   with the mean and sd of all state rows dated <= d; pool = rows dated <= d - 45 days with complete features; distance
+  #   = RMS of z differences; 12 nearest, >= 21 days apart (regime_context.analogs). Target RV7(d) = sum of squared 1h log
+  #   returns of BTCUSDT (lake bars) over UTC days d+1 .. d+7. Analog forecast = median RV7 of the 12 analogs. HAR-RV:
+  #   RV_t = daily sum of squared 1h log returns; OLS of mean(RV_{t+1..t+7}) on 1, RV_t, mean RV_{t-6..t}, mean
+  #   RV_{t-29..t} over all t with t + 7 <= d (expanding, from the first bar); forecast 7 x fitted (floored at 0.1 x 7 x
+  #   mean RV_{d-29..d}). QLIKE(RV, F) = RV/F - ln(RV/F) - 1; d_t = QLIKE_analog - QLIKE_HAR. DEVIATION: the script's
+  #   outcome used daily close-to-close std; both forecasts here target the 1h-RV week (same target for both). Segments:
+  #   llm_in_sample = target weeks ending <= 2026-06-30; clean_holdout = target weeks starting >= 2026-07-01 (the straddling
+  #   week is dropped); last origin with d + 7 <= 2026-12-28. Test: DM, NW t (lag 1). RULE: supports iff IS mean d < 0
+  #   with t < -2 AND HO mean d < 0 with one-sided p < 0.05; contradicts iff IS mean d > 0 with t > 2; else inconclusive.
+  #
+  # ---- H-AN2 (analog days forecast the sign of next-week BTC return; family regime) ----
+  #   Same origins and pool as H-AN1. Two arms ('both feature sets'): crypto (as H-AN1) and crypto + macro (+ spx_r30,
+  #   spx_r7, lvix, hy, hy_chg30, wti_r30, dxy_r30 from the cached FRED series in data/research/macro/: SP500, VIXCLS,
+  #   BAMLH0A0HYM2, DCOILWTICO, DTWEXBGS; latest vintage, market series not revised; usable the next UTC day as in the
+  #   script, forward-filled up to 10 days). Prediction = sign of the mean next-7-day log return (close of d to close of d+7)
+  #   of the 12 analogs. Realised = sign of BTC's own next-7-day log return. Base rule = sign(p_up - 0.5), p_up = expanding
+  #   up-rate of 7-day returns over all days <= d - 7. x_t = hit(analog) - hit(base). Statistic: mean x, NW t (lag 1); rank
+  #   IC (Spearman of the analog mean vs realised) reported. RESOLUTION of 'both feature sets': each arm is tested and Holm
+  #   is applied over the 2 arms. RULE: supports iff for some arm IS mean x > 0 with t > 2 and Holm-adjusted p < 0.05 AND
+  #   HO mean x > 0 with Holm-adjusted one-sided p < 0.05 for that arm; contradicts iff both arms have IS mean x < 0 with
+  #   t < -2; inconclusive otherwise.
+  #
+  # ---- H-ED-1..4 (ECMDTW; computed 2026-12-09, never recorded) ----
+  #   Reproduce first: recompute each statistic from data/research/ecmdtw/summary.json (the study's committed output) with
+  #   the registered test (one-sided Wilcoxon signed-rank on the per-pair medians; sign test for H-ED-4) and match the
+  #   published p-values exactly. Verdicts by the registered rules with the block's declared Holm over H-ED-1..4 (ECMDTW
+  #   header): supports iff the rule holds at Holm-adjusted p < 0.05; H-ED-2 / H-ED-3 contradict when the median difference
+  #   is <= 0 (no effect / opposite); inconclusive otherwise. One pooled row each, marked exploratory. Nothing is recomputed
+  #   from prices.
+  D-UNT1-0:
+    title: "UNTESTED-1 inputs are point in time and the reused code reproduces its published numbers"
+    statement: "Descriptive. (a) >= 10 values per data source read through Lake.read_asof at AS_OF equal the raw lake parquet row with the latest known_ts <= AS_OF: flow_1m spot, flow_1m linear, bars 1h, alt_series (dvol_close, fear_greed, stablecoins_total_usd), funding; no read returns known_ts > AS_OF. (b) The cached FRED series used by H-AN2 carry no observation dated after its use date (+1 day rule). (c) Reproductions before reuse: vector_study (H-VC1 llm_in_sample n_events 15,333 and mean sz_24 -0.005436 at as_of 2026-11-07T22:09Z); the shock pipeline (H-S1 llm_in_sample R4 mean 0.08295, n 1,819 at as_of 2026-11-07T17:16Z); regime_context crypto state vector z-scores of the 2026-11-08 report (research/reports/regime_context_2026-11-08.json); ECMDTW p-values from summary.json (H-ED-1 0.04150, H-ED-3 0.92188, H-ED-4 0.11328)."
+    test: "Exact comparison (floats |diff| <= 1e-9 for lake values; counts exact and |diff| <= 1e-6 on means for reproductions; where a later lake revision legitimately changed history the difference is reported with its cause)."
+    success: "Descriptive (verdict field inconclusive as a placeholder; pass / fail per check in the metrics). Any failure is a mistake entry in the diary and blocks the dependent id until explained."
+    prior: 0.5
+    family: data_quality
+    status: proposed
