@@ -243,12 +243,12 @@ def rule(cmp: dict) -> dict:
 
 
 # ============================================================================ runs
-def sim() -> dict:
+def sim(only: list[str] | None = None) -> dict:
     pr = C.gate()
     posts = pr["pegt_posts"]
     anc = anchors(posts)
     names = ("close", "post", "asof", "m9", "m39", "m60")
-    syms = C.universe_l()
+    syms = only or C.universe_l()          # --only: orchestration (one governor run per coin group), added after the premise
     out = C.OUT / "pegt_rows"
     log = []
     for s in syms:
@@ -295,7 +295,8 @@ def stats() -> dict:
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "sim":
-        print(json.dumps(sim()))
+        only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
+        print(json.dumps(sim(only)))
     elif cmd == "stats":
         r = stats()
         print(json.dumps(C.jsonable(r["verdict"]), indent=1))
