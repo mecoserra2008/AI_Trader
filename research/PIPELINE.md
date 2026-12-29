@@ -12,13 +12,14 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 16:53 UTC.
+Last updated: 2026-12-29 17:50 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| DESKFIX-5 | 2026-12-29 | LIQMAP display: label the printed liquidation-map USD as an upper bound (realised ≈ 1/12–1/20), LQ3 hide threshold 7 -> 20 days; no printed number changes (later reads read them). |
+| SENTAUD | 2026-12-29 17:48 | IDEATION-9: exact checks D-SENT-1..4, D-NEWS-1..3; AUD-SENT-CLOCK (is the card's 'rising' label a clock?), AUD-TONE-LLM (only with labels already on disk). Light slot, 400 MB. |
+| XVTF | 2026-12-29 17:48 | IDEATION-9: premise D-XVTF-P (cTrader cadence/overlap), REP-WICK-TF-X (are Bybit TradFi-perp wicks local?), REP-RV4-TF-X, MEC-XT-LEAD; existing xt/live data only, recorder not restarted. Light slot, 1.2 GB. |
 
 ## Queue (next first)
 
@@ -58,6 +59,9 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | LIQCOST | MEC-LQPX **supports**: Bybit's liquidation print is the bankruptcy price, median 45-49 bp beyond the 3 s mid (BTC/ETH 28-30, others 65-90; 2-16 % inside the traded range) — label the tape card's largest-print price as a bankruptcy price. MEC-LQ-STOPSLIP inconclusive (mid-tier p99 stop slip inside own-coin cascade windows 57.5 vs 22.8 bp Nov, 176 vs 31 bp Dec; Dec alone passes, Nov has 9 days); later read MEC-LQ-STOPSLIP-L on 2027-03-08. MEC-LQ-PEGCOST contradicts (no extra peg cost after a cascade): keep the execution rule. Cascade-aware stop budget is the user's call. Commits a305ced, 1508b28, c3ca60d, 0e5846a. |
+| 2026-12-29 | DESKFIX-5 | LIQMAP display: printed liq_map USD labelled as an upper bound; LQ3 card hide cut 7 -> 20 days with an age warning (eecc304). |
+| 2026-12-29 | LQ2 site | Liquidation Map artifact refreshed (27 symbols, frozen 12-09 fit): model section, calibration since the freeze (recorded ÷ modelled 1.72x [1.49, 2.05] vs 1.39x in sample; rank corr. 0.54, positive in 22/22), LIQGATE jump note, cluster caution, bankruptcy-price note (c9cd729, 244ddb0, 0807cfa). |
 | 2026-12-29 | LIQMAP | **The printed liquidation map overstates by ~20x** (realised/estimated median 0.05, sum 0.07–0.11; survives program-wide): keep it as a locator, label its USD as an upper bound. Forced closes are a tiny share of OI drops (median 0.03–0.14 %; survives). Netting changes the estimate by a few percent: don't build a netted map. The LQ3 map keeps ~87 % of its value when old (the 7-day hide cut was too strict). The LQ2 cache stores OI halved and one hour early. Display bugs: bin jitter from the moving grid (97 % of top-bin moves), 3 % of snapshots print already-swept bins. Commits e2a8252, 740487f, 334c075, c95a2fe. |
 | 2026-12-29 | DESKFIX-4 | DCHK-9 safe fixes (f64fa1c, loops switched 21c717c): the three January extractors run through a free-disk guard wrapper (pinned files untouched); liveness sees GX disk stops, bounded/weekly slots and 15 more loops; the tape card treats collector downtime as unknown; LQ3 age on the card; sentiment card RSS-only; governor logs killed jobs. GX loop restarted on the current body. |
 | 2026-12-29 | LIQGATE | **Small coins' own liquidation cascades raise their own next-hour jump risk** (H-REP-WS05-10-NP: RR 2.5 Nov / 4.3 Dec on 55/116 non-pool coins, survives program-wide; pool coins only 1.1/2.4) — keep the gate's own-liquidation term for non-pool coins. Per-coin liquidation burstiness persists (H-TRT-LQBURST rho 0.56, survives program-wide). The term's decay calibration is unsettled (late Nov under-reads, Dec over-reads ~4x; later read Feb). Prints are not late in cascades. Coverage rule: 335 of 1,224 hours had no print. Commits 732f2f6, a85cc69, 4d68c00, 693a701, aff21eb. |
