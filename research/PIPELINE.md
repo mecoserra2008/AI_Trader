@@ -12,7 +12,7 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 07:32 UTC.
+Last updated: 2026-12-29 07:40 UTC.
 
 ## Running
 
@@ -20,7 +20,6 @@ Last updated: 2026-12-29 07:32 UTC.
 |---|---|---|
 | GATEAUD | 2026-12-29 | IDEATION-4 #1 (desk-number audits): live jump gate threshold 1.543 (Nov fit) tested on December (AUD-D3), the stop-cap update learning only from winners (AUD-CAP; any change is the user's call, H-STOP1 is pinned), the 'same bet' BTC-correlation rule vs stress-hour correlation, and three more gate/risk settings. Measurement only. Prior ≤ 0.30. |
 | REPL | 2026-12-29 | IDEATION-4 #4: replications of today's survivors on new data (H-FIX-5 on Binance interval switches as primary; H-TAILX-1, H-FCAP-2 on Binance; H-RV4 cross-venue; REP-AS1F forward). Prior ≤ 0.20. |
-| DESKFIX | 2026-12-29 | Desk code fix of READAUD's D-XS-1 bugs: page REST funding history to the full 90 days (56 % of rows had < 80 d) and print the real window; ann_pct_7d as the calendar 7-day sum × 365/7 (it was 2.5x off across interval switches); label run-rates and add a decay-adjusted 24h cost. No thresholds changed. |
 | D-TCAL-2 | 2026-12-29 | Tool fix: refit the option half-spread model (TCAL overstates 2024–26 spreads 1.6–2.2x vs the real mid), validate out of sample on recorder days, shadow only (svix_fwd / H-SVIX-F1 keep the old model). |
 
 ## Queue (next first)
@@ -47,6 +46,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | DESKFIX | READAUD's D-XS-1 bugs fixed in the desk snapshot (12ced86): REST funding history paged to 91 days with a per-symbol cache (tokens with < 80 d windows 32/60 -> 1/60; steady-state calls unchanged at 269, ~50 s); ann_pct_7d is now the calendar 7-day sum × 365/7; run-rates labelled as such, with the 7-day run-rate and a decay-adjusted 24h cost printed beside them. 7 new offline tests; desk tests 88 passed. No thresholds, flags, risk or pinned code changed. |
 | 2026-12-29 | COSTAUD | Measured costs vs the engine (flow_3s, Nov/Dec split; 185 k taker exits, 614 k stop triggers). Taker exit slippage: liquid 0.36, mid 1.46, illiquid 2.91 bp against a flat 2 bp (H-AUD-SLIPT inconclusive: illiquid is above, mid below). Pegged entries cost 1.75/3.32/4.17 bp vs the 1.3 bp assumed (H-AUD-SLIPT-P supports, survives program-wide). Stop p99 after calibrating the 3 s method to the ms tape: mid ~31 bp vs its 25 bp budget (supports), illiquid ~31 vs 60. TradFi cost belongs to the symbol, not the session (CORZ/MARA dead books). Recommendations only; nothing applied. Later read H-AUD-TFSLIP-L 2027-04-05. Commits 222961a, 1800122, c285012, 67a64e2. |
 | 2026-12-29 | READAUD | Two desk bugs found (D-XS-1): the '90 d' funding percentile uses one 200-print REST page for most symbols (median window 22–66 days; 453 flags would change), and ann_pct_7d is ~2.5x off across interval switches; now DESKFIX. D-CELL-1 is not a bug (0 mismatches in 19,953 snapshots). Supports: the last-print funding run-rate overstates what is paid (7d realised 0.15–0.17 of it, 24h 0.30–0.35; survives program-wide), the printed liquidation map locates forced flow (~2x), the 4h relative-strength flag fires at 2.1x nominal, the printed basis is right but 5 coins carry 89 % of flags, mark vs last changes the trigger hour on ~7 % of crypto stop crossings. Per-coin weekend factors lose to the pooled ones (contradicts). Commits a90031d, 759d90c, c4f3f5c. |
 | 2026-12-29 | IDEATION-4 | 97 raw ideas, 20 specified, 4 programmes under charter v3: GATEAUD (live gates and risk settings), COSTAUD (sizing costs), READAUD (printed desk numbers, two possible bugs), REPL (replications of survivors). 35 desk numbers inventoried with file:line. Expected 1–3 strict survivors, mostly near-mechanical (value is the decision). Data asks: Bybit 1m mark klines, Binance funding from 12-01, the all-perp collector, OKX funding. Commit 72db5fa. |
