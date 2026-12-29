@@ -1,0 +1,116 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block INFRAUD (agent INFRAUD; registered 2026-12-29 BEFORE any statistic on an INFRAUD target): IDEATION-9 2026-12-29i
+  # section 6 item 10, programme INFRAUD: primary MEC-COL-STALL, secondary MEC-COL-STALL-LV, D-INFRAUD-0, and the IP-1
+  # later reads MEC-COL-STALL-L and MEC-COL-STALL-LV-L. Question: how often does a liquid symbol go silent while the
+  # collector looks healthy? Charter v3 (META3): kind cap mechanical measurement 0.10 (prior = min(analyst / 3, cap));
+  # PS-1 premise D-INFRAUD-P committed in ea64b99 (research/reports/infraud_premise_2026-12-29.md); TW-1 (nothing tuned:
+  # the 0.5 % bar, the 2-minute run, the 1,500 s liveness limit, the 50 % process-up rule and the activity thresholds are
+  # fixed a priori; the primary universe is the configured liquid tiers); SC-1 (tier3a false, tier3a_eligible false);
+  # IP-1 (Part A power 0.43 at design effect 10: the two -L reads below); RB-1 (infraud.run refuses unless every
+  # data/research/infraud/premise_<step>.json exists with its checks passed, the Part A power check excepted); AC-1.
+  # Measurement only: no orders, no downloads, nothing started, stopped or restarted, no config / crate / lake / liveness /
+  # loops.yaml / desk-loop writes; outputs go to data/research/infraud/. Code: src/ai_trader/research/infraud/ (stall,
+  # premise, run, record, later), frozen at ea64b99; tests tests/test_infraud.py. Exact checks D-LIV-5, D-GOV-3, D-UPD-1,
+  # D-COL-1 were registered in d926419 and recorded in ca22a50.
+  #
+  # PREMISE (PS-1; disclosed as seen before registering): collector.rs:285-287 advances every configured symbol on each
+  #   500 ms tick and candle.rs:367-379 emits empty 3 s candles for silent symbols, so the spec's 'gap with no 3 s candle'
+  #   cannot occur while the process ticks (flow_1m 12-20: 238 x 1,440 rows exactly); a silent symbol shows as rows with no
+  #   trade and no book update. Seen: liveness-OK minutes (Nov 18,113 / 34,560; Dec 35,139 / 40,320), the per-symbol
+  #   activity medians, eligible symbol-hour counts, the D-check outputs (D-COL-1: the 12-08 sessions ran at a 480 s
+  #   silence limit and a stall on every connection was caught after 480 s). Not seen: any silent run, stall pair, event
+  #   count or share on any universe.
+  # DATA: lake flow_1m (linear; spot descriptive) 2026-11-07 00:00 .. 2026-12-29 00:00 UTC, known_ts < 2026-12-29 00:00,
+  #   latest revision per (symbol, minute); logs/collector_*.log; the connection map from config/settings.yaml flow.streams
+  #   at origin (chunks of 25; the liquid streams are unchanged since the D8 config 340a060). Frozen premise masks
+  #   data/research/infraud/masks.npz and grid.json. 2026-11-22 has no flow_1m partition.
+  # DEFINITIONS (infraud.stall, infraud.premise.eligibility):
+  #   liveness_ok(m): a collector log line in the 1,500 s before the end of minute m (liveness's RED limit for the
+  #     collector output, 2 x 600 s + 300 s, research/ledger/loops.yaml:20);
+  #   up(m): flow_1m rows in minute m for >= 50 % of the linear symbols seen that day (the process is ticking);
+  #   silent(s, m): no flow_1m row, or a row with book_updates == 0 and n_buy + n_sell == 0;
+  #   eligible_LV(s, m) = liveness_ok(m) and up(m); eligible(s, m) = eligible_LV(s, m) and at least one OTHER symbol on s's
+  #     websocket connection has a trade or a book update in minute m;
+  #   stall pair at m: s silent and eligible at m and m + 1; a symbol-hour is ELIGIBLE iff all 60 minutes are eligible, and
+  #     an EVENT iff a stall pair starts at one of its minutes (a lower bound for 2-3 minute silences of the 3 s candles).
+  # UNIVERSE (primary and secondary): the 37 linear perps of the configured liquid tiers (settings.yaml flow.streams 0-2:
+  #   BTCUSDT, ETHUSDT; Tier A SOLUSDT, XRPUSDT, HYPEUSDT, NEARUSDT, 1000PEPEUSDT, ENAUSDT, DOGEUSDT, SUIUSDT, TRUMPUSDT,
+  #   WLDUSDT, UNIUSDT, LINKUSDT, BNBUSDT, AAVEUSDT, LITUSDT, XAUTUSDT, BEAMUSDT, PUMPFUNUSDT; Tier B ADAUSDT, AVAXUSDT,
+  #   LTCUSDT, BCHUSDT, DOTUSDT, TRXUSDT, ATOMUSDT, ETCUSDT, FILUSDT, XLMUSDT, ZECUSDT, XMRUSDT, ONDOUSDT, INJUSDT, ARBUSDT,
+  #   TAOUSDT, ZROUSDT), all passing the activity rule (rows on >= 80 % of each part's days; median >= 60 book updates
+  #   and >= 5 trades per minute). Chosen after the first count, before any outcome: TradFi and sector symbols passed the
+  #   activity rule but can go quiet with their markets (descriptive arms).
+  # SEGMENTS: clean_holdout only (all data post-cutoff, one regime). Internal split: Part A = hours before 2026-12-01 00:00
+  #   UTC (November), Part B = from 2026-12-01 (December). Not an LLM-cutoff holdout.
+  # INFERENCE: symbol-day cluster bootstrap within each part (B 2,000; seeds 20261229 + j fixed in infraud.run; lb95 /
+  #   ub95 = 5th / 95th percentile; p = (1 + #{draws <= 0.005}) / (B + 1), floor 1 / 2001). ANALYTIC COMPANION beside every
+  #   bootstrap p: the CR1 symbol-day t of the share against 0.005 with t(G - 1), not floored, and its design effect
+  #   (binomial with a design effect, as the spec asks).
+  # BLOCK VERDICT RULE: MEC-COL-STALL is the primary (decisive p = the larger of the two parts' p). The active secondary
+  #   MEC-COL-STALL-LV is Holm-adjusted over the active secondaries (itself alone). Two-part ids: Part A supports iff it
+  #   passes, contradicts iff it fails; Part B supports iff A supports and B passes, contradicts iff B fails; overall
+  #   supports iff both support, contradicts iff either contradicts, else inconclusive. A part below its gate (>= 2,000
+  #   eligible symbol-hours on >= 10 days) is inconclusive. One clean_holdout row per hypothesis id (parts in metrics).
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials(FORECAST) and n_trials('PROGRAM') from origin's
+  #   ledger on the test date, on the decisive p and on the analytic p. No DSR.
+  # FAMILIES: MEC-COL-STALL*, DESKAUD (FORECAST); D-INFRAUD-0 data_quality.
+  #
+  D-INFRAUD-0:
+    title: "Descriptive: INFRAUD premise outputs (cited mechanics, connection map, liveness and process-up masks, activity medians and the liquid universe, eligible symbol-hour counts, power, estimator sanity, PIT)"
+    statement: "Every D-INFRAUD-P check passes (the Part A power check excepted: it triggers the IP-1 later reads): cited lines confirmed at origin; the liquid streams' connection map unchanged since the D8 config; liveness-OK minutes in both parts; the primary universe non-empty; both parts' gates reachable; estimator sanity cases; no off-grid rows and >= 45 data days."
+    rationale: "Charter v3 PS-1 / RB-1: count the data and reproduce the comparators before registering and running."
+    test: "Pass / fail per item from data/research/infraud/premise_{comparator,connections,liveness,liquid,counts,power,sanity,pit}.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- MEC-COL-STALL (PRIMARY) --------------------------------------------------------------------------------------
+  MEC-COL-STALL:
+    title: "PRIMARY mechanical measurement: at least 0.5 % of liquid-tier perp symbol-hours contain a 2-minute (or longer) silence of the symbol (no trade, no book update) while the collector looks healthy (liveness OK, the process ticking) and another symbol on the same websocket connection flows"
+    h0: "event share <= 0.5 %, in a part"
+    h1: "event share > 0.5 % with lb95 > 0.5 %, in each part"
+    statement: "Over the 37 liquid-tier linear perps, the share of eligible symbol-hours that are events exceeds 0.5 % with its symbol-day bootstrap lb95 > 0.5 % and p < 0.05, in November and in December. Pre-stated point: about 1 %."
+    rationale: "Liveness judges the collector by its log mtime (D-LIV-5: a silent connection replays as OK) and the collector reconnects only on connection-wide silence (collector.rs supervise), so a symbol whose topics stop while others on the same connection flow is never noticed; desk cards, the D3 gate and research reads would then take its stale book and empty trade flow as data. The spec (IDEATION-9 item 10) asked how often this happens; the minute-grid recast follows the premise (silent symbols get empty candles, not gaps)."
+    test: "infraud.run (frozen at ea64b99): units = run.units(G, 'linear', primary, 'conn') on the premise masks; per part stall.share_cell (gate >= 2,000 eligible symbol-hours on >= 10 days; B 2,000; seeds 20261229 + 0 / + 1); analytic companion stall.cr1_share. DESCRIPTIVE (no test): run lengths of silent eligible runs (2, 3-5, 6-10, 11-30, > 30 minutes), events per connection, symbols sharing an event hour and the top event hours, before vs after the D8 build (2026-11-28), the spec's literal arm (silent = no row only), the other tiers of the activity rule (TradFi, TradFi wave 2, sector) and the 18 liquid spot pairs, each in both eligibility arms."
+    success: "A part passes iff its gate holds, lb95 > 0.005 and p < 0.05; it fails (contradicts) iff its gate holds and ub95 < 0.005. BLOCK VERDICT RULE (primary)."
+    mde: "Premise counts: 8,425 / 20,572 eligible symbol-hours (777 / 1,036 clusters). Power to pass at a true 1.0 %: Part A 0.998 / 0.846 / 0.426 at design effect 1 / 3 / 10, Part B 1.000 / 0.994 / 0.737; IP-1 later read MEC-COL-STALL-L."
+    decision: "Supports: per-symbol freshness belongs in liveness (a lake-freshness output per symbol tier instead of the log mtime, D-LIV-5) and readers that take flow_1m / flow_3s as data should mask trade- and book-silent minutes of liquid symbols as unknown; the D3 gate's 20-minute stale rule should be per symbol. Contradicts: symbol-specific silences are rare and the log mtime plus the connection-level reconnect are an adequate collector check; only the silence-doubling fix (D-COL-1) remains. Nothing is changed here; any liveness or collector change is the desk's / user's."
+    prior: 0.1
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-COL-STALL-LV:
+    title: "Secondary: at least 0.5 % of liquid-tier perp symbol-hours contain a 2-minute (or longer) silence of the symbol while liveness shows the collector OK and the process ticks (connection-wide silences included)"
+    h0: "event share <= 0.5 %, in a part"
+    h1: "event share > 0.5 % with lb95 > 0.5 %, in each part"
+    statement: "As MEC-COL-STALL without the 'another symbol on the same connection flows' condition (eligible_LV): the share of eligible symbol-hours that are events exceeds 0.5 % with lb95 > 0.5 % and Holm-adjusted p < 0.05, in November and in December."
+    rationale: "What liveness actually sees is the log mtime, so a connection-wide stall the collector does not yet catch (30 s base limit, up to 480 s after silence doubling, kept through healthy sessions: D-COL-1) is just as invisible as a symbol-specific one. This arm sizes both together."
+    test: "infraud.run: units = run.units(G, 'linear', primary, 'lv'); per part stall.share_cell (seeds 20261229 + 10 / + 11); analytic companion stall.cr1_share; descriptive as the primary."
+    success: "A part passes iff its gate holds, lb95 > 0.005 and the Holm-adjusted p < 0.05; it fails iff its gate holds and ub95 < 0.005."
+    mde: "Premise counts: 8,806 / 20,646 eligible symbol-hours; power as the primary (Part A 0.44 at design effect 10); IP-1 later read MEC-COL-STALL-LV-L."
+    decision: "Supports: liveness needs a lake-freshness output and the collector's silence limit must not stay doubled through healthy sessions. Contradicts: the log mtime is an adequate collector check at the 2-minute scale."
+    prior: 0.1
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads (Part A power 0.43 at design effect 10) -------------------------------------------------------
+  MEC-COL-STALL-L:
+    title: "Later read of MEC-COL-STALL on January 2027 (the frozen statistic, one segment)"
+    statement: "MEC-COL-STALL's frozen statistic on the minute grid 2027-01-01 00:00 .. 2027-02-01 00:00 UTC: flow_1m with known_ts < 2027-02-02 00:00, logs/collector_*.log, the connection map of config/settings.yaml at origin on the read date, and the frozen primary universe (premise_liquid.json 'primary'; symbols no longer configured are dropped and listed). One segment (January)."
+    rationale: "IP-1: Part A's power is 0.43 at design effect 10 (the collector was down about half of November). January adds a third month on the same code."
+    test: "infraud.later.read (frozen at ea64b99; refuses before 2027-02-02): run.units(..., 'conn'); stall.share_cell (gate >= 2,000 eligible symbol-hours on >= 10 days; B 2,000; seed 20261229 + 100); analytic companion stall.cr1_share."
+    success: "Supports iff the gate holds, lb95 > 0.005 and p < 0.05; contradicts iff the gate holds and ub95 < 0.005; else inconclusive (also if the collector logs or flow_1m rollups for January are missing). One id, no Holm."
+    prior: 0.1
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-COL-STALL-LV-L:
+    title: "Later read of MEC-COL-STALL-LV on January 2027 (read with MEC-COL-STALL-L)"
+    statement: "MEC-COL-STALL-LV's frozen statistic on January 2027, as MEC-COL-STALL-L with the eligible_LV arm."
+    rationale: "IP-1, as MEC-COL-STALL-L."
+    test: "infraud.later.read: run.units(..., 'lv'); stall.share_cell (seed 20261229 + 110); analytic companion stall.cr1_share."
+    success: "Supports iff the gate holds, lb95 > 0.005 and p < 0.05; contradicts iff ub95 < 0.005; else inconclusive. One id, no Holm."
+    prior: 0.1
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
