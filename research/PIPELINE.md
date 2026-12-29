@@ -10,7 +10,7 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-29 01:57 UTC.
+Last updated: 2026-12-29 02:01 UTC.
 
 ## Running
 
@@ -18,17 +18,16 @@ Last updated: 2026-12-29 01:57 UTC.
 |---|---|---|
 
 
-| CORR | 2026-12-29 | Forecasting next-7d average pairwise correlation and dispersion of the 23 liquid coins (HAR on Fisher-z + DVOL, funding dispersion, OI build-up) vs EWMA/DCC; then one book use (correlation-informed cluster weighting) under §3a. From IDEATION (prior 0.165). |
 | XSPIT | 2026-12-29 | Stage A LIQ-1 (Abdi-Ranaldo spread vs measured flow_3s spreads, a historical cost proxy); Stage B five new PIT cross-sectional characteristics beyond IX/XS1 on two venues; monetisation and the v1c marginal only if measurement supports. |
 | POSFAC | 2026-12-29 | A positioning factor (Bybit/Deribit funding, CME basis over T-bill, RR25, L/S) vs FUNDR-F1 for the 72h funding-regime forecast (nested tests), with the H-LEV6/H-LEV7 re-reads; monetisation only if measurement supports. |
+| XMACRO | 2026-12-29 | Crypto weekend RV -> Monday ES/NQ variance beyond VIX9D + log-HAR (primary, with a passive forward read); NFCI change -> futures-class RV; US-close dlogVIX and VIX9D/VIX3M inversion -> BTC/ETH RV beyond HAR + DVOL. Measurement only (vol-forecast risk uses are closed). From IDEATION (prior 0.183). |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 1 | XMACRO: crypto weekend realised variance predicts Monday ES/NQ variance beyond VIX9D and HAR | IDEATION | 0.183 |
-| 2 | LIQPIT: liquidity estimators validated on flow_3s (post-cutoff only) | IDEATION | 0.087 |
-| 3 | Untested registered ids: H-AS2, H-F2, H-F3 (flow_3s now has depth and spot), H-PAN3 (fold into XSPIT), H-MS5b, H-NNX-10, H-AN1 | Run before new ids where possible | - |
+| 1 | LIQPIT: liquidity estimators validated on flow_3s (post-cutoff only) | IDEATION | 0.087 |
+| 2 | Untested registered ids: H-AS2, H-F2, H-F3 (flow_3s now has depth and spot), H-PAN3 (fold into XSPIT), H-MS5b, H-NNX-10, H-AN1 | Run before new ids where possible | - |
 
 ## Forward reads running (paper; read dates are fixed at registration)
 
@@ -44,6 +43,7 @@ The full list is research/ledger/forward_reads.yaml: 172 entries, 109 live, of w
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-29 | CORR | Average coin correlation is forecastable in sample: HAR on Fisher-z beats EWMA and DCC for next-7d mean correlation (H-CORR-1 IS joint p 0.003, robust across losses and horizons; HO p 0.30, 25 weeks), so inconclusive; conditioners add nothing (1c p 0.65); dispersion not improved (H-CORR-2); macro makes the sleeve DCC worse (H-CORR-4 IS contradicts). The book use (cut v1c's crypto cluster when forecast correlation exceeds trailing) almost never bites and loses: ΔSharpe −0.003 IS, −0.023 HO, placebo p 0.27, DSR 0.007. No change to v1c, no forward read. Commits bbbbc9e, b732e9c. |
 | 2026-12-29 | COTRISK | COT crowding is followed by slightly more vol on both sides (H-COTR-1 IS t 2.80, robust, placebo p 0.006; HO inconclusive), not risk against the crowd (asymmetry t 0.14), and it does not improve OOS forecasts. The crowding cap passes via the tail route on the futures sleeve alone (ES5 −13 bp IS, tier3a), but costs v1c Sharpe walk-forward (−0.057 IS, +0.120 HO; placebo p 0.99). No change to v1c. A re-read on 52 weekly origins is registered for 2028-02-15 (H-COTR-1L). Lead: trend stretch → left skew (H-COTR-2, IS t −8.85, HO flat). |
 | 2026-12-29 | SURF | The 08:00 SVI surface is point in time (verified four ways, with a leak test that has power). The option-implied 7d density does not beat log-HAR-t: H-SURF-1 +0.008 nats/day IS (t 1.04), −0.066 HO; all 8 secondaries inconclusive after Holm. Every model is calibrated (Berkowitz). The VRP shows sellers earn on typical weeks and give it back in spikes; RR25 predicts the opposite of the registered direction (not significant). Lead not registered: a 50/50 pool at 1d (t 6.3 IS, 1.5 HO, unregistered). Recommendation: keep HAR-t for the desk densities. |
 | 2026-12-29 | PAPER-CHECK + PAPER-FIX | Adversarial review of the paper (293 claims: 209 correct, 26 wrong, 26 misattributed, 18 overclaims) and its application: paper v1.1 (79 pp., 0 errors), counts at a0115d0 (3,863 rows, 1,798 tested), the two FUNDR gates separated, verdict labels corrected, citation overstatements fixed. It also found the working-tree results file out of sync with HEAD (restored). Commits 1066180, a24b875. |
