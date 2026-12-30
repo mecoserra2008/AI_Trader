@@ -1,0 +1,176 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TFLONG (agent TFLONG; registered 2026-12-30 BEFORE any statistic on a TFLONG target and before any 2027 data):
+  # IDEATION-16 2026-12-30e (research/ideation/2026-12-30e_candidates.md, commit 4a78624) programme 1 TFLONG, section 6 ids 1,
+  # 2, 3, 11 and 16, section 7 items 8, 9 and 10 (D-ETFOPEN-QA, D-TFWIN-HIT, D-WKND-OPT). Does the close-to-open gap of the
+  # equity index ETFs carry more than one average cash hour of variance in every era since 2000 (REP-ONGAP-ETF, primary: a
+  # cross-regime replication of TFSESSX's REP-TFOPEN-ETF, where the gap alone was 6.67x IS / 16.9x HO a median cash hour on
+  # 2024-2026 1h bars), is the Monday gap larger than a weekday overnight gap (MEC-WKGAP-ETF), does a window allowance fitted on
+  # the ES / NQ hour profile equalise stop-hit rates across origin hours (OSA-TFWIN-FACT, post hoc), and do the gap level and
+  # SESSIG's 4h session audit hold in 2027 H1 (REP-ONGAP-ETF-L, AUD-SIG-TF4H-L, later reads)? Premise D-TFLONG-P (D-ETFOPEN-QA
+  # inside) committed alone in 76bfa6a (research/reports/tflong_2026-12-30.md, section 1; data/research/tflong/premise.json
+  # all_pass, 47 / 47 checks). Code src/ai_trader/research/tflong/ (common, data, stats, stops, premise, run, later, record)
+  # frozen there; tests tests/test_tflong.py (offline, synthetic).
+  # Charter v4 (META4, provisionally adopted 2026-12-30; research/PIPELINE.md header, research/reports/meta4_2026-12-30.md):
+  # measurement kinds prior = min(analyst / 1.5, cap), caps replication 0.50, mechanical 0.26, audit 0.30; post hoc analyst / 3
+  # capped 0.03; PS-1, PS-1(d), TW-1, SC-1 (tier3a false, tier3a_eligible false for every id), IP-1 (power from the premise),
+  # RB-1, AC-1. A strict survival on these measurement claims is not an edge: it sizes an overnight / weekend allowance for
+  # TradFi stops, nothing more. Measurement only: no orders, no downloads, nothing started, stopped or restarted, no config /
+  # crate / lake / engine / desk-loop writes; outputs data/research/tflong/. SPY / SPYUSDT excluded everywhere (the S&P ETF is
+  # IVV; no file of SPY is read). The 09:30 allowance, the weekend-carry rule and the 4h TradFi sigma stay user decisions;
+  # nothing here applies anything.
+  #
+  # SOURCES (read-only): data/research/cotx/raw/{IVV,QQQ,DIA,IWM,TLT,GLD,SLV,USO}.parquet (yfinance history(period='max',
+  #   auto_adjust=True) via ai_trader.research.cotx_data: adjusted OHLC); data/raw/ext/{IVV,QQQ}_1d.parquet (raw OHLC; arm and
+  #   D-ETFOPEN-QA), IDX_SPX_1d / IDX_NDX_1d (index arm from 2013), ES_F / NQ_F / IVV / QQQ / NVDA / TQQQ 1h and IVV / QQQ 5m
+  #   (tfsessx.data's D-EXT1H-QA rules); WKCARRY's futures daily frames (wkcarry.fut, read-only; D-WKND-OPT); the lake through
+  #   sessig / tfrisk code for the 2027 read of AUD-SIG-TF4H-L only.
+  # D-ETFOPEN-QA (premise; seen). cotx/raw is adjusted (close = ext adj_close on 6,678 / 6,687 IVV rows; one factor for O and C on
+  #   every row; quarterly factor steps on ex-dividend dates; factor 1 only after the last ex-date, IVV 2026-12-15), the ext 1h
+  #   bars are raw, so the pilot's 0 / 729 compared two scales. The raw IVV daily open equals the 1h 09:30 open within 1 bp on
+  #   211 / 235, 115 / 122, 122 / 128 and 239 / 244 days (2024, 2025H1, 2025H2, 2026; QQQ 70-80 %, median 0.3-0.6 bp): no ETF
+  #   open-convention break in 2025. One definition throughout: adjusted OHLC (the ex-dividend drop is not overnight variance).
+  # DESIGN CHANGES FROM THE IDEATION (fixed in the premise before any statistic on a target):
+  #   (1) OSA-TFWIN-FACT is decided on the ES / NQ holdout arm alone; the IVV / QQQ arm is reported (PS-1(d): a max / min bucket
+  #       rule never passes on 1,668 HO ETF origins at realistic hit rates); futures origin buckets = five 4-hour ET blocks;
+  #   (2) the gap uses adjusted OHLC, stale opens (open equal to the previous close) excluded; raw-price arm reported;
+  #   (3) holdout = 2026-07-01 .. 12-21 (the daily file's last full row); era B ends 2025-06-30 as in the ideation and the
+  #       2025-07 .. 2026-06 rows are an arm;
+  #   (4) premise powers replace the ideation's (IP-1): REP-ONGAP-ETF joint 0.955 at G 3 / 0.475 at 1.5; MEC-WKGAP-ETF 0.415 at
+  #       1.6; OSA-TFWIN-FACT 0.925 at equal rates / 0.13 with one bucket at 2x; REP-ONGAP-ETF-L 0.955 at G 3; AUD-SIG-TF4H-L
+  #       0.38 at 1.5x / 1.00 at 1.94x.
+  # RB-1 (premise, exact): TFSESSX gap-alone 6.668 / 16.93 (tfsessx code); SESSIG AUD-SIG-TF4H 2.771x / 1.939x (sessig / tfrisk
+  #   code and tflong.later's frozen path); TFSESSX's unscaled futures hit rates by origin hour (tflong.stops).
+  # PS-1(d) (premise; real row dates, ETF-days and weeks; AR(1) log variance phi 0.98 / sd 0.15, t(4) shocks, cross-ETF rho
+  #   0.8): G null size 0.055 / 0.034 / 0.064 (A / B / HO, 1,000 reps), mean G recovers c within 1.2 % (IS) / 7 % (HO); M: no
+  #   weekend news never passes, boundary 0.035 / 0.05; AUD-SIG-TF4H-L ratio 1 never passes, boundary 0.007.
+  # SEEN BEFORE REGISTERING (disclosed): every number in the TFSESSX, WKCARRY, SESSIG, TFRISK and IDEATION-16 reports (incl.
+  #   TFSESSX's hour profile and unscaled hit rates in both segments: OSA-TFWIN-FACT is post hoc); the D-ETFOPEN-QA counts; row
+  #   counts. Not seen: any g^2 or oc^2 sum, any G, M or window hit ratio of a TFLONG target, any 2027 bar.
+  # TW-1. Nothing tuned on outcomes: bars 1.0 (G), 1.25 (M), 2 / 3 (window ratio), 1.25 (R4) and the smaller effects are the
+  #   ideation's; eras, block 5, B 2,000, seeds 20261616 + offsets, the 6.5-hour day, minimum days / Mondays / symbols fixed in
+  #   code before any statistic; the window factors are fitted on ES / NQ llm_in_sample bars only.
+  # FAMILIES: REP-ONGAP-ETF, MEC-WKGAP-ETF, OSA-TFWIN-FACT, REP-ONGAP-ETF-L, AUD-SIG-TF4H-L, D-TFWIN-HIT, D-WKND-OPT DESKAUD
+  #   (ledger FORECAST); D-TFLONG-P, D-ETFOPEN-QA data_quality.
+  # LEDGER: REP-ONGAP-ETF-L and AUD-SIG-TF4H-L are added to research/ledger/forward_reads.yaml in the next commit (before
+  #   not_forward); the historical ids and the D-ids go under not_forward.
+  #
+  D-TFLONG-P:
+    title: "Descriptive: TFLONG premise outputs (RB-1 of REP-TFOPEN-ETF's gap arm and AUD-SIG-TF4H, D-ETFOPEN-QA, NYSE 2000-2027 calendar, counts, PS-1(d) null simulations, power, code checks, later-read pins)"
+    statement: "Every D-TFLONG-P step passes: the comparators rebuilt exactly, the opens explained, the calendar equal to the data, the eras counted, the null simulations recover the null value and hold size at the boundary, the code checks pass and 46 later-read pins are frozen in tflong.later.PINS."
+    rationale: "Charter v4 PS-1 / PS-1(d) / RB-1: reproduce the comparators, count the data and run the registered metrics on nulls with the real design before registering and running."
+    test: "Pass / fail per step from data/research/tflong/premise.json (premise_a .. premise_f; tflong.premise at 76bfa6a)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per step in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  D-ETFOPEN-QA:
+    title: "Exact check: is the ETF daily open (cotx/raw) the 09:30 ET open, and why did it never match the 1h 09:30 open within 1 bp on IVV (0 / 729)"
+    statement: "Descriptive. IVV / QQQ: cotx/raw vs ext 1d (adjusted vs raw: close vs adj_close, one factor for open and close, factor steps = ex-dividend dates), the raw daily open vs the 1h 09:30 bar open and the first 5m print by half-year 2024 .. 2026 (a mid-2025 convention break?), the raw daily close vs the 15:30 bar close; stale opens, bad opens, open = close and holes per ETF and era (IVV, QQQ, DIA, IWM, TLT, GLD, SLV, USO, SPX / NDX index opens)."
+    rationale: "IDEATION-16 section 7 item 8: REP-ONGAP-ETF rests on the named proxy (PS-1 rule (b)) that the daily open is the 09:30 open; the pilot never matched it to 1 bp."
+    test: "tflong.premise.premise_b (frozen at 76bfa6a)."
+    success: "Result = descriptive. Explained iff cotx/raw is the adjusted series (close = adj_close and one factor for open and close on >= 99 % of rows), adjusted opens match raw 1h opens only where the factor is 1, the factor steps 3-6 times a year (2007-2025), and the raw IVV daily open equals the 1h 09:30 open within 1 bp on >= 85 % of days in every half-year 2024 .. 2026."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  REP-ONGAP-ETF:
+    title: "PRIMARY replication: the close-to-open gap of IVV / QQQ / DIA / IWM carries more than one average cash hour of variance in 2000-2012, in 2013-2025H1 and in the 2026 H2 holdout"
+    h0: "G = 6.5 sum(g^2) / sum(oc^2) <= 1 in an era"
+    h1: "G > 1 with day-cluster lb95 > 1 and p < 0.05 in both llm_in_sample eras (and in the holdout for its row)"
+    statement: "On the adjusted daily rows of IVV, QQQ, DIA and IWM (data/research/cotx/raw; tflong.data.rows / used: kinds weekday, monday, post_holiday; bad and stale opens excluded; NYSE 2000-2027 calendar), g = ln(open / previous close) and oc = ln(close / open); per segment the pooled G = mean(g^2) / (mean(oc^2) / 6.5) = 6.5 sum(g^2) / sum(oc^2) over the ETF-days used. Era A = rows dated 2000-01-01 .. 2012-12-31, era B = 2013-01-01 .. 2025-06-30, holdout = 2026-07-01 .. 2026-12-21. Each era: G > 1 with lb95 > 1 and p < 0.05."
+    rationale: "TFSESSX's REP-TFOPEN-ETF found three quarters of the first cash hour's variance on IVV / QQQ / NVDA / TQQQ to be the overnight gap (gap alone 6.67x IS / 16.9x HO a median cash hour) on 2024-2026 1h bars only. The size of the 09:30 allowance for TradFi stops held overnight (TFTRAIT / TFSESSX user item) and whether it must be regime-scaled need the gap level across regimes. IDEATION-16 rank 1 by EIV, programme primary."
+    test: "tflong.run.ongap (frozen at 76bfa6a; RB-1 gate on premise.json): data.day_matrix per segment (days = the union of NYSE dates; all ETFs of a day form one cluster), stats.g_test: circular stationary bootstrap of days (mean block 5 trading days, B 2,000, seeds 20261616 / 20261626 / 20261636 for A / B / HO); lb95 / ub95 = 5th / 95th percentiles of the bootstrap G; p = centred percentile p of H0 ln G <= 0; analytic companion: delta method with Newey-West (lag 5). REPORTED ARMS (no verdict weight): per-ETF G; Mondays, post-holiday days and Tuesday .. Friday separately; the hours-weighted denominator (3.5 h on 13:00 ET closes); without early closes; with stale opens kept; the 2025-07 .. 2026-06 rows; TLT / GLD / SLV / USO (stale opens excluded); S&P 500 / Nasdaq-100 index opens from 2013 and in the holdout; IVV / QQQ on raw prices; the allowance sqrt(1 + G / (k^2 H)) for k 2 / 3 / 4, H 1 / 4 / 24."
+    success: "An era passes iff G > 1, lb95 > 1 and p < 0.05; it fails iff ub95 < 1; inconclusive otherwise or with fewer than 60 days. llm_in_sample supports iff both eras pass, contradicts iff either fails, else inconclusive; decisive p = the larger era p. clean_holdout: the same rule on 2026-07-01 .. 12-21. The level per era is reported as the decision number whatever the verdict. Harsh readings (reported): Sidak at ledger.n_trials of FORECAST and of PROGRAM on the decisive and the analytic p."
+    segments: "llm_in_sample: era A 2000-01-03 .. 2012-12-31 (3,269 days, 12,875 ETF-days), era B 2013-01-02 .. 2025-06-30 (3,142 / 12,568). clean_holdout: 2026-07-01 .. 2026-12-21 (121 / 484)."
+    mde: "PS-1(d) on the real design: power 0.985 per IS era and 0.495 in the holdout at G 1.5 (joint 0.475), 1.00 / 1.00 / 0.955 at G 3 (joint 0.955); size at the boundary 0.055 / 0.034 / 0.064 (1,000 reps)."
+    decision: "Supports: the closed session carries more than a cash hour of variance in every era since 2000, so a stop held through 09:30 needs an allowance sqrt(1 + G / (k^2 H)) (user; the era levels say whether it must be regime-scaled). Contradicts: no overnight allowance beyond the hour count. Inconclusive: the 2024-2026 level stays one-regime. Nothing is applied by this block."
+    prior: 0.500
+    family: DESKAUD
+    source_survivor: REP-TFOPEN-ETF
+    tier3a_eligible: false
+    status: proposed
+  MEC-WKGAP-ETF:
+    title: "Mechanical: the Monday (weekend) gap of IVV / QQQ / DIA / IWM carries more than 1.25x the variance of a weekday overnight gap in 2000-2012 and in 2013-2025H1"
+    h0: "M = mean(g^2 on Mondays) / mean(g^2 on Tuesday .. Friday) <= 1.25 in an era"
+    h1: "M > 1.25 with week-cluster lb95 > 1.25 and p < 0.05 in both eras"
+    statement: "On REP-ONGAP-ETF's rows: Monday = a row whose previous row is the Friday three days earlier (a plain weekend; long weekends are post-holiday rows), weekday = a Tuesday .. Friday row whose previous row is the previous calendar day; M = [sum g^2 / n over Monday ETF-rows] / [sum g^2 / n over weekday ETF-rows], pooled over the four ETFs, per era (A, B). Both eras: M > 1.25 with lb95 > 1.25 and p < 0.05."
+    rationale: "TFSESSX's descriptive Monday arm (12.4x / 70x vs 7.9x / 14.2x on 2024-2026 1h bars) and SESSIG's post hoc stock / ETF reopen 2-4x argue for a large weekend excess; the classic result (French and Roll 1986) for a modest one. The weekend-carry rule for stock and ETF perps (widen or flatten; SESSIG user item) has no stock / ETF answer across regimes; WKCARRY answered for commodities only."
+    test: "tflong.run.wkgap (frozen at 76bfa6a): stats.week_totals per ISO week; stats.m_test: the era's weeks resampled with replacement (B 2,000, seeds 20261646 / 20261656), lb95 / ub95 / centred p against ln 1.25, delta-method companion on week totals. REPORTED: per-ETF M; post-holiday gaps vs weekday (M_post_holiday); the holdout (26 weeks, its own row by the same rule); the 2025-07 .. 2026-06 rows."
+    success: "An era passes iff M > 1.25, lb95 > 1.25 and p < 0.05; fails iff ub95 < 1.25; inconclusive otherwise or below 400 pooled Monday rows. llm_in_sample supports iff both eras pass, contradicts iff either fails, else inconclusive; decisive p = the larger era p. clean_holdout: the same rule on 2026-07-01 .. 12-21 (reported; power low). Harsh readings: Sidak at ledger.n_trials of FORECAST and PROGRAM."
+    segments: "llm_in_sample: era A (2,333 Monday ETF-rows, 679 weeks), era B (2,268, 653). clean_holdout: 2026-07-01 .. 12-21 (92 Monday rows, 26 weeks)."
+    mde: "PS-1(d): power 0.66 / 0.675 per era at M 1.6 (joint 0.415), 0.99 / 0.99 at 2; boundary size 0.035 / 0.05; a no-weekend-news null never passes."
+    decision: "Supports: weekend news on US equities exceeds a weekday night's, so a stock / ETF stop carried over a weekend needs a weekend allowance above the overnight one (widen by sqrt(k^2 H + W) / (k sqrt H) or flatten; user). Contradicts: no extra weekend allowance beyond the overnight one for the underlying; the perps' frozen-index weekend is a separate matter. Nothing is applied by this block."
+    prior: 0.260
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  OSA-TFWIN-FACT:
+    title: "Post hoc re-test: a window allowance from the ES / NQ hour profile equalises k = 3, 4-hour stop-hit rates across origin-hour buckets on ES / NQ in the 2026 H2 holdout (max / min < 2, ub95 < 3)"
+    h0: "max / min bucket hit ratio >= 2 (or its ub95 >= 3)"
+    h1: "max / min < 2 and day-cluster ub95 < 3"
+    statement: "Factors f_h per ET hour fitted on ES / NQ llm_in_sample scored 1h bars 2024-08-01 .. 2026-06-30 (f_h = (sum r^2 / sum sigma^2 on hour-h bars) / (sum r^2 / sum sigma^2 on all bars); tflong.stops.factors). On ES / NQ holdout origins (2026-07-01 ..; tfsessx.data.futures_panel, entry at the bar open, sigma = the house 1h sigma known at the open, windows of 4 consecutive clock hours), stops at k sigma sqrt(sum of the 4 window hours' f) with k = 3; y = (long hit + short hit) / 2; buckets = origin ET hours 18-21, 22-01, 02-05, 06-09, 10-13; Haldane rates (hits + 0.5) / (origins + 1); ratio = max / min. Supports iff ratio < 2 and the day-cluster stationary-bootstrap ub95 < 3."
+    rationale: "TFSESSX's option (b), an open allowance, against option (a), the 'no stop spanning 09:30' rule (user). The hour profile was printed for both segments in TFSESSX, so this is post hoc (charter: analyst 0.60 / 3 = 0.20, capped 0.03)."
+    test: "tflong.run.tfwin -> stops.tfwin(..., 'HO', 'winsum') futures arm (frozen at 76bfa6a; B 2,000, seed 20261666; stats.maxmin_test). REPORTED: the IVV / QQQ slot arm (slot factors from the same profile; 7 slots), the unscaled and cash-sqrt-2 options in both segments, the IS values of the window-sum option, mean stop distance in house sigmas, the factors."
+    success: "Supports iff ratio < 2 and ub95 < 3 on the ES / NQ holdout arm; contradicts iff its lb95 > 3; inconclusive otherwise or with fewer than 20 days. One clean_holdout row."
+    segments: "clean_holdout: ES / NQ 1h origins 2026-07-01 .. 2026-12-22 (4,299 origins in the premise design)."
+    mde: "PS-1(d) on the HO origin design at a 2 % hit rate: passes 0.925 when every bucket's rate is equal, 0.13 with one bucket at 2x, 0 with one at 3x (fails 0.39)."
+    decision: "Supports: an open (window) allowance equalises stop risk across origin hours, an alternative to refusing stops that span 09:30 (user). Contradicts or inconclusive: the window factor does not equalise; the span rule or a plain open allowance stays. Nothing is applied by this block."
+    prior: 0.030
+    family: DESKAUD
+    source_survivor: MEC-TFOPEN-SPAN
+    tier3a_eligible: false
+    status: proposed
+  D-TFWIN-HIT:
+    title: "Exact check: hit rates, stop distances and refused placements of the TradFi stop options (none, cash sqrt 2 window factor, window-sum allowance, no stop spanning 09:30) on ES / NQ and IVV / QQQ / NVDA / TQQQ"
+    statement: "Descriptive. tflong.stops.hit_tables: k = 2 / 3 / 4, H = 1 / 4 / 24 bars, per option, segment (IS / HO) and group (ES + NQ 24 h placements on consecutive kept bars with steps <= 2 h or a weekend step; IVV + QQQ and NVDA + TQQQ cash placements on the slot grid): hit rate (long and short averaged), mean stop distance in house sigmas, share of placements refused, max / min Haldane bucket rate, hit rate by origin hour or slot."
+    rationale: "IDEATION-16 section 7 item 9: the pending 09:30 allowance decision (user) needs the options' costs side by side."
+    test: "tflong.run.dtfwin (frozen at 76bfa6a)."
+    success: "Result = descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-WKND-OPT:
+    title: "Exact check: through-weekend stop hits under no change, widen by sqrt(k^2 H + W) / (k sqrt H) (W 3 / 5 / 7) and flatten at Friday 17:00 ET, on ES / NQ 1h weekends and commodity / equity-index futures daily 2005-2025H1"
+    statement: "Descriptive. ES / NQ 1h (2024-08 .. 2026-06 and 2026-07 .. 12): position from the Friday 16:00 ET bar close, sigma = the house 1h sigma at that bar, stop D = sigma sqrt(k^2 H + W) (W 0 = no change), hit within the H kept bars from the Sunday 18:00 ET reopen, gap-through at the reopen open, slippage beyond the stop given a gap-through (in sigma), flatten's forgone move |ln(close of the H-th bar / Friday close)| / sigma. Daily futures (WKCARRY's frames and exclusions; commodity primary CL, BRN, NG, GC, SI, HG and equity index ES, NQ, YM, RTY; eras 2005-2015 and 2016-2025H1): trailing house hour = mean of the previous 260 weekday r^2 / 23; gap-through for each cell, Monday-range hit for H = 24, forgone |gap| and |Monday move| in house-hour sigmas."
+    rationale: "IDEATION-16 section 7 item 10: the weekend-carry decision (user) needs widen vs flatten priced."
+    test: "tflong.run.dwknd (frozen at 76bfa6a)."
+    success: "Result = descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- later reads (registered before any 2027 data; frozen code, 46 sha256 pins; read on or after 2027-07-06) --------------
+  REP-ONGAP-ETF-L:
+    title: "Later read (TFLONG): the close-to-open gap of IVV / QQQ / DIA / IWM carries more than one average cash hour of variance over 2027-01-04 .. 06-25"
+    h0: "G = 6.5 sum(g^2) / sum(oc^2) <= 1 over the 2027 H1 rows"
+    h1: "G > 1 with day-cluster lb95 > 1 and p < 0.05"
+    statement: "REP-ONGAP-ETF's statistic frozen at its premise (tflong.later.read_ongap): rows of data/research/cotx/raw/{IVV,QQQ,DIA,IWM}.parquet as refreshed by ai_trader.research.cotx_data (auto_adjust=True) dated 2027-01-04 .. 2027-06-25, tflong.data.rows / used with the NYSE 2027 calendar (closures 01-01, 01-18, 02-15, 03-26, 05-31, 06-18), G pooled over the ETF-days used, stationary day bootstrap (mean block 5, B 2,000, seed 20262316)."
+    rationale: "REP-ONGAP-ETF reads 2000-2026; the 09:30 allowance decision needs the gap level out of regime, registered before any 2027 data."
+    test: "tflong.later.run / read_ongap (frozen at 76bfa6a). Refuses before 2027-07-06 00:00 UTC, without the TFLONG premise's all_pass (RB-1), or when any of the 46 sha256 pins in tflong.later.PINS changed (--allow-changed reads anyway and records every changed pin as a deviation). REPORTED: per-ETF G, Mondays vs other days."
+    success: "Supports iff G > 1, lb95 > 1 and p < 0.05; contradicts iff ub95 < 1; inconclusive otherwise and with fewer than 60 pooled days (run true); data-failed (inconclusive, run false) if any of the four files has no row dated on or after 2027-06-25. One clean_holdout row; read regardless of REP-ONGAP-ETF's verdict."
+    segments: "clean_holdout (new data): 2027-01-04 .. 2027-06-25; read on or after 2027-07-06."
+    mde: "PS-1(d) on the 2026 HO design (121 days x 4 ETFs): power 0.955 at G 3, 0.495 at 1.5; size at 1 0.064. Needs a user-approved refresh of the cotx daily files through 2027-06-25 (no download made)."
+    decision: "Keeps or retires a regime-scaled 09:30 allowance for TradFi stops (user). Contradicts: the 2026 gap level was a regime artefact. Nothing is applied by this block."
+    prior: 0.467
+    family: DESKAUD
+    source_survivor: REP-TFOPEN-ETF
+    tier3a_eligible: false
+    status: proposed
+  AUD-SIG-TF4H-L:
+    title: "Later read (TFLONG): on the 30 TradFi stock / ETF perps, 4h bars with >= 2 h of NYSE cash carry more than 1.25x the house 4h sigma's variance over 2027-01-04 .. 06-25"
+    h0: "L = ln(sum r^2 / sum sig4^2) over the cash2h 4h bars <= ln 1.25"
+    h1: "L >= ln 1.25 with symbol-day-cluster lb95 > ln 1.25 and p < 0.05"
+    statement: "SESSIG's AUD-SIG-TF4H statistic (tflong.later.read_tf4h): the 30 perps of tflate.common.LATER_UNIVERSE (frozen), sessig.data.panel_4h per symbol on Lake.read_asof 2027-07-06 01:00 UTC with end 2027-07-06 00:00 UTC (bybit LAST 4h bars completed by complete 1h quartets on the UTC 4h grid; sig4 = the house 4h sigma known at the bar open), cash minutes by tflong.later.cash_min (tflate.common.session_of, 2027 H1 NYSE calendar, 5-minute grid); bars opening 2027-01-04 .. 2027-06-25 with finite sig4 and >= 120 cash minutes; r = ln(C / O); L by tfrisk.stats.tfsess with symbol-day clusters (B 2,000, its seed); sessig.stats.lr_rule(h0 = target = ln 1.25, 'up')."
+    rationale: "AUD-SIG-TF4H (2.77x IS / 1.94x HO) rests on 2026; REP-TF4H-ES left the 4h trend-stop sigma for TradFi positions (D-TF-SIGFN, user) on the perps alone (2.02 IS supports, 1.37 HO inconclusive). Registered before any 2027 bar exists."
+    test: "tflong.later.run / read_tf4h (frozen at 76bfa6a; RB-1: the parent's 2.771x / 1.939x rebuilt exactly through this path). Refuses before 2027-07-06 00:00 UTC, without the premise's all_pass, or when any of the 46 pins changed (--allow-changed records the deviations). REPORTED: the 0-cash and partial classes, per-symbol L, the lake's own 4h sigma arm."
+    success: "Supports iff lb95 > ln 1.25, L >= ln 1.25 and p < 0.05; contradicts iff ub95 < ln 1.25; inconclusive otherwise and with fewer than 15 symbols carrying cash2h bars (run true); data-failed (run false) if no universe symbol has a bar opening on or after 2027-06-25. One clean_holdout row."
+    segments: "clean_holdout (new data): 4h bars opening 2027-01-04 .. 2027-06-25; read on or after 2027-07-06."
+    mde: "PS-1(d) on the 2026 HO later-universe design (2,305 bars, 30 symbols, real sig4 and clusters, t(4)): power 1.00 at the parent's 1.94x, 0.38 at 1.5x; the 1.25 boundary passes 0.007; ratio 1 never passes. Needs the collector to keep writing bybit LAST 1h / 4h bars of the 30 perps to the lake through 2027-06-25 and the disk floor decided (user)."
+    decision: "Supports: keep a cash-session multiplier on the 4h trend-stop sigma for TradFi positions (user). Contradicts: the 4h excess was a 2026 H2 feature. Nothing is applied by this block."
+    prior: 0.300
+    family: DESKAUD
+    source_survivor: AUD-SIG-TF4H
+    tier3a_eligible: false
+    status: proposed
