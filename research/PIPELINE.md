@@ -12,13 +12,13 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 00:58 UTC.
+Last updated: 2026-12-30 01:14 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| SWEEP | 2026-12-30 00:38 | TRT-SWEEP-SHARE, MEC-SWEEP-LIQ, MEC-AS1-CLUSTER, OSA-SWEEP-OWN, MEC-SWEEP-D3, MON-SWEEP-TAKE (what predicts a sweeping fill before posting?); stored EXECCOST/LIQCOST tables. Light, 1 GB. |
+| IDEATION-13 | 2026-12-30 01:14 | Broadening round: trend premium robustness, vol forecasting / relative value on perps, futures and options history (read-only), per-asset traits, replications of survivors; charter-v3 caps. Candidates only. |
 | DESKFIX-9 | 2026-12-30 00:58 | xs_v4_LATEST.md stale flag (> 120 min, as v3), and a stop-correct re-run of D-KILL-1's kill-rule probabilities on TRENDCOST's er_trades (descriptive D- id). |
 
 ## Queue (next first)
@@ -60,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | SWEEP | TRT-SWEEP-SHARE supports: which symbols get their pegs swept is a persistent trait (rho 0.88; partial 0.81 net of cost and tier; survives) — but the per-symbol sweep penalty does not persist. MEC-AS1-CLUSTER supports (>= 2 extreme candles in the 5 min before posting double the sweep odds) but it is mostly activity, not direction (directional OR 1.2-1.3; close to the exhausted 3 s vol conditioner). OSA-SWEEP-OWN supports (trailing 3-day share halves forecast error). MEC-SWEEP-D3 contradicts (elevated D3 is swept less). MEC-SWEEP-LIQ inconclusive (immaterial per average fill). MON-SWEEP-TAKE not run (gate failed: keep maker-first). TradFi pegs swept half as often in cash hours. Commits 1cb318f, b84a0c7, 47970cf. |
 | 2026-12-30 | AUDIT3 | AUD-XSV4-Q90 contradicts: the xs.v4 1h q90 band is calibrated (exceedance 0.100 / 0.083), not over-covering — read a fresh v4 q90 as a 90 % move bound; stale lines (> 120 min) miss 12.5 %. The 102 lines from the uncommitted ml/hourly.py behave like the rest (the working copy matches HEAD again since 12-26). MEC-TFSTOPSLIP-SESS inconclusive: TradFi stops slip more in cash hours (p90 ratio 2.56 Nov / 1.48 Dec, < 1.5 bar) -> a session-aware TradFi stop budget would be ~1.5x in cash hours; later read 02-03. Commits 4f39fb6, 85f149d, d00737c, bc28fd4. |
 | 2026-12-30 | IDEATION-12 checks + LATEREAD2 | Book v1c costs not yet in its numbers are small: daily re-sizing 0.04-0.11 %/yr, funding at mark -0.03 to -0.17 %/yr, sweep+posting lag ~1 % of mean R -> no book number moves. **D-XSV4-PIN mismatch: 102 xs.v4 shadow lines (12-20 21:00..12-25 01:00, 11-27 23:00) ran on an uncommitted working copy of ml/hourly.py; only 72 % of hours have a line.** Centred basis flag at k≈1.73 spreads flags over 68 coins (top-5 share 64 % -> 20 %). Spot legs for trend longs +0.031 R at VIP0 spot fees (break-even 16.6 bp/side). 56.5 % of taker decisions fall within 60 min after an adverse cross-venue spike (normal case). Disk floor ~01-13. LATEREAD2 registered before 2027 data: MEC-RV4-LEG-L, TRT-BASISCTR-L, REP-AS1-SPOT-L (02-03), AUD-PEGT-L (02-03, 0.03), MEC-TFOPEN-SLIP-L (03-02, 0.03; needs Jan-Feb MSTAPE extraction), SURF-POOL-L (07-02, 0.03; interim look of H-LEADS1-SP1L, extra trial). Commits 942612d..43e001b. |
 | 2026-12-30 | XVLEG | REP-RV4-LEG-3S contradicts as registered (the perp leg from the first minute boundary is only 0.7 bp in Dec) — post hoc, most of a 3 s spike closes inside the first minute and the perp gives back ~half of it there. MEC-XV-ENTRY contradicts (entries inside an adverse spike cost 1.2-1.7 bp, all in the spike's own minute; ~1 % of decisions, ~0.003 R). TRT-BASISCTR-TF supports but small (later read 03-02). MON-XV-NOCHASE supports (deferring saves 1.5-1.9 bp on affected entries; survives) but is worth ~0.0001 R per decision at our entry times -> only for a liquidity-taking server package. Commits 49cd061, 719aa7e, 1faded9, 7825178. |
