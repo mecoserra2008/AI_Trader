@@ -135,3 +135,36 @@ No reason text was read, parsed or scored, and no outcome (R, P&L, scorecard) wa
   - Run 2 found one synthetic token lost in a template ('0.25R:'). The tokenizer now accepts an R unit before ':' unless 'R:R' follows. It also showed that the D-AIREC-COUNT pilot check moved with a newly decided session, so the counts now stop at the cutoff S20261230-1200.
   - Every change was to a matcher, a fixture or a cutoff, made on synthetic reasons and counts only. No real reason and no outcome was involved.
 - **Measurement only.** No orders, no downloads. Nothing was started, stopped or restarted. No config / crate / lake / engine / agent / decision-code / packet / desk-loop write. Outputs went to data/research/airec/ (under 1 MB).
+
+## Registration, ledger and the checks run now (added after registration)
+
+**Commits.** Registration df899cf, 12:24 UTC, before any 2027 session exists and well before the 20:30 UTC cut. Ledger d53b83e. The forward window therefore starts at 2027-01-01 00:00 UTC.
+
+| id | kind | read | prior | ledger |
+|---|---|---|---|---|
+| AUD-AI-CITE-F (primary) | desk audit, forward | on or after 2027-02-15 and at the 180th eligible session (backstop 2027-04-30) | 0.300 | DECISION, decision_layer, p_success_null 0.01 |
+| AUD-AI-STATE-F | desk audit, forward | same | 0.300 | DECISION, decision_layer, p_success_null 0.01 |
+| D-AI-BLOCK-F | descriptive, forward | weekly; final row at the CITE read | none | DECISION, descriptive, at_other_read |
+| D-AIREC-COUNT | descriptive | recorded now (section e) | none | not a forward read |
+| D-DESK-V0CELL | descriptive | recorded now | none | not a forward read (FORECAST family) |
+
+ledger.validate() on origin plus the AIREC entries shows no new finding. The five remaining items belong to other programmes.
+
+**D-DESK-V0CELL.**
+- **Method.** Every v0 cell printed in the 820 desk snapshots (2026-11-15 .. 12-30) was recomputed with the tool that printed it: desk.snapshot.lake_bars_1h plus desk.xs.regime_cells, at the snapshot's own lake cut (index.json started + the universe lap, available for all 820).
+
+| | count | share |
+|---|---|---|
+| printed cells (status ok) | 21,440 | |
+| cell equal | 21,402 | **0.9982** |
+| cell and bar_close equal | 21,353 | 0.9959 |
+| tape.json cell = xs.json cell (same snapshot and symbol) | 8,452 / 8,452 | 1.000 |
+
+- **Where the differences sit.** All 38 cell mismatches and all 49 bar-only differences come from three snapshots taken right after the laptop woke: 2026-12-07/1952 (22), 2026-12-08/1406 (14) and 2026-12-08/2039 (2). These 87 are exactly the cells printed from a bar more than 2 hours old.
+- **What happened.** On 12-07 the machine slept from 08:40 to 19:45 UTC. At 19:52 the lake held 1h bars only up to 08:00, and the desk printed cells from those bars. A point-in-time read at the same cut today returns the caught-up bars up to 19:00.
+- **Two findings, both for the user or desk to fix. Nothing was changed.**
+  1. **Lake (principle 3).** Rows the updater writes to catch up after a wake carry a known_ts at or before the moment the snapshot read the lake, yet they were not in the lake then. A replay of those hours is not point-in-time.
+  2. **Desk read-out.** regime_cells prints a cell from a stale bar without a staleness flag. In these three snapshots it was 2-11 hours old.
+- Outside these three snapshots, every printed cell reproduces.
+
+**D-AIREC-COUNT** is section e above. The proposed fix for the missing model id is logged as a decision in the diary, for the desk and the user.
