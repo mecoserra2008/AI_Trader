@@ -12,13 +12,12 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 05:42 UTC.
+Last updated: 2026-12-30 05:46 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| FUNDDECAY | 2026-12-30 05:04 | OSA-FPHI-REFIT (pooled phi refit vs the fixed 0.85 decay cost; counts restated after D-FPHI-QA), REP-DECAY-DBT, + later read. Light, 800 MB. |
 | CRYSESS | 2026-12-30 05:42 | TRT-USOPEN-CRY (is the US-open hour a per-coin trait in crypto?), TRT-USHRVAR-CRY + later read. Light, 1 GB. |
 
 ## Queue (next first)
@@ -61,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | FUNDDECAY | OSA-FPHI-REFIT supports both segments: a pooled phi of 0.40 per 8 h makes the desk's printed 24 h funding cost median-calibrated on Bybit perps (holdout median ratio 0.98; the live 0.85 prints ~2.3x the median realised cost; survives on analytic p). But it understates TOTAL funding ~1.6x (persistent rows carry the money), understates 8 h perps, and does not transfer to Binance/Deribit -> if adopted, show it as 'typical cost' with 0.85 beside it as an upper bound; use a total-calibrated figure wherever cost feeds sizing/E[R]. REP-DECAY-DBT inconclusive (0.85 is about right on Deribit BTC/ETH). Later reads 2027-07-01 / 07-08. Commits cd81b3a, ad4b52a, 2ce7750, ae0df45. |
 | 2026-12-30 | RISKIN + KILLMON | D-LIQ-STOP: no stop-vs-liquidation check exists (see queue 00). D-RISKCFG-BIND: none of the never-audited live limits ever bound on mainnet; slot_replacement_hurdle_r is inert (never called). Kill rules: chance of killing a +0.10 R sleeve by trade 300 — live rule 0.62/0.65, entry cohort 0.44/0.42, marked-to-market 0.41/0.42, UB95-only 0.17/0.18 (misses -0.30 R 45 %); no rule on 100-300 trades separates +0.10 from -0.30 R; a simulation-calibrated SPRT holds false kills at 0.10 but takes 1-1.5 years. K1 crypto unreachable in 181 days, K1 FUT a crash detector only, K2 near-vacuous. Stop-cap drift is driven by the MAE floor, not exit order (0.25 sigma floor matches truth). AUD-KILLORD-L registered (read from 2027-06-01). Commits 82a6bea, 290e05a, 3588a97, 139a0a4, e8a8939. |
 | 2026-12-30 | VOVREP | Both inconclusive: per-coin vol-of-vol persistence at daily resolution on allperp 0.29 IS / 0.13 HO; on Binance 0.30 IS (n 44) / 0.62 HO. The trait belongs to the coin, not the venue (Bybit vs Binance rank corr 0.85-0.995), but moves a 4-sigma stop at most 0.20 sigma -> keep the pooled sigma, no per-coin allowance (level error is anti-persistent). The survivorship premise was false (by1h already holds 282 of 284 closed perps); the lake's Binance 1h is spot. Later read 2027-07-08. Commits 9220932, d8950ab, 713935e, 3042dc1. |
 | 2026-12-30 | IDEATION-14 book + QA checks | Book v1c': crypto/FUT clusters are uncorrelated on all days (0.01) and in crypto drawdowns; only VIX > 30 days show +0.21 (watch in 2027 H1). At FcP expect a worst drawdown ~5 % (p95 9.9 %) and long time under water (median 83 days); the frozen 18.11 % clause almost never binds. **D-DDP95: the K2/FcP p95 drawdown threshold as coded (rolling 3-year window percentile) under-covers: the next 26 weeks exceed it 13 % of the time vs 5 % nominal** (bootstrap p95: 7.3 %) -> future thresholds should use a bootstrap / stated forward quantile; K2 15.0 % and FcP 18.11 % stay frozen. BOOKX holds ~56 independent families (use N≈50 for book-level DSR). Binance 1h clean; refresh files can supersede. FUNDDECAY's pilot counts were wrong (tie-counting flag). Commits e2b6aae, 96f405e. |
