@@ -8,8 +8,8 @@ sect  OSA-CLUS-SECT-L: OSA-CLUS-SECT's statistic (budget-matched average-linkage
       with the labels of config/sectors.yaml as committed on the last commit before 2027-01-01 (point in time at the period
       start). Refuses before 2027-07-08. DATA-FAILED if fewer than 4 origins have >= 20 eligible coins.
 fut   OSA-FUTCLUS-L: OSA-FUTCLUS-CAP's statistic on the quarters 2027Q1 .. 2028Q4 (yearly clusters at 2027-01-01 and
-      2028-01-01 from cotx/raw as on disk at the read), NW lag 4, the HO multipliers (or nominal t when the premise's HO
-      calibration had no draws). Refuses before 2029-01-15. DATA-FAILED if fewer than 6 quarters have >= 40 rows.
+      2028-01-01 from cotx/raw as on disk at the read), NW lag 4, OSA-FUTCLUS-CAP's F2 multipliers (1.94 / 2.07) with the
+      nominal t_0.95(T - 1) as a floor (the premise's HO calibration had no draws: 2 quarters). Refuses before 2029-01-15. DATA-FAILED if fewer than 6 quarters have >= 40 rows.
 """
 
 from __future__ import annotations
@@ -88,10 +88,12 @@ def read_fut() -> dict:
             rows.append({"era": "L", "q": str(q0.date()), "sums": {k: C.sums(rp[ok], w[ok]) for k, w in wl.items()}})
     if len(rows) < 6:
         return {"verdict": "inconclusive", "data_failed": True, "quarters": len(rows)}
-    m = pr["mult"]["OSA-FUTCLUS-CAP"]["HO"]
+    m = pr["mult"]["OSA-FUTCLUS-CAP"]["F2"]   # the HO calibration had no draws (2 quarters): F2's multipliers, floor nominal t
     st = F.era_stat(rows, "L")
     if st.get("se"):
-        st["verdict"] = "supports" if st["D"] - m["pass"] * st["se"] > 0 else ("contradicts" if st["D"] + m["contra"] * st["se"] < 0 else "inconclusive")
+        q = C.t_q(st["df"])
+        mp, mc = max(m["pass"], q), max(m["contra"], q)
+        st["verdict"] = "supports" if st["D"] - mp * st["se"] > 0 else ("contradicts" if st["D"] + mc * st["se"] < 0 else "inconclusive")
     C.save("later_fut.json", {"stat": st, "quarters": rows})
     return st
 
