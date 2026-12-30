@@ -47,7 +47,7 @@ def test_latest_row_per_segment_wins():
 
 
 def test_deciding_verdict():
-    two = lambda a, b, **m: C.segments([_row("X", IS, a), _row("X", HO, b, **m)], "X")  # noqa: E731
+    two = lambda a, b, **m: C.segments([_row("X", IS, a), _row("X", HO, b, **m)], "X")
     assert C.deciding_verdict(two("supports", "contradicts")) == "contradicts"
     assert C.deciding_verdict(two("supports", "inconclusive")) == "inconclusive"
     assert C.deciding_verdict(two("contradicts", "inconclusive", overall="inconclusive")) == "inconclusive"
@@ -123,3 +123,46 @@ def test_premise_codes_complete():
     for name, rx in K.MISTAKE_TYPES:
         assert rx.pattern
     assert K.RX_NOTOUCH.search("no verdict changed") and K.RX_TOUCH.search("the verdict changed after the fix")
+
+
+def _P(n_per_kind=12, k_strict=None, prior=0.1):
+    import pandas as pd
+
+    rows = []
+    for kind, ks in (k_strict or {"audit": 4, "trait": 6}).items():
+        for i in range(n_per_kind):
+            rows.append({"id": f"{kind}-{i}", "programme": f"{kind}-P{i % 4}", "kind": kind, "prior": prior,
+                         "cap": K.cap_of(kind, prior), "strict": i < ks, "layout": "two" if i % 2 else "ho_only",
+                         "ideation_primary": i == 0, "persistence": "persistent" if i % 3 else "near_martingale",
+                         "claim_type": "effect", "is_v": "supports", "ho_v": "supports" if i < ks else "inconclusive",
+                         "deciding": "supports" if i < ks else "inconclusive", "decisive": i < ks,
+                         "premise_changed": i % 2, "judged_power": 0.5 + 0.03 * i})
+    return pd.DataFrame(rows)
+
+
+def test_calibration_overall_pessimistic_on_synthetic():
+    from ai_trader.research.meta4 import analysis as A
+
+    r = A.calibration_overall(_P())
+    assert r["s"] == 10 and r["sum_prior"] == pytest.approx(2.4)
+    assert r["verdict"] == "supports" and r["classification"] == "PESSIMISTIC"
+
+
+def test_proposed_cap_rule():
+    from ai_trader.research.meta4 import analysis as A
+
+    x = A.proposed_cap("trait", 18, 34)
+    assert x["proposed"] == pytest.approx((1 + 18 + 10 * 0.15) / (4 + 34 + 10))
+    assert A.proposed_cap("replication", 45, 45)["proposed"] == 0.5  # capped at CAP_MAX
+
+
+def test_caps_and_kind_tests_run_on_synthetic():
+    from ai_trader.research.meta4 import analysis as A
+
+    P = _P()
+    c = A.caps(P)
+    assert set(c["tested"]) == {"audit", "trait"} and c["verdict"] == "supports"
+    k = A.calibration_by_kind(P, B=2000)
+    assert 0 < k["p_mc"] <= 1 and set(k["per_group"]) == {"audit", "trait"}
+    p = A.persistence(P)
+    assert p["classification"] in ("HOLDS", "CONSISTENT", "FLAT", "REVERSED", "UNTESTABLE")
