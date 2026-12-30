@@ -40895,3 +40895,32 @@ hypotheses:
     family: execution
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DESKFIX9 (agent DESKFIX-9; registered 2026-12-30 BEFORE any statistic of this check is computed): the desk item
+  # from TRENDCOST (research/reports/trendcost_2026-12-29.md, premise finding 5 and its decision row): DCHK5's D-KILL-1
+  # walked H-WS16-15's sleeves with trend_sleeves.stream at FORWARD_START, whose 1h stop path starts at WALK_START
+  # (2025-11-27), so no stop was checked before then and its kill-rule probabilities rest on a stop-less R distribution.
+  # One DESCRIPTIVE D-id: no prior use, no trial count, no DSR, no Sidak / Holm, no tier 3a. Family DESKAUD (as D-KILL-1).
+  # VERDICT SCHEME: as DCHK5: one `pooled` row, verdict field `inconclusive` as a placeholder; metrics.result
+  #   'descriptive', metrics.bug false.
+  # NOTHING IS CHANGED BY THIS BLOCK: the live kill rules (agent/trend_sleeves.py:82-84 KILL_MEAN_N / KILL_MEAN_R /
+  #   KILL_UB_MIN_N / CHECKPOINTS, :498-540 upper_bound / kill_rules), the trend sleeves, the monitor and every loop are
+  #   read-only; any change is a user decision. No config / crate / lake / engine / process touched, no downloads.
+  #   Code: src/ai_trader/research/deskfix9/ (imports trend_sleeves, dchk5.trend and sim.resample read-only). Outputs:
+  #   data/research/deskfix9/. Tests: tests/test_deskfix9.py. Report: research/reports/dkill1_rerun_2026-12-30.md.
+  # LINE NUMBERS are those of origin/main 7e34d74 (checked with grep before writing).
+  # SEEN BEFORE WRITING (disclosed): D-KILL-1's published output (data/research/dchk5/D-KILL-1.json: spec A 2,170 trades,
+  #   mean +0.390 R, sd 4.28, P(kill at 100 | +0.10) 0.163 bootstrap; spec B 2,734, +0.351 R) and TRENDCOST's premise
+  #   (data/research/trendcost/premise.json a_sample.d_kill_1): er_trades has the same 2,170 / 2,734 trades closed by
+  #   FORWARD_START, mean net R +0.3165 / +0.2828 with stops, 972 / 955 stop exits before WALK_START. er_trades sha256
+  #   a2e15845e96b07b2b4aab16cddcba0054df1800791aabb7d10c989a41ac769ce. Not seen: the sd, skew or any kill probability on
+  #   er_trades, any upper-bound statistic.
+  D-KILL-1R:
+    title: "D-KILL-1 re-run on the stop-correct WS16 trades: power of the H-WS16-15 kill rules (mean < -0.30 R at 100; UB95 < 0 at >= 300)"
+    statement: "Claim (descriptive): D-KILL-1's kill-rule probabilities change when the walk's missing stops before 2025-11-27 are restored (TRENDCOST premise: mean +0.390 / +0.351 R stop-less vs +0.317 / +0.283 R on er_trades). Rules as coded: agent/trend_sleeves.py:82-84 and kill_rules :519-540 (mean of the first 100 closed trades < -0.30 R; one-sided 95 % stationary day-bootstrap upper bound upper_bound :498-516 < 0 at the checkpoints 300 / 1000 and at the current count >= 300)."
+    rationale: "TRENDCOST's desk row: re-run D-KILL-1 on er_trades before using its probabilities. D-KILL-1 also reported only the mean rule; the UB95 rule carries the power at >= 300 trades."
+    test: "Data: data/research/pktaud/er_trades.parquet (PKTAUD's frozen WS16 stream trades, sha256 above), sleeves trend_zoo_ew (spec A) and trend_tsmom30 (spec B), rows with exit_ms <= FORWARD_START (2026-11-27 08:00 UTC), R = trend_sleeves.net_r(side, entry, stop, exit) (peg entry, base costs; the stream's net R), ordered by (exit_ms, entry_ms, symbol) as trend_sleeves.stream. (1) Mean rule, D-KILL-1's own code unchanged: dchk5.trend.d_kill_1 on these R (normal approximation and an iid bootstrap of the de-meaned R shifted to m in {+0.10, 0, -0.10, -0.30}, n 100, B 20,000, seed 20261229). (2) Both rules, the live code: synthetic 1,000-trade sequences built by a stationary circular bootstrap of the sleeve's calendar entry days (empty days included; sim.resample.stationary_indices, mean block max(5, p90 holding days) as upper_bound), a drawn day's trades keep their order, time of day and holding time, entry_ms / exit_ms moved to the synthetic day, R de-meaned and shifted to m (m in {+0.10, 0, -0.10, -0.30} and the unshifted historical mean), sorted by synthetic exit time, first 1,000 kept; trend_sleeves.kill_rules on the sequence (mean_100, ub95 at 300 and 1,000) and trend_sleeves.upper_bound on the prefixes 400 .. 900 by 100 (the current-count check as the monitor would see it every 100 trades); B 1,000 sequences per (sleeve, m), seed 20261231. Report P(mean_100 fires), P(ub95_300 fires), P(ub95_1000 fires), P(killed by 300), P(killed by 1,000) at the checkpoints and with the 100-step current-count checks, and P(no kill by 1,000 | -0.10). Normal companion for the UB rule: P = Phi(-m / se_k - 1.645), se_k = the day-bootstrap sd of the full-sample mean (same block, 2,000 draws, seed 20261231) x sqrt(n_hist / k). Before / after table against D-KILL-1.json. Arm: the mean rule with the day-block sequences (the first 100 trades of each sequence)."
+    success: "Descriptive (no mismatch definition). The report states the before / after probabilities; any change to the kill rules or the sleeves is a user decision."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
