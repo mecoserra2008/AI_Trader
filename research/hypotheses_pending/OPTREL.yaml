@@ -1,0 +1,136 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block OPTREL (agent OPTREL; registered 2026-12-30 BEFORE any statistic of these ids is computed and before any 2027 data):
+  # IDEATION-19 2026-12-30h (research/ideation/2026-12-30h_candidates.md, commit 08671d6) programme 6 OPTREL: section 6 ids 7
+  # (MEC-IEV-NFP, primary) and 13 (MEC-IEV-CPI-ALL) with section 5's VAR R39 arms (CPI + NFP pooled, the D+2 expiry), section
+  # 7's premise check D-OPTREL-P and the IP-1 later reads MEC-IEV-NFP-L / MEC-IEV-CPI-ALL-L. Parents: FOMCX's REP-IEV-CPI (O6F's
+  # D+1 implied variance priced CPI days at about 1.4-1.8x in 2022-26H1 on the 24 CPI days inside O6F's FOMC windows) and O6F;
+  # RELGAP (crypto's NFP release bar weak, CPI carrying D2's premise), D2SCOPE (PH-D2-NFP-2020).
+  # SCHEDULE (disclosed): IDEATION-19 dates its programmes after 2027-01-01 02:00 UTC; the desk launched OPTREL on 2026-12-30
+  #   with a hard stop at 20:15 UTC (before the BiG360 scanner window). No design element depends on the date.
+  # Measured claims: MEC-IEV-NFP (mechanical, prior 0.26 = min(0.40 / 1.5, 0.26)); MEC-IEV-CPI-ALL (mechanical, prior 0.26 =
+  #   min(0.60 / 1.5, 0.26); the counter-reading as a replication, 0.40, disclosed by the ideation); MEC-IEV-NFP-L and
+  #   MEC-IEV-CPI-ALL-L (mechanical, later reads, prior 0.26). DESCRIPTIVE: D-OPTREL-P (premise): one pooled row, verdict
+  #   'inconclusive' as a placeholder, metrics.descriptive true; no prior use, no trial count, no Holm / Sidak, no tier 3a.
+  # FAMILY: O6FOMC (ledger family OPTIONS: ledger.family_of maps O6FOMC to OPTIONS on origin's research/ledger/trials.yaml; the
+  #   label REP-IEV-CPI used).
+  # NOTHING IS CHANGED BY THIS BLOCK: the live D2 gate (CPI / NFP / FOMC windows) and whether NFP stays in D2 are user decisions;
+  #   config/, crates/, the engine, desk loops and every live file are read only. No download, no exchange call, no lake write,
+  #   no process started or stopped. The irreplaceable option history (data/research/options) is not opened.
+  # CODE: src/ai_trader/research/optrel/ (premise commit fcfe261: common, build, stats, premise, run, later, record; read-only
+  #   imports of o6fomc (build.price_day, build.fix_ext), optw3.common.Ctx3, fomcx (stats, common), relgap.common). Outputs
+  #   data/research/optrel/ (< 20 MB). Tests tests/test_optrel.py (offline). Reports research/reports/optrel_premise_2026-12-30.md
+  #   and research/reports/optrel_2026-12-30.md. Every job under the governor (light slot, --mb 1200, 1 thread).
+  # CHARTER v4 (META4): mechanical cap 0.26; PS-1 / PS-1(d) / RB-1 / IP-1 / TW-1 / SC-1 (tier3a false, tier3a_eligible false
+  #   everywhere) / AC-1. A strict survival here labels a release as priced by the option market and bears on a gate's event
+  #   list; it is not an edge (option monetisation around CPI / FOMC is on the exhausted list).
+  # PREMISE D-OPTREL-P (commit fcfe261; data/research/optrel/premise.json; 14 / 14 checks; research/reports/
+  #   optrel_premise_2026-12-30.md); no NFP-day w1 and no CPI-day w1 outside REP-IEV-CPI's 24 days was read:
+  #   DATA: O6F's estimator (o6fomc.build.price_day on optw3.common.Ctx3("BTC") + o6fomc.build.fix_ext) evaluated for every
+  #   calendar day 2020-01-01 .. 2026-12-17 (O6F's LAST): 2,543 rows, ok rows (D+1 smile with >= 3 strikes, w1 > 0) 314 / 365 /
+  #   353 / 359 / 366 / 365 / 350 per year 2020 .. 2026; fits on the same day's hour 07 on 95.5 / 98.3 / 98.2 / 99.0 / 98.8 % of
+  #   ok days (A2020 / E1 / E2 / E3 / HO), else O6F's fallback. Usable events (an ok row, >= 2 matched days): NFP 24 / 18 / 23
+  #   (E1 / E2 / E3), 11 (2020), 6 (HO: 2026-07-02 .. 12-04); CPI 24 / 18 / 23, 11, 6 (HO 2026-07-14 .. 12-10). Mean matched days
+  #   5.4-5.9 (NFP), 5.9-6.3 (CPI).
+  #   RB-1: rebuilt w1 equal to O6F's days_BTC.parquet on its 384 days (max |ln ratio| 0.0; ok flags 384 / 384); REP-IEV-CPI's
+  #   per-event lev on its 24 CPI days reproduced exactly (max |diff| 0.0) from O6F's rows and from the rebuilt rows on O6F's
+  #   day set (the full rebuild offers the same matched days on those 24 dates, so their values enter MEC-IEV-CPI-ALL unchanged);
+  #   optrel.common.matched equals fomcx.common.o6f_matched on every CPI and NFP date; ledger family OPTIONS.
+  #   PS-1(d) (design null: per event one matched day becomes the pseudo event against its other matched days, 20,000 reps; only
+  #   matched-day w1 read): thresholds pass_q95 / fail_q05 NFP E1 0.174 / -0.173, E2 0.177 / -0.171, E3 0.185 / -0.176, HO 0.438 /
+  #   -0.418; CPI E1 0.149 / -0.149, E2 0.173 / -0.169, E3 0.166 / -0.156, HO 0.421 / -0.406. The ideation's literal rule (mean >
+  #   0 and event-bootstrap lb90 > 0) passes 5.4-7.0 % of null draws per IS era (fails up to 9.1 %): MISCALIBRATED, fixed below.
+  #   An injected 0.3 log bump is recovered (0.296-0.302). Power of the registered rule per era at bumps 0.1 / 0.2 / 0.3:
+  #   0.21-0.30 / 0.53-0.70 / 0.85-0.95; joint IS power NFP 0.012 / 0.181 / 0.662, CPI 0.018 / 0.261 / 0.777; HO 0.10-0.11 /
+  #   0.18-0.20 / 0.30-0.32 -> IP-1 later reads.
+  # AMENDMENTS FROM THE IDEATION (before registration, TW-1): (1) the 90 % band is read in its calibrated form (a segment passes
+  #   iff mean lev > 0 and above the design null's q95; fails iff below an independent null draw's q05; FOMCX's REP-IEV-CPI
+  #   construction), because the literal percentile-bootstrap reading was miscalibrated on this design (above); the bootstrap
+  #   band is a companion with no verdict weight; (2) matched days use the frozen rule REP-IEV-CPI ran (O6F's: no FOMC statement
+  #   within 3 days; FOMCX's: no calendar event of any kind on the day); the ideation's wording 'no calendar event within 3 days'
+  #   is an arm (it would cut matched days to 3.5-4 per event; w1's window D 08:00 .. D+1 08:00 cannot contain a release dated
+  #   another day); (3) the holdout holds 6 events per kind (the ideation said 5): the SVIX fits extend O6F's rows to 2026-12-17;
+  #   (4) w1 is built from O6F's existing fits of the option history (the files themselves are not opened).
+  # TW-1. Nothing tuned on outcomes: lev, O6F's estimator, the matched rule, >= 2 matched days, >= 5 events per IS era and >= 2
+  #   HO, the eras, alpha 0.05 one-sided, 20,000 null reps, 10,000 bootstrap draws and the seeds (optrel.common.SEED 20261931 +
+  #   stats.thr_seed offsets: 1000 x kind (nfp 0, cpi 1, pool 2) + 100 x segment (E1 0, E2 1, E3 2, HO 3, A2020 4); fail draw
+  #   + 1; arms + 301 .. 306) are fixed here.
+  # SEEN BEFORE WRITING (disclosed): every number in the FOMCX, O6F, RELGAP, D2SCOPE, D2GATE and D2FINE reports, in particular
+  #   REP-IEV-CPI's per-event lev on its 24 CPI days (IS means 0.572 / 0.362 on FOMCX's eras, HO -0.133 on 2 days; 2020-21 arm
+  #   0.058), which are 24 of MEC-IEV-CPI-ALL's 71 IS + HO events; the premise's coverage, thresholds and power. Not computed:
+  #   any NFP-day w1 or lev; any lev on a CPI day outside those 24; any 2027 value.
+  # LEDGER: MEC-IEV-NFP-L and MEC-IEV-CPI-ALL-L go to research/ledger/forward_reads.yaml before not_forward; D-OPTREL-P,
+  #   MEC-IEV-NFP and MEC-IEV-CPI-ALL under not_forward (data on disk at registration; read once).
+  D-OPTREL-P:
+    title: "Descriptive: OPTREL premise outputs (O6F's D+1 implied-variance row rebuilt for every day 2020-01 .. 2026-12-17, release-day coverage per kind and segment, RB-1 reproductions of O6F's rows and of REP-IEV-CPI's 24 per-event values, PS-1(d) design nulls and power, pins)"
+    statement: "Descriptive. data/research/optrel/premise.json from optrel.premise (parts a, b, c, e; commit fcfe261): 14 / 14 checks; 2,543 rows, ok per year 314 / 365 / 353 / 359 / 366 / 365 / 350; usable NFP 24 / 18 / 23 / 11 (2020) / 6 (HO), CPI the same; w1 equal to O6F's on 384 days; REP-IEV-CPI's 24 lev exact; literal bootstrap rule null pass 5.4-7.0 % per IS era; joint IS power NFP 0.18 / 0.66, CPI 0.26 / 0.78 at log bumps 0.2 / 0.3; 6 sha256 pins."
+    test: "optrel.premise a b c e (run at fcfe261 before this registration); pass / fail per check in the metrics."
+    success: "Descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: O6FOMC
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-NFP:
+    title: "Mechanical (OPTREL primary): BTC options price US payroll (NFP) days: the D+1-expiry ATM implied variance at 08:00 UTC on NFP days exceeds that of matched days in every in-sample era (2021-22, 2023-24H1, 2024H2-26H1)"
+    h0: "mean lev <= 0 in some IS era (the option market does not price NFP days above matched days)"
+    h1: "mean lev > 0 and above the design null's q95 in E1, E2 and E3"
+    statement: "Rows: optrel.build (O6F's estimator: o6fomc.build.price_day on optw3.common.Ctx3('BTC') + o6fomc.build.fix_ext) for every day; w1(D) = the total ATM implied variance (sigma^2 tau, k = 0 against the surface forward) of the D+1 08:00 UTC expiry at D 08:00 UTC, from the svi smile fitted on S(D, 07) (else O6F's fallback within 24 h); an ok row has a D+1 smile with >= 3 strikes and finite w1 > 0. Events: NFP rows of events.parquet whose schedule was known before the release (UTC date D; the 12:30 / 13:30 UTC release lies inside D 08:00 .. D+1 08:00). Matched days (optrel.common.matched, = fomcx.common.o6f_matched with every other calendar date excluded): same weekday at weeks -4..-1, +1..+4, no FOMC statement within 3 calendar days, no calendar event of any kind on the day, an ok row with finite rv1; an event enters with >= 2 matched days. lev(D) = ln w1(D) - mean over matched m of ln w1(m). Segments by D: E1 2021-01-01 .. 2022-12-31 (24 events), E2 2023-01-01 .. 2024-06-30 (18), E3 2024-07-01 .. 2026-06-30 (23); A2020 2020 (11, arm); clean_holdout 2026-07-01 .. 2026-12-17 (6)."
+    rationale: "RELGAP found crypto's NFP release bar weak and CPI carrying D2's premise; D2SCOPE's PH-D2-NFP-2020 could not separate NFP. Whether NFP stays in the D2 window is pending. The option market's own pricing of the NFP day is independent evidence on whether NFP is a crypto event; REP-IEV-CPI could not read NFP (O6F's rows hold no Friday release)."
+    test: "optrel.run.main (frozen at fcfe261; RB-1 gate on premise.json): optrel.stats.seg_rule per segment: mean lev; calibrated thresholds from fomcx.stats.pseudo_mean (per event one matched day drawn as the pseudo event against its other matched days, 20,000 reps, seed stats.thr_seed('nfp', seg); fail draw seed + 1); pass iff mean lev > 0 and > pass_q95; fail iff mean lev < fail_q05; p_cal = (1 + #{null mean >= mean lev}) / 20,001. Companions (no verdict weight): event bootstrap 90 % band of the mean (B 10,000), t statistic, Student-t location, share of events above 0, leave-one-out range. REPORTED ARMS: A2020; the ideation's literal matched rule (no calendar event within 3 days); O6F's metric iev = w1(D) / mean w1(matched) - 1; the D+2 expiry (w2 when the next expiry after D+1 is D+2); same-day hour-07 fits only; the realised companion ln rv1(D) - mean ln rv1(matched) (perp 08:00 .. 08:00 realised variance); CPI and NFP pooled with its own calibrated thresholds."
+    success: "llm_in_sample supports iff E1, E2 and E3 each pass (each with >= 5 events); contradicts iff any IS era fails; inconclusive otherwise. clean_holdout (inconclusive with fewer than 2 events): supports iff llm_in_sample supports and HO passes; contradicts iff HO fails; inconclusive otherwise. Decisive p = max over IS eras of p_cal (intersection-union). Harsh readings: Holm within OPTREL over MEC-IEV-NFP and MEC-IEV-CPI-ALL on the decisive p; Sidak at ledger.n_trials of OPTIONS and PROGRAM."
+    segments: "llm_in_sample: E1 2021-22 (24 NFP days), E2 2023-24H1 (18), E3 2024H2-26H1 (23); A2020 (11) an arm. clean_holdout: 2026-07-02, 08-07, 09-04, 10-02, 11-06, 12-04."
+    mde: "PS-1(d) on the real design: per-era power 0.21-0.25 / 0.53-0.59 / 0.85-0.89 at log bumps 0.1 / 0.2 / 0.3; joint IS 0.012 / 0.181 / 0.662; HO 0.11 / 0.18 / 0.30. A bump below about 0.15 (1.16x) in any era will read inconclusive."
+    decision: "Supports: the option market treats NFP days as crypto event days; evidence against dropping NFP from D2 (user). Contradicts or a null with small means: neither the realised bar (RELGAP) nor the options treat NFP as a crypto event; the case for narrowing D2 to CPI + FOMC (user). Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-CPI-ALL:
+    title: "Mechanical (OPTREL): BTC options price every US CPI day: the D+1-expiry ATM implied variance at 08:00 UTC on CPI days exceeds that of matched days in every in-sample era (2021-22, 2023-24H1, 2024H2-26H1)"
+    h0: "mean lev <= 0 in some IS era"
+    h1: "mean lev > 0 and above the design null's q95 in E1, E2 and E3"
+    statement: "MEC-IEV-NFP's rows, matched rule, lev and segments on the CPI rows of events.parquet (schedule known before the release): E1 24 events, E2 18, E3 23, A2020 11 (arm), clean_holdout 6 (2026-07-14 .. 12-10). 24 of these 82 events (71 IS + HO, 11 in 2020; the 24 dated 2022-01 .. 2026-10) are REP-IEV-CPI's (seen; reproduced exactly by the premise)."
+    rationale: "REP-IEV-CPI read only the 24 CPI days inside O6F's FOMC windows (Wednesday or Thursday CPIs within 4 weeks of a meeting). Every CPI day tests whether the pricing is a CPI feature or a feature of CPI days near FOMC; it bears on CPI's place in D2."
+    test: "As MEC-IEV-NFP with kind 'cpi' (seed stats.thr_seed('cpi', seg)). REPORTED ARMS: as MEC-IEV-NFP plus CPI without REP-IEV-CPI's 24 days."
+    success: "As MEC-IEV-NFP."
+    segments: "llm_in_sample: E1 2021-22 (24 CPI days), E2 2023-24H1 (18), E3 2024H2-26H1 (23); A2020 (11) an arm. clean_holdout: 6 CPI days 2026-07-14 .. 2026-12-10."
+    mde: "PS-1(d): per-era power 0.25-0.30 / 0.59-0.70 / 0.89-0.95 at log bumps 0.1 / 0.2 / 0.3; joint IS 0.018 / 0.261 / 0.777; HO 0.10 / 0.20 / 0.32."
+    decision: "Supports: CPI's place in D2 confirmed from the option side on every CPI day (user). A null: REP-IEV-CPI's support was a feature of CPI days near FOMC (user). Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  # ---- later reads (registered before any 2027 data; frozen code optrel.later at fcfe261) -----------------------------------
+  MEC-IEV-NFP-L:
+    title: "Later read (OPTREL, IP-1): over the NFP days of 2027 the BTC D+1-expiry ATM implied variance at 08:00 UTC exceeds that of matched days"
+    h0: "mean lev over the 2027 NFP days <= the 2027 design null's q95"
+    h1: "mean lev > 0 and above the 2027 design null's q95"
+    statement: "MEC-IEV-NFP's lev, matched rule and calibrated rule frozen at fcfe261 (optrel.later.read) on O6F rows rebuilt by the same estimator for 2027 (data/research/optrel/days_BTC_2027.parquet); NFP rows of events.parquet in [2027-01-01, 2028-01-01) (12 scheduled; first 2027-01-08); design null of the 2027 events (20,000 reps, seed 20261931 + 5000)."
+    rationale: "MEC-IEV-NFP's holdout has 6 events (premise power 0.18 at a 0.2 log bump < 0.5): IP-1 later read out of sample, registered before any 2027 data."
+    test: "optrel.later.read (frozen at fcfe261). Refuses before 2028-01-10 00:00 UTC or without the OPTREL premise's all_pass (RB-1). Needs a user-approved refresh of the option history, the OPTW2 / SVIX fits and the perp hourly file through 2028-01-01 (nothing downloaded by this block)."
+    success: "Supports iff the 2027 mean lev passes with >= 5 events; contradicts iff it fails with >= 5 events; inconclusive otherwise; data-failed (inconclusive, run false) when the 2027 rows file is missing or ends before 2027-12-24. One clean_holdout row; read regardless of MEC-IEV-NFP's verdict."
+    segments: "clean_holdout (new data): the NFP days of 2027; read on or after 2028-01-10."
+    mde: "About the HO power with 12 events: roughly 0.3 / 0.6 at log bumps 0.2 / 0.3 (scaled from the premise's 6-event 0.18 / 0.30 and 18-24-event 0.53-0.59 / 0.85-0.89)."
+    decision: "Confirms or retires NFP as an option-priced crypto event out of sample (user; D2 event list). Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-CPI-ALL-L:
+    title: "Later read (OPTREL, IP-1): over the CPI days of 2027 the BTC D+1-expiry ATM implied variance at 08:00 UTC exceeds that of matched days"
+    h0: "mean lev over the 2027 CPI days <= the 2027 design null's q95"
+    h1: "mean lev > 0 and above the 2027 design null's q95"
+    statement: "MEC-IEV-CPI-ALL's lev, matched rule and calibrated rule frozen at fcfe261 (optrel.later.read) on the 2027 rows (as MEC-IEV-NFP-L); CPI rows of events.parquet in [2027-01-01, 2028-01-01) (12 scheduled; first 2027-01-13); design null seed 20261931 + 6000."
+    rationale: "MEC-IEV-CPI-ALL's holdout has 6 events (premise power 0.20 at a 0.2 log bump < 0.5); REP-IEV-CPI's 2 holdout CPI days showed no bump: IP-1 later read, registered before any 2027 data."
+    test: "optrel.later.read (frozen at fcfe261); as MEC-IEV-NFP-L."
+    success: "As MEC-IEV-NFP-L on the 2027 CPI days."
+    segments: "clean_holdout (new data): the CPI days of 2027; read on or after 2028-01-10."
+    mde: "As MEC-IEV-NFP-L (12 events)."
+    decision: "Confirms or retires CPI as an option-priced crypto event out of sample (user; D2 event list, news-card label). Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
