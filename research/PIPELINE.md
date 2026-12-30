@@ -14,14 +14,15 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 16:17 UTC.
+Last updated: 2026-12-30 16:30 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | DESKNUM part 2 | 2026-12-30 16:01 | AUD-SRZ-HOLD-BN: is the printed SRZ hold-if-touched probability (fit on 23 Bybit symbols) calibrated on Binance coins outside the fit universe, 2021-22 / 2023-24H1? 1200 MB. |
-| IDEATION-19 | 2026-12-30 16:01 | Next hypothesis round (candidates only; programmes start after 01-01 02:00). 800 MB. |
+| LATER19 + XCOUP + CRYSTATE | 2026-12-30 16:30 | Register REP-FOMCZT-L and AUD-FPRED-HOUR-L; MEC-RATESHOCK-CRY (2-year-yield / dollar / gold shock days as crypto stress days, CRYUP form, 2018-25H1); MEC-CRYEQ-UPSTATE (equity up-side coupling as a trailing-correlation state). 600 MB. |
+| SIGHAR | 2026-12-30 16:30 | OSA-HAR1D-BYNEW: house HAR daily sigma vs corrected house sigma on the Bybit coins SIGNAT never read; coin-age factor; later read OSA-HAR1D-L. 1000 MB. |
 
 ## Queue (next first)
 
@@ -31,7 +32,7 @@ Last updated: 2026-12-30 16:17 UTC.
 | 0b | **Principle 8: 31 of 190 decision documents (S20261213-2009..S20261219-2008, hand-built minimal files during the December paper hold) carry no model_id; 179 lack prompt_version, none packet_version** (session.json/submitted.json/journal do carry the model). decision.py accepts a missing model_id. Procedure now: decide only from the answer template with session_id + model_id (desk does this since 12-30). User: a harness version that requires model_id/prompt_version/session_id, bundled with the packet v2 switch (12f); whether the 31 sessions' skips stay in H-AI2. | AIREC | - |
 | 000 | **USER, disk (now urgent): 20 GB floor ~01-13, disk FULL ~02-10, the flow collector has no free-space guard; approve the lake_backup purge (20.8 GB, verified) and/or provide HF_TOKEN for the archive upload (~24 GB)** | COSTLATE | - |
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). LIQALL: under isolated margin at 10x, 671 of 4,941 WS16 trend stops (13.6 %) and 116 of 144 MM symbol-config USD exits sit at/beyond liquidation; lowering leverage per trade until the check passes refuses nothing and leaves R unchanged (median margin x1.25); a flat cap of 9 is weak. If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-18 next (research/ideation/2026-12-30g_candidates.md, 79b23ce): after 01-01 02:00: IDEATION-19's programmes; IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-18 | 0.02-0.50 |
+| 0 | IDEATION-19 next (research/ideation/2026-12-30h_candidates.md, 08671d6), after 01-01 02:00: CLUSTR, CAPTRUE, DCHK19 part 1, OPTREL, D2FINE, D-KNOWNTS-RERUN, EDGE19 (and whatever of XCOUP/CRYSTATE/SIGHAR stops at 20:15); IDEATION-12 SPOTCOST once the user confirms spot fees | IDEATION-19 | 0.03-0.26 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -66,6 +67,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | IDEATION-19 | 77 raw ideas, 18 candidates in 9 programmes plus 12 exact checks (priors 3.57 under v4; 9 mechanical, 6 own-structural, 2 overlay, 1 post hoc). Top: XCOUP (rates/dollar/gold shocks as crypto stress), SIGHAR (HAR sigma on unseen Bybit coins), CAPTRUE (6-sigma stop truth + shadow-truth cap), CLUSTR (point-in-time clusters vs sector labels), CRYSTATE, OPTREL (do options price NFP/CPI days?), D2FINE (FOMC excess end by +90 min on 5m). New data gaps: intraday rates futures, CFTC TFF for CME BTC, predicted-funding history before 2026. Commit 08671d6. |
 | 2026-12-30 | EDGE18 | MNT-WICKFADE-BTC contradicts in both segments: post-only fades 1 tick beyond the 4 sigma_1h level lose net of 2.0 bp maker in / 5.5 bp taker out (E1 -2.7 / E2 -4.0 / E3 -8.1 bp, HO -5.3 bp per fill); the gross reversion is only +2 to +5 bp and losses come from wicks that keep going. No strategy candidate; wick reversion stays a stop-placement fact (supports the mark-vs-last stop trigger, queue 4/9). Later read MNT-WICKFADE-BTC-L (blocked on a 5m refresh). Commits 43ba95b, 61d05a8, 4c4acf8, ebc2d06. |
 | 2026-12-30 | STOPBN | MEC-STOPCAP-BN inconclusive: the H-STOP1 cap ends above 4.0 in every era on Binance (4.74 / 4.88 / 4.44, HO 4.90) but E3's lb90 3.95 misses 4.0. The 6-sigma truth q90 is 4.06-4.53; the drift above it is structural to the 0.05 MAE floor (cohort arm identical), not wider excursions; floors 0.25 / 0.5 undershoot on Binance. Bearing (queue 6, user): pinned 4.0 errs low <= 0.5 sigma, drift errs high <= 0.9 sigma; a truth-tracking cap (~4.3-4.5) would need a new rule and registration. Later read MEC-STOPCAP-BN-L (2027-07-13; blocked on a bn1h refresh). Commits e92fcc1, 3008baf, d725d02, 1aa6c70. |
 | 2026-12-30 | DESKNUM part 1 | AUD-XSREL-4H inconclusive: the printed relative 4h band (it is xs v3's, 21 coins) misses 0.179 / 0.163 (covers ~83 %; 80 % not rejected; part A lb 0.1496); later read AUD-XSREL-4H-L (2027-04-07). AUD-FPRED-SNAP supports: predicted funding beats the last print (ratio 0.56 / 0.69), strongly within 1 h of settlement (0.20 / 0.31), useless > 4 h out and worse right after a settlement. Bearings (desk): relabel the band 'ACI 80 % vs v3 basket (measured ~83 %)', no widening; keep 'pred' with hours-to-settlement or grey it > 4 h; the v3 loop went 4 days without a fresh line (loop-health flag). Commits f23ee50, 2ae1911, 81d8df2, f23ace9. |
