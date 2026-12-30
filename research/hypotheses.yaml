@@ -46336,3 +46336,149 @@ hypotheses:
     kind: replication (later read)
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DISCX (agent DISCX; registered 2026-12-30 BEFORE any statistic on a DISCX target and before any 2027 data):
+  # IDEATION-18 2026-12-30g (research/ideation/2026-12-30g_candidates.md, commit 79b23ce) programme 1 DISCX, section 6 ids 1,
+  # 6, 10 and 12, section 7 item 1 (D-DISCX-P). Does index futures' overnight trading discover the IVV / QQQ 09:30 gap in two
+  # years before the stock perps existed (REP-TFDISC-ES, primary; the stand-in for TFALLOW's 2026-only perp result), how much
+  # of NVDA's gap can NQ not discover (MEC-NQDISC-NVDA), does the Sunday futures session discover the Monday gap
+  # (MEC-TFDISC-MON-ES), and does the futures stand-in hold in 2027 H1 (REP-TFDISC-ES-L, later read)? Premise D-DISCX-P
+  # committed alone in 87e92a1 (research/reports/discx_premise_2026-12-30.md; data/research/discx/premise.json all_pass,
+  # 53 / 53 checks; no ETF gap was regressed on a futures move, no residual G and no Monday vs Tuesday-Friday R^2 was computed
+  # in the premise). Code src/ai_trader/research/discx/ (common, data, stats, premise, later, run, record) frozen there; tests
+  # tests/test_discx.py (14, offline, synthetic).
+  # Charter v4 (META4; research/PIPELINE.md header, research/reports/meta4_2026-12-30.md): measurement kinds prior =
+  # min(analyst / 1.5, cap), caps replication 0.50, mechanical 0.26; PS-1, PS-1(d), TW-1, SC-1 (tier3a false and
+  # tier3a_eligible false for every id), IP-1 (power from the premise), RB-1, AC-1. A strict survival here is not an edge: it
+  # sizes or licenses the TradFi perp 09:30 allowance and its fallback reference, nothing more. Measurement only: no orders, no
+  # downloads, nothing started, stopped or restarted, no config / crate / lake / engine / gate / desk-loop writes; outputs
+  # data/research/discx/. SPY / SPYUSDT excluded everywhere. The 09:30 allowance stays a user decision.
+  # TWO IS YEARS ONLY: the ext ES / NQ 1h files start 2024-08-01 (yfinance keeps 730 days of 1h). Y1 2024-08 .. 2025-06 and Y2
+  # 2025-07 .. 2026-06 add the April 2025 shock and a pre-perp year, not a pre-2024 regime (IDEATION-18 data gap 1).
+  #
+  # SOURCES (read-only): data/raw/ext/{ES_F,NQ_F}_1h.parquet (yfinance continuous front month; fetched 2026-12-22 18:32 UTC per
+  #   manifest.json; partial bars dropped), {IVV,QQQ}_1d.parquet (raw official open / close: the registered gap; adj_close for
+  #   ex-dividend dates), {IVV,QQQ,NVDA,TQQQ}_1h.parquet (09:30 bar open / close, 15:30 bar close: NVDA / TQQQ rows and arms);
+  #   {ES_F,NQ_F}_5m.parquet (premise ceiling only); for one arm, TFALLOW's frozen QQQ / QQQUSDT panel (lake 1h bars at
+  #   TFALLOW's as_of).
+  # QA AND CLOCKS (D-DISCX-P): TFSESSX's D-EXT1H-QA restated with the tflong 2000-2027 calendar (discx.data.fut_flags; equal to
+  #   tfsessx.data.futures_flags bar for bar on the 2024-2026 files): the 17:00 ET and off-grid bars and every bar on a quarterly
+  #   expiry-week trade date (roll splices), a defect date (an open > 0.25 % from the previous close one hour earlier) or an NYSE
+  #   early close are removed. F(T) = close of the kept 1h bar opening at T - 1 h; f = ln(F(d 09:00 ET) / F(p 16:00 ET)) (the
+  #   close of the 08:00-09:00 ET bar over the close of the previous session's 15:00-16:00 ET bar), NaN when either is removed;
+  #   g = ln(open_d / close_p) (ext raw 1d); oc = ln(close_d / open_d). Rows: tflong.data.classify kinds ('weekday' = Tuesday ..
+  #   Friday after one night; 'monday' = Friday -> Monday; 'post_holiday' out of every primary); ex-dividend rows out; ETF rows
+  #   whose close is after the fetch are partial and dropped.
+  # DESIGN CHANGES FROM THE IDEATION (fixed in the premise before any target statistic; PS-1(d) findings):
+  #   (1) the ideation's day-block bootstrap percentile rule for REP-TFDISC-ES passed 8-16 % at the R^2 boundary (b 1, R^2 0.70)
+  #       and 7-9 % at the slope boundaries on the real designs; the registered rule is the calibrated design-null rule
+  #       (TFALLOW's construction): thresholds from discx.stats.sim_y_day on the segment's own f and day structure (g = b f +
+  #       c s (sqrt(rho) z_day + sqrt(1 - rho) z_row), z Student-t(4) unit variance, s the centred 11-row RMS of f, rho_day 0.857
+  #       = the premise's ES-NQ correlation of the 09:00-09:30 ET moves; 2,000 draws per threshold, seed 20261890 + 900; slope
+  #       draws at the observed R^2 clipped to [0.70, 0.98] and median-bias corrected); boundary pass 0.003-0.083; the percentile
+  #       rule is a companion;
+  #   (2) the ideation's week-bootstrap percentile rule for MEC-TFDISC-MON-ES passed 13.5-15.5 % at the margin on the Y2 design;
+  #       the registered rule is calibrated the same way (margin pass 0.003-0.020);
+  #   (3) segments: llm_in_sample Y1 (ETF dates 2024-08-02 .. 2025-06-30) and Y2 (2025-07-01 .. 2026-06-30), clean_holdout HO
+  #       (2026-07-01 .. 2026-12-21); counts after QA 154 / 177 / 84 pooled days (the ideation's 226 / 248 / 121 mornings were
+  #       counted before the QA and the kind / ex-dividend splits); Mondays 33 / 37 / 17 (HO below the 30-Monday minimum:
+  #       inconclusive by construction, reported);
+  #   (4) MEC-NQDISC-NVDA's b_hat needs 40 usable NQ open-to-open returns of the 60 before the morning, so Y1 starts 2024-10
+  #       (122 days); the NQ 'open' is F(09:00 ET) (NVDA's is the 09:30 open; 30-minute offset disclosed);
+  #   (5) premise powers replace the ideation's (IP-1): REP-TFDISC-ES Y1 / Y2 / HO 0.75 / 0.97 / 0.88 at R^2 0.9 and 0.95 /
+  #       1.00 / 0.99 under the ceiling DGP (joint IS 0.73 / 0.95; ideation 0.85); MEC-NQDISC-NVDA 0.24 / 0.29 / 0.19 at G 1.5,
+  #       0.72 / 0.86 / 0.45 at G 2.0 (joint IS 0.07 / 0.62; ideation 0.70); MEC-TFDISC-MON-ES 0.11 / 0.09 / 0.04 at equal R^2
+  #       0.90 and 0.23 / 0.45 / 0.20 at 0.95 (joint IS 0.01 / 0.10; ideation 0.45). For the last two an inconclusive is the
+  #       expected outcome; they are registered because their contradiction directions inform the single-stock and Monday
+  #       allowances.
+  # CEILING (premise, ES / NQ 5m 2026-10-14 .. 12-22): the 09:00-09:30 ET futures move carries 3.2 % of the squared move to
+  #   09:30 with correlation -0.35 to the night: a perfect tracker's 09:00 price reaches R^2 0.971 with slope 0.94.
+  # RB-1 (premise, exact): TFALLOW MEC-TFPERP-DISC from frozen code IS b 0.99563 / R^2 0.98131 / G_res 0.08813 (28 rows), HO
+  #   0.98389 / 0.96781 / 0.14132 (96 rows); TFSESSX's QA counts and defect timestamps; tflong ex-dividend dates.
+  # SEEN BEFORE REGISTERING (disclosed): every number in the TFALLOW, TFLONG, TFSESSX, WKCARRY and IDEATION-18 reports (TFALLOW's
+  #   perp b / R^2 / G_res including NVDA 6-9 % and the weekend b 1.17; TFLONG's G; TFSESSX's ES / NQ session ratios), the
+  #   premise counts, the futures moves f alone, the 5m 09:00-09:30 moves alone, NVDA's oc alone and its trailing betas to NQ
+  #   (design inputs), the ETF raw-vs-1h open differences, and a smoke run of the run code on permuted gaps (pairing destroyed).
+  #   Not seen: any regression or co-movement of an ETF or NVDA gap on a futures move, any residual G, any Monday R^2, any 2027
+  #   bar.
+  # TW-1. Nothing tuned on outcomes: the band [0.85, 1.15], the R^2 line 0.70, G lines 1.0 / 1.5, the margin -0.05, segments,
+  #   the 60 / 40 beta window, the four-night drop, B 2,000, the simulator, rho_day, seeds 20261890 + offsets and the minima (60
+  #   days, 30 Mondays, 40 days for the later read) are fixed in code at 87e92a1.
+  # FAMILIES: every id DESKAUD (ledger FORECAST: ledger.family_of maps DESKAUD to FORECAST on origin); D-DISCX-P descriptive.
+  # LEDGER: REP-TFDISC-ES-L is added to research/ledger/forward_reads.yaml in the next commit (before not_forward); the
+  #   historical ids and D-DISCX-P go under not_forward.
+  #
+  D-DISCX-P:
+    title: "Descriptive: DISCX premise outputs (futures vs ETF clocks across DST, TFSESSX's ES / NQ QA restated, half days, holidays and halts, raw vs 1h ETF opens, ex-dividend dates, counts, the 09:00-09:30 ET R^2 ceiling, RB-1 of TFALLOW's QQQ / QQQUSDT b / R^2, PS-1(d) null simulations, power, the later read's pins)"
+    statement: "Descriptive. data/research/discx/premise.json from discx.premise (parts a, b, c, d and combine, commit 87e92a1): 53 / 53 checks pass; QA equal to TFSESSX bar for bar; usable pooled days 154 / 177 / 84 and Mondays 33 / 37 / 17 (Y1 / Y2 / HO); NVDA days 122 / 177 / 84; ceiling R^2 0.971 (share 3.2 %, corr -0.35, slope 0.94), rho_day 0.857; TFALLOW IS / HO b 0.99563 / 0.98389 and R^2 0.98131 / 0.96781 rebuilt exactly; the boundary and power tables of the registered rules; 53 later-read sha256 pins and 13 input hashes."
+    rationale: "Charter v4 PS-1 / PS-1(d) / RB-1: reproduce the comparator, check the clocks, count the data and run the registered rules on nulls with the real designs before registering and running."
+    test: "discx.premise a b c d combine (run at 87e92a1 before this registration); pass / fail per check in the metrics."
+    success: "Descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  REP-TFDISC-ES:
+    title: "PRIMARY replication: ES / NQ overnight trading explains the IVV / QQQ 09:30 gap (slope in [0.85, 1.15], R^2 >= 0.70) in 2024-08 .. 2025-06 and 2025-07 .. 2026-06, before the stock perps existed"
+    h0: "b outside [0.85, 1.15] or R^2 < 0.70 in an IS year"
+    h1: "in both IS years b inside [0.85, 1.15] (calibrated TOST) and R^2 >= max(0.70, the design-null q95 at population R^2 0.70)"
+    statement: "Pooled 'weekday' rows (IVV on ES_F, QQQ on NQ_F; futures QA passed; ex-dividend days out): OLS with intercept of g = ln(ETF raw 1d open_d / close_p) on f = ln(F(d 09:00 ET) / F(p 16:00 ET)); slope b, R^2 = corr^2. Y1 = ETF dates 2024-08-02 .. 2025-06-30 (154 days, 307 rows), Y2 = 2025-07-01 .. 2026-06-30 (177, 354): llm_in_sample; HO = 2026-07-01 .. 2026-12-21 (84, 168): clean_holdout. Replication of MEC-TFPERP-DISC (QQQUSDT b 0.98-1.00, R^2 0.97-0.98 in 2026 only) with the future in place of the perp. Pre-stated: the premise ceiling R^2 0.971 with slope 0.94."
+    rationale: "TFALLOW licensed 'no 09:30 jump allowance for perps' on seven months of one regime (2026 perps). If the index future, read the same way, discovers the ETF gap in 2024-25 too, the mechanism (overnight trading discovers the gap) is not a 2026 artefact, and the futures-implied 09:00 price can serve as the fallback open reference when a perp is thin or stale (IWM / TLT perps: 9-14 % flat bars)."
+    test: "discx.run.disc (frozen at 87e92a1; RB-1 gate on premise.json): discx.data.pooled; discx.stats.disc_seg with rho_day from premise.json: calibrated thresholds (discx.stats.disc_cal, 2,000 draws per threshold, seed 20261890 + 900), design-null p values (p_r2, p_b_lo, p_b_hi; decisive = max). Companions: the day-block stationary bootstrap (mean block 5, B 2,000, seed 20261890 + 10 + segment index) percentile intervals of b and R^2 and the ideation's percentile rule outcome; Newey-West slope SE (lag 10 rows); G_res = 6.5 sum (g - f)^2 / sum oc^2 (cash hours, TFLONG units), G_fit, G_etf with bootstrap 90 % intervals and a delta-method interval of ln G_res; the allowance sqrt(1 + G / (k^2 H)) for k 2 / 3, H 1 / 4. REPORTED ARMS (no verdict weight): IVV and QQQ separately; the ETF 1h source (09:30 bar open); the open-to-10:30 bar (the 09:30 bar's close over the previous close); ex-dividend days kept; Monday, post-holiday and all-kinds rows; rows whose overnight window misses Globex hours (halts, holiday schedules, data holes); the futures against the perp on TFALLOW's QQQ rows (the same days, 2026-05-08 .. 12-21). Holm within DISCX over the three primary ids."
+    success: "A segment passes iff q95(b | 0.85) <= b <= q05(b | 1.15) and R^2 >= max(0.70, q95(R^2 | 0.70)); it fails iff R^2 < q05(R^2 | 0.70) or b < q05(b | 0.85) or b > q95(b | 1.15); inconclusive otherwise or below 60 days. llm_in_sample supports iff Y1 and Y2 both pass, contradicts iff either fails, else inconclusive; clean_holdout = HO's segment verdict; the strict reading needs both rows to support. Harsh readings (reported): Sidak at ledger.n_trials of FORECAST and PROGRAM on the decisive p (floored at 1 / 2,001); programme Holm."
+    segments: "llm_in_sample: Y1 2024-08-02 .. 2025-06-30 (154 pooled days) and Y2 2025-07-01 .. 2026-06-30 (177). clean_holdout: 2026-07-01 .. 2026-12-21 (84)."
+    mde: "PS-1(d) on the real designs (registered rule, 300 draws per scenario): power Y1 0.21 / 0.52 / 0.75 / 0.95, Y2 0.58 / 0.85 / 0.97 / 1.00, HO 0.42 / 0.69 / 0.88 / 0.99 at R^2 0.80 / 0.85 / 0.90 / 0.95 (b 1); under the ceiling DGP 0.95 / 1.00 / 0.99; boundary pass 0.003-0.080; contradictions under H1 (R^2 0.85) 0 %."
+    decision: "Supports: the 09:30 relaxation licensed on 2026 perps rests on a mechanism that held in 2024-25, and the futures-implied 09:00 price can be the fallback open reference for thin or stale perps (user). Contradicts: the 2026 perp result depends on the perp itself; do not copy perp allowances to symbols whose perps are thin. Inconclusive: no change. Nothing is applied by this block."
+    prior: 0.500
+    family: DESKAUD
+    kind: replication
+    tier3a_eligible: false
+    status: proposed
+  MEC-NQDISC-NVDA:
+    title: "Mechanical: the part of NVDA's 09:30 gap that NQ's overnight move does not discover carries >= 1.5 cash hours of NVDA's own cash-hour variance (G_res_idio) in 2024-10 .. 2025-06 and 2025-07 .. 2026-06"
+    h0: "G_res_idio <= 1.0 in an IS year"
+    h1: "G_res_idio >= 1.5 with day-block bootstrap lb90 > 1.0 in both IS years"
+    statement: "NVDA 'weekday' rows (ext 1h: 09:30 bar open, 15:30 bar close; NQ_F futures QA passed): g_res = g - b_hat f, f = ln(F_NQ(d 09:00 ET) / F_NQ(p 16:00 ET)), b_hat = the OLS slope (with intercept) of NVDA's 09:30 open-to-open log returns on NQ's F(09:00 ET)-to-F(09:00 ET) log returns over the 60 returns ending at the previous NYSE day's open (>= 40 usable; known before the morning). G_res_idio = 6.5 sum g_res^2 / sum oc^2 (oc = ln(15:30 bar close / 09:30 open) of the same day). Y1 = 2024-10 .. 2025-06-30 (122 days), Y2 = 2025-07-01 .. 2026-06-30 (177): llm_in_sample; HO 2026-07-01 .. 12-21 (84): clean_holdout. Earnings nights included (no earnings calendar on disk); TQQQ is the fully discoverable control."
+    rationale: "TFALLOW found NVDAUSDT leaves 6-9 % of its gap undiscovered. The index future discovers the market part of any stock's gap; what is left is what a single-stock perp must discover itself, and it sizes a per-tier 09:30 allowance for single-stock perps (sqrt(1 + G_res_idio / 4) for a 1h stop at k 2: 1.17x at 1.5, 1.32x at 3)."
+    test: "discx.run.nvda (frozen at 87e92a1): discx.data.nvda_rows; discx.stats.gres_seg (day-block stationary bootstrap, mean block 5, B 2,000, seed 20261890 + 40 + segment index; p = share of G* <= 1.0; delta-method companion). REPORTED ARMS: the four largest |g_res| nights per segment dropped (earnings proxy); TQQQ (control, b_hat about 3); NVDA's raw gap G (no futures); an in-segment hindsight OLS beta; Monday rows."
+    success: "A segment passes iff G_res_idio >= 1.5 and lb90 > 1.0; fails iff ub90 < 1.0; inconclusive otherwise or below 60 days. llm_in_sample supports iff Y1 and Y2 both pass, contradicts iff either fails, else inconclusive; clean_holdout = HO's verdict. Harsh readings: Sidak at ledger.n_trials of FORECAST and PROGRAM; programme Holm."
+    segments: "llm_in_sample: Y1 2024-10 .. 2025-06-30 (122 days), Y2 2025-07-01 .. 2026-06-30 (177). clean_holdout: 2026-07-01 .. 2026-12-21 (84)."
+    mde: "PS-1(d) (a_d = (G / 6.5) s2_d z_d^2 on NVDA's real oc^2 design, z t(4), 300 draws): pass at G 1.0 0.003-0.010; power at G 1.5 / 2.0 / 3.0: Y1 0.24 / 0.72 / 0.98, Y2 0.29 / 0.86 / 1.00, HO 0.19 / 0.45 / 0.87 (joint IS 0.07 at 1.5, 0.62 at 2.0); fail at G 0.6 0.59-0.82."
+    decision: "Per-tier 09:30 allowance for single-stock perps (TFALLOW item 4): index-like (QQQ, IVV) about 1.0x; single stocks sized by G_res_idio (user). Null teaches: the index future discovers nearly all of a mega-cap's gap; one allowance for all US stock perps. Nothing is applied by this block."
+    prior: 0.260
+    family: DESKAUD
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  MEC-TFDISC-MON-ES:
+    title: "Mechanical: the futures move from Friday 16:00 ET to Monday 09:00 ET explains the IVV / QQQ Monday gap with R^2 no more than 0.05 below the same year's Tuesday-Friday R^2, in 2024-08 .. 2025-06 and 2025-07 .. 2026-06"
+    h0: "R^2_Mon - R^2_TueFri <= -0.05 in an IS year"
+    h1: "D = R^2_Mon - R^2_TueFri above the calibrated design-null q95 at D = -0.05 in both IS years"
+    statement: "Pooled 'monday' rows (Friday -> Monday, IVV on ES_F, QQQ on NQ_F; futures QA passed; ex-dividend days out) against the same segment's pooled 'weekday' rows of REP-TFDISC-ES; each with its own OLS of g on f; D = R^2_Mon - R^2_TueFri. Y1 (33 Mondays) and Y2 (37): llm_in_sample; HO (17 Mondays, below the 30 minimum): clean_holdout, inconclusive by construction (reported)."
+    rationale: "TFALLOW's weekend perp under-moved the Monday gap (b 1.17) and left G_res 0.78 (1.09x at k 2, H 1). If the liquid Sunday futures session discovers the Monday gap as well as a weeknight, the Monday 1.1x open allowance for 1h stops is about the perp, not about weekends."
+    test: "discx.run.mon (frozen at 87e92a1): discx.stats.mon_seg with rho_day: calibrated thresholds (discx.stats.mon_cal: population R^2_TF = clip(observed R^2_TF, 0.5, 0.97), R^2_Mon = R^2_TF - 0.05, sim_y_day on the real Monday and Tuesday-Friday designs, 2,000 draws, seed 20261890 + 950); p = share of D* >= D. Companion: ISO-week bootstrap (B 2,000, seed 20261890 + 60 + segment index) 90 % interval of D and the ideation's percentile rule. REPORTED ARMS: per ETF; Monday slope and residual G (unit slope) against Tuesday-Friday; post-holiday rows."
+    success: "A segment passes iff D > q95(D* | margin); fails iff D < q05(D* | margin); inconclusive otherwise or below 30 Mondays. llm_in_sample supports iff Y1 and Y2 both pass, contradicts iff either fails, else inconclusive; clean_holdout = HO's verdict. Harsh readings: Sidak at ledger.n_trials of FORECAST and PROGRAM; programme Holm."
+    segments: "llm_in_sample: Y1 2024-08 .. 2025-06 (33 Mondays), Y2 2025-07 .. 2026-06 (37). clean_holdout: 2026-07-01 .. 2026-12-21 (17 Mondays; inconclusive by construction)."
+    mde: "PS-1(d) (calibrated rule, 300 draws): margin pass 0.003-0.020; power at equal R^2 0.90 / 0.95: Y1 0.11 / 0.23, Y2 0.09 / 0.45 (joint IS 0.01 / 0.10); fail when Monday R^2 is 0.15 lower: 0.37 / 0.41. Inconclusive is the expected outcome."
+    decision: "The Monday 1.1x open allowance for 1h stops (TFALLOW item 3) (user). Null teaches: Mondays keep an undiscovered residual even with a liquid Sunday session; keep the Monday allowance or the 'no 1h stop spanning Monday 09:30' rule. Nothing is applied by this block."
+    prior: 0.260
+    family: DESKAUD
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  REP-TFDISC-ES-L:
+    title: "Later read (2027 H1): ES / NQ overnight trading still explains the IVV / QQQ 09:30 gap (slope in [0.85, 1.15], R^2 >= 0.70) on 2027-01-04 .. 06-25"
+    h0: "b outside [0.85, 1.15] or R^2 < 0.70 on 2027 H1"
+    h1: "b inside [0.85, 1.15] (calibrated TOST) and R^2 >= max(0.70, the design-null q95 at population R^2 0.70) on 2027 H1"
+    statement: "REP-TFDISC-ES's statistic, frozen at 87e92a1 (discx.later.read), on pooled 'weekday' rows (IVV on ES_F, QQQ on NQ_F) dated 2027-01-04 .. 2027-06-25 from data/raw/ext/{IVV,QQQ}_1d.parquet and {ES_F,NQ_F}_1h.parquet as refreshed (about 88 days after the 2027 expiry weeks 03-15 .. 19 and 06-14 .. 18). Read on or after 2027-07-06. Registered before 2027-01-01 00:00 UTC (no 2027 bar exists on disk at registration)."
+    rationale: "IP-1 / cross-regime: REP-TFDISC-ES's evidence is two IS years 2024-26 only; a 2027 half-year read of the futures stand-in is the clean read behind the 09:30 allowance decision (the perps' own 2027 read is MEC-TFPERP-DISC-L)."
+    test: "python -m ai_trader.research.discx.later read (refuses before 2027-07-06, without the premise's all_pass, or when any of the 53 sha256 pins in discx.later.PINS changed; --allow-changed reads anyway and records the deviations); discx.stats.disc_seg on the 2027 design with rho_day (calibration seed 20261890 + 900, bootstrap seed 20261890 + 700); residual allowance reported."
+    success: "Supports iff q95(b | 0.85) <= b <= q05(b | 1.15) and R^2 >= max(0.70, q95(R^2 | 0.70)) on the 2027 design; contradicts iff R^2 < q05(R^2 | 0.70) or b < q05(b | 0.85) or b > q95(b | 1.15); inconclusive below 40 days (run true); data-failed (inconclusive, run false) when either ETF 1d file has no row dated on or after 2027-06-25 or either futures 1h file has no kept bar opening at or after 2027-06-25 08:00 ET. One clean_holdout row. Read regardless of REP-TFDISC-ES's verdict."
+    segments: "clean_holdout: 2027-01-04 .. 2027-06-25 (about 88 pooled days on the calendar after QA)."
+    mde: "PS-1(d) on an 84-day proxy design (the 2026 H2 f): power 0.41 / 0.69 / 0.88 / 0.99 at R^2 0.80 / 0.85 / 0.90 / 0.95, 0.98 under the ceiling DGP; boundary pass 0.007-0.083 (p_success_null 0.083)."
+    decision: "Supports: the futures stand-in and the mechanism behind the perp 09:30 relaxation hold in a third year. Contradicts or inconclusive: treat the relaxation as regime-dependent (user). Needs the ext ES_F / NQ_F 1h and IVV / QQQ 1d refresh through 2027-06-25, appended, never overwritten, with manifest.json's fetch times updated (yfinance keeps 730 days of 1h; user decision, IDEATION-18 data gap 2; no download made). Nothing is applied by this block."
+    prior: 0.500
+    family: DESKAUD
+    kind: replication (later read)
+    tier3a_eligible: false
+    status: proposed
