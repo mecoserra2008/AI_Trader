@@ -85,8 +85,11 @@ def fcap() -> dict:
     del ob, w2
     gc.collect()
     # price arm (descriptive): r24z and tsign from the Deribit perpetual 1h closes (bars end 2026-10-10)
+    # (fixed after registration, before any output: the Deribit bars start 2020-01-01, so the 2020-01-01 refit had no
+    # training rows and the arm crashed; the arm's refits and IS start move to 2020-07-01; descriptive arm only)
     Ppx = D.fcap_panel(by1h=D.IN_BARS_PX)
-    wp = D.fcap_walk(Ppx)
+    px_refits = [r for r in C.REFITS if r >= C.ms(2020, 7, 1)]
+    wp = D.fcap_walk(Ppx, refits=px_refits, is_win=(C.ms(2020, 7, 1), C.FCAP_IS[1]))
     arms["price_features_deribit_bars"] = {s: {"origins": wp[s]["origins"], "mean_d": wp[s]["dm"]["mean_d"], "p_dm": wp[s]["dm"]["p_gt"], "t_hln": wp[s]["dm"]["t_hln"],
                                                "skill": 1 - wp[s]["brier_model"] / wp[s]["brier_markov"], "last_origin": C.iso(Ppx["t"].max())}
                                            for s in ("llm_in_sample", "clean_holdout")}
