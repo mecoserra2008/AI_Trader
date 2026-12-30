@@ -14,13 +14,13 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 14:04 UTC.
+Last updated: 2026-12-30 14:06 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| REDATA | 2026-12-30 13:24 | Re-tests with more data: sector labels beyond btc_beta on Binance 2021-26 (REP-SECT-BN), last-price wick reversion vs a simulated martingale on BTC 5m 2020-26 (MEC-WICK-XR), D-SECT-VINTAGE, D-WICK-PATH. Light, 1.2 GB. |
+| IDEATION-18 | 2026-12-30 14:06 | Next candidate set (cross-regime replications of single-regime passes, unaudited desk numbers, gaps in pending user decisions, honestly priced edges); programmes marked before-20:30 or after 01-01 02:00. Candidates only. |
 | FUTCARRY | 2026-12-30 13:40 | CME BTC vs perp holding cost (cost measurement for the book), D-CME-ROLL, D-FUT-NEFF. Light, 800 MB. |
 
 ## Queue (next first)
@@ -31,7 +31,7 @@ Last updated: 2026-12-30 14:04 UTC.
 | 0b | **Principle 8: 31 of 190 decision documents (S20261213-2009..S20261219-2008, hand-built minimal files during the December paper hold) carry no model_id; 179 lack prompt_version, none packet_version** (session.json/submitted.json/journal do carry the model). decision.py accepts a missing model_id. Procedure now: decide only from the answer template with session_id + model_id (desk does this since 12-30). User: a harness version that requires model_id/prompt_version/session_id, bundled with the packet v2 switch (12f); whether the 31 sessions' skips stay in H-AI2. | AIREC | - |
 | 000 | **USER, disk (now urgent): 20 GB floor ~01-13, disk FULL ~02-10, the flow collector has no free-space guard; approve the lake_backup purge (20.8 GB, verified) and/or provide HF_TOKEN for the archive upload (~24 GB)** | COSTLATE | - |
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). LIQALL: under isolated margin at 10x, 671 of 4,941 WS16 trend stops (13.6 %) and 116 of 144 MM symbol-config USD exits sit at/beyond liquidation; lowering leverage per trade until the check passes refuses nothing and leaves R unchanged (median margin x1.25); a flat cap of 9 is weak. If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-17: all programmes launched (50c62ed); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees; IDEATION-18 after 01-01 02:00 (scanner window 12-30 20:30 - 01-01 02:00) | IDEATION-17 | - |
+| 0 | IDEATION-17: all programmes launched (50c62ed); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees; IDEATION-18 running | IDEATION-17 | - |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -66,6 +66,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | REDATA | **REP-SECT-BN supports in all three eras and the holdout: sector labels add common risk beyond btc_beta on Binance 2021-26 (Delta +0.05-0.06 IS, +0.03 HO; survives program-wide)** -> keep the sector clause in the same-bet rule; meme/l2/payments/gaming/defi carry it; the 'ai' label is negative (re-map or drop; user); labels are hindsight (sectors.yaml is one 2026-11 snapshot) -> keep a dated label history from now on. MEC-WICK-XR: last-price stop crossings revert more than an exact martingale in every era (+0.05-0.10) but 2025-26 misses the bar (inconclusive IS, supports HO) -> bears on mark vs last (user). Commits 64a1b96, 51554d8, 667250f, f0a4f96. |
 | 2026-12-30 | FEEDQA | No point-in-time reader bug (Lake.read_asof clean on 64 alt series); FRED future-dated projections carry known_ts = event+1 day; duplicates are exact copies or ALFRED vintages. Ingestion stamps known_ts by rule after outages (queue 0a). AUD-DVOL-LABEL contradicts in 2021-22 (the tape's DVOL word agrees with the SVI ATM IV only 66-75 %; never opposite) -> label it 'DVOL percentile' or print both. MEC-FNG-PRICE inconclusive (since 2021 ~80 % of Fear & Greed is BTC's own 30-day return + drawdown) -> label it price-derived. Options history verified intact (1,791/1,791 vs the IDEATION-13 manifest) for the off-disk copy. COT readers use report+3 days (405 of 1,950 before the release date) -> switch to cotx release_date. cotx: CC_F empty, PL_F flat prints. Commits 7e0b648..8374db8. |
 | 2026-12-30 | LIVE | XRPUSDT short closed by its time stop at 13:52 UTC: realised +$1.33; 13 closed bot trades, net +$1.89. ETH time stop 14:21. |
 | 2026-12-30 | CRYEQ | **MEC-CRYEQ-STRESS supports both segments: on BTC stress days QQQ falls far more often than it rises (D 0.18 / 0.53 / 0.41 across eras, holdout 0.55) while conditional correlation 'weakened' (0.51 -> -0.07)** -> long stock/ETF perps belong in the crypto stress cluster (cost: blocks 9-14 % of TradFi trend entries, mean R -0.05 to -0.22; no crypto entry). MEC-TFPERP-WKBTC contradicts on the holdout (weekend beta to BTC lower) -> weekend stock perps keep their own risk. MSTRUSDT behaves as crypto at all hours. **Finding: the live same-bet rule tags symbols with < 300 lake returns as BTC-correlated — 40 % of TradFi entries (real ~6 %); fix by backfilling 1h bars from eq/klines or exempting stock/ETF types (user).** Later reads 2027-07-12 / 2028-01-10. Commits 6155e74, ff9f190, a821a62, f1d0736. |
