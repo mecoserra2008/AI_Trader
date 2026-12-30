@@ -12,19 +12,20 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 03:42 UTC.
+Last updated: 2026-12-30 03:54 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-14 | 2026-12-30 03:29 | Next candidate set with realistic counts-only power pilots: trend-sleeve kill-rule/monitor redesign audits (D-KILL-1R), unaudited risk-engine inputs, v1c' book-level stress/drawdown, trait replications on the futures panel and Binance/OKX, later-read designs for low-power inconclusives. Candidates only. |
+| RISKIN + KILLMON | 2026-12-30 03:54 | **D-LIQ-STOP first (possible safety gap: no stop-vs-liquidation check found in at-risk / atx live; leverage 10, stop cap 10 %, a live stop reached 9.62 %)**; D-RISKCFG-BIND; AUD-KILLORD-L later read; kill-rule redesign checks D-KILL-COHORT, D-KILL-SEQ, D-K1-OC, D-STOPCAP-ORDER. |
+| TFLATE + BOOKFWD | 2026-12-30 03:54 | TRT-TFPREMKT, TRT-TFCLOSE now; later reads REP-TFGAP-L, REP-VOV-TF-L, TRT-TFCLOSE-L, MEC-TFPREOPEN-L, AUD-V1CP-VOL-L, AUD-V1CP-CORR-L registered before 01-04. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 0 | IDEATION-13: all programmes launched (855c262); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees; IDEATION-14 running; its programmes before 12-30 20:30 or after 01-01 02:00 | IDEATION-13 | - |
+| 0 | IDEATION-14 next (research/ideation/2026-12-30c_candidates.md, 9cedd84): FUNDDECAY, STRESSCORR (by 14:00 or after 01-01 02:00), VOVREP, CRYSESS (after the window); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-14 | 0.03-0.23 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -59,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | IDEATION-14 | 88 raw ideas, 20 in 8 programmes plus 14 exact checks, with counts-only power pilots (priors sum 3.16, power-weighted 1.73). Kill-rule redesign and drawdown thresholds are exact checks (no holdout can rank them). Flagged D-LIQ-STOP: no liquidation-distance check found in the live engine. Commit 9cedd84. |
 | 2026-12-30 | FUTPANEL | All five inconclusive overall. OSA-FUTVOL-RANGE supports in sample (Garman-Klass log-HAR beats close-to-close HAR by 8 % QLIKE, V11's vol by 11 %; holdout 7.9 % passes vs CC-HAR, misses vs V11 on p 0.063) -> monitoring input only, never V11 sizing, until its later read. OSA-FUTRV-AR near-miss (linked futures ratios mean-revert slightly; decisive p 0.068 / 0.087; forecasts below the cost bar). TRT-FUTRV-HL and REP-SIGBIAS-FUT inconclusive (the crypto vol-of-vol bias trait does not replicate on futures). MON-FUTRV: a futures RV sleeve lowers v1c (1.40 -> 1.18 IS; HO net Sharpe -0.60) -> no RV sleeve. Bad 6J/PL prints in TRENDSR's frozen cache (no V11 effect after 2002); YM=F missing from the forward producer. Four later reads 2028-01-10. Commits a655e44, a2f9f5f, 47bb150, 8e83487. |
 | 2026-12-30 | CRYTRAIT | Neither is a coin trait: TRT-WKND-COIN contradicts in sample (weekend/weekday variance ratio partial rho -0.05, ub 0.04; holdout inconclusive) -> keep the pooled R-VOL-1 weekend multiplier, no per-coin term; TRT-VR-COIN inconclusive (daily VR(5) arm contradicts both segments) -> no trendiness filter on the candidate list. A 1h holdout 'support' was an artefact of PAXG/XAUT (exclude gold tokens from future weekend/session panels; TradFi perps sat inside allperp and were removed). Later reads 2027-07-08. Commits 90f4b18, 820aeb9, 8ed7894, 1df011c. |
 | 2026-12-30 | DBTFUND + LATEREAD3 | REP-FREAD-DBT supports both segments: on Deribit too the funding run-rate overstates realised 7-day funding (median ratio 0.40 / 0.35) -> label run-rates as run-rates on every venue; general funding mean reversion, not a small-perp artefact. REP-FCAP-DBT inconclusive: FUNDR-F1 beats Markov persistence in sample (skill 4.6 %) and in the holdout (3.1 %) but the registered decisive p is 0.052 (DM alone 0.029); later reads 2027-07-08. LATEREAD3: AUD-XSV4-REL24-L registered with frozen code (read 2027-04-07; keep xs_v4 on its registered weights through 04-01). Commits 14cf42c, 0f1d33c, f205077, a34d620, 2cb20ea. |
