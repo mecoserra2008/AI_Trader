@@ -1,0 +1,176 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block IDEATION13-D (agent ideation13chk; registered 2026-12-30 BEFORE any of these checks was computed): IDEATION-13
+  # 2026-12-30b (855c262) section 7, the exact-check block section 8 orders first: D-V11-PARAM, D-SPECA-PCTL, D-FUT-ROLL,
+  # D-V1C-DEBIAS3, D-TF-1H-QA, D-TAILX-W60, D-DBT-FUND-QA, D-FUTRV-LIST, D-FUT-OHLC, D-ALLPERP-PIT, D-OPT-HASH, D-V1C-LKCAL,
+  # D-V11-CAP (13). Seven are premise steps for later programmes (D-TF-1H-QA and D-TAILX-W60 for TFTRAIT, D-DBT-FUND-QA for
+  # DBTFUND, D-FUTRV-LIST and D-FUT-OHLC for FUTPANEL, D-ALLPERP-PIT for CRYTRAIT, D-FUT-ROLL for TRENDHS / FUTPANEL);
+  # D-V11-PARAM, D-SPECA-PCTL and D-V1C-DEBIAS3 measure parameter hindsight in the two v1c trend sleeves and update the
+  # de-biased v1c / v1c' expectation; D-V1C-LKCAL, D-V11-CAP and D-OPT-HASH are notes for the book, the server package and
+  # data gap 6.
+  # Every id is a DESCRIPTIVE D-id: deterministic counts, replays, percentiles, hashes and arithmetic; no prior (the 0.5
+  # below is the schema placeholder, as in blocks IDEATION11-D / IDEATION12-D), no Sidak / Holm set, no tier 3a. DSR values
+  # reported inside D-V11-PARAM and D-V1C-DEBIAS3 take N ONLY from ai_trader.research.ledger.n_trials (family TREND, and
+  # PROGRAM as the harsh reading) on origin's registry / results / trials.yaml at the run, as_of 2026-12-30. Nothing is
+  # fixed by this block; frozen code (trendsr engine / data, v11u.fastv11, bookv1, bookx, stress, trend_spec, tailx, fcap,
+  # v1ch, v11u) is imported, never edited.
+  # READ-ONLY inputs: data/lake (bars, alt_series source=deribit) through Lake.read_asof or file reads; data/research/{cotx,
+  # trendsr, v11u, v1ch, bookx, bookv1, ws16, tailx, eq, allperp} outputs; data/research/options, options_eth, deribit_ticks
+  # and tardis_deribit are opened read-only ('rb') by D-OPT-HASH ONLY (never written, moved, renamed or touched; their
+  # stat is compared before and after). Outputs: data/research/ideation13/ (< 50 MB). Code: src/ai_trader/research/
+  # ideation13/ (common, dchecks, v11param, record_d). Every job runs under the governor (light slot, 1 thread, name
+  # ideation13chk; --mb 800, 1200 for D-V11-PARAM); every job ends by 2026-12-30 20:30 UTC; D-V11-PARAM runs only if it can
+  # end by 18:00 UTC, else it stays registered-but-unrun (note) and may run after 2027-01-01 02:00 UTC. Nothing is
+  # downloaded; nothing live is touched; no process is stopped / started / restarted.
+  # DATA CUT: lake rows with known_ts < 2026-12-30 00:00 UTC; research outputs as they are on disk at the run.
+  # Seen before writing (disclosed): the IDEATION-13 pilot counts (section 2 of the candidates file); the code of
+  #   trendsr.engine (Cfg: lb_mult, use_gvol, use_gdd, use_buffer, exec_mode; simulate), trendsr.data (UNIVERSE contract
+  #   cycles and anchors, _expiry_windows, roll_frame 'cal' detector), trendsr.run (futures_frames, set_costs, capacity
+  #   block), v11u.fastv11 (precompute / simulate: it applies gvol and the buffer always and fills at the next open only, so
+  #   the three switches need a line-by-line copy that honours them), v11u.common / book (S_d2, odds), v1ch.common /
+  #   futures (compose_analog, dsr_shift, sr0), bookv1.spec.compose / v1c.books, trend_spec (pbo_cscv, day_grid), stress.r_net,
+  #   tailx.common / data / model (OWN_D 180, origin_rows, walk_nb, PANELS own_min 3600), fcap.fcap2.perp_features (pin rule),
+  #   costaud.premise.session_of, ledger.n_trials; the schemas (no values beyond heads) of ws16/trades (22 columns, exec base
+  #   / lat5, seg, why incl. 'end'), eq/klines/1h (t o h l c v turnover), eq/instruments_info.csv, allperp universe.json /
+  #   instruments / kline_1d, lake alt_series (series_id, entity, event_ts, value), the file counts of the four option
+  #   folders (options 146 files, options_eth 27, deribit_ticks 1,538, tardis_deribit 82), and V11U / V1CH / WS16 / TAILX
+  #   published numbers. No outcome of any check was computed before this commit.
+  # VERDICT SCHEME (as IDEATION11-D / IDEATION12-D): one `pooled` row per id, verdict `inconclusive` as the D-id placeholder;
+  #   the outcome is metrics.result in {match, mismatch, gap, descriptive}, metrics.premise (confirmed / moved / wrong) where a
+  #   programme rests on it, the rate (count / denominator) with rate_text, the impact and metrics.fix_class in
+  #   {safe-to-fix-now, needs-new-version, user-decision} or null.
+  # FAMILY: 'trend' (maps to TREND) for D-V11-PARAM, D-SPECA-PCTL, D-FUT-ROLL, D-V1C-DEBIAS3, D-V1C-LKCAL, D-V11-CAP;
+  #   DESKAUD (maps to FORECAST) for the others. D-ids enter no Sidak / Holm set.
+  # SEGMENTS: futures sleeve IS 2005-01-04 .. 2026-06-30, HO 2026-07-01 .. data end (V11U); spec A trades by entry time
+  #   (ws16 seg); book IS 2022-01-01 .. 2026-06-30 (v1cP, V1CH / V11U) and 2021-01-01 .. 2026-06-30 (v1c, the 1.40); HO from
+  #   2026-07-01. HO numbers are information only (every V11 / spec A / book result was seen).
+  #
+  D-V11-PARAM:
+    title: "Exact check: how much of V11's in-sample Sharpe is parameter hindsight (96-configuration neighbourhood)"
+    statement: "The official V11 sleeve (TRENDSR V11_trendonly: lb_mult 1, use_gvol, use_gdd, use_buffer, exec_mode open, sleeves trend) against its declared 96-configuration neighbourhood lb_mult {0.5, 0.75, 1, 1.25, 1.5, 2} x use_gvol {T, F} x use_gdd {T, F} x use_buffer {T, F} x exec_mode {open, close}, everything else fixed (46 official markets, base costs, rf accrual)."
+    rationale: "V11's parameters came from the external authors' backtest, which overlaps the 2005-2026 IS window; TRENDSR-2a showed V0 with halved lookbacks falls from 0.33 to 0.10. A neighbourhood percentile, CSCV PBO and a walk-forward re-selection are exact computations on a declared grid that no six-month holdout can test (IDEATION-13 finding 1)."
+    test: "ideation13.v11param (frozen). One fastv11.precompute per lb_mult on the official 46-market frames (trendsr.run.futures_frames('cal', 'FS'), set_costs base, fx_dict, irx); simulation by ideation13.v11param.simulate, a line-by-line copy of fastv11.simulate that honours use_gvol (gvol -> 1), use_buffer (no 10 % buffer) and exec_mode close (gapP = C_t - C_t-1, dayP = 0, as trendsr.engine.simulate). Reconciliation before any statistic: the official configuration equals trendsr daily_futures V11_trendonly (max |diff| < 1e-9 over all its days), and four further configurations (lb 0.5; exec close; no buffer; no gvol + no gdd) equal trendsr.engine.build_panel + simulate with sleeves ('trend',) (max |diff| < 1e-9). Statistics on net daily returns, Sharpe x sqrt(252): (1) the official's IS percentile among the 96 (mid-rank of ties); (2) the median IS Sharpe of the 95 non-official configurations (grid median) and of all 96; (3) the equal-weight ensemble (mean of the 96 daily return streams) IS Sharpe; (4) CSCV PBO, S = 16 blocks, on the IS daily matrix (trend_spec.pbo_cscv); (5) DSR (V11U convention: Phi((SR - SR0) / sqrt(252) x sqrt(n - 1)), SR0 = v1ch.futures.sr0(V[SR], N)) with V[SR] = the cross-configuration variance of IS Sharpe, at N = ledger.n_trials('TREND') and at an effective N = the number of clusters chosen by ONC (hierarchical Ward clustering of the 96 IS return series on the distance sqrt(0.5 (1 - rho)), k = 2 .. 20, k maximising mean / sd of the silhouette); also at N = 96 and n_trials('PROGRAM'); (6) yearly walk-forward re-selection, expanding: on each 1 Jan y = 2010 .. 2026 the configuration with the best Sharpe over 2005-01-04 .. y - 1 is held for year y (switch costs not charged, disclosed); its stream 2010-01 .. 2026-06 vs the official over the same days (Sharpe difference, trendsr.run.sharpe_diff_boot); (7) rolling 756-day Sharpe of the official and the cross-configuration median of the 96 rolling Sharpes, with the OLS slope per decade on time and its Newey-West t (lag 756). HO (2026-07-01 .. end) reported for (1), (2), (3) and (6), information only."
+    success: "Result = descriptive. FUT parameter haircut (sleeve Sharpe units, IS) h_F = official IS Sharpe - grid median of the 95 non-official configurations (primary; feeds D-V1C-DEBIAS3); arms: official - ensemble, official - walk-forward over 2010-2026H1. rate = configurations with IS Sharpe below the official / 95. A re-selection overlay is worth a later round only if the walk-forward stream beats the official by >= 0.15 Sharpe over 2010-2026H1 (IDEATION-13 section 10); otherwise null. fix_class null (a measurement; the haircut is the desk's / user's input)."
+    prior: 0.5
+    family: trend
+    tier3a_eligible: false
+    status: proposed
+  D-SPECA-PCTL:
+    title: "Exact check: how much of spec A's in-sample R is parameter hindsight (zoo_ew among its neighbours and the 298 WS16 variants)"
+    statement: "WS16 spec A = zoo_ew (exec base) against its six stored neighbours zoo_ew|theta@0.8 / @1.2, |stop_k@0.8 / @1.2, |bpd@0.8 / @1.2 and against all 298 stored variants, on the six v1c coins (BTC ETH AVAX SOL ENA SUI) and on all 23 WS16 coins."
+    rationale: "WS16-11 found PBO 0.42 over the variant zoo; zoo_ew's own parameter neighbourhood rank and a walk-forward re-selection out of sample were never computed. They give the crypto-sleeve parameter haircut for D-V1C-DEBIAS3 from stored trades, with no new simulation."
+    test: "ideation13.dchecks.d_speca_pctl (frozen). data/research/ws16/trades (all files), exec == 'base', closed trades only (why != 'end'); net R per trade = stress.r_net (live costs, WS16's denominator; the stored tables carry no funding column, so funding is not charged, disclosed). Per variant and coin set: mean net R per closed trade and the daily R Sharpe (sum of R by entry day on the fixed calendar day grid, trend_spec.day_grid, x sqrt(365)), IS (seg llm_in_sample) and HO. zoo_ew's rank (1 = best; ties mid-rank) among the 7 (itself + 6 neighbours) and among the 298 variants, by mean R and by Sharpe. Walk-forward re-selection, expanding: on each 1 Jan y = 2021 .. 2026 the variant with the highest mean R over trades entered before 1 Jan y (pool (a) the 7-variant neighbourhood, (b) all 298) is used for trades entered in year y; the OOS mean R 2021-01 .. 2026-06 (and HO) vs zoo_ew's over the same entry days, with a stationary day-block bootstrap (block 54 days, 2,000 draws, seed 20261230) of the difference. Implied haircut fractions: h_C = 1 - median(mean R of the 6 neighbours) / mean R(zoo_ew) and the same on Sharpe, IS, on 23 coins (primary) and on the six coins."
+    success: "Result = descriptive. Crypto parameter haircut h_C (fraction of mean R, IS, 23 coins, neighbourhood median; primary for D-V1C-DEBIAS3 with max(h_C, 0); the signed value reported); arms: six coins, Sharpe-based, walk-forward. rate = neighbours with IS mean R below zoo_ew / 6. fix_class null."
+    prior: 0.5
+    family: trend
+    tier3a_eligible: false
+    status: proposed
+  D-FUT-ROLL:
+    title: "Exact check: do V11's returns carry roll gaps (accepted vs expected rolls, P&L on missed-roll windows)"
+    statement: "Per futures market (tier F of the 46) and calendar year: the expected roll windows of trendsr.data's contract cycle (_expiry_windows groups of consecutive window sessions, months and anchor from UNIVERSE) against the rolls trendsr.data.roll_frame(mode 'cal') accepted."
+    rationale: "V11 runs on yfinance front-month splices with a detected-roll rule; a window without an accepted roll leaves its splice gap in the Panama price and in the P&L. Nobody has counted these (IDEATION-13 finding 3)."
+    test: "ideation13.dchecks.d_fut_roll (frozen). For each tier-F market: windows = groups of consecutive sessions with _expiry_windows True (half 6) on the frame's index within 2005-01-04 .. data end; accepted = windows holding a roll flag; missed = windows without one. Per missed window: its strongest candidate session (max |overnight log gap| / ex-ante gap sigma, the detector's own z with the same EWMA sigma recomputed exactly as roll_frame does) and that z. V11 official per-market daily P&L (fastv11 keep_inst on the official configuration, the D-V11-PARAM reconciliation run) on (a) the candidate sessions of missed windows and (b) every session of missed windows: sum, and share of the market's and of the sleeve's IS P&L (sum of inst over IS). Also accepted rolls per market-year vs the expected count (windows per year), windows with two or more flags (none expected), and missed windows whose candidate z > 2 (a gap the detector should have taken but did not, impossible by construction; counted as a code check)."
+    success: "Result = descriptive. rate = missed windows / expected windows (tier F, IS). A roll fix (new TRENDSR version) is a user decision (fix_class user-decision) iff |P&L on missed-window candidate sessions| exceeds 5 % of the sleeve's IS P&L or any market's exceeds 20 % of its own |IS P&L| with at least 3 missed windows; else null. Premise for FUTPANEL: confirmed iff the sleeve-level share is below 5 %."
+    prior: 0.5
+    family: trend
+    tier3a_eligible: false
+    status: proposed
+  D-V1C-DEBIAS3:
+    title: "Exact check: the de-biased v1c / v1c' expectation once parameter hindsight in both trend sleeves is included"
+    statement: "V11U's combined de-biased v1cP expectation S_d2 (V1CH coin correction + V11U PIT-LIQ50 market correction; 0.98 published) updated with the FUT parameter haircut h_F (D-V11-PARAM) and the crypto parameter haircut h_C (D-SPECA-PCTL), with the frozen Fc / FcP / Fb odds re-run."
+    rationale: "The forward reads H-BOOKV1-Fc / FcP / Fb and the server package are judged against the de-biased expectation; parameters are the one hindsight source not yet in it."
+    test: "ideation13.dchecks.d_v1c_debias3 (frozen; runs last). V1CH's analog (v1ch.common.compose_analog, frozen bookv1.spec.compose; V1CH coin streams and LIQ6-H masks; vol_scale_daily) with: FUT = V11U streams.parquet PIT-LIQ50 shifted by v1ch.futures.dsr_shift(x, max(h_F, 0)) (a constant so its 2005-2026H1 Sharpe falls by the haircut) then V11U's vf; coins = V1CH coin streams S minus max(h_C, 0) x the pooled IS mean of S (all coin-days 2022-01 .. 2026-06 with a value) on every day a coin has a value. S_d3 = S_off - (A(SIX, V11) - A(LIQ6-H coins adj, FUT adj)) with S_off and A(SIX, V11) exactly as V11U (reconciled: the unadjusted LIQ6-H|PIT-LIQ50 analog must equal V11U books.parquet to 1e-12 and S_d2 V11U book.json to 1e-12). Decomposition: Delta_param_F, Delta_param_C (each alone) and the interaction. Interval: V11U's S_d2_boot_primary minus (S_d2 - S_d3). Odds: V11U's odds code path (v1ch.odds.simulate / rules, 20,000 x 182 days, the official v1cP IS shape) at S_d3 and predictive (S_d2 bootstrap shifted by S_d3 - S_d2), Fc / Fb / FcP thresholds as V11U. Restated for the 1.40 (v1c IS 2021-01 .. 2026-06). Arms: signed haircuts; the ensemble and walk-forward FUT haircuts; the six-coin and Sharpe-based crypto haircuts. DSR of the official v1cP IS and of the de-biased stream (shifted to S_d3) with N = ledger.n_trials('TREND') and n_trials('PROGRAM') and V[SR] = the variance of IS Sharpe over the 96 D-V11-PARAM FUT streams composed into the LIQ6-H analog."
+    success: "Result = descriptive. S_d3 (80 % interval) and the predictive Fc / FcP / Fb odds are the expectation the forward reads are judged against (desk / user). rate = (S_d2 - S_d3) / S_d2 (parameter share of the de-biased expectation). fix_class user-decision iff S_d3 < 0.75 (the expectation would move by more than a quarter of V11U's), else null."
+    prior: 0.5
+    family: trend
+    tier3a_eligible: false
+    status: proposed
+  D-TF-1H-QA:
+    title: "Exact check: is the Bybit TradFi 1h panel (eq/klines/1h, 317 perps) clean enough for TFTRAIT"
+    statement: "Counts on data/research/eq/klines/1h (2026-04-01 .. 12-01) and the lake 1h bars: symbol-hours, missing hours, flat filler runs, zero-turnover bars, duplicates, symbol types, lake overlap."
+    rationale: "REPL's filler-bar lesson (H-REP-TAILX-BN failed on flat filler bars); the TFTRAIT premise and the later read's universe."
+    test: "ideation13.dchecks.d_tf_1h_qa (frozen). Per symbol: bars; duplicate timestamps; hours missing between the first and last bar on the hourly grid, split by costaud.premise.session_of (us_cash / extended / closed_weekday / weekend); flat filler runs (o = h = l = c and v = 0 for >= 3 consecutive bars) and their bars; isolated flat bars; zero-turnover bars; bars with h < max(o, c) or l > min(o, c); symbolType from eq/instruments_info.csv; valid bars = non-duplicate, non-filler, consistent OHLC; per segment IS (2026-04-01 .. 06-30) and HO (2026-07-01 .. 12-01). Lake overlap: which of the 317 the lake carries as Bybit last 1h bars (Lake.read_asof, as_of the data cut) and their first / last bar."
+    success: "Result = descriptive. rate = filler bars / bars. Premise for TFTRAIT: confirmed iff >= 200 symbols have >= 600 valid bars in each of IS and HO; moved iff 100-199; wrong iff < 100. fix_class null (TFTRAIT drops the flagged bars)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-TAILX-W60:
+    title: "Exact check: does a 60-day own window still carry the H-TAILX-1 trait on its parent sample (P1)"
+    statement: "H-TAILX-1's walk-forward NB2 log-score gain (shrunk-own vs pooled t) on P1 (23 crypto perps, lake 1h), rebuilt exactly with the 180-day own window, then with a 60-day own window."
+    rationale: "The TradFi panel starts on 2026-04-01, so REP-TAILX-TF must use 60 days; the gain at 60 days on the parent sample decides REP-TAILX-TF's power statement (IDEATION-13 spec 3). Disclosed as seen for that registration."
+    test: "ideation13.dchecks.d_tailx_w60 (frozen). From data/research/tailx/z_P1.npz (per-coin ev, z; valid = finite z; bar close = ev + 1 h) rebuild tailx.data.origin_rows with OWN_D 180 and own_min 3600: the rebuilt table must equal tab_P1.parquet (all columns, exact) and tailx.model.walk_nb on it (pooled t from zs_P1.npz) must reproduce model.json primary IS / HO mean gain (abs diff < 1e-9). Then OWN_D 60 with own_min 1200 (3600 x 60 / 180): (a) on the same origins as the 180-day table (the window is the only change; primary), (b) on the 60-day table's own origins (first bar + 90 days). Report mean gain, HLN t, p per segment and the ratio gain60 / gain180 (IS)."
+    success: "Result = descriptive. rate = the IS gain ratio (a). Premise for REP-TAILX-TF: confirmed iff gain60 >= 0.5 x gain180 in IS (a); otherwise moved (the power statement is revised before registration, as the spec says)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-DBT-FUND-QA:
+    title: "Exact check: are the Deribit BTC / ETH perp funding series usable as REPL's FCAP / FREAD inputs"
+    statement: "Lake alt_series source=deribit, series perp_funding_1h and perp_funding_8h, entities BTC and ETH (2019-06 .. data cut)."
+    rationale: "DBTFUND premise: units, the 8h aggregation, gaps, the pin rule (Bybit / Binance clamp pin) and which F1-lite features exist on Deribit."
+    test: "ideation13.dchecks.d_dbt_fund_qa (frozen). Read with Lake.read_asof('alt_series', data cut, filters source deribit). Per entity: rows, first / last event_ts, hourly-grid gaps (missing hours, longest gap) for each series; the 8h identity: for every 8h row at T, the sum of the 1h rows with event_ts in (T - 8 h, T] (all 8 present) vs the 8h value: share equal to 1e-12 relative (and the best alternative alignment [T - 8 h, T) if the first fails); units: median |value|, annualised mean (x 3 x 365 on 8h), sign share; the FCAP pin rule as coded (r8 == 0.0001 to 1e-12 over 24 h): share of 8h origins it marks pinned, and the modal 8h value with its share; the trailing-90-day decile computation feasibility (origins with >= 135 prior 8h prints); feature availability: Deribit 1h price bars in the lake (first / last bar; the pilot says they end 2026-10-10) and OI (none expected); the HO origin count per coin (8h origins 2026-07-01 .. data cut - 72 h)."
+    success: "Result = descriptive. rate = 8h rows matching the 1h sum / 8h rows with all 8 prints. Premise for DBTFUND: confirmed iff the identity holds on >= 99 % of rows in one alignment and missing hours are < 1 % per series; moved iff a different aggregation or unit is needed; wrong iff gaps >= 5 %."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-FUTRV-LIST:
+    title: "Exact check: the FUTPANEL spread list, its legs, units, contract cycles, overlap and one-leg roll days"
+    statement: "The declared list of 19 log ratios: RB x 42 / CL, HO x 42 / CL, board crush (ZM x 0.022 + ZL x 0.11) / ZS, GC / SI, GC / PL, PL / PA, HG / GC, ZC / ZW, GF / LE, ZT / ZN, ZN / ZB, ES / NQ, ES / RTY, ES / YM, 6E / 6S, 6A / 6N, 6E / 6B, 6A / 6C, NG / CL (Brent-WTI excluded)."
+    rationale: "FUTPANEL premise (OSA-FUTRV-AR's list is fixed here before registration); counts only, no stationarity statistic."
+    test: "ideation13.dchecks.d_futrv_list (frozen). Legs from trendsr.data.roll_frame('cal') (YM through V11U's copy of the universe tuple, as v11u.common.panel_frames). Per spread: the economic identity and unit conversion (as declared; price units from UNIVERSE multipliers), both legs' contract cycles and anchors, first common session and overlap sessions from 2000 and in IS (2005-01-04 .. 2026-06-30) / HO, sessions with a detected roll on exactly one leg, on both legs, and 20-session windows crossing at least one roll (counts); missing-session share of each leg inside the overlap. No ratio level, change, variance or stationarity statistic is computed."
+    success: "Result = descriptive. rate = spreads with >= 2,520 overlapping IS sessions / 19. Premise for FUTPANEL: confirmed iff >= 15 spreads have >= 2,520 overlapping IS sessions; moved otherwise (the list shrinks before registration)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-FUT-OHLC:
+    title: "Exact check: is yfinance daily OHLC usable for range estimators on the 46 V11 markets"
+    statement: "Per market (46 official + YM), 2005-01-04 .. data end, raw yfinance rows (trendsr.data.load_px)."
+    rationale: "OSA-FUTVOL-RANGE's universe: stale highs / lows and inconsistent bars break Garman-Klass and Parkinson."
+    test: "ideation13.dchecks.d_fut_ohlc (frozen). Per market and segment (IS 2005-01-04 .. 2026-06-30; HO): sessions; inconsistent bars (h < max(o, c) or l > min(o, c), tolerance 1e-9 relative); h = l; o = c = h = l; repeated range (h and l both equal to the previous session's); open missing / <= 0 / equal to the close (roll_frame's bad-open rule); roll-day bars (detected rolls, counted; a range estimator should skip them)."
+    success: "Result = descriptive. A market is dropped from OSA-FUTVOL-RANGE iff, in IS, inconsistent bars > 1 % of sessions or degenerate ranges (h = l, or repeated range) > 5 % of sessions (thresholds fixed here). rate = dropped markets / 47. Premise: confirmed iff >= 35 markets remain."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-ALLPERP-PIT:
+    title: "Exact check: is the allperp panel point in time and survivorship-free, and how many coins CRYTRAIT can use"
+    statement: "data/research/allperp: universe.json (1,127 perps incl. closed), instruments snapshot, kline_1d (2024-12-01 .. 2026-12-28)."
+    rationale: "CRYTRAIT premise: listing vs first kline, delisting vs last kline, gaps and filler bars, eligible coins per half."
+    test: "ideation13.dchecks.d_allperp_pit (frozen). Per perp: launch_ms vs first kline day (for launches after start_ms: same UTC day, later, earlier); closed perps (status != Trading or end_ms set): last kline day vs end_ms day; perps with no kline file; missing days between first and last kline; flat filler bars (o = h = l = c and volume 0) and zero-volume bars; duplicate days. Eligibility for TRT-WKND-COIN: coins with >= 30 weekend (UTC Sat-Sun) and >= 60 weekday days of valid bars in each half of each segment (IS 2024-12-01 .. 2025-08-31 / 2025-09-01 .. 2026-06-30; HO 2026-07-01 .. 09-30 / 10-01 .. 12-28), counted separately for surviving and closed perps."
+    success: "Result = descriptive. rate = perps whose first kline is on the listing day (launch after start) / such perps. Premise for CRYTRAIT: confirmed iff >= 300 coins are eligible in both IS halves and closed perps are present among them; moved otherwise."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-OPT-HASH:
+    title: "Exact check: a read-only sha256 manifest of the irreplaceable option history (data gap 6)"
+    statement: "Every file under data/research/options, options_eth, deribit_ticks and tardis_deribit."
+    rationale: "The off-disk backup the user chose (a private Hugging Face dataset, pending HF_TOKEN) needs a manifest to verify the copy; the files cannot be re-downloaded (memory: irreplaceable options history)."
+    test: "ideation13.dchecks.d_opt_hash (frozen). os.walk of the four folders; each file opened 'rb' (never written, moved, renamed or touched) and hashed in 1 MB chunks; one JSON line per file (folder-relative path, bytes, mtime_ns, sha256) written to data/research/ideation13/opt_manifest.jsonl (outside the option folders). The (path, size, mtime_ns) stat of every file is taken before and after hashing and must be identical. Summary: files and bytes per folder, totals, the manifest's own sha256."
+    success: "Result = descriptive (match iff every before / after stat is identical). rate = files hashed / files found. No research use; fix_class null."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-V1C-LKCAL:
+    title: "Exact check: do Book v1c's cluster normalisers hit their 10 % vol target"
+    statement: "Book v1c as composed by bookv1.v1c.books('v1b'): L_CRYPTO c_CRYPTO, L_FUT c_FUT (each targeted at 10 % annual by L_k = min(4, TGT / sd_60 lagged)), the uncapped equal-risk book M b and the v1c book."
+    rationale: "A calibration note for the book (risk uses of vol forecasts are exhausted, so only gross miscalibration would matter)."
+    test: "ideation13.dchecks.d_v1c_lkcal (frozen). For each series x and day t: realised vol of x over days t + 1 .. t + 60 (calendar days, sd x sqrt(365), complete windows only) divided by 0.10. Per segment (IS 2021-01-01 .. 2026-06-30; HO 2026-07-01 .. last day with a full window): median, 10th / 90th percentile of the ratio, share of days below 0.7 and above 1.4; days with L_k at its cap 4 or at 0."
+    success: "Result = descriptive. rate = IS days outside [0.7, 1.4] for L_CRYPTO c_CRYPTO / IS days. Gross miscalibration (a note to the user, fix_class user-decision) iff any IS median ratio is outside [0.7, 1.4] or any IS share outside exceeds 50 %; else null."
+    prior: 0.5
+    family: trend
+    tier3a_eligible: false
+    status: proposed
+  D-V11-CAP:
+    title: "Exact check: how large the V11 futures sleeve can run (positions as a share of yfinance volume at USD 100m and 1bn)"
+    statement: "The official V11 positions (contracts, D-V11-PARAM's reconciled official run) rescaled to NAV USD 100m and USD 1bn, against each futures market's yfinance daily volume."
+    rationale: "The server package's capacity note (memory: edge first, capacity as information, never a filter)."
+    test: "ideation13.dchecks.d_v11_cap (frozen). Contracts at NAV X on day t = N_t x X / nav_t (the engine's whole-contract positions at its own nav, rescaled; truncation at large NAV ignored, disclosed). ADV = median yfinance volume of the previous 20 sessions (known before t). Per tier-F market, IS and HO: median and 95th percentile of |contracts| / ADV and of |trade| / ADV (trade = change in contracts), and the share of market-days above 1 % of ADV (positions and trades), at USD 100m and 1bn; the sleeve-wide share of market-days above 1 %. V11U's displayed-contract volume artefact (GC, HG to 2023; SI, PL, PA; FX after 2019) is flagged per market; tier-S proxies have no volume and are excluded."
+    success: "Result = descriptive. rate = market-days with |position| > 1 % of ADV at USD 1bn / market-days with a position (tier F, IS). fix_class null (information for the server package)."
+    prior: 0.5
+    family: trend
+    tier3a_eligible: false
+    status: proposed
