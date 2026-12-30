@@ -9,6 +9,14 @@ from ai_trader.research.captrue import common as C
 from ai_trader.research.captrue import core as K
 
 
+def test_every_module_imports():
+    # run.py shipped at the premise commit with a syntax error (never imported there); this import guards against a repeat
+    import importlib
+
+    for m in ("common", "data", "core", "premise", "run", "later", "record"):
+        importlib.import_module(f"ai_trader.research.captrue.{m}")
+
+
 def test_guard_refuses_outside_and_lake(tmp_path):
     with pytest.raises(PermissionError):
         C.guard(tmp_path / "x.json")

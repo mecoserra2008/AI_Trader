@@ -53,11 +53,10 @@ def _truth_cells(tr: pl.DataFrame, lst: dict, seed0: int, arms: bool = True) -> 
             fin = np.isfinite(age)
             if fin.sum() >= 30:
                 cuts = np.quantile(age[fin], [1 / 3, 2 / 3])
+                af = age[fin]
+                bins = ((af <= cuts[0], (af.min(), cuts[0])), ((af > cuts[0]) & (af <= cuts[1]), (cuts[0], cuts[1])), (af > cuts[1], (cuts[1], af.max())))
                 cell["age_terciles"] = {f"t{j}": {"age_days_range": [float(x) for x in rng_], "q90": float(np.quantile(mae[fin][m], 0.9)) if m.sum() >= 10 else None,
-                                                  "n": int(m.sum())}
-                                        for j, (m, rng_) in enumerate(((age[fin] <= cuts[0], (age[fin].min(), cuts[0])),
-                                                                       ((age[fin] > cuts[0]) & (age[fin] <= cuts[1]), (cuts[0], cuts[1])),
-                                                                       (age[fin] > cuts[1], (cuts[1], age[fin].max())))))}
+                                                  "n": int(m.sum())} for j, (m, rng_) in enumerate(bins)}
             cell["age_unknown_n"] = int((~fin).sum())
             # symbol-cluster bootstrap (arm)
             syms = w["symbol"].to_numpy()
