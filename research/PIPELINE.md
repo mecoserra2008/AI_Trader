@@ -14,13 +14,12 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 11:10 UTC.
+Last updated: 2026-12-30 11:29 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| BOOKXR | 2026-12-30 10:37 | Book cross-regime: crypto-trend/V11 correlation 2017-20, v1c' vol target by era, V11 2000-04 (edge, 0.03), D-DDMETH-LONG (S&P from 1928, NDX, DX), D-FUTCOST-AR, D-V11-PRE05-QA. Light, 1.2 GB. |
 | IDEATION-17 | 2026-12-30 11:10 | Next candidate set looking for new directions (options measurement/replication, futures term structure as risk, crypto-TradFi links, the desk's decision record, unaudited feeds, inconclusives with more data). Candidates only. |
 | KILLSCALE + RISKDEC | 2026-12-30 09:43 | Self-scaling SPRT across eras (D-SPRT-STUD, D-SPRT-ROLLC, D-KILL-CRYDAY), holding-time bias (MEC-HOLDR-XR), OSA-RSD-ROLL; RISKDEC: PRIOR_NET_R margin rules, cross-margin stress, MM leverage per config. Light, 1.2 GB. |
 
@@ -65,6 +64,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | BOOKXR | Both inconclusive overall (support in sample, holdouts underpowered). Crypto trend and V11 were also nearly uncorrelated in 2017-20 (r +0.05; weekly +0.15; VIX>30 +0.11) but the 2026 H2 holdout shows -0.26 -> independent day to day, mildly co-moving over weeks in shared stress, sign regime-dependent. The book hits its 10 % vol target in both eras (1.00-1.04) -> no leverage change. D-DDMETH-LONG (S&P etc. 1935-2007): the rolling K2/FcP p95 is exceeded 12 % (p99: 10 %) -> rolling under-covers ~2.5x on 90 years too. The high-low futures cost proxy cannot resolve a 1 bp cost. V11 cannot be tested before 2005 (1,280-session warm-up). Commits 65747d5, ac0642f, f68c17c, 3d0815a. |
 | 2026-12-30 | DESKXR | REP-MRASIG-BN supports both segments: the printed daily sigma's bias (MRA-SIG-2) is also on Binance 2021-26 (B 0.37 / 0.40; same 20 coins 0.29 on both venues; ~0.11 is pure estimation noise) -> a correction to the printed daily sigma is justified on either venue (variance factor ~1.33 on universe L, ~1.45 broad) or print the native 1d sigma (desk read-outs; user). AUD-STOPGAP-XR is an artefact: hourly bars cannot measure stop slippage on 24/7 perps (every WS16 stop is booked at the stop) -> its later read should be retired; the mid stop budget decision rests on STOPTAPE alone (p99 29 / 52 bp). Commits 7607df5, cc77f99, e6ef8a7, 9a8b132. |
 | 2026-12-30 | COSTOPX + FUNDVEN | MEC-COSTOP-TRAIL inconclusive (a trailing 52-week co-stop ratio lags; the 2026 H2 ratio rebounded to 0.62-0.83) and TRT-COSTOP-XR contradicts (no per-coin stress co-stop trait beyond the 720 h correlation). **D-COSTOP-FIXSET: holding coins and classes fixed, the stress co-stop ratio is 0.80-0.90 in every era — the 'decline' is class migration, new small coins and gold tokens, not regime** -> one stress cluster cap at ~0.9 for all crypto (costs A 1.47 -> 1.41, B 1.31 -> 1.28 Sharpe). OSA-FUNDTAB-ROLL inconclusive (a trailing 90-day funding table by venue/interval/side passes 4 of 5 segments; Aug 2021 outlier) — every constant misses by more; no live rule uses phi today. Binance funding has no refresher. Six later reads 2027-07. Commits 6b9c142..3c52fa8. |
 | 2026-12-30 | TFLONG | REP-ONGAP-ETF supports in 2000-12, 2013-25H1 and the holdout: the ETF overnight gap carries 2.3 / 4.3 / 4.9 average cash hours of variance (level roughly doubled after the 2000s) -> stop allowance sqrt(1 + G/(k²H)) is 1.03-1.07 for 4h trend stops, 1.25-1.49 for 1h stops; use a level allowance with a trailing G. MEC-WKGAP-ETF inconclusive (no universal weekend factor: none 2000-12, 1.8x since 2013). OSA-TFWIN-FACT contradicts (a window factor fails out of sample). The no-span-09:30 rule refuses 18-43 % of 4h placements and still leaves a 16-22x spread. D-ETFOPEN-QA: the mismatch was dividend-adjusted vs raw prices. Later reads 2027-07-06. Commits 76bfa6a, 0b25f90, 7ec112b, a8c0e22. |
