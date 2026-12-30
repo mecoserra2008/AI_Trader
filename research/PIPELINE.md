@@ -14,14 +14,15 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 15:53 UTC.
+Last updated: 2026-12-30 16:01 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | EDGE18 | 2026-12-30 15:49 | MNT-WICKFADE-BTC (edge, prior 0.020): can post-only limits 1 tick beyond the 4 sigma_1h level monetise BTC stop-wick reversion net of maker in / taker out, 2020-26? 1000 MB. |
-| STOPBN | 2026-12-30 15:37 | MEC-STOPCAP-BN: does GATEAUD's stop-cap stepper drift above the 4.0 prior on Binance 4h signals in every era 2021-26? (queue 6). 1200 MB. |
+| DESKNUM part 2 | 2026-12-30 16:01 | AUD-SRZ-HOLD-BN: is the printed SRZ hold-if-touched probability (fit on 23 Bybit symbols) calibrated on Binance coins outside the fit universe, 2021-22 / 2023-24H1? 1200 MB. |
+| IDEATION-19 | 2026-12-30 16:01 | Next hypothesis round (candidates only; programmes start after 01-01 02:00). 800 MB. |
 
 ## Queue (next first)
 
@@ -31,7 +32,7 @@ Last updated: 2026-12-30 15:53 UTC.
 | 0b | **Principle 8: 31 of 190 decision documents (S20261213-2009..S20261219-2008, hand-built minimal files during the December paper hold) carry no model_id; 179 lack prompt_version, none packet_version** (session.json/submitted.json/journal do carry the model). decision.py accepts a missing model_id. Procedure now: decide only from the answer template with session_id + model_id (desk does this since 12-30). User: a harness version that requires model_id/prompt_version/session_id, bundled with the packet v2 switch (12f); whether the 31 sessions' skips stay in H-AI2. | AIREC | - |
 | 000 | **USER, disk (now urgent): 20 GB floor ~01-13, disk FULL ~02-10, the flow collector has no free-space guard; approve the lake_backup purge (20.8 GB, verified) and/or provide HF_TOKEN for the archive upload (~24 GB)** | COSTLATE | - |
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). LIQALL: under isolated margin at 10x, 671 of 4,941 WS16 trend stops (13.6 %) and 116 of 144 MM symbol-config USD exits sit at/beyond liquidation; lowering leverage per trade until the check passes refuses nothing and leaves R unchanged (median margin x1.25); a flat cap of 9 is weak. If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-18 next (research/ideation/2026-12-30g_candidates.md, 79b23ce): DESKNUM part 2 (AUD-SRZ-HOLD-BN, 1200 MB, ~2 h) today if STOPBN or EDGE18 frees a slot by 18:00, else after 01-01 02:00; then IDEATION-19; IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-18 | 0.02-0.50 |
+| 0 | IDEATION-18 next (research/ideation/2026-12-30g_candidates.md, 79b23ce): after 01-01 02:00: IDEATION-19's programmes; IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-18 | 0.02-0.50 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -66,6 +67,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | STOPBN | MEC-STOPCAP-BN inconclusive: the H-STOP1 cap ends above 4.0 in every era on Binance (4.74 / 4.88 / 4.44, HO 4.90) but E3's lb90 3.95 misses 4.0. The 6-sigma truth q90 is 4.06-4.53; the drift above it is structural to the 0.05 MAE floor (cohort arm identical), not wider excursions; floors 0.25 / 0.5 undershoot on Binance. Bearing (queue 6, user): pinned 4.0 errs low <= 0.5 sigma, drift errs high <= 0.9 sigma; a truth-tracking cap (~4.3-4.5) would need a new rule and registration. Later read MEC-STOPCAP-BN-L (2027-07-13; blocked on a bn1h refresh). Commits e92fcc1, 3008baf, d725d02, 1aa6c70. |
 | 2026-12-30 | DESKNUM part 1 | AUD-XSREL-4H inconclusive: the printed relative 4h band (it is xs v3's, 21 coins) misses 0.179 / 0.163 (covers ~83 %; 80 % not rejected; part A lb 0.1496); later read AUD-XSREL-4H-L (2027-04-07). AUD-FPRED-SNAP supports: predicted funding beats the last print (ratio 0.56 / 0.69), strongly within 1 h of settlement (0.20 / 0.31), useless > 4 h out and worse right after a settlement. Bearings (desk): relabel the band 'ACI 80 % vs v3 basket (measured ~83 %)', no widening; keep 'pred' with hours-to-settlement or grey it > 4 h; the v3 loop went 4 days without a fresh line (loop-health flag). Commits f23ee50, 2ae1911, 81d8df2, f23ace9. |
 | 2026-12-30 | SIGNAT | OSA-SIG1D-NATIVE inconclusive IS (corrected house better by 16 % / 12 % QLIKE in 2021-22 / 2023-24H1, E3 unresolved) / supports HO (-21 %, p 1.8e-5): house 1h sigma x sqrt(1.33) beats the native 1d print; the house HAR (har_sigma_day) beats both in every era. Bearing (user/desk): do not switch to the native 1d print; propose HAR for daily stop/target arithmetic with corrected house as fallback after a registered test. Later read OSA-SIG1D-NATIVE-L (2027-07-08; needs a bn1h refresh). Commits bec9dc6, f070e67, 8a22206, e2a2e1f. |
 | 2026-12-30 | CRYUP + DCHK18 | MEC-CRYEQ-UP inconclusive: QQQ rises with BTC on up-stress days in 2021-22 (D_up 0.30) and 2023-25H1 (0.22) but not 2018-20 (0.06); about half the down side's strength; later read MEC-CRYEQ-UP-L (2028-01-10). D-KNOWNTS-IMPACT: 4.3 % of Bybit 1h keys since 07-01 written > 60 min late (final values, so bar-only verdicts unbiased); 16 ids that read alt_series to review (queue 0a). D-KILL5-NOW: WS16 spec A CUSUM 0.88 vs h 48 after 33 days; option (5) cannot act before ~2027-11. D-SECT-AI: no robust sector for 'ai' (drop to 'other' favoured). D-RL8-REREAD: R-PX-8 text should quote 19-30 %, not 11-16 %. Commits 4ff4729, e6c4b1b, f6aba36, e63e270, 7a3dff1. |
