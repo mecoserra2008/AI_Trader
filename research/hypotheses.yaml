@@ -43562,3 +43562,200 @@ hypotheses:
     source_survivor: MEC-TFOPEN-SPAN
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block WKCARRY (agent WKCARRY; registered 2026-12-30 BEFORE any statistic on a WKCARRY target and before any 2027 data):
+  # IDEATION-15 2026-12-30d (research/ideation/2026-12-30d_candidates.md, commit cc10017) programme 2 WKCARRY, section 6 ids 2
+  # and 5, section 7 item 13 (D-FUTOPEN-QA). Does the Friday-close -> Sunday-reopen gap carry hours of variance on two decades of
+  # commodity futures (REP-SUNGAP-FUT, primary: a cross-regime replication of SESSIG's ruled commodity arm of MEC-TFWKND-GAP,
+  # Sunday 18:00 ET reopen bar 11.07x IS / 12.55x HO the house hour on the XAU / XAG / CL / BZ perps in 2026), and does the perps'
+  # reopen bar still exceed 3x the house hourly variance over the weekends of 2027 H1 (REP-SUNGAP-TF-L, later read)? Premise
+  # D-WKCARRY-P (D-FUTOPEN-QA inside) committed alone in 8425430 (research/reports/wkcarry_2026-12-30.md, premise section;
+  # data/research/wkcarry/premise.json all_pass, 6 / 6 steps). Code src/ai_trader/research/wkcarry/ (common, fut, later,
+  # premise, run, record) frozen there; tests tests/test_wkcarry.py (offline).
+  # Charter v4 (META4, provisionally adopted 2026-12-30; research/PIPELINE.md header, research/reports/meta4_2026-12-30.md):
+  # measurement kinds prior = min(analyst / 1.5, cap), replication cap 0.50; PS-1, PS-1(d), TW-1, SC-1 (tier3a false,
+  # tier3a_eligible false for every id), IP-1 (power from the premise), RB-1, AC-1. A strict survival on this measurement claim
+  # is not an edge: it licenses a weekend-carry allowance for TradFi stops, nothing more. Measurement only: no orders, no
+  # downloads, nothing started, stopped or restarted, no config / crate / lake / engine / desk-loop writes; outputs
+  # data/research/wkcarry/. SPY / SPYUSDT excluded everywhere (no file of it is read). The weekend-carry rule for TradFi stops
+  # (widen into Sunday 18:00 ET, or flatten before Friday 17:00 ET) stays a user decision; nothing here applies anything.
+  #
+  # SOURCES (read-only): yfinance daily OHLC of continuous futures (data/research/cotx/raw, data/research/trendsr/raw) through
+  #   trendsr.data.load_px / roll_frame('cal') (YM injected as futpanel does); data/research/ideation13/D-FUT-ROLL.json (missed
+  #   roll-window candidate sessions); ES / NQ 1h (data/raw/ext; D-FUTOPEN-QA and the exact equity arm); SESSIG's cached panel
+  #   data/research/sessig/panel_1h.parquet (RB-1, null design); the lake via sessig.data.panel_1h (the 2027 read only).
+  # D-FUTOPEN-QA (premise; seen; it changed the design). The yfinance Monday-row open equals the Sunday 18:00 ET Globex open (one
+  #   tick) on ES and NQ in 2024H2 (20 / 20 each) and 2025H1 (22 / 23 each), but in 2025H2 9 / 20, 2026H1 2 / 22 and 2026H2 3 / 23
+  #   (NQ 1 / 23); before 2025-07 the Friday close is the day's settlement (0 / 46 Friday closes equal the 17:00 ET last trade), after
+  #   it mostly the 17:00 last. Weekday opens equal the previous 18:00 ET open 90-98 % throughout. FUTPANEL's start floor
+  #   (2002-03-01, bad 6J / PL prints before 2002) is respected: every era starts in 2005.
+  # DESIGN CHANGES FROM THE IDEATION (fixed in the premise before any weekend-gap statistic):
+  #   (1) segments: llm_in_sample era A = Mondays 2005-01-01 .. 2015-12-31, era B = 2016-01-01 .. 2025-06-30 (truncated at the proxy
+  #       break, not 2026-06); rows from 2025-07-01 on are unused; the clean holdout 2026-07-01 .. 12-22 is VOID (the daily open is
+  #       not the reopen there): its row is recorded inconclusive with run false, and REP-SUNGAP-TF-L is the programme's
+  #       out-of-sample read;
+  #   (2) the settlement close puts Friday's post-settlement trading (1 h on ES, 2.5 h on CL / NG, 3.5 h or more on the metals)
+  #       into every gap, weekend or weekday, so an era also needs the pooled net W - W_wd >= 3 house hours (the ideation's 4-hour
+  #       bar less its expected 1-hour weekday control), and fails if the net's ub95 < 3;
+  #   (3) open-type screen: a market-year whose weekday-gap share of weekday r^2 exceeds 0.25 (threshold set in code before any
+  #       share was printed) is dropped as a probable pit or stale open (flagged: BRN 2008-10 and 2012-13; GC 2006-08, 2017, 2019;
+  #       SI 17 of 22 years; HG 17 of 21; ZT 8; ZF 2; ZN, ZB 2020; none for CL, NG, equity indices, FX); an arm without the screen
+  #       is reported;
+  #   (4) rolls: a row is dropped when it carries an accepted roll of roll_frame('cal') or a D-FUT-ROLL missed-window candidate
+  #       session; a gap also on a bad open (missing, <= 0, equal to the close, outside [low, high]).
+  # RB-1 (premise, exact to 1e-12): MEC-TFWKND-GAP's commodity Sunday 18:00 ET arm 11.069x IS (37 bars, 12 weeks) / 12.548x HO
+  #   (104, 26) and stock / ETF Monday 04:00 ET 1.131x / 1.434x rebuilt from SESSIG's cached panel with SESSIG's code path, and the
+  #   commodity numbers again through the frozen later path (wkcarry.later.arm_stat).
+  # PS-1(d) (premise, real design: every market's real row dates and weeks after the exclusions, values replaced by a log
+  #   hour-variance AR(1) phi 0.98 / sd 0.15 with t(4) shocks; 150 replications): no weekend news (weekend gap variance one hour)
+  #   gives mean W 1.04 (A) / 1.01 (B) and never passes; the boundary W 4 passes 0.7 % / 4.0 %; power 0.91 / 0.96 at W 6 (weekday
+  #   control 1.5 h), joint 0.87; 0.99 joint at W 8. REP-SUNGAP-TF-L's statistic on SESSIG's 2026 HO commodity design (104 bars,
+  #   26 weeks, real sigmas, 200 replications): ratio 1 never passes (fails 94.5 %), the 3x boundary passes 2.5 %, power 0.61 at
+  #   6x and 1.00 at the parent's 12.5x.
+  # SEEN BEFORE REGISTERING (disclosed): SESSIG's published numbers; the ES / NQ open / close match counts; the commodity perps'
+  #   coarse range counts (2026H2: 22-23 of 24 Monday opens inside the perp's scaled Sunday-Monday range); the weekday-gap share
+  #   per market-year (W_wd / 23 at the yearly level, the control of condition (2)); all counts. Not seen: any weekend gap's
+  #   variance, any W or net value of any market, arm or era, any 2027 bar.
+  # TW-1. Nothing tuned on outcomes: bar 4 and smaller effect 6 are the ideation's; net 3 = 4 - 1 (the ideation's expected
+  #   control); the screen threshold 0.25, minimum 100 weekends per market and era and 4 markets per era, the 23-hour day, seeds
+  #   (20261530 + offsets) and the 3x bar of the later read (the ideation's) were fixed before any statistic.
+  # FAMILIES: REP-SUNGAP-FUT, REP-SUNGAP-TF-L DESKAUD (ledger FORECAST); D-WKCARRY-0, D-FUTOPEN-QA data_quality.
+  # LEDGER: REP-SUNGAP-TF-L is added to research/ledger/forward_reads.yaml in the next commit (before not_forward).
+  #
+  D-WKCARRY-0:
+    title: "Descriptive: WKCARRY premise outputs (RB-1 of MEC-TFWKND-GAP, counts, open-type screen, roll removals, PS-1(d) null simulations, power, code checks, later-read pins)"
+    statement: "Every D-WKCARRY-P step passes: MEC-TFWKND-GAP rebuilt exactly, the eras counted with at least 4 eligible commodity markets each, the null simulations recover W = 1 and hold size at the boundary, the code checks pass and 21 later-read pins are frozen in wkcarry.later.PINS."
+    rationale: "Charter v4 PS-1 / PS-1(d) / RB-1: reproduce the comparator, count the data and run the registered metric on a null with the real design before registering and running."
+    test: "Pass / fail per step from data/research/wkcarry/premise.json (premise_a .. premise_f)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per step in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  D-FUTOPEN-QA:
+    title: "Exact check: is the Monday-row open of a yfinance continuous future the Sunday 18:00 ET Globex reopen (ES / NQ 1h, 2024-08 ..), and which markets' opens look like pit or stale opens"
+    statement: "Descriptive. ES / NQ daily rows (data/research/cotx/raw) against the 1h bars (data/raw/ext), by half-year: Monday open == the Sunday 18:00 ET bar open (one tick), weekday open == the previous day's 18:00 ET bar open, Monday open inside the Sunday 18:00 .. Monday 17:00 ET 1h range, Friday close == the 17:00 ET last trade; commodity perps' scaled Sunday-Monday range (2026, coarse); per market-year the weekday-gap share of weekday r^2, Monday opens equal to the Friday close, bad opens and roll exclusions."
+    rationale: "IDEATION-15 section 7 item 13: REP-SUNGAP-FUT rests on the named proxy (PS-1 rule (b)) that the Monday-row open is the Sunday reopen; a pit open, a settlement or a changed bar definition would put weekday hours into the gap."
+    test: "wkcarry.premise.step_b (frozen at 8425430)."
+    success: "Result = descriptive. rate = ES + NQ Mondays 2024-08 .. 2026-12 whose daily open equals the Sunday 18:00 ET 1h open / Mondays checked. The proxy is valid in a half-year iff both ES and NQ match on >= 90 % of its Mondays; fix_class design (applied before registration: holdout void, era B truncated at 2025-06, net condition, open-type screen)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  REP-SUNGAP-FUT:
+    title: "PRIMARY replication: the Friday-close -> Sunday-reopen gap of commodity futures carries at least 4 house hours of variance, and at least 3 more than the ordinary weekday gap, in 2005-2015 and in 2016-2025H1"
+    h0: "pooled W <= 4, or the pooled net W - W_wd < 3, in an era"
+    h1: "pooled W >= 4 with week-cluster lb95 > 4 and p < 0.05, and pooled net W - W_wd >= 3, in both eras"
+    statement: "On the primary commodity futures (CL, BRN = BZ=F, NG, GC, SI, HG; yfinance continuous front month), per market and era: W_m = mean(g^2) / (mean(r^2) / 23) with g = ln(Monday open / Friday close) over Friday -> Monday weekends and r = ln(close / previous close) over weekday rows whose previous row is the previous calendar day (Tuesday .. Friday; the house hour = mean weekday r^2 / 23 Globex hours), and W_wd_m = mean(gw^2) / (mean(r^2) / 23) with gw = ln(open / previous close) on the same weekday rows (the ordinary overnight gap: post-settlement trading plus the 17:00-18:00 ET break). Excluded: rows with an accepted roll (trendsr.data.roll_frame('cal')) or a D-FUT-ROLL missed-window candidate session; gaps on bad opens; market-years with weekday-gap share > 0.25. Pooled W = the equal-weight mean of W_m over markets with >= 100 weekend gaps in the era (at least 4 such markets), net = the mean of W_m - W_wd_m over the same markets. Both eras: W >= 4 with week-cluster bootstrap lb95 > 4 and p < 0.05, and net >= 3."
+    rationale: "SESSIG's ruled commodity arm found the perps' Sunday 18:00 ET reopen bar at 11.1x / 12.5x the house hour, on 5 + 25 weeks of 2026 alone (one regime, a perp whose index is frozen over the weekend). The weekend-carry rule for TradFi stops (SESSIG user item; META4 desk item 3) needs to know whether weekend information arrives as a reopen jump on the underlying contracts across regimes, not only on the 2026 perps. IDEATION-15 rank 2 by EIV, programme primary."
+    test: "wkcarry.run.run (frozen at 8425430; RB-1 gate on premise.json): wkcarry.fut.build_parts per era (market_frame, open_type_screen / flagged_years, rows_for) and fut.era_stat: week = ISO week of the row (a weekend's week = its Monday's); week totals per market; the era's weeks resampled with replacement (B 2,000, seeds 20261530 / 20261540 for eras A / B; the same draws for every market); lb95 / ub95 = 5th / 95th percentiles of the pooled W; p = centred percentile p of H0 W <= 4 (tfrisk.stats.p_upper); the same for the net against 3; analytic companion: delta method on the week totals (normal p). REPORTED ARMS (own labels by the same era rule with >= 3 markets; no verdict weight): equity index (ES, NQ, YM, RTY: the analog of SESSIG's post hoc stock / ETF 2-4x), FX (6E, 6J, 6B, 6A, 6C, 6S), rates (ZT, ZF, ZN, ZB); the primary without the open-type screen; per-market W, lb95, ub95, p; post-holiday reopens (mean W of gaps across any other closure); the ES / NQ exact 1h arm (ln(Sunday 18:00 ET open / Friday 16:00-17:00 ET bar close) over the 1h house hour, 2024-08 .. 2026-06 and 2026-07 .. 12-22: an exact equity read of the holdout period); the post-break rows 2025-07 .. 2026-12 on daily data (invalid proxy, diagnostic only)."
+    success: "An era passes iff pooled W >= 4, lb95 > 4, p < 0.05 and net >= 3; it fails iff ub95(W) < 4 or ub95(net) < 3. llm_in_sample supports iff both eras pass, contradicts iff either era fails, else inconclusive (also with fewer than 4 eligible markets). Decisive p = the larger era p. clean_holdout: void by the premise (D-FUTOPEN-QA): one row, inconclusive, run false. Harsh readings (reported): Sidak at ledger.n_trials of FORECAST and of PROGRAM on the decisive and the analytic p."
+    segments: "llm_in_sample: era A Mondays 2005-01-01 .. 2015-12-31, era B 2016-01-01 .. 2025-06-30. clean_holdout 2026-07-01 .. 2026-12-22: void (the yfinance Monday-row open is not the Sunday 18:00 ET reopen after 2025-06); REP-SUNGAP-TF-L reads 2027 H1 out of sample on the perps."
+    mde: "PS-1(d) on the real design: power 0.91 (A) / 0.96 (B), joint 0.87, at a true W of 6 with a 1.5-hour weekday control; 0.99 joint at 8; size at the boundary W 4 at most 4 %. Where the weekday control is larger (the metals settle early) the net condition binds and power is lower (not simulated per market; disclosed)."
+    decision: "Supports: weekend information arrives as a reopen jump of several hours on the underlying commodity contracts across two decades, so a TradFi stop carried through Friday 17:00 -> Sunday 18:00 ET needs a weekend allowance (widen into the reopen, or flatten before Friday 17:00 ET; user). Contradicts: weekend information is priced smoothly; carry stops through weekends at the weekend sigma. Inconclusive: the 2026 perp finding stays one-regime. Nothing is applied by this block."
+    prior: 0.500
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  # ---- later read (registered before any 2027 bar exists; frozen code, 21 sha256 pins; read on or after 2027-07-06) ----------
+  REP-SUNGAP-TF-L:
+    title: "Later read (WKCARRY): the Sunday 18:00 ET reopen bar of the TradFi commodity perps carries more than 3x the house hourly variance over the weekends of 2027 H1"
+    h0: "L = ln(sum r^2 / sum sigma^2) over the commodity perps' Sunday 18:00 ET bars <= ln 3"
+    h1: "L >= ln 3 with week-cluster lb95 > ln 3 and p < 0.05"
+    statement: "On the four commodity perps of sessig.common.COMMODITY (XAUUSDT, XAGUSDT, CLUSDT, BZUSDT; frozen), the 1h LAST bars flagged sunday_1800 by sessig.data.reopen_flags (the Sunday 18:00 ET bar, the commodity week reopen) with New York date in [2027-01-03, 2027-06-28), from sessig.data.panel_1h on Lake.read_asof 2027-07-06 01:00 UTC (r = ln(C / O); sigma = the house 1h sigma known at the bar open, robust_bc on the symbol's full lake history, burn-in as market_frame), have L = ln(sum r^2 / sum sigma^2) >= ln 3 with week-cluster bootstrap lb95 > ln 3 and p < 0.05 (MEC-TFWKND-GAP's ruled commodity statistic with the bar at 3x)."
+    rationale: "MEC-TFWKND-GAP's commodity arm (11.07x IS / 12.55x HO) rests on 2026 alone, and REP-SUNGAP-FUT's daily-data holdout is void (D-FUTOPEN-QA), so the weekend-carry decision has no clean out-of-sample read without this one. Registered before any 2027 bar exists; the statistic and code are frozen today."
+    test: "wkcarry.later.read via run (frozen at 8425430): panel (sessig.data.panel_1h + reopen_flags), arm_stat (tfrisk.stats.tfsess with week clusters: ISO week of the New York date, all symbols of a week together, B 2,000, tfrisk's seed; sessig.stats.lr_rule with h0 = target = ln 3, 'up'). Refuses before 2027-07-06 00:00 UTC, without the WKCARRY premise's all_pass (RB-1), or when any of the 21 sha256 pins in wkcarry.later.PINS changed (--allow-changed reads anyway and records every changed pin as a deviation). REPORTED (no verdict weight): the MARK arm (r of the mark bar on the same bars), the stock / ETF Sunday 18:00 ET arm on tflate.common.LATER_UNIVERSE, per-symbol L, other commodity perps listed at the read (not pooled), the pins at the read."
+    success: "Supports iff lb95 > ln 3, L >= ln 3 and the centred bootstrap p < 0.05; contradicts iff ub95 < ln 3; inconclusive otherwise and with fewer than 15 week clusters (run true); data-failed (inconclusive, run false) if no commodity perp has a bar opening on or after 2027-06-20. One clean_holdout row; read regardless of REP-SUNGAP-FUT's verdict."
+    segments: "clean_holdout (new data): Sunday 18:00 ET bars with New York date 2027-01-03 .. 2027-06-27; read on or after 2027-07-06."
+    mde: "PS-1(d) on SESSIG's 2026 HO design (104 bars, 26 weeks; t(4) shocks): power 0.61 at a true 6x, 1.00 at the parent's 12.5x; the 3x boundary passes 2.5 %; a ratio-1 null never passes. About 25 weekends x 4 symbols in 2027 H1."
+    decision: "As REP-SUNGAP-FUT, out of regime: supports keeps the weekend allowance for TradFi stops on the perps (user); contradicts says the 2026 reopen excess was a regime artefact. Nothing is applied by this block."
+    prior: 0.500
+    family: DESKAUD
+    source_survivor: MEC-TFWKND-GAP
+    tier3a_eligible: false
+    status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TFLATE2 (agent WKCARRY; registered 2026-12-30 BEFORE any 2027 data exists, so before any statistic on a TFLATE2
+  # target): IDEATION-15 2026-12-30d (research/ideation/2026-12-30d_candidates.md, commit cc10017) programme 5 TFLATE2, section 6
+  # ids 6 and 17: 2027 H1 later reads of TFRISK's TradFi cash-hour session audit (AUD-SIG-TFSESS-L, primary) and of TFLATE's
+  # pre-market trait (TRT-TFPREMKT-L). Premise D-TFLATE2-P committed alone in 8425430 (research/reports/
+  # tflate2_premise_2026-12-30.md; data/research/tflate2/premise.json all_pass, 6 / 6 steps). Code src/ai_trader/research/tflate2/
+  # (later, premise) frozen there; tests tests/test_wkcarry.py (offline). Charter v4 (META4): measurement kinds prior =
+  # min(analyst / 1.5, cap), audit cap 0.30, trait across regimes 0.15; PS-1, PS-1(d), TW-1, SC-1 (tier3a false,
+  # tier3a_eligible false), IP-1, RB-1, AC-1. Measurement only: no orders, no downloads, nothing started, stopped or restarted, no
+  # config / crate / lake / engine / desk-loop writes; outputs data/research/tflate2/. SPYUSDT and the gold tokens excluded. The
+  # TradFi session factor and any pre-market rule stay user / desk decisions; nothing here applies anything.
+  #
+  # DUPLICATE CHECK (registry at origin): AUD-TFSIG-SESS-L (JANREP) is a different read: QLIKE of a session sigma frozen at TFRISK's
+  #   HO factors against the house sigma on January-February 2027 stock / ETF bars, with a calibration TOST of the corrected cash
+  #   ratio (does the factor forecast better). AUD-SIG-TFSESS-L re-reads the raw finding (house sigma, no factor; is the cash-hour
+  #   ratio still above 1.5x) over 2027-01-04 .. 06-25. Both read the January-February bars (overlap disclosed). TRT-TFSESS-L
+  #   (SESSIG) reads the per-symbol cash-ratio trait. TRT-TFPREMKT has no registered later read (TFLATE: "left to a new id");
+  #   REP-TFGAP-L reads the 09:00 ET open-bar trait and MEC-TFPREOPEN-L the pooled pre-open stop hits (post hoc). Neither TFLATE2 id
+  #   duplicates a registered read, so both are registered.
+  # LATER-READ DATA (both ids): universe = tflate.common.LATER_UNIVERSE (the 30 TradFi stock / ETF perps the lake carried at 1h on
+  #   2026-12-30; a refreshed universe would be a new id); W2 = bar opens [2027-01-04, 2027-06-26) (tflate.common.W2) from
+  #   Lake.read_asof('bars', 2027-07-06 01:00 UTC), bybit LAST 1h, bar close <= 2027-07-06 00:00 UTC; NYSE 2027 H1 closures 01-01,
+  #   01-18, 02-15, 03-26, 05-31, 06-18 (tflate.common.HOLIDAYS). tflate2.later.run refuses before 2027-07-06 00:00 UTC, without the
+  #   premise's all_pass (RB-1), or when any of its 47 sha256 pins (tflate2.later.PINS) changed (--allow-changed records the
+  #   deviations). Data-failed: if no universe symbol has a bar opening on or after 2027-06-25, both ids are recorded inconclusive
+  #   with run false.
+  # RB-1 (premise, exact): AUD-SIG-TFSESS's stock / ETF cash ratios 2.5004 IS (1,193 bars, 172 symbol-days) / 2.0513 HO (10,657,
+  #   1,540) rebuilt from SESSIG's cached panel with tfrisk.stats, and the HO value again through tflate2.later.cash_panel on the
+  #   lake (the 30-symbol universe is the whole HO stock / ETF set); tflate.common.session_of at the bar midpoint equals the panel
+  #   session on every 2026 bar; TRT-TFPREMKT's partial rho 0.477676 (n 203, bootstrap p10 0.393) rebuilt with tflate's frozen code
+  #   and through tflate2.later.premkt_win / pair / _trait.
+  # PS-1(d) (premise; 2026 HO cash bars, sigmas and symbol-day clusters of the universe; r = sigma x sqrt(ratio) x t(5); 200
+  #   replications): ratio 1 gives 1.004 and never passes (contradicts 94.5 %); with day-level vol clustering 0.993, never passes;
+  #   the 1.5x boundary passes 2.0 %; the parent 2.05x passes 100 %. TRT-TFPREMKT-L with W2 independent of W1: pass rate 0.02
+  #   (nominal 0.10).
+  # SEEN BEFORE REGISTERING (disclosed): the parents' published numbers and their exact rebuilds; the 2026 HO cash ratio on the
+  #   read's universe (2.05x, the parent) and its SE (0.034); W1 eligibility (30 / 30; median 318 pre-market bars). Not seen: any
+  #   2027 bar; any ranked list of W1 pre-market residuals.
+  # TW-1. Nothing tuned: the 1.5x bar and 1.25x contradiction bar, the trait target 0.3 and bound 0.1, the windows and the controls
+  #   are the ideation's or the parents'; seed 20261537.
+  # FAMILIES: AUD-SIG-TFSESS-L DESKAUD (ledger FORECAST); TRT-TFPREMKT-L TRAIT (ledger FORECAST); D-TFLATE2-0 data_quality.
+  # LEDGER: both later reads are added to research/ledger/forward_reads.yaml in the next commit (before not_forward).
+  #
+  D-TFLATE2-0:
+    title: "Descriptive: TFLATE2 premise outputs (RB-1 reproductions, duplicate check, counts, power, PS-1(d) null simulations, later-read pins)"
+    statement: "Every D-TFLATE2-P step passes: AUD-SIG-TFSESS and TRT-TFPREMKT rebuilt exactly (also through the frozen later paths), the session function verified, the W1 universe counted, power computed, the null simulations hold size, 47 pins frozen in tflate2.later.PINS."
+    rationale: "Charter v4 PS-1 / PS-1(d) / RB-1 before registering the two later reads."
+    test: "Pass / fail per step from data/research/tflate2/premise.json (premise_a .. premise_f)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per step in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  AUD-SIG-TFSESS-L:
+    title: "PRIMARY later read (TFLATE2): the house 1h sigma still under-states TradFi stock / ETF cash-hour variance by more than 1.5x over 2027-01-04 .. 06-25"
+    h0: "L = ln(sum r^2 / sum sigma^2) over cash-hour bars <= ln 1.5"
+    h1: "L >= ln 1.5 with symbol-day-cluster lb95 > ln 1.5 and p < 0.05"
+    statement: "On the 30 perps of tflate.common.LATER_UNIVERSE, over 1h LAST bars with opens in [2027-01-04, 2027-06-26) whose midpoint is in US cash hours by tflate.common.session_of (09:30-16:00 ET on NYSE trading days, 13:00 on early closes; 2027 H1 closures), r = ln(C / O) and sigma = the house 1h sigma known at the bar open (sessig.data.panel_1h: robust_bc on the symbol's full lake history, burn-in as market_frame), the pooled L = ln(sum r^2 / sum sigma^2) is >= ln 1.5 with symbol-day cluster bootstrap lb95 > ln 1.5 and p < 0.05 (TFRISK's AUD-SIG-TFSESS statistic, 2.50x IS / 2.05x HO in 2026)."
+    rationale: "AUD-SIG-TFSESS supported in both 2026 segments, but both are one regime of a young market; the user's pending session-factor decision for the TradFi stop sigma needs the raw excess re-read on a half-year nobody has seen. JANREP's AUD-TFSIG-SESS-L tests whether a frozen factor forecasts better (Jan-Feb); this read tests whether the excess itself persists through 2027 H1. IDEATION-15 rank 6, programme primary."
+    test: "tflate2.later.read_tfsess via run (frozen at 8425430): cash_panel (sessig.data.panel_1h per symbol, session by tflate.common.session_of(bar open + 30 min), cluster = symbol + UTC day), tfsess_rule (tfrisk.stats.tfsess, B 2,000, its seed; tfrisk.stats.tfsess_rule with h0 = target = ln 1.5, 'up'). REPORTED (no verdict weight): per-symbol L; the extended, closed_weekday and weekend classes; the live sigma spec and pin hashes at the read."
+    success: "Supports iff lb95 > ln 1.5, L >= ln 1.5 and the centred bootstrap p < 0.05; contradicts iff ub95 < ln 1.25; inconclusive otherwise and with fewer than 15 symbols carrying cash bars; data-failed as the block header. One clean_holdout row; read regardless of the parent's verdict."
+    segments: "clean_holdout (new data): bar opens 2027-01-04 .. 2027-06-25; read on or after 2027-07-06."
+    mde: "Premise pilot: delta SE of L 0.0342 over 1,540 symbol-days in 2026 HO on the universe, about 0.0225 at 3,570 symbol-days in 2027 H1; power 1.00 at the parent's 2.05x and 1.8x, 0.995 at 1.65x; the 1.5x boundary passes 2.0 % on the null simulation."
+    decision: "Supports: the cash-hour excess persists out of regime, so a session factor in the TradFi stop sigma stays warranted (a new version of a pinned function: the user's call; risk engine). Contradicts: the 2026 excess was regime-specific; keep or retire an adopted factor accordingly (user). Nothing is applied by this block."
+    prior: 0.300
+    family: DESKAUD
+    source_survivor: AUD-SIG-TFSESS
+    tier3a_eligible: false
+    status: proposed
+  TRT-TFPREMKT-L:
+    title: "Later read (TFLATE2): a TradFi perp's pre-market (06:00-09:00 ET) mean |z|, net of its cash-hour ratio, sigma level and open-bar jump, persists from 2026 H2 into 2027 H1 on the 30 lake perps"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound)"
+    h1: "rho >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1"
+    statement: "On the 30 perps of tflate.common.LATER_UNIVERSE, TRT-TFPREMKT's p (mean |z| over valid pre-market bars, the 1h bars opening 06:00, 07:00, 08:00 ET on NYSE days; z on the house sigma known at the bar open) residualised within each window on [1, L_cash, mean ln sigma, g] (g = the window's mean |z| of the bar opening 09:00 ET) persists from W1 (bar opens 2026-07-01 .. 12-01, TFTRAIT's sha-pinned klines tables) to W2 (bar opens 2027-01-04 .. 06-25, lake): Spearman of the W1 and W2 residuals >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1."
+    rationale: "TRT-TFPREMKT (0.48, pooled pre-market |z| 0.80) is a within-regime pass on TFTRAIT's internal halves; META4 finds traits survive 16 / 21 within one regime but 2 / 13 across regimes, and TFLATE registered no later read for it. A per-symbol pre-market rule (TFLATE's decision) needs the trait out of regime. Registered before any 2027 bar; the predictor is known today."
+    test: "tflate2.later.read_premkt via run (frozen at 8425430): premkt_win per window (tflate.data.gap_half joined with tflate.data.premkt_half; >= 30 pre-market bars, >= 15 open bars, >= 30 us_cash bars; not dead by tflate.data.dead_parts) on tflate.data.tftrait_w1 (W1) and tflate.data.build_tables of tflate.data.lake_panel (W2); tflate.data.pair on the universe; tftrait.common.halves_trait with X = [L_cash, lsig, g] (k = 3), target 0.3, lb bar 0.1, seed 20261537; tflate.common.trait_rule. REPORTED ARMS (own labels by the same rule): TRT-TFGAP's two controls only; each pre-market hour alone (>= 10 bars of that hour per window)."
+    success: "Supports iff rho >= 0.3 and the symbol-bootstrap P*(rho* <= 0.1) < 0.10; contradicts iff the Fisher ub95 and the bootstrap p95 are both below 0.1; inconclusive otherwise and with fewer than 15 eligible units; data-failed as the block header. One clean_holdout row; read regardless of the parent's verdict."
+    segments: "clean_holdout (W1 2026-07-01 .. 12-01, W2 2027-01-04 .. 06-25); read on or after 2027-07-06."
+    mde: "n 30 (all W1-eligible), k 3, lower 10 % bound: power 0.77 at the parent's 0.48, 0.62 at 0.41, 0.49 at 0.35, 0.37 at 0.29 (tftrait.common.power_trait); null pass rate 0.02 on the premise simulation."
+    decision: "Supports: a per-symbol rule against TradFi stops or entries in 06:00-09:30 ET survives a regime change (user / desk), on top of any session factor. Otherwise the pre-open risk stays a pooled time-of-day effect (see MEC-TFPREOPEN-L). Nothing is applied by this block."
+    prior: 0.150
+    family: TRAIT
+    source_survivor: TRT-TFPREMKT
+    tier3a_eligible: false
+    status: proposed
