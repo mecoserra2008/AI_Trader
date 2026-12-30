@@ -380,7 +380,68 @@ def d_mmlev_set() -> dict:
     return res
 
 
+
+# ================================================================================================ post hoc (not registered)
+def posthoc_entry_loss() -> dict:
+    """POST HOC arm of D-XMARGIN-STRESS (added after its run; no verdict rests on it): the basket's stop-aware loss measured from
+    each position's ENTRY price (the live sizing basis) rather than from the hour's close, over the next 1 / 4 / 24 h, for all
+    trades and for the live-eligible ones only (stop distance <= max_stop_distance_pct). A loss beyond the stop needs a gap."""
+    import yaml
+
+    t_all = C.er_fund()
+    ls = yaml.safe_load((C.ROOT / "config" / "risk.yaml").read_text(encoding="utf-8"))["live_small"]
+    thr = float(ls["max_stop_distance_pct"]) / 100.0
+    bars = hourly_bars(sorted(set(t_all["symbol"].to_list())))
+    hours = np.arange(C.ms(STRESS_START), C.ms(STRESS_END), C.H1_MS, dtype=np.int64)
+    res = {"id": "D-XMARGIN-STRESS posthoc_entry_loss", "post_hoc": True, "threshold": thr, "specs": {}}
+    for sp in ("A", "B"):
+        for subset in ("all", "live_eligible"):
+            t = t_all.filter(pl.col("spec") == sp)
+            if subset == "live_eligible":
+                t = t.filter(((pl.col("entry") - pl.col("stop")).abs() / pl.col("entry")) <= thr)
+            sym, side, stop, ext, ent_px = t["symbol"].to_list(), t["side"].to_numpy(), t["stop"].to_numpy(), t["exit_ms"].to_numpy(), t["entry"].to_numpy()
+            bk = baskets(t, hours, 3)
+            worst = {W: {} for W in WINDOWS_H}
+            for hi_, h in enumerate(hours):
+                if not bk[hi_]:
+                    continue
+                dkey = int(h // C.DAY_MS)
+                for W in WINDOWS_H:
+                    ls_ = []
+                    for i in bk[hi_]:
+                        b = bars[sym[i]]
+                        j = int(np.searchsorted(b["ts"], int(h)))
+                        if j >= len(b["ts"]) or b["ts"][j] != h or j + W >= len(b["ts"]):
+                            continue
+                        sl = slice(j + 1, j + 1 + W)
+                        keep = b["ts"][sl] < ext[i]
+                        if not keep.any():
+                            ls_.append(0.0)
+                            continue
+                        lo, hi, op = b["l"][sl][keep], b["h"][sl][keep], b["o"][sl][keep]
+                        e0 = ent_px[i]
+                        if side[i] > 0:
+                            hit = np.flatnonzero(lo <= stop[i])
+                            worst_px = min(op[hit[0]], stop[i]) if len(hit) else lo.min()
+                            ls_.append(max(0.0, (e0 - worst_px) / e0))
+                        else:
+                            hit = np.flatnonzero(hi >= stop[i])
+                            worst_px = max(op[hit[0]], stop[i]) if len(hit) else hi.max()
+                            ls_.append(max(0.0, (worst_px - e0) / e0))
+                    if ls_:
+                        worst[W][dkey] = max(worst[W].get(dkey, 0.0), float(np.mean(ls_)))
+            out = {}
+            for W in WINDOWS_H:
+                v = np.array(list(worst[W].values()))
+                out[f"{W}h"] = {"days": len(v), "share_gt_thr": float(np.mean(v > thr)) if len(v) else None, "n_gt_thr": int((v > thr).sum()),
+                                "q": C.q(v, (0.5, 0.9, 0.99)) if len(v) else None, "max": float(v.max()) if len(v) else None}
+            res["specs"][f"{sp}|{subset}"] = out
+            C.log(f"[posthoc] {sp} {subset}: " + ", ".join(f"{w}: >{thr:.0%} {o['share_gt_thr']:.4f} max {o['max']:.3f}" for w, o in out.items()))
+    C.save("D-XMARGIN-STRESS_posthoc_entry_loss.json", res, C.OUT_RD)
+    return res
+
+
 if __name__ == "__main__":
     for a in sys.argv[1:] or ("margin", "stress", "lev"):
-        r = {"margin": d_priornet_margin, "stress": d_xmargin_stress, "lev": d_mmlev_set}[a]()
+        r = {"margin": d_priornet_margin, "stress": d_xmargin_stress, "lev": d_mmlev_set, "posthoc": posthoc_entry_loss}[a]()
         C.log(a, r.get("result"))
