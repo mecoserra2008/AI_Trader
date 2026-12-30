@@ -14,19 +14,20 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 06:47 UTC.
+Last updated: 2026-12-30 06:48 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
+| IDEATION-15 | 2026-12-30 06:48 | First round under charter v4: cross-regime replications of tonight's within-regime trait passes on long histories; money-relevant claims (v1c' net of all cost survivors, stop-vs-liquidation across all trades, drawdown-threshold methods, kill-rule OC on futures). Candidates only. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-14: all programmes launched (9cedd84); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees; IDEATION-15 after 01-01 02:00 (scanner window 12-30 20:30 - 01-01 02:00) | IDEATION-14 | - |
+| 0 | IDEATION-14: all programmes launched (9cedd84); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees; IDEATION-15 running (programmes before 12-30 20:30 or after 01-01 02:00) | IDEATION-14 | - |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
