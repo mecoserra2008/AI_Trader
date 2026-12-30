@@ -14,20 +14,22 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 06:48 UTC.
+Last updated: 2026-12-30 07:15 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-15 | 2026-12-30 06:48 | First round under charter v4: cross-regime replications of tonight's within-regime trait passes on long histories; money-relevant claims (v1c' net of all cost survivors, stop-vs-liquidation across all trades, drawdown-threshold methods, kill-rule OC on futures). Candidates only. |
+| LIQALL + BOOKNET | 2026-12-30 07:15 | Stop vs isolated liquidation across all WS16/replay/paper/live trades and MM configs, fix costs; v1c' net of every cost survivor, E[R] gate on measured costs, risk limits on the trend sleeves (exact checks). |
+| COSTLATE | 2026-12-30 07:15 | January later reads of the cost survivors (peg slip, E[R] vs measured, per-symbol taker/peg, sweep share) registered before 20:30; reads 02-03..02-09 before the flow_3s prune. |
+| TFSESSX | 2026-12-30 07:15 | Cross-regime replications of the TradFi session effects on ES/NQ/ETF 1h 2024-2026 (cash-hour variance, open gap, 4h sigma, factor transfer, 09:30-span stops). Light, 1 GB. |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-14: all programmes launched (9cedd84); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees; IDEATION-15 running (programmes before 12-30 20:30 or after 01-01 02:00) | IDEATION-14 | - |
+| 0 | IDEATION-15 next (research/ideation/2026-12-30d_candidates.md, cc10017): WKCARRY + TFLATE2 (register later reads before 01-04), KILLFUT (by 16:00 or after the window), FUNDTOT, XREGCRY (after the window); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-15 | 0.03-0.50 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -62,6 +64,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | IDEATION-15 | First round under charter v4: 88 raw ideas, 20 candidates (all cross-regime) in 8 programmes plus 15 exact checks; priors sum 5.11 (v3 rule: 3.16). The money questions (v1c' net of all costs, E[R] gate, liquidation, kill rules, drawdown methods) are exact checks. TradFi session evidence rests on one regime -> TFSESSX/WKCARRY test it on ES/NQ/ETF 1h since 2024 and futures since 2005 before the first live stock entry. Commit cc10017. |
 | 2026-12-30 | META4 | 180 charter-v3 claims in 50 programmes since META3: 83 strict survivors vs priors summing to 26.5 (priors 3.1x too LOW; META2/3 had found them too high) — measurement claims (replication 32/45, trait 18/34, mechanical 11/31) survive far above their caps; audits about right; 'X beyond Y' 0/2 (cap held). Traits survive 16/21 within one regime but 2/13 across regimes. Ideation power about right from round 10 on. Premise changed the design in 31/49 programmes with no survival difference. 66 mistake entries, none needing a repair commit; 6 recorded verdicts weakened by their own mistake entries (annotate). Desk impact ranked: margin mode (safety), kill-rule redesign, TradFi session sigma, funding phi 0.40, cost table in E[R], stop-slip budgets, 4h RS threshold, sigma read-outs. Charter v4 adopted provisionally (see header). Commits 2ffb1ef, 40518fb, 0ae50c9. |
 | 2026-12-30 | CRYSESS | TRT-USHRVAR-CRY supports both segments (a coin's share of daily variance in NYSE cash hours is its own trait, partial 0.34 / 0.30; survives on analytic p) but immaterial (moves a 4-sigma stop <= 0.19 sigma). TRT-USOPEN-CRY inconclusive (US-open hour not shown to be a per-coin trait once the coin's general z-scale is controlled; Binance and Bybit agree 0.99). No per-coin session term in stops. Later read 2027-07-06. Commits 166410b, b199e14, 36b3ac2, 763233c. |
 | 2026-12-30 | FUNDDECAY | OSA-FPHI-REFIT supports both segments: a pooled phi of 0.40 per 8 h makes the desk's printed 24 h funding cost median-calibrated on Bybit perps (holdout median ratio 0.98; the live 0.85 prints ~2.3x the median realised cost; survives on analytic p). But it understates TOTAL funding ~1.6x (persistent rows carry the money), understates 8 h perps, and does not transfer to Binance/Deribit -> if adopted, show it as 'typical cost' with 0.85 beside it as an upper bound; use a total-calibrated figure wherever cost feeds sizing/E[R]. REP-DECAY-DBT inconclusive (0.85 is about right on Deribit BTC/ETH). Later reads 2027-07-01 / 07-08. Commits cd81b3a, ad4b52a, 2ce7750, ae0df45. |
