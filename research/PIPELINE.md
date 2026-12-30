@@ -14,7 +14,7 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 12:37 UTC.
+Last updated: 2026-12-30 12:44 UTC.
 
 ## Running
 
@@ -22,7 +22,8 @@ Last updated: 2026-12-30 12:37 UTC.
 |---|---|---|
 | AIREC | 2026-12-30 11:47 | Forward audits of the decision record's integrity from 2027-01-01 (citation fidelity, state fidelity; synthetic premise only, LLM never backtested); D-AIREC-COUNT incl. the 31/190 decision files with no model id (principle 8). Register before 20:30. |
 | TFALLOW | 2026-12-30 12:37 | Does the stock perp's overnight move explain the ETF 09:30 gap (MEC-TFPERP-DISC), trailing vs expanding G (OSA-GTRAIL-ETF), D-TFPERP-ALIGN + later read before 01-01. Light, 800 MB. |
-| FOMCX | 2026-12-30 12:10 | FOMC/CPI across assets: ES/NQ 14-16 ET on FOMC days, ETF FOMC-day variance by era, option term structure CPI bump (O6F day files only). Light, 1 GB. |
+| CRYEQ | 2026-12-30 12:44 | BTC stress days vs QQQ by era, stock perps' weekend beta to BTC, D-CRYEQ-CAP. Light, 1 GB. |
+| FEEDQA | 2026-12-30 12:44 | Feed audits: tape implied-vol label vs SVI, Fear & Greed vs BTC price path, options-history integrity (read-only), alt-series point-in-time (FRED duplicates / future-dated rows), COT as-of, blocked forward-read feeds. Light, 800 MB. |
 
 ## Queue (next first)
 
@@ -30,7 +31,7 @@ Last updated: 2026-12-30 12:37 UTC.
 |---|---|---|---|
 | 000 | **USER, disk (now urgent): 20 GB floor ~01-13, disk FULL ~02-10, the flow collector has no free-space guard; approve the lake_backup purge (20.8 GB, verified) and/or provide HF_TOKEN for the archive upload (~24 GB)** | COSTLATE | - |
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). LIQALL: under isolated margin at 10x, 671 of 4,941 WS16 trend stops (13.6 %) and 116 of 144 MM symbol-config USD exits sit at/beyond liquidation; lowering leverage per trade until the check passes refuses nothing and leaves R unchanged (median margin x1.25); a flat cap of 9 is weak. If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-17 next (research/ideation/2026-12-30f_candidates.md, 50c62ed): after the window CRYEQ, REDATA, FEEDQA, FUTCARRY; IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-17 | 0.20-0.47 |
+| 0 | IDEATION-17 next (research/ideation/2026-12-30f_candidates.md, 50c62ed): REDATA, FUTCARRY; IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-17 | 0.20-0.47 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -65,6 +66,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | FOMCX | **REP-D2FOMC-ES supports both segments: ES/NQ 14-16 ET variance on FOMC days 8.3x / 25x matched days** (fragile: one meeting 108x; leave-one-out 3.1-11 IS); the hour +60..+120 min still 7x / 29x -> cross-asset support for a FOMC-only post window of >= 90 min (user decision). REP-IEV-CPI supports in sample (options priced CPI days at 1.4-1.8x; holdout 2 days negative). MEC-FOMCDAY-ETF inconclusive (nothing in 2017-21) -> no FOMC-day allowance for daily ETF stops. Later read 2027-07-06. Commits 361efa5, e70dcdb, 477871d, 2bc1778. |
 | 2026-12-30 | RELGAP | **MEC-REL0830-ES supports both segments: the ES/NQ 08:30 ET bar on CPI/NFP days runs 4.3x / 4.9x matched days (survives program-wide).** AUD-D2-RELHR: crypto's 08:30 release bar was >= 1.5x in all three eras since 2021 but the holdout reads 1.48 (inconclusive; declining) -> keep CPI/NFP in D2; the 30-min post window looks right (no excess in the next hour); NFP alone is weak (CPI carries it). MEC-RELGAP-ETF inconclusive (no release-morning overnight multiplier for ETF stops). D-RELCAL clean. TradFi perps: a stop placed before 08:30 on CPI/NFP days needs ~2x sigma (1h) / 1.35-1.4x (4h), or a D2-style block. Later reads 2027-07-06 / 2028-01-05 (need ES/NQ and ETF refreshes, appended). Commits d2b4aa8, f470ebe, c0a669c, bda7b7a. |
 | 2026-12-30 | KILLSCALE + RISKDEC | Kill-rule design: a studentized SPRT (false kills 0.32-0.41 across eras) and a quarterly re-set c (0.25, worst quarter 0.70-0.95) both FAIL; **a calendar-time, vol-scaled daily unit (CUSUM/SPRT/group-sequential on daily marked P&L / trailing 90-day vol) holds 0.06-0.17 false kills across eras with its threshold moving only 2-19 %** — same unit as the futures K1, so one design can cover crypto, futures and book; no option decides inside a year. Holding-time bias exists in every era via signal exits. OSA-RSD-ROLL contradicts (quarterly R variance is unforecastable: one long winner sets it). RISKDEC: PRIOR_NET_R — keep costs out or 0.15 with costs netted, never net funding per trade (blocks every long); cross-margin 10 % worst case holds from entry with exchange stops <= 10 %; MM leverage that keeps liquidation beyond the USD exit: mm_illiq20 20->10, mm_multi 20->8, mm_weekend(_auto) 10->7, mm_nvda(_micro) 10->2 (only if isolated). Commits 22108db, 6fccf8b, e8a2936, 7cdf121, 3166e97. |
 | 2026-12-30 | IDEATION-17 | 86 raw ideas, 20 in 8 programmes plus 15 exact checks (priors 5.68 under v4); no trading-rule or edge claims. Pilot: **31 of 190 decision files have no model id (12-13..12-19) — breaks principle 8**; the AI record accrues slowly (8 takes in 199 sessions; ~1 year to a 60-trade H-AI1 read -> switching to packet v2 now costs almost no sample); release calendars on disk start 2017/2020; futures panel has no term structure; FRED has 25,975 duplicate keys and 628 future-dated rows; 19 forward reads blocked, 47 without a feed; yfinance keeps only 730 days of 1h (append, never overwrite). Commit 50c62ed. |
