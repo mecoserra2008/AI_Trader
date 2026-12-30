@@ -45441,3 +45441,153 @@ hypotheses:
     kind: replication (later read)
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FEEDQA (agent FEEDQA; registered 2026-12-30 BEFORE any statistic of these ids is computed and before any 2027 data):
+  # IDEATION-17 2026-12-30f (research/ideation/2026-12-30f_candidates.md, commit 50c62ed) programme 7 FEEDQA: section 6 ids 14
+  # (AUD-DVOL-LABEL, primary) and 15 (MEC-FNG-PRICE), the IP-1 later read AUD-DVOL-LABEL-L, and section 7 exact checks 4-8
+  # (D-OPTHIST-QA, D-ALTSERIES-PIT, D-COTX-QA, D-COT-ASOF, D-LATER-FEEDS). Measured claims: AUD-DVOL-LABEL (audit, prior 0.300),
+  # MEC-FNG-PRICE (mechanical, 0.260), AUD-DVOL-LABEL-L (audit, later read, 0.300). DESCRIPTIVE: D-FEEDQA-P (premise) and the five
+  # exact checks (one pooled row each, verdict field 'inconclusive' as a placeholder, metrics.result 'descriptive'; no prior use,
+  # no Holm / Sidak, no tier 3a). A D-check that finds a point-in-time leak (a read returning a row known or stamped after
+  # its as_of) records metrics.bug true and is reported first.
+  # FAMILY: DESKAUD (ledger family FORECAST) for every id, checked with ledger.family_of on origin's research/ledger/trials.yaml.
+  # NOTHING IS CHANGED BY THIS BLOCK: the tape card (live/players.py), desk/news.py, storage (Lake.read_asof, pit_order), the
+  #   alt-series updaters, config/, crates/, the engine and desk loops are read only. Feed or card changes are desk / user
+  #   decisions. No download, no exchange call, no lake write, no process started or stopped. The option history
+  #   (data/research/options, options_eth, deribit_ticks, tardis_deribit) is opened READ-ONLY by D-OPTHIST-QA only (hashing and
+  #   per-month reads); nothing there is written, moved, renamed or deleted; stat before = after is part of the check.
+  # CODE: src/ai_trader/research/feedqa/ (commit 7e0b648: common, data, premise, run, later; frozen there). The exact checks
+  #   are bookkeeping code added with the results (feedqa.dchecks), following the methods below. Outputs data/research/feedqa/
+  #   (< 20 MB). Tests tests/test_feedqa.py (offline). Report research/reports/feedqa_2026-12-30.md (bugs first). Every job under
+  #   the governor (light slot, --mb 800, 1 thread).
+  # CHARTER v4 (META4): measurement kinds prior = min(analyst / 1.5, cap), audit cap 0.30, mechanical 0.26; PS-1 / PS-1(d) / RB-1
+  #   / IP-1 / TW-1 / SC-1 (tier3a false, tier3a_eligible false everywhere) / AC-1. A strict survival here is not an edge.
+  # PREMISE D-FEEDQA-P (commit 7e0b648; data/research/feedqa/premise.json; 16 / 16 checks pass; research/reports/feedqa_premise_2026-12-30.md):
+  #   frozen extracts through Lake.read_asof at DATA_ASOF 2026-12-30 13:00 UTC (DVOL 101,158, SVI 15,336, F&G 3,251 rows; sha256
+  #   pinned). Reproductions: live.players._pct and players.dvol equal feedqa.data (40 / 40); the printed tape.json word on 1,642 /
+  #   1,642 BTC / ETH rows (390 'implied vol high', 0 'low'); ts / level / pct on 1,628 / 1,642 (three stale-feed episodes in which
+  #   the lake now holds a bar whose synthetic known_ts precedes the snapshot); printed F&G 820 / 821. BTC-USD's day is the UTC day.
+  #   Counts: usable days per coin 558 / 731 / 546 / 183 (E1 / E2 / E3 / HO); F&G rows 1,062 / 1,095 / 911 / 176.
+  #   PS-1(d): a word series against itself agrees at 1.0; two independent AR(1) series with the real persistence (phi 0.987 / 0.985)
+  #   at 0.115 (q95 0.19); the cell rule's false pass at true agreement <= 0.80 is <= 6 % (IS <= 1 %). F&G: an AR(1) (phi 0.957)
+  #   independent of price on the REAL BTC regressors gives spurious R^2 q95 0.167 / 0.189 / 0.209 / 0.689 (HO) -> AMENDMENT: pass
+  #   also needs R^2 above the era's null q95 (premise.json thresholds; binding only in HO).
+  #   IP-1: AUD-DVOL-LABEL joint power (six IS cells) 0.015 / 0.39 / 0.69 at true agreement 0.86 / 0.90 / 0.915 (ideation 0.85
+  #   assumed one cell); HO cell 0.26-0.50 < 0.5 -> AUD-DVOL-LABEL-L registered. MEC-FNG-PRICE joint 0.17 at population R^2 0.6, 1.0
+  #   at 0.7; HO 0.64 / 0.90.
+  # DESIGN CHANGES BEFORE REGISTRATION (premise): AUD-DVOL-LABEL E1 starts 2021-06-22 (first full 90-day DVOL window; the ideation's
+  #   2021-04 would rank against days of history); day d sampled at 08:05 UTC; F&G features through D - 1; the F&G calibrated threshold.
+  # TW-1. Nothing tuned on outcomes: windows (90 days; 20- / 30-day blocks), cuts (0.90 / 0.10), eras, B and seeds
+  #   (feedqa.common.SEED 20261737; run.SEEDS +100 / +200; later +900) are fixed before any statistic.
+  # SEEN BEFORE WRITING (disclosed): the premise outputs above; each series' own word counts and lag-1 persistence; the pilot counts
+  #   of the ideation (duplicate keys 8 / 9 / 1,182 / 25,975 at 11:xx UTC; 628 FRED rows dated after today); the FRED and Deribit
+  #   ingestion rules in crates/at-alt (known_ts = max(vintage, date) + latency; candle close + latency), read while writing the
+  #   methods; the lake's duplicate-row counts per source (14 / 16 / 2,154 / 204 / FRED keys 59,852 for 2,186,836 rows, of which
+  #   26,129 exact duplicates) and the FRED per-series event / known ranges (GDPPOT and NROU carry rows to 2036 with known_ts
+  #   at event + 1 day), read in a schema pass before the premise. Not seen: any DVOL / SVI agreement, any F&G R^2, any option-file
+  #   hash or per-month QA value, any read_asof replay, any cotx / COT QA value.
+  # LEDGER: AUD-DVOL-LABEL-L goes to research/ledger/forward_reads.yaml (feed passive: the live DVOL and SVI updaters); every other
+  #   id under not_forward (data on disk at registration; read once).
+  #
+  D-FEEDQA-P:
+    title: "Descriptive: FEEDQA premise outputs (frozen read_asof extracts, reproductions of the printed DVOL word and Fear & Greed, counts per era, the BTC-USD day convention, PS-1(d) null simulations and the F&G calibrated thresholds, IP-1 power)"
+    statement: "Descriptive. data/research/feedqa/premise.json from feedqa.premise (commit 7e0b648): extracts and sha256 pins, live.players reproductions (40 / 40), printed tape words 1,642 / 1,642 and values 1,628 / 1,642, printed F&G 820 / 821, usable days and F&G rows per era, option-history listing counts against the IDEATION-13 manifest, the PS-1(d) operating characteristic of the agreement rule and the AR(1)-null R^2 quantiles, IP-1 power, 17 function pins."
+    test: "feedqa.premise (run at 7e0b648 before this registration); pass / fail per check in the metrics."
+    success: "Descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  AUD-DVOL-LABEL:
+    title: "Audit (FEEDQA primary): the tape card's 'implied vol high / low' word (Deribit DVOL 90-day percentile >= 0.90 / <= 0.10, live/players.py) agrees with the same rule on the SVI surface's 30-day ATM IV on >= 85 % of the days on which either prints a word, for BTC and ETH, in 2021-06-22 .. 2022, 2023-2024 and 2025-2026H1 (HO 2026-07 .. 12-30)"
+    h0: "Agreement <= 0.80 in some coin-era cell"
+    h1: "Agreement >= 0.85 with 20-day block-bootstrap lb95 > 0.80 in every cell"
+    statement: "Data: the frozen extracts data/research/feedqa/inputs/dvol.parquet and svi.parquet (Lake.read_asof('alt_series', 2026-12-30 13:00 UTC); deribit dvol_close hourly, known = bar close + 2 s; deribit_svi iv_atm_30 daily 08:00, known 08:01). Per UTC day d, at as_of d 08:05 UTC: DVOL word = live.players.dvol's rule (rows known <= as_of with event_ts >= as_of - 90 days; percentile of the last value by players._pct; >= 0.90 'high', <= 0.10 'low', else none); SVI word = the same rule on iv_atm_30 (about 90 daily values). A day is usable iff the DVOL row is the 07:00 bar and the SVI row is d 08:00. Agreement = share of usable days with equal words among usable days on which either prints a word (feedqa.data.agreement). Cells: BTC and ETH x E1 [2021-06-22, 2023-01-01), E2 [2023-01-01, 2025-01-01), E3 [2025-01-01, 2026-07-01); HO [2026-07-01, 2026-12-31)."
+    rationale: "The desk reads the tape's players line every cycle ('always state the regime': DVOL is one of the players). DVOL is a 30-day variance-swap-like index built from the whole strike range; the house surface (SURF, point in time) reads the ATM level. Percentile words cancel DVOL's level offset over ATM, but skew and wing moves can flip a word near a cut. If they disagree, the card's word describes wing pricing, not the ATM state the desk names."
+    test: "feedqa.run.dvol (frozen at 7e0b648; RB-1 gate). 20-day moving-block bootstrap of usable days within the cell (B 10,000, seed SEED + 100), 95 % percentile interval. Arms, no verdict weight: iv_atm_7 and iv_atm_90 in place of iv_atm_30; Cohen's kappa of the three-way word over all usable days; the 3 x 3 confusion table. Interval rule: no p-value, Holm / Sidak not applied; ledger.n_trials(FORECAST) and PROGRAM reported."
+    success: "A cell passes iff agreement >= 0.85 and lb95 > 0.80; it fails iff ub95 < 0.85. llm_in_sample: supports iff all six IS cells pass; contradicts iff some IS cell fails; else inconclusive. clean_holdout: supports iff the IS row supports and both HO cells pass; contradicts iff some HO cell fails; else inconclusive."
+    segments: "llm_in_sample: E1 2021-06-22 .. 2022, E2 2023-2024, E3 2025-01 .. 2026-06 (558 / 731 / 546 usable days per coin); clean_holdout: 2026-07-01 .. 2026-12-30 (183)."
+    mde: "IP-1 (premise, real lengths and persistence): P(cell pass) at true agreement 0.86 / 0.90 / 0.915 about 0.5 / 0.85 / 0.95 (IS) and 0.26 / 0.39 / 0.50 (HO); joint over six IS cells 0.015 / 0.39 / 0.69. False pass at agreement <= 0.80 <= 6 %."
+    decision: "The source of the tape card's implied-vol word (players version): keep DVOL, switch to the SVI ATM percentile, or rename the word (desk). Null teaches: the DVOL word tracks wing pricing, not the ATM state; read the surface."
+    prior: 0.300
+    family: DESKAUD
+    kind: audit
+    tier3a_eligible: false
+    status: proposed
+  MEC-FNG-PRICE:
+    title: "Mechanical (FEEDQA): the printed Fear & Greed level is mostly BTC's own price path: OLS of the F&G level on BTC's trailing 30-day log return, ln 30-day realised vol, 7-day log return and 90-day log drawdown has R^2 >= 0.60 in 2018-02 .. 2020, 2021-2023 and 2024-2026H1 (HO reported); contemporaneous and descriptive, not a forecast"
+    h0: "R^2 <= 0.50 in some era"
+    h1: "R^2 >= 0.60 with 30-day block-bootstrap lb90 > 0.50 and R^2 above the era's AR(1)-null q95, in every IS era"
+    statement: "Data: data/research/feedqa/inputs/fng.parquet (Lake.read_asof at 2026-12-30 13:00 UTC; alternative_me fear_greed, stamp D 00:00 UTC, known 01:00) and data/research/cotx/raw/BTC-USD.parquet (yfinance daily; the premise shows its day is the UTC day). Per BTC-USD day t (feedqa.data.btc_features): r30 = ln C_t / C_{t-30}; lnrv30 = ln of the sd (ddof 1) of the 30 daily log returns ending t; r7 = ln C_t / C_{t-7}; dd90 = ln C_t / max(C_{t-89..t}); 90 consecutive calendar days needed. F&G of day D is matched with the features of t = D - 1 (closes through the end of D - 1). Per era: OLS with intercept of the F&G level on the four features; R^2 (feedqa.data.ols_r2). Eras E1 [2018-02-01, 2021-01-01) (1,062 rows), E2 [2021-01-01, 2024-01-01) (1,095), E3 [2024-01-01, 2026-07-01) (911); HO [2026-07-01, 2026-12-31) (176, BTC-USD ends 2026-12-22)."
+    rationale: "R-NEWS-7 already says F&G is not a direction signal. alternative.me's published components are volatility, momentum / volume, social media, dominance and search trends; if price explains most of it, the snapshot prints price twice under a 'players / sentiment' label. The user's 'always state the regime' rule reads players; a price-derived number there double counts."
+    test: "feedqa.run.fng (frozen at 7e0b648; RB-1 gate). 30-day moving-block bootstrap of rows within the era (B 4,000, seed SEED + 200), 90 % percentile interval. PS-1(d) calibrated threshold from the premise: the q95 of R^2 when F&G is replaced by an independent AR(1) with F&G's own persistence on the real regressors (E1 0.167, E2 0.189, E3 0.209, HO 0.689). Arms, no verdict weight: same-day features (t = D); Newey-West (30 lags) coefficient SEs; standardised coefficients; single-regressor R^2; R^2 of first differences (the spurious-regression guard). Interval rule: Holm / Sidak not applied; ledger.n_trials(FORECAST) and PROGRAM reported."
+    success: "An era passes iff R^2 >= 0.60 and lb90 > 0.50 and R^2 > its null q95; it fails iff ub90 < 0.60. llm_in_sample: supports iff E1, E2 and E3 pass; contradicts iff some IS era fails; else inconclusive. clean_holdout: supports iff the IS row supports and HO passes (threshold max(0.60, 0.689)); contradicts iff HO fails; else inconclusive."
+    segments: "llm_in_sample: 2018-02 .. 2020, 2021-2023, 2024-01 .. 2026-06; clean_holdout: 2026-07-01 .. 2026-12-22."
+    mde: "IP-1 (premise; Y = an equal-weight standardised feature index plus AR(1) noise): P(era pass) at population R^2 0.6 about 0.54 / 0.60 / 0.54, joint 0.17; at 0.7 joint 1.0; HO 0.64 at 0.6, 0.90 at 0.7. False pass under the AR(1) null 0 / 0 / 0 / 0.03."
+    decision: "Print F&G as 'price-derived' in the regime / players read, or drop it from the snapshot (desk; the user's 'always state the regime' rule). Null teaches: F&G holds information beyond price; it may count as a players' read."
+    prior: 0.260
+    family: DESKAUD
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  AUD-DVOL-LABEL-L:
+    title: "Later read of AUD-DVOL-LABEL: the tape's DVOL implied-vol word agrees with the same rule on the SVI 30-day ATM IV on >= 85 % of word days, BTC and ETH, 2027-01-01 .. 2027-06-30"
+    h0: "Agreement <= 0.80 in some coin"
+    h1: "Agreement >= 0.85 with 20-day block-bootstrap lb95 > 0.80 in both coins"
+    statement: "feedqa.later.read (frozen at 7e0b648): Lake.read_asof('alt_series', 2027-07-06 00:00 UTC) for deribit dvol_close and deribit_svi iv_atm_30 (BTC, ETH); daily words by feedqa.data.daily_words (the parent's reader, d 08:05 UTC, usable days only) for days in [2027-01-01, 2027-07-01); the parent's cell rule per coin (20-day blocks, B 10,000, seed SEED + 900)."
+    rationale: "IP-1: the parent's holdout cell has premise power 0.26-0.50 (< 0.5); six unseen months decide whether the word source matters where it is used."
+    test: "feedqa.later.read: refuses before 2027-07-06 00:00 UTC; run false (inconclusive, data-failed) if either coin has fewer than 120 usable days (a stalled DVOL or SVI updater)."
+    success: "One clean_holdout row: supports iff both coins pass (agreement >= 0.85 and lb95 > 0.80); contradicts iff some coin's ub95 < 0.85; inconclusive otherwise or with fewer than 120 usable days in a coin. Read regardless of the parent's verdict."
+    segments: "clean_holdout only (2027-01-01 .. 2027-06-30); read once, on or after 2027-07-06."
+    mde: "About the parent's HO operating characteristic on 181 days: P(pass) about 0.39 at true agreement 0.90, 0.50 at 0.915; false pass at <= 0.80 about 6 %."
+    decision: "The source of the tape card's implied-vol word (desk). Feed: passive (the live DVOL and SVI updaters write the lake; no download needed while they run)."
+    prior: 0.300
+    family: DESKAUD
+    kind: audit (later read)
+    tier3a_eligible: false
+    status: proposed
+  D-OPTHIST-QA:
+    title: "Exact check: is the irreplaceable option history intact (IDEATION-13 manifest re-hash and per-month integrity), before its off-disk copy"
+    statement: "Descriptive. READ-ONLY. (1) Re-hash every file of the IDEATION-13 manifest data/research/ideation13/opt_manifest.jsonl (sha256 ceeae401..., 1,793 files under data/research/options, options_eth, deribit_ticks, tardis_deribit): sha256 and bytes against the manifest; files on disk not in the manifest and listed files missing; stat (size, mtime_ns) of every file before = after the check. (2) Per monthly file of options (BTC 2020-01 .. 2026-11) and options_eth (ETH 2024-11 .. 2026-12), read one at a time: rows and sum(n) against the folder's manifest.json (rows, trades); distinct hours vs hours in the month (missing hours); duplicate (instrument, hour); last_ts inside [hour, hour + 1 h); positivity of last_mark, last_index and prices, min <= first / last / vwap <= max; last_iv in (0, 500]; cp in {C, P}; the instrument name parsed against (expiry, strike, cp); no trade after expiry 08:00 UTC; strike grid (share of strikes on 1,000 / 500 / 250 / 100 / 50 / 25 multiples); hourly index continuity (median last_index per hour, steps |d ln| > 5 %); last_index against the lake's Deribit perpetual 1h close of the same hour (to 2026-10-10): median |ln| per month and share > 1 %."
+    test: "feedqa.dchecks.opthist (opens only with 'rb' / pyarrow readers)."
+    success: "Result = descriptive. Intact iff all 1,793 manifest files match and stat is unchanged; per-month defects are listed with counts."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-ALTSERIES-PIT:
+    title: "Exact check: are the lake's alt series point in time (known_ts rules, duplicate keys, FRED vintages and projection rows, Lake.read_asof and the live readers replayed, late arrivals behind synthetic known_ts)"
+    statement: "Descriptive. (1) Per source / series of alt_series: rows, keys, exact duplicate rows, (key, known_ts) ties with different content, the known_ts - event_ts distribution, rows with known_ts < event_ts, rows dated after the run and their known_ts. (2) Lake.read_asof replayed on a grid of as-of times per series (non-FRED: 60 each; FRED: 47 series x 12): every returned row has known_ts <= as_of and event_ts <= as_of, primary keys are unique, and the output equals a brute-force reference (rows known <= as_of, per key the latest known_ts, ties by vintage then value, storage.pit_order's order). (3) The live readers live.players.dvol and desk.news.fear_greed replayed at 200 as-of times each: the returned stamp <= as_of. (4) Late arrivals: for lake files whose name carries a write time (part-<ms>-<hash>.parquet; dedup rewrites excluded), write time - known_ts of each row with event_ts >= 2026-11-15 (the live phase), per series; the share written more than 5 minutes and more than 1 hour after the known_ts it claims (a replay in that gap sees a row the live system did not have); the first write of each F&G day row against 01:00 UTC. (5) FRED: per series vintages, first vintage, rows whose first known_ts is later than event + 400 days (backfilled from a later vintage), projection rows (event after the run) and whether any is known at the run; which readers read FRED rows (Lake.read_asof users and the research modules that read the parquet directly) and whether they filter known_ts. BUG FLAG: any read in (2) or (3) returning a row with known_ts or event_ts after its as_of, or a duplicated key, is a principle-3 bug for the desk (reported first; no code is changed by this programme)."
+    test: "feedqa.dchecks.altseries (read-only)."
+    success: "Result = descriptive; metrics.bug true iff the bug flag fires."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-COTX-QA:
+    title: "Exact check: are the 57 cotx/raw daily markets clean (OHLC consistency, stale runs, jumps and decimal errors, the 2025-07 yfinance futures open break, zero-volume days)"
+    statement: "Descriptive. Per market of data/research/cotx/raw (read-only): rows, first / last date, duplicate and weekend dates, NaN and non-positive prices, OHLC inconsistencies (high < max(open, close), low > min(open, close), low > high), stale-close runs (>= 3 equal consecutive closes: count, longest), |ln close step| > 4 trailing-60-row sd (count, largest), decimal errors (a step beyond ln 5 that reverts within one row to within 10 %), the share of rows with open equal to the previous close per half-year (the WKCARRY convention break at 2025-07), zero-volume rows per year, open = high = low = close rows. ETFs are TFLONG's adjusted series (D-ETFOPEN-QA); the check does not re-derive adjustment factors."
+    test: "feedqa.dchecks.cotx."
+    success: "Result = descriptive; defects listed per market."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-COT-ASOF:
+    title: "Exact check: does any reader use the COT report date (Tuesday) as the date the report was known (Friday 15:30 ET, later in holiday weeks and shutdowns)"
+    statement: "Descriptive. (1) data/raw/cftc's three sets: report weekdays; research.cotx_data.release_date(report) minus report (days), holiday-shifted reports, reports inside cotx_data.SHUTDOWNS, reports in the twice-weekly regime (report >= 2026-12-14). (2) The rule report + 3 days (scripts/cftc_positioning.py's 'known' column in data/cftc/*.parquet, and research.v11u.common.cot_oi_table) against release_date: reports it dates before their release, and the yearly picks of cot_oi_table that change. (3) Static audit of every module that reads data/raw/cftc or a report_date column (src/ and scripts/): whether it applies a release rule. A reader that uses the report date itself as known is flagged."
+    test: "feedqa.dchecks.cot."
+    success: "Result = descriptive; flagged readers listed (a 3-day look-ahead flag for the desk)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-LATER-FEEDS:
+    title: "Exact check: which forward reads will find no data (the blocked and feed-less reads, the producers and their last refresh)"
+    statement: "Descriptive. From origin's research/ledger/forward_reads.yaml and research/hypotheses.yaml: the census of reads by feed, status and read year; every read with status blocked (19 at the ideation) or feed none (47): id, programme, status, read date or rule, note, and what it needs (classified from its note and registry text: LLM API key, ext 1h / daily refresh, eq/klines refresh, Binance refresh, desk sessions, other); the last write of the data each class depends on (data/raw/ext, research/eq/klines/1h, data/research/casclong, data/research/cotx/raw, the lake's alt series last known_ts); whether the refresh is a download (the user's decision)."
+    test: "feedqa.dchecks.later_feeds (git and file metadata only)."
+    success: "Result = descriptive; one list of data decisions for the user."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
