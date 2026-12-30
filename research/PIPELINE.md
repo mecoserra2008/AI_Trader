@@ -12,14 +12,13 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 02:48 UTC.
+Last updated: 2026-12-30 03:01 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | FUTPANEL | 2026-12-30 02:48 | OSA-FUTRV-AR (linked futures ratios mean-revert at 20 d?), TRT-FUTRV-HL, REP-SIGBIAS-FUT, OSA-FUTVOL-RANGE (29 OHLC-clean markets), MON-FUTRV (book-candidate tier) + later read. Light, 1 GB. |
-| DBTFUND + LATEREAD3 | 2026-12-30 02:30 | REP-FCAP-DBT, REP-FREAD-DBT (FUNDR-F1 and the run-rate on Deribit funding, 8h built from 1h prints) + later reads; LATEREAD3 registers AUD-XSV4-REL24-L before 01-04. Light, 600 MB. |
 | CRYTRAIT | 2026-12-30 02:30 | TRT-WKND-COIN (weekend/weekday variance ratio as a coin trait, allperp incl. closed perps), TRT-VR-COIN (trendiness as a coin trait). Light, 1 GB. |
 
 ## Queue (next first)
@@ -61,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | DBTFUND + LATEREAD3 | REP-FREAD-DBT supports both segments: on Deribit too the funding run-rate overstates realised 7-day funding (median ratio 0.40 / 0.35) -> label run-rates as run-rates on every venue; general funding mean reversion, not a small-perp artefact. REP-FCAP-DBT inconclusive: FUNDR-F1 beats Markov persistence in sample (skill 4.6 %) and in the holdout (3.1 %) but the registered decisive p is 0.052 (DM alone 0.029); later reads 2027-07-08. LATEREAD3: AUD-XSV4-REL24-L registered with frozen code (read 2027-04-07; keep xs_v4 on its registered weights through 04-01). Commits 14cf42c, 0f1d33c, f205077, a34d620, 2cb20ea. |
 | 2026-12-30 | TRENDHS | TRT-V11-MKT inconclusive both segments: per-market V11 trend Sharpe does not persist (2005-15 vs 2016-26H1 rank corr -0.001; holdout -0.13); group means reverse (rates -0.02 -> 0.61, energy 0.48 -> -0.08); the cross-market spread of Sharpe (0.32) is about pure sampling noise (SE 0.34), so the true spread is ~0. -> keep equal risk per instrument in the FUT sleeve; selecting futures markets by past trend P&L is closed (as TRENDX-4 for coins). V11 expectation ~0.47. Later read 2028-01-07 (needs trendsr.forward running through 2027). Commits b880aa6, 89424f4, 49622e1, 9bd3a30. |
 | 2026-12-30 | TFTRAIT | On TradFi perps: REP-VOV-TF supports (vol-of-vol persists, partial 0.44; level does not; survives program-wide), TRT-TFGAP supports (the US-open hour jump is a per-symbol trait, partial 0.62; the 09:00 ET bar averages |z| 2.30; survives), REP-SWEEP-TF supports but immaterial (0.08-0.10 bp/fill). REP-TAILX-TF inconclusive (+0.007 log-score gain, DM p 0.096; later read 2027-07-06). No usable in-sample segment for TradFi: all ids holdout-only with internal splits. User: per-symbol TradFi vol-of-vol (tail-shape) term in the stop sigma, and a per-symbol allowance for stops held into the 09:30 ET open (the session factor's 'extended' label does not cover it). Commits ef4de5f, c80c2b4, 33d54e7, 3653243. |
 | 2026-12-30 | IDEATION-13 checks | **De-biased v1c expectation 0.90** (80 % 0.35-1.46; down from 0.98); the 1.40 restates to 0.91; Fc/FcP/Fb predictive odds 0.35 success / 0.60 inconclusive / 0.05 contradicts -> judge forward reads against ~0.9. V11 parameter haircut 0.100 (official ranks 7/96, PBO 0.43, DSR 0.87 at TREND N) -> judge the V11 sleeve against ~0.47; no re-selection overlay. Spec A: no parameter hindsight (8-coin comparison; registered 23-coin version void). Futures rolls: only Brent material. TradFi panel: only 50 of 317 symbols have both segments (TFTRAIT's IS mostly missing). Deribit funding column is an hourly rolling figure. Options history manifest: 1,793 files, 710.2 MB, sha256 ceeae401..., ready for an HF copy. Futures capacity needs CFTC OI / exchange volume. Commits c2bb962, 1d032f8. |
