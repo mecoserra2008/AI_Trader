@@ -12,7 +12,7 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 01:48 UTC.
+Last updated: 2026-12-30 02:24 UTC.
 
 ## Running
 
@@ -20,7 +20,6 @@ Last updated: 2026-12-30 01:48 UTC.
 |---|---|---|
 | IDEATION-13 checks | 2026-12-30 01:48 | 13 exact checks: V11 parameter hindsight (96-config grid, PBO), spec A percentile, futures rolls, de-biased v1c v3 odds, TradFi panel QA, Deribit funding QA, read-only sha256 manifest of the options history (D-OPT-HASH), cluster normalisers, futures capacity. |
 | TFTRAIT | 2026-12-30 01:48 | REP-TAILX-TF (TradFi 4σ breach rate trait), REP-SWEEP-TF, REP-VOV-TF, TRT-TFGAP (+ REP-TAILX-TF-L). Light, 1 GB. |
-| DESKFIX-9 | 2026-12-30 00:58 | xs_v4_LATEST.md stale flag (> 120 min, as v3), and a stop-correct re-run of D-KILL-1's kill-rule probabilities on TRENDCOST's er_trades (descriptive D- id). |
 
 ## Queue (next first)
 
@@ -61,6 +60,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | DESKFIX-9 | **D-KILL-1R: the trend-sleeve kill rules would kill a working sleeve far more often than D-KILL-1 said.** On day-block bootstrap sequences ordered by exit time (as the monitor orders closed trades), P(killed by trade 300) is ~0.6 at a true +0.10 R (0.43-0.47 even at the historical mean), because R rises with holding time (rho 0.62-0.65) so the first 100 closed trades are mostly quick stop-outs, plus same-day clustering (design effect 3.4-4.6). D-KILL-1's iid figures understate false-kill risk ~4x; the missing stops were the smaller error. User: kill-rule cohort (registered H-WS16-15 rule): keep, or judge the first 100 entered trades once closed / mark open trades / UB95 only. xs.v4 stale flag NOT applied (writer is hash-pinned by the H-XS4 forward read, read 2027-01-15) -> desk-side reader or re-freeze after the read. Commits 28a16fc, d00cb0b. |
 | 2026-12-30 | IDEATION-13 | 86 raw ideas, 20 in 6 programmes (TFTRAIT, TRENDHS, LATEREAD3, DBTFUND, CRYTRAIT, FUTPANEL) plus 13 exact checks; priors sum 2.94. Main finding: the open trend-premium question is parameter hindsight in v1c's two trend sleeves; the 125-day holdout can never test a 0.1-0.2 Sharpe haircut (SE ~0.63 per half-year), so these are exact checks, not hypotheses. Option history offers nothing not exhausted; urgent: off-disk backup of the irreplaceable option history (~0.7 GB). Commit 855c262. |
 | 2026-12-30 | SWEEP | TRT-SWEEP-SHARE supports: which symbols get their pegs swept is a persistent trait (rho 0.88; partial 0.81 net of cost and tier; survives) — but the per-symbol sweep penalty does not persist. MEC-AS1-CLUSTER supports (>= 2 extreme candles in the 5 min before posting double the sweep odds) but it is mostly activity, not direction (directional OR 1.2-1.3; close to the exhausted 3 s vol conditioner). OSA-SWEEP-OWN supports (trailing 3-day share halves forecast error). MEC-SWEEP-D3 contradicts (elevated D3 is swept less). MEC-SWEEP-LIQ inconclusive (immaterial per average fill). MON-SWEEP-TAKE not run (gate failed: keep maker-first). TradFi pegs swept half as often in cash hours. Commits 1cb318f, b84a0c7, 47970cf. |
 | 2026-12-30 | AUDIT3 | AUD-XSV4-Q90 contradicts: the xs.v4 1h q90 band is calibrated (exceedance 0.100 / 0.083), not over-covering — read a fresh v4 q90 as a 90 % move bound; stale lines (> 120 min) miss 12.5 %. The 102 lines from the uncommitted ml/hourly.py behave like the rest (the working copy matches HEAD again since 12-26). MEC-TFSTOPSLIP-SESS inconclusive: TradFi stops slip more in cash hours (p90 ratio 2.56 Nov / 1.48 Dec, < 1.5 bar) -> a session-aware TradFi stop budget would be ~1.5x in cash hours; later read 02-03. Commits 4f39fb6, 85f149d, d00737c, bc28fd4. |
