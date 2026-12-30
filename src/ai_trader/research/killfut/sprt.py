@@ -85,7 +85,7 @@ def rb1() -> dict:
                 mx_cal = mx
             res[lab] = {"max_abs_diff_max_negS": dmax, "short": short, "equal": dmax == 0.0}
             C.log(f"[rb] {sleeve} {lab}: max |diff| {dmax} ({time.time() - t0:.0f}s)")
-        c = float(np.quantile(mx_cal, 0.9))
+        c = float(np.quantile(mx_cal.astype(np.float64), 0.9))         # float64 as killmon.cohort.sprt_c (float32 quantiles differ by ~1e-6)
         cref = ref["seq"][sleeve]["sprt_c"]
         for lab in res:
             mx = z[f"{sleeve}|{lab}|max_negS"].astype(np.float32)
@@ -140,7 +140,7 @@ def run() -> dict:
                 C.log(f"[xreg] {sleeve} {era} m {m:+.2f}: {len(mx)} paths ({short} short), horizon {np.median(hz):.0f} d ({time.time() - t0:.0f}s)")
             C.save("D-SPRT-XREG.json", {**out, "partial": {sleeve: info}})
         eras = list(ERAS)
-        cs = {e: float(np.quantile(mxs[(e, 0.10)], 0.9)) for e in eras}
+        cs = {e: float(np.quantile(mxs[(e, 0.10)].astype(np.float64), 0.9)) for e in eras}
         cells = {}
         for cal in eras:
             for rd in eras:

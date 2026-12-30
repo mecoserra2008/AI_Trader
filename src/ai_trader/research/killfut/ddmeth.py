@@ -217,6 +217,102 @@ def summarise() -> dict:
     return out
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] != "posthoc":
     for a in sys.argv[1:]:
         {"pairs": pairs, "summarise": summarise}[a]()
+
+
+# ------------------------------------------------------------------------------------------------ post hoc arm (NOT registered)
+def posthoc_garch_active() -> dict:
+    """POST HOC diagnostic, written after method D's 42 % exceedance was seen (not registered, decides nothing): GARCH(1,1)-t
+    fitted on the trailing window's NON-ZERO days only, simulated for round(182 x the trailing non-zero share) active days
+    from the last conditional variance. Explains whether D's failure is the zero-filled calendar series."""
+    from ai_trader.research.bookx import book as B
+    from ai_trader.research.bookx import streams as ST
+    from ai_trader.research.ideation14 import book as IB
+
+    P = pd.read_parquet(C.OUT / "ddmeth_pairs.parquet")
+    W, meta = ST.load()
+    W = W.loc[:B.END]
+    V = B.vol_scale(W, B.kind_of(meta))
+    first = pd.to_datetime(meta["first"]).reindex(W.columns)
+    last = pd.to_datetime(meta["last"]).reindex(W.columns)
+    idx = W.index.to_numpy()
+    span = (idx[:, None] >= first.to_numpy()[None, :]) & (idx[:, None] <= last.to_numpy()[None, :])
+    S = V.fillna(0.0).where(span)
+    del V, W, span
+    gc.collect()
+    pos = {d: i for i, d in enumerate(S.index)}
+    rng = np.random.default_rng(C.SEED + 33)
+    rows = []
+    t0 = time.time()
+    for k, r in enumerate(P.itertuples(index=False)):
+        o = r.origin
+        i0, io = pos[o - pd.Timedelta(days=TRAIL)], pos[o]
+        tr = np.nan_to_num(S[r.sid].to_numpy(float)[i0:io])
+        act = tr[tr != 0]
+        n_act = int(round(H * len(act) / len(tr)))
+        q = {"sid": r.sid, "origin": o, "n_active_trail": len(act), "n_active_sim": n_act}
+        Xg, info = (None, {"fail": "few"}) if (len(act) < 100 or n_act < 5) else garch_sim_n(act, rng, n_act)
+        dv = IB._wdd(Xg) if Xg is not None else None
+        for lv in LEVELS:
+            q[f"q{round(lv * 100)}_Dact"] = float(np.quantile(dv, lv)) if dv is not None else np.nan
+        q["pit_Dact"] = float(np.mean(dv < r.real)) if dv is not None else np.nan
+        q["fail"] = info.get("fail")
+        q["pers"] = info.get("persistence")
+        rows.append(q)
+        if k % 500 == 0:
+            C.log(f"[ddmeth posthoc] {k}/{len(P)} ({time.time() - t0:.0f}s)")
+    Q = pd.DataFrame(rows)
+    Q.to_parquet(C.guard(C.OUT / "ddmeth_posthoc_garch_active.parquet"))
+    M = P.merge(Q, on=["sid", "origin"])
+    out = {"label": "POST HOC, not registered; written after method D was seen", "pairs": int(len(M)), "fails": int(M["fail"].notna().sum()),
+           "persistence": C.q(M["pers"], (0.1, 0.5, 0.9)), "levels": {}}
+    for lv in LEVELS:
+        col = f"ex{round(lv * 100)}_Dact"
+        Z = M[np.isfinite(M[f"q{round(lv * 100)}_Dact"])].copy()
+        Z[col] = Z["real"] > Z[f"q{round(lv * 100)}_Dact"]
+        s = IB._shares(Z, col)
+        out["levels"][f"p{round(lv * 100)}"] = {"family_weighted": s["family_weighted"], "ci95": s["family_weighted_ci95"], "pooled": s["pooled"], "by_calendar": s["by_calendar"]}
+    out["calibration"] = _calib(M.rename(columns={"pit_Dact": "pit_Dact"}), "Dact")
+    d = C.load("D-DDMETH.json")
+    d["posthoc_D_active_days"] = out
+    D = P[np.isfinite(P["q95_D"])]
+    d["method_D_diagnostic"] = {"persistence": C.q(P["garch_pers"], (0.1, 0.25, 0.5, 0.9)), "share_persistence_ge_0.98": float((P["garch_pers"] >= 0.98).mean()),
+                                "fails": int(P["garch_fail"].notna().sum()), "median_q95_D_over_q95_B": float(np.median(D["q95_D"] / D["q95_B"]))}
+    C.save("D-DDMETH.json", d)
+    C.log(f"[ddmeth posthoc] {out}")
+    return out
+
+
+def garch_sim_n(y_act: np.ndarray, rng: np.random.Generator, n: int) -> tuple[np.ndarray | None, dict]:
+    """garch_sim on an active-day series for n steps."""
+    from arch import arch_model
+
+    y = y_act * 100.0
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            res = arch_model(y, mean="Constant", vol="GARCH", p=1, q=1, dist="t", rescale=False).fit(disp="off", show_warning=False)
+        p = res.params
+        mu, om, al, be, nu = float(p["mu"]), float(p["omega"]), float(p["alpha[1]"]), float(p["beta[1]"]), float(p["nu"])
+        if not all(np.isfinite([mu, om, al, be, nu])) or nu <= 2.05 or om <= 0:
+            return None, {"fail": "params"}
+        pers = al + be
+        if pers >= 0.999:
+            sc = 0.999 / pers
+            al, be = al * sc, be * sc
+        s2 = np.full(NSIM, om + al * float(y[-1] - mu) ** 2 + be * float(res.conditional_volatility[-1]) ** 2)
+        tsc = np.sqrt((nu - 2.0) / nu)
+        X = np.empty((NSIM, n))
+        for t in range(n):
+            e = np.sqrt(s2) * rng.standard_t(nu, NSIM) * tsc
+            X[:, t] = (mu + e) / 100.0
+            s2 = om + al * e**2 + be * s2
+        return X, {"persistence": pers}
+    except Exception as ex:  # noqa: BLE001
+        return None, {"fail": type(ex).__name__}
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "posthoc":
+    posthoc_garch_active()
