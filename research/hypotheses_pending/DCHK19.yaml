@@ -1,0 +1,60 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block DCHK19 part 1 (agent DCHK19; registered 2026-12-30 BEFORE any of these checks is computed): IDEATION-19
+  # 2026-12-30h (research/ideation/2026-12-30h_candidates.md, commit 08671d6) check bundle DCHK19, section 7 rows 9-12
+  # (D-XSV3-GAP, D-OPTHIST-MANIFEST, D-HARCARD, D-RL1D-CENSUS), with section 0 item 8 and section 2's inventory.
+  # Row 8 (D-KNOWNTS-RERUN, DCHK19 part 2) is NOT registered here.
+  # Every id is a DESCRIPTIVE exact check: deterministic counts, census and hashes; no prior use, no trial count, no Holm /
+  # Sidak, no DSR, no tier 3a. One `pooled` row each, verdict field `inconclusive` as a placeholder, metrics.result
+  # 'descriptive'. The `prior: 0.5` field is a schema placeholder (as DCHK18), not a prior.
+  # FAMILY: DESKAUD (ledger family FORECAST), checked with ledger.family_of on origin's research/ledger/trials.yaml.
+  # Seen before registration (disclosed): the pilot counts of IDEATION-19 section 2 (0 of 48 slots with a fresh v3 line on
+  #   each of 2026-12-21 .. 12-24; 44-48 of 48 on 12-20 and 12-25 .. 12-29; 0 hits for har_sigma_day in the 12-29 00:09
+  #   slot); DCHK18's D-RL8-REREAD table (research/reports/dchk18_2026-12-30.md); the schema of one desk slot
+  #   (2026-12-29 00:09), one option file's schema and both options manifests' first months; the code paths that print a
+  #   daily HAR (tools.market_state._vol_block / state_card / market_card, agent.session._daily_har / analyse,
+  #   agent.decision's packet line, scripts/market_report.py) and the one rulelive call of bybit_frame(sym, '1d')
+  #   (rulelive.premise.part_labels). No count below was computed before this block was committed.
+  # NOTHING IS CHANGED BY THIS BLOCK OR ITS RUN: config/, risk.yaml, crates/, src/ai_trader/desk/, src/ai_trader/tools/,
+  #   src/ai_trader/agent/, desk loops, the engine, gates and pinned / frozen functions are read only; no process is started,
+  #   stopped or restarted; no exchange call; no download. research/desk, data/lake, data/sessions, data/journal and the
+  #   option folders data/research/options and data/research/options_eth are opened read only (the option files are
+  #   irreplaceable: never moved, renamed, rewritten or deleted). Outputs go to data/research/dchk19/ (< 20 MB).
+  #   The loop-health flag, the HAR switch's fallback rule, the packet v2 text corrections and the off-disk copy of the
+  #   option history are proposals for the desk / user; nothing is applied.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-XSV3-GAP:
+    title: "Descriptive (DCHK19 exact check): how often desk producers were stale, and when: per producer (xs v3, xs v4, tape, feeds, funding, geometry) and day, slots whose line is older than 2x its cadence, runs of stale slots, and their overlap with laptop sleeps and outages"
+    statement: "Descriptive. Every desk snapshot slot research/desk/<date>/<hhmm>/ with an index.json (2026-11-15 and 2026-12-06 .. the last slot before the run), read one slot at a time; slot time = index.json as_of; expected 48 slots per day (hh:09 / hh:39), missing slots counted. Line age at the slot's as_of and staleness rule per producer: xs v3 = xs.json v3.line_as_of, cadence 60 min, stale if older than 120 min or the block is missing; xs v4 = feeds.json loop 'xs_v4' output age_s against its cadence_s (3600 s), stale if age_s > 2 x cadence_s; tape = tape.json BTCUSDT flow.last_candle (the lake flow_3s tape), cadence = feeds.json loop 'tape' output cadence_s (600 s), stale if the lag exceeds 1,200 s or the flow status is not ok (share of tape tokens stale reported); feeds = feeds.json present with as_of within 60 min (2 x the 30-min slot cadence) of the slot (loops in RED / AMBER counted); funding = xs.json BTCUSDT funding.last_ts, stale if older than 2 x its interval_h (share of xs tokens stale reported); geometry = geometry.json btc_field.line_as_of (the hourly nn line), stale if older than 120 min or missing. A producer absent from a slot's files is 'unobserved' there, not stale. Per producer and UTC day: slots present, stale, unobserved; runs of consecutive stale slots (start, end, slots, hours). Overlap: laptop sleep and outage intervals from the Windows System event log (Power-Troubleshooter event 1 sleep / wake times; Kernel-Power 506 / 507 standby enter / exit; Kernel-Power 41 and EventLog 6008 unexpected shutdowns; EventLog 6005 / 6006 start / stop), read only, and gaps of > 45 min between consecutive slots; for each stale run, the share of its span inside a sleep / outage interval; for the 2026-12-21 .. 12-24 xs v3 run, the producer's own journal (data/journal/live_xs_v3/<date>.jsonl line ids and file times) and log file times, read only."
+    test: "dchk19.gap (read-only JSON reads of the snapshots, file stat, one read-only Get-WinEvent query); governor light slot, --mb 600, 1 thread."
+    success: "Descriptive (verdict inconclusive as a placeholder). Bears on a loop-health flag proposal (desk decision; no desk code edited)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-HARCARD:
+    title: "Descriptive (DCHK19 exact check): where a daily HAR sigma is computed and printed (har_sigma_day in tools.market_state; 'HAR day' in the decision packet; 4h zones; cards), and how often it is unavailable per session, slot and coin, by listing age"
+    statement: "Descriptive. (1) Code census at origin/main: every computation and print site of a daily HAR sigma in src/ and scripts/ (tools.market_state._vol_block har_sigma_day with har_short_fit / har_unavailable, its use as the 4h zones' width and in state.market_card's summary, scripts/market_report.py; agent.session._daily_har -> the packet card line 'HAR day', candidates har_day and intents sigma.daily_logHAR; execution.gate's own per-asset log-HAR), file:line, with the inputs and the minimum history of each. (2) Print census: decision sessions data/sessions/S<date>-<hhmm>/ since 2026-11-15 (PACKET.md, cards.txt, candidates.json): per session and coin whether 'HAR day' printed a number or nan (unavailable), and desk snapshots since 2026-12-06 (every JSON / md file of each slot, one slot at a time): hits of har_sigma_day / har_short_fit / har_unavailable / 'HAR'; research/reports/market_state outputs and their har_unavailable lists; the journal's state.market_card calls (data/journal, text search, read only). (3) Unavailability by listing age: per coin printed in a session, its first Bybit 1h bar in the lake (read_asof, read only) and the age in days at each session; unavailable share in age bins (< 180, 180-365, >= 365 days). (4) Arm: for the coins of the last available session, tools.market_state's har_sigma_day (state_card at the session as_of) beside the printed 'HAR day', to show whether the two implementations agree. SIGHAR's files are not touched."
+    test: "dchk19.harcard (read-only file scans; tools.market_state.state_card and the lake imported read only)."
+    success: "Descriptive (verdict inconclusive as a placeholder). Prerequisite for the HAR switch's fallback rule (desk / user)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-RL1D-CENSUS:
+    title: "Descriptive (DCHK19 exact check): census of every output built on RULELIVE's daily frame (rulelive.frames.bybit_frame(..., '1d'), labelled at bar_hours 4) and of the texts that inherited its figures, with D-RL8-REREAD's corrected figures beside"
+    statement: "Descriptive, propose only. (1) Code: every call of rulelive.frames.bybit_frame with freq '1d' and every other place in src/ and scripts/ where a daily frame is labelled through a frequency switch that falls back to bar_hours 4 (text search at origin/main, file:line). (2) Outputs: the data/research/rulelive files whose fields derive from those calls (premise_labels.json RULE8 h1_d / h4_d and anything copied from them). (3) Texts: every result row in research/hypotheses_results.jsonl, registry entry, research/rules.yaml entry, report, proposal, packet design and live packet (data/sessions PACKET.md since 2026-12-29) that cites D-RL-RULE-8's daily figures or the daily-cell shares (0.159 / 0.113, 0.224 / 0.141, 0.136 / 0.080, 0.200 / 0.221, 0.167 / 0.102, 0.202 / 0.204, '11-16 %'), at origin/main; each listed with its location, the inherited figure and D-RL8-REREAD's corrected figure (research/reports/dchk18_2026-12-30.md section 4). Diary entries are listed but never edited. Nothing is corrected by this check."
+    test: "dchk19.rl1d (git grep / git show at origin/main; read-only scans of data/research/rulelive and data/sessions)."
+    success: "Descriptive (verdict inconclusive as a placeholder). Bears on packet v2 text and the rules.yaml review texts (user / desk); proposals only."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-OPTHIST-MANIFEST:
+    title: "Descriptive (DCHK19 exact check): is the irreplaceable option history complete and pinned? sha256 per file, rows per month, hours without trades and expiries per day for data/research/options (BTC 2020-01 .. 2026-11, 83 files) and data/research/options_eth (26 files)"
+    statement: "Descriptive. Each parquet file in data/research/options and data/research/options_eth is opened read only, one month at a time (never moved, renamed, rewritten or deleted): sha256 of the file bytes, size, row count, sum of n (trades), distinct instruments, first / last hour; per month the hours of the calendar month with no row (no trade in any instrument), the longest run of empty hours, days with no row; per day the number of distinct expiries traded and of instruments; rows whose hour falls outside the file's month; duplicate (instrument, hour) keys; null last_iv / last_mark shares. Each file's figures are compared with its folder's manifest.json entry (rows, trades, bytes, complete, last_day); months missing from the expected range (BTC 2020-01 .. 2026-11, ETH 2024-11 .. 2026-12) listed. The manifest is written to data/research/dchk19/options_manifest.json (sha256 of that output reported)."
+    test: "dchk19.opthist (pyarrow read-only, one file at a time); governor light slot, --mb 600, 1 thread."
+    success: "Descriptive (verdict inconclusive as a placeholder). Prepares the off-disk copy decision (user; carried)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
