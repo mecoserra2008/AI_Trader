@@ -45725,3 +45725,133 @@ hypotheses:
     kind: mechanical (later read)
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TFALLOW (agent TFALLOW; registered 2026-12-30 BEFORE any statistic on a TFALLOW target and before any 2027 data):
+  # IDEATION-17 2026-12-30f (research/ideation/2026-12-30f_candidates.md, commit 50c62ed) programme 4 TFALLOW, section 6 ids
+  # 11, 13 and 18, section 7 item 10 (D-TFPERP-ALIGN). Does the stock / ETF perp's overnight trading discover the ETF's 09:30
+  # gap (MEC-TFPERP-DISC, primary), is a trailing-252-day G a better allowance estimator than an expanding G (OSA-GTRAIL-ETF),
+  # and does the perp still discover the gap in 2027 H1 (MEC-TFPERP-DISC-L, later read)? Premise D-TFALLOW-P (D-TFPERP-ALIGN
+  # inside) committed alone in 7799782 (research/reports/tfallow_2026-12-30.md, section 1; data/research/tfallow/premise.json
+  # all_pass, 49 / 49 checks; no ETF gap was regressed on a perp move and no quarterly G forecast error was computed in the
+  # premise). Code src/ai_trader/research/tfallow/ (common, data, stats, premise, later, run, record) frozen there; tests
+  # tests/test_tfallow.py (offline, synthetic).
+  # Charter v4 (META4; research/PIPELINE.md header, research/reports/meta4_2026-12-30.md): measurement kinds prior =
+  # min(analyst / 1.5, cap), caps mechanical 0.26, own structural 0.20; PS-1, PS-1(d), TW-1, SC-1 (tier3a false,
+  # tier3a_eligible false for every id), IP-1 (power from the premise), RB-1, AC-1. A strict survival on these measurement
+  # claims is not an edge: it sizes the TradFi perp 09:30 allowance or picks the G estimator, nothing more. Measurement only:
+  # no orders, no downloads, nothing started, stopped or restarted, no config / crate / lake / engine / gate / desk-loop
+  # writes; outputs data/research/tfallow/. SPY / SPYUSDT excluded everywhere. The 09:30 allowance stays a user decision.
+  # SINGLE REGIME: QQQUSDT / NVDAUSDT list 2026-05-06/07, IWMUSDT / TLTUSDT reach the lake 2026-11-05 (eq/klines from 05-14 /
+  # 09-18); the eq/klines 1h files stopped updating 2026-12-01. Every perp statistic is one seven-month regime; a pass is
+  # provisional until MEC-TFPERP-DISC-L.
+  #
+  # SOURCES (read-only): lake Bybit linear last-price 1h bars (Lake.read_asof, as_of 2026-12-30 12:00 UTC; tfallow.data.lake_bars)
+  #   preceded by data/research/eq/klines/1h/<SYM>.parquet for bars opening before the lake's first bar; data/raw/ext/QQQ_1d
+  #   (raw official open / close: the registered gap), QQQ_1h / NVDA_1h (09:30 bar open, 15:30 bar close), NQ_F_5m (premise
+  #   ceiling only); data/research/cotx/raw (adjusted dailies: IWM / TLT arms, QQQ adjusted arm, OSA-GTRAIL-ETF through
+  #   tflong.data, frozen at 76bfa6a); lake flow_3s QQQUSDT (perp only: the exact pre-open arm).
+  # CLOCKS (D-TFPERP-ALIGN): the perp price at ET time T = close of the 1h bar opening at T - 1 h (open = previous close on
+  #   every bar). x = ln(P(d 09:00 ET) / P(close of the previous ETF row: 16:00 ET, 13:00 ET on early closes)), DST-correct.
+  #   PS-1(b) proxy: 1h bars cannot see 09:00-09:30 ET; that half hour carries 2.8 % (NQ 5m) / 4.1 % (perp flow_3s) of the
+  #   move to 09:30, an R^2 ceiling of 0.974 for a perfect tracker.
+  # DESIGN CHANGES FROM THE IDEATION (fixed in the premise before any target statistic; PS-1(d) findings):
+  #   (1) segments follow the knowledge cutoff: llm_in_sample = 2026-05-08 .. 06-30 (28 weekday rows), clean_holdout =
+  #       2026-07-01 .. 12-22 (96); the ideation's parts A (05-07 .. 08-31) / B (09-01 .. 12-22) and the holdout halves are
+  #       reported arms;
+  #   (2) the decision is the calibrated design-null rule (tfallow.stats.disc_cal / disc_rule): the ideation's percentile day
+  #       bootstrap passed 40 % at the R^2 boundary on the holdout design (its R^2 condition was a point condition) and 9-15 %
+  #       at the slope boundaries on the IS design. Thresholds come from the PS-1(d) simulator on the segment's own x (y = b x +
+  #       c s z, z Student-t(4) unit variance, s the centred 11-row RMS of x, 2,000 draws each, seed 20261740 + 900); slope draws
+  #       at the observed R^2 clipped to [0.4, 0.98] and median-bias corrected (added after a first version passed 0.09 at b 1.2
+  #       on the IS design). Boundary pass 0.003-0.053 on the IS / HO / 2027 designs; H1 (R^2 0.7) contradictions 0-0.3 %;
+  #       Gaussian iid DGP boundary 0-0.047. The percentile bootstrap bounds and the Newey-West slope SE are companions;
+  #   (3) OSA-GTRAIL-ETF's mean ln(G_next / G_trail) is corrected by the design bias under a constant G (premise: -0.0766 era
+  #       A, -0.0841 era B, from 500 draws of a_t = (G / 6.5) b_t z_t^2 on the real oc^2 day sums, z Student-t(4)); the
+  #       interval is a Student-t 90 % interval with Newey-West (lag 4) SE (quarter clusters); DM one-sided at 10 %;
+  #   (4) premise powers replace the ideation's (IP-1): MEC-TFPERP-DISC IS 0.03 / 0.18 / 0.64 / 0.99 and HO 0.31 / 0.83 / 1.00
+  #       / 1.00 at R^2 0.7 / 0.8 / 0.9 / ceiling (joint 0.15 at 0.8, 0.64 at 0.9); MEC-TFPERP-DISC-L 0.27 / 0.84 / 0.98
+  #       (95-row proxy design); OSA-GTRAIL-ETF 0.03 (A) / 0.18 (B) under a 2008-2013 step G 2.3 -> 4.3 (joint 0.005): an
+  #       inconclusive is the expected outcome, registered because its null informs the estimator choice.
+  # RB-1 (premise, exact): TFLONG REP-ONGAP-ETF G 2.2597 / 4.3398 / 4.8837 (tflong code and this programme's day arrays);
+  #   TFLONG's QQQ D-ETFOPEN-QA halves 165 / 235, 78 / 122, 101 / 128, 198 / 244.
+  # SEEN BEFORE REGISTERING (disclosed): every number in the TFLONG, TFSESSX, TFTRAIT, TFRISK, RELGAP and IDEATION-17 reports
+  #   (TFLONG's per-era G, including QQQ's 6.4 in the 2026 H2 holdout; the ETF gaps themselves are TFLONG's seen data); the
+  #   premise counts; the perp moves x alone (simulator designs); NQ's and the perp's own 09:00-09:30 ET shares; constant-G
+  #   null distributions. A smoke test of the run code on a permuted g (pairing destroyed) and synthetic GTRAIL days. Not seen:
+  #   any regression or co-movement of an ETF gap on a perp move, any residual G, any quarterly G forecast error, any 2027 bar.
+  # TW-1. Nothing tuned on outcomes: the band [0.8, 1.2], R^2 0.6 / 0.4, windows 252 / 63 days, the band [ln 0.8, ln 1.25],
+  #   DM 10 %, the simulator (t(4), 11-row scale), B, seeds 20261740 + offsets and minimum rows (25 per DISC segment, 40 for the
+  #   later read, 20 quarters) are fixed in code at 7799782.
+  # FAMILIES: MEC-TFPERP-DISC, OSA-GTRAIL-ETF, MEC-TFPERP-DISC-L DESKAUD (ledger FORECAST: ledger.family_of maps DESKAUD to
+  #   FORECAST on origin); D-TFALLOW-P, D-TFPERP-ALIGN data_quality.
+  # LEDGER: MEC-TFPERP-DISC-L is added to research/ledger/forward_reads.yaml in the next commit (before not_forward); the
+  #   historical ids and the D-ids go under not_forward.
+  #
+  D-TFALLOW-P:
+    title: "Descriptive: TFALLOW premise outputs (D-TFPERP-ALIGN, RB-1 of TFLONG's G and D-ETFOPEN-QA halves, counts, PS-1(d) null simulations of the calibrated perp-discovery rule and of the trailing-G test, the pre-open R^2 ceiling, power, code checks, later-read pins)"
+    statement: "Every D-TFALLOW-P step passes: clocks aligned, comparators rebuilt exactly, data counted, the registered rules hold size at their boundaries on the real designs, the code checks pass and 37 later-read pins are frozen in tfallow.later.PINS."
+    rationale: "Charter v4 PS-1 / PS-1(d) / RB-1: reproduce the comparators, count the data and run the registered metrics on nulls with the real design before registering and running."
+    test: "Pass / fail per step from data/research/tfallow/premise.json (premise_a .. premise_e; tfallow.premise at 7799782)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per step in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  D-TFPERP-ALIGN:
+    title: "Exact check: are the stock / ETF perp and ETF clocks aligned (perp 1h stamps vs ET across DST, the last perp bar before 09:30, raw vs adjusted ETF prices, holidays and half-days, eq/klines vs lake overlap, per-symbol day counts)?"
+    statement: "Descriptive. Perp 1h bars continuous on the UTC hour grid with open = previous close and known before the as_of; 16:00 ET = close of the bar opening 19:00 / 20:00 UTC (EDT / EST), 09:00 ET = 13:00 / 14:00 UTC, us_cash / extended under TFRISK's session_of; QQQ raw daily open = 1h 09:30 open on TFLONG's halves; QQQ ex-dividend dates in 2026-05 .. 12 are 06-22, 09-21, 12-21 (Mondays); holidays 05-25, 06-19, 07-03, 09-07, 11-26 and the 11-27 early close (ext 1h has no 12:30 bar); eq/klines equal the lake on the overlap up to one revised bar; flat-bar shares QQQ 0.16 %, NVDA 0.02 %, IWM 8.6 %, TLT 14.1 %; usable weekday rows QQQ 28 / 96, NVDA 29 / 95, IWM 23 / 93, TLT 0 / 49 (IS / HO); flow_3s QQQUSDT 19 NYSE days with pre-open candles, NQ 5m 38 weekday days."
+    rationale: "IDEATION-17 section 7 item 10: MEC-TFPERP-DISC compares a 24/7 perp with an ETF that trades 09:30-16:00 ET; a one-hour or DST slip would decide the answer."
+    test: "tfallow.premise.premise_a (frozen at 7799782)."
+    success: "Result = descriptive; every listed property holds (premise_a checks)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  MEC-TFPERP-DISC:
+    title: "PRIMARY mechanical: QQQUSDT's closed-session move to 09:00 ET explains the QQQ 09:30 gap (slope in [0.8, 1.2], R^2 >= 0.6) in 2026-05 .. 06 and in the 2026 H2 holdout"
+    h0: "b outside [0.8, 1.2] or R^2 < 0.6 in a segment"
+    h1: "b inside [0.8, 1.2] (TOST, calibrated) and R^2 >= max(0.6, the design-null q95 at population R^2 0.6)"
+    statement: "Per ETF row d (QQQ, ext raw 1d; 'weekday' rows: Tuesday .. Friday whose previous row is the previous calendar day; complete perp window; ex-dividend days out) g = ln(open_d / close_prev) and x = ln(P(d 09:00 ET) / P(close of the previous row)) from QQQUSDT 1h bars (lake + eq/klines). OLS of g on x with intercept: slope b, R^2 = corr^2. llm_in_sample = 2026-05-08 .. 06-30 (28 rows); clean_holdout = 2026-07-01 .. 12-22 (96 rows). Pre-stated effect R^2 0.7; the premise's R^2 ceiling for a perfect 09:00 ET tracker is 0.974."
+    rationale: "TFLONG sized the 09:30 allowance from the ETF's closed-session gap (G 4.3 cash hours since 2013) and warned that daily ETF bars are not the perps. A perp that trades overnight jumps at 09:30 only by what its 09:00 price failed to discover. If R^2 >= 0.7 the perp's residual open jump is <= 30 % of the ETF's and TFLONG's 1h allowance (sqrt(1 + G / (k^2 H)), 1.44 at k 2, G 4.3) falls to about 1.15 for perps (user, 09:30 allowance)."
+    test: "tfallow.run.disc (frozen at 7799782; RB-1 gate on premise.json): tfallow.data.panel / usable; tfallow.stats.disc_test: thresholds from tfallow.stats.disc_cal on the segment's own x (2,000 draws per threshold, seed 20261740 + 900); companions: stationary day bootstrap (mean block 5, B 2,000, seed 20261740 + 10 + segment index) percentile intervals of b and R^2, bootstrap TOST p, Newey-West (lag 5) SE of b, design-null p values (p_r2, p_b_lo, p_b_hi; decisive p = their maximum). REPORTED ARMS (no verdict weight): Monday (weekend: Friday close -> Monday 09:00) and post-holiday rows; all kinds pooled; ex-dividend days kept; QQQ 1h bars (09:30 open, 15:30 close); adjusted QQQ dailies; the ideation's parts A / B and the holdout halves; IWM / TLT (cotx adjusted; thin perps) and NVDA (ext 1h) pairs; the exact pre-open perp price (flow_3s, last 3 s close before 09:30 ET) on the days it exists; the residual allowance G_etf = 6.5 sum g^2 / sum oc^2, G_res = 6.5 sum (g - x)^2 / sum oc^2, G_fit (fitted line), the residual share and sqrt(1 + G / (k^2 H)) for k 2 / 3, H 1 / 4."
+    success: "A segment passes iff q95(b | 0.8) <= b <= q05(b | 1.2) and R^2 >= max(0.6, q95(R^2 | 0.6)); it fails iff R^2 < q05(R^2 | 0.4) or b < q05(b | 0.8) or b > q95(b | 1.2); inconclusive otherwise or below 25 rows. The llm_in_sample row is the IS segment's verdict; the clean_holdout row is the HO segment's verdict; the strict reading needs both rows to support. Harsh readings (reported): Sidak at ledger.n_trials of FORECAST and PROGRAM on the decisive design-null p; programme Holm over the two primary ids."
+    segments: "llm_in_sample: 2026-05-08 .. 2026-06-30 (28 weekday rows; one regime, the perp's first eight weeks). clean_holdout: 2026-07-01 .. 2026-12-22 (96 weekday rows)."
+    mde: "PS-1(d) on the real designs (registered rule, 300 draws per scenario): power IS 0.03 / 0.18 / 0.64 / 0.99, HO 0.31 / 0.83 / 1.00 / 1.00 at R^2 0.7 / 0.8 / 0.9 / 0.974 (b 1); boundary pass IS 0.003-0.050, HO 0.017-0.047; contradictions under H1 0-0.3 %."
+    decision: "Supports: size the stock / ETF perp 09:30 allowance on the perp's residual (G_res) instead of the ETF gap (user). Contradicts: perps jump at 09:30 like the ETF; TFLONG's allowance applies unchanged. Inconclusive: no change. Nothing is applied by this block."
+    prior: 0.260
+    family: DESKAUD
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  OSA-GTRAIL-ETF:
+    title: "Own structural vs alternative: a trailing-252-day G forecasts the next quarter's G on IVV / QQQ / DIA / IWM without bias (ratio within [0.8, 1.25]) and with lower mean squared log error than an expanding G, in 2001-2012 and 2013-2025H1"
+    h0: "the bias-corrected mean ln(G_next / G_trail) has its 90 % interval outside [ln 0.8, ln 1.25], or MSLE_trail >= MSLE_exp, or DM p >= 0.10 in an era"
+    h1: "in both eras the interval lies inside [ln 0.8, ln 1.25], MSLE_trail < MSLE_exp and the one-sided DM p < 0.10"
+    statement: "TFLONG's used rows (adjusted cotx dailies, bad and stale opens out) of IVV, QQQ, DIA and IWM; per NYSE day a = sum g^2, b = sum oc^2 over the ETFs used. Per calendar quarter (>= 40 used days) G_next = 6.5 sum a / sum b over the quarter, G_trail over the 252 used days before its first day, G_exp over every used day since 2000-01-03 before it. e_trail = ln(G_next / G_trail), e_exp = ln(G_next / G_exp). Era A = quarters starting 2001-01-01 .. 2012-10-01 (48), era B = 2013-01-01 .. 2025-04-01 (50); gap 2025Q3 .. 2026Q2 (4) and holdout 2026Q3 .. Q4 (2, Q4 to 12-21) reported."
+    rationale: "TFLONG recommended 'a level allowance with a trailing G' after G doubled between 2000-2012 (2.3) and 2013-2025 (4.3). Whether a trailing year tracks G better than the long average decides the estimator behind the TradFi overnight allowance: trailing, expanding or worst-era (user). G off by 25 % moves a 1h k = 3 allowance by about 6 % and a 4h one by about 2 %."
+    test: "tfallow.run.gtrail (frozen at 7799782): tfallow.data.gt_days / gt_quarters; tfallow.stats.gt_series / gt_test with the registered design bias (premise.json gt_bias: A -0.0766, B -0.0841); mean of e_trail minus the bias, Newey-West (lag 4) SE, Student-t 90 % interval (n - 1 df); DM on d = e_trail^2 - e_exp^2 (NW lag 4, one-sided t). Companions: TOST p of the band, decisive p = max(TOST p, DM p). REPORTED ARMS: no bias correction; trailing 126 and 504 days; the worst-level estimator max(G_trail, G_exp) (MSLE and the share of quarters above it); the share of quarters with G_next above G_trail."
+    success: "An era passes iff the interval lies inside the band, MSLE_trail < MSLE_exp and p_DM < 0.10; fails iff the interval lies wholly outside the band; inconclusive otherwise or below 20 quarters. llm_in_sample supports iff both eras pass, contradicts iff either fails, else inconclusive. clean_holdout: the two 2026 H2 quarters are reported (verdict inconclusive by design). Harsh readings: Sidak at ledger.n_trials of FORECAST and PROGRAM; programme Holm."
+    segments: "llm_in_sample: era A 2001Q1 .. 2012Q4 (48 quarters, 59-64 used days each), era B 2013Q1 .. 2025Q2 (50, 60-64). Reported: 2025Q3 .. 2026Q2 (4). clean_holdout (reported): 2026Q3, 2026Q4 (57 days)."
+    mde: "PS-1(d) (500 draws per scenario): constant G pass 0.022 (A) / 0.042 (B), fail 0; under a linear 2008-2013 step from G 2.3 to 4.3 pass 0.03 / 0.18 (joint 0.005). Quarterly G noise swamps the estimator difference: inconclusive is the expected outcome."
+    decision: "Supports: use a trailing-252-day G for the TradFi overnight allowance (user). Contradicts: a trailing year is biased against the next quarter beyond 25 %; size on the worst recent level. Inconclusive: no evidence that a trailing year beats the long average at quarter resolution; the estimator stays the user's choice (worst-era is the conservative default). Nothing is applied by this block."
+    prior: 0.200
+    family: DESKAUD
+    kind: own structural vs alternative
+    tier3a_eligible: false
+    status: proposed
+  MEC-TFPERP-DISC-L:
+    title: "Later read (2027 H1): QQQUSDT's closed-session move to 09:00 ET still explains the QQQ 09:30 gap (slope in [0.8, 1.2], R^2 >= 0.6) on 2027-01-04 .. 06-25"
+    h0: "b outside [0.8, 1.2] or R^2 < 0.6 on 2027 H1"
+    h1: "b inside [0.8, 1.2] (TOST, calibrated) and R^2 >= max(0.6, the design-null q95 at population R^2 0.6) on 2027 H1"
+    statement: "MEC-TFPERP-DISC's statistic, frozen at 7799782 (tfallow.later.read), on QQQ ext raw 1d 'weekday' rows dated 2027-01-04 .. 2027-06-25 (95 on the calendar; ex-dividend days out where cotx/raw is refreshed too) against QQQUSDT's lake 1h bars read at the read time. Read on or after 2027-07-06. Registered before 2027-01-01 00:00 UTC (the perp trades through the new year; no 2027 bar exists at registration)."
+    rationale: "IP-1: MEC-TFPERP-DISC rests on one seven-month regime (perps listed 2026-05); the allowance decision needs a second, untouched half-year."
+    test: "python -m ai_trader.research.tfallow.later read (refuses before 2027-07-06, without the premise's all_pass, or when any of the 37 sha256 pins in tfallow.later.PINS changed; --allow-changed reads anyway and records the deviations); tfallow.stats.disc_test on the 2027 design (seed 20261740 + 700); residual allowance reported."
+    success: "Supports iff q95(b | 0.8) <= b <= q05(b | 1.2) and R^2 >= max(0.6, q95(R^2 | 0.6)) on the 2027 design; contradicts iff R^2 < q05(R^2 | 0.4) or b outside q05(b | 0.8) .. q95(b | 1.2); inconclusive below 40 rows (run true); data-failed (inconclusive, run false) when data/raw/ext/QQQ_1d.parquet has no row dated on or after 2027-06-25 or the lake has no QQQUSDT bar opening on or after 2027-06-25 13:00 UTC. One clean_holdout row."
+    segments: "clean_holdout: 2027-01-04 .. 2027-06-25 (95 weekday rows on the NYSE calendar)."
+    mde: "PS-1(d) on a 95-row proxy design (the 2026 H2 perp moves): power 0.27 / 0.84 / 0.98 at R^2 0.7 / 0.8 / 0.9; boundary pass 0.010-0.053 (p_success_null 0.053)."
+    decision: "Supports: the perp-residual 09:30 allowance survives a second regime. Contradicts or inconclusive: keep or return to TFLONG's ETF-gap allowance for perps (user). Needs the ext QQQ 1d refresh through 2027-06-25 (yfinance daily history is re-fetchable; append, never overwrite; user decision, data gap 2). Nothing is applied by this block."
+    prior: 0.260
+    family: DESKAUD
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
