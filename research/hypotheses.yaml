@@ -41973,3 +41973,94 @@ hypotheses:
     read_date: "2028-01-10"
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block KILLMON + RISKIN (IDEATION-14 2026-12-30c programmes 7 and 8, research/ideation/2026-12-30c_candidates.md at
+  # 9cedd84; registered 2026-12-30 BEFORE any statistic of these ids is computed). One later read (AUD-KILLORD-L, prior
+  # 0.100, mechanical cap) and six DESCRIPTIVE exact checks (D-KILL-COHORT, D-KILL-SEQ, D-K1-OC, D-STOPCAP-ORDER, D-LIQ-STOP,
+  # D-RISKCFG-BIND; family DESKAUD as D-KILL-1R: no prior use, no trial count, no DSR, no Holm / Sidak, no tier 3a).
+  # D-ID VERDICT SCHEME (as DESKFIX9): one `pooled` row per D-id, verdict field `inconclusive` as a placeholder;
+  #   metrics.result 'descriptive', metrics.bug false unless the check finds a code defect.
+  # NOTHING IS CHANGED BY THIS BLOCK: the kill rules (agent/trend_sleeves.py KILL_MEAN_N / KILL_MEAN_R / KILL_UB_MIN_N /
+  #   CHECKPOINTS, upper_bound, kill_rules), BOOK_V1's K1 / K2 (bookv1/forward.py kill_rules, frozen_spec*.json), the stop
+  #   cap (risk/stop_posterior.py, sha256 6d002aee..., data/models/risk/stop_cap.json), config/risk.yaml, the leverage, the
+  #   crates, the engine, every desk loop and every live file are read only. Any change is a user decision. No downloads, no
+  #   exchange call, no process started or stopped. Code (82a6bea, AUD-KILLORD-L's pins computed there): src/ai_trader/research/
+  #   killmon/ and src/ai_trader/research/riskin/
+  #   (read-only imports of trend_sleeves, deskfix9.kill, sim.resample, gateaud.cap, stop_posterior, bookv1, v1ch). Outputs:
+  #   data/research/killmon/ and data/research/riskin/. Tests: tests/test_killmon.py. Reports: research/reports/
+  #   killmon_2026-12-30.md and riskin_2026-12-30.md. Every job under the governor (light slot, 800 MB, 1 thread).
+  # INPUT PINS: er_trades sha256 a2e15845e96b07b2b4aab16cddcba0054df1800791aabb7d10c989a41ac769ce (D-KILL-1R's);
+  #   D-KILL-1R output data/research/deskfix9/dkill1r.json sha256 fab63780...; stop_posterior.py sha256 6d002aee85c28e78...;
+  #   GATEAUD cap_trades_IS.parquet sha256 5bbcc47f..., res_cap.json ca21bfa0...; D-V1C-DEBIAS3 S_d3 0.8964 (80 % 0.3525 -
+  #   1.4643); V11 de-biased 0.47 (official 0.57 minus h_F 0.10).
+  # SEEN BEFORE WRITING (disclosed): the ideation's pilot counts; D-KILL-1R's report and table; GATEAUD's H-AUD-CAP path
+  #   (4.0 -> 6.0 -> 4.94 at 154 winners -> 4.59; HO 5.21); V11U's P(K2) 0.0003 at S_d2; the live trades' symbols, sides,
+  #   entries and stop distances (data/live/state.json, done/*.json: 14 filled, stop_pct max 9.62 %), the code paths of
+  #   at-risk / atx live (no liquidation check found by grep), the LQ2 lowest-tier mmr of the traded symbols (AVAXUSDT 0.0067
+  #   in site_lq3); the trend-sleeve monitor (data/models/risk/trend_sleeves/monitor.json at 2026-12-30 00:01 UTC): closed
+  #   10 / 8 trades after FORWARD_START with mean R -1.00 / -0.63, open 7 / 2 (trend_zoo_ew / trend_tsmom30). Not seen: any
+  #   alternative-rule probability, any SPRT / group-sequential number, any K1 / K2 probability at S_d3, any stop-cap path
+  #   under the cohort or floor variants, any liquidation price or binding count.
+  AUD-KILLORD-L:
+    title: "Later read (KILLMON): on the WS16 paper sleeves the first 100 closed trades (exit order) average at least 0.15 R below the first 100 entered trades"
+    h0: "pooled gap mean R(first 100 entered) - mean R(first 100 closed) < 0.15 R, or not significant"
+    h1: "pooled gap >= 0.15 R with decisive one-sided p < 0.05"
+    statement: "For trend_zoo_ew (spec A) and trend_tsmom30 (spec B), the trades of agent.trend_sleeves.stream at the read time (as_of = read time, no peg checker, entries strictly after FORWARD_START 2026-11-27 08:00 UTC by the stream's own forward flag, R = trend_sleeves.net_r): with E = the first 100 trades by entry order (entry_ms, symbol), read only once all 100 have closed, and X = the first 100 closed trades by exit order (exit_ms, entry_ms, symbol) as kill_rules reads them, the pooled gap (gap_A + gap_B) / 2 with gap_s = mean R(E) - mean R(X) is >= 0.15 R. (The ideation's 'the same 100' is read as these two sets: the gap of one set with itself is 0.)"
+    rationale: "D-KILL-1R: the live mean rule reads the first 100 closed trades, which over-represent quick stop-outs because R rises with holding time (rho 0.62-0.65); synthetic median gaps 0.23 / 0.38 R at +0.10 R. The paper stream started empty at FORWARD_START, so its first 100 closed trades sit in exactly that position. A mechanical check that the bias exists in the stream the rule will judge."
+    test: "killmon.later.run (frozen statistic killmon.frozen: cohorts, gap_tests, verdict). gap_s = sum over E minus X of R / 100 - sum over X minus E of R / 100. Tests, one-sided, decisive p = the larger: (i) trade-level permutation of R over (E minus X) u (X minus E) within each sleeve, sizes kept, pooled gap per draw, B 10,000, seed 20261230, p = (1 + #{gap* >= gap}) / (B + 1); (ii) linear-combination CR1 t on entry-day clusters pooled over both sleeves (coefficients +-1 / 200 on the two groups of each sleeve, residuals from each group's mean, G / (G - 1)), t with G - 1 df. Reported: per-sleeve gaps, mean R(E), mean R(X), whether the live mean rule (< -0.30 R) fires on X and on E, the cohort closing times. Gates: refuses before 2027-06-01; refuses when any of 17 sha256 pins (trend_sleeves.stream, walk, net_r, _costs, symbol_signals, signals_from_frame, compute_signals, stop_sigma_4h, _path_from_bars, path_1h, prefetch, lookback_bars, stop_k, the three frozen functions, and a constants hash of FORWARD_START, WALK_START, THETA, EXIT_THR, STOP_K, UNIVERSE_L, SLEEVES and the read constants) changed (--allow-changed records the deviations); before 2028-01-10 a sleeve whose first 100 entered trades have not all closed stops the run without a result (re-run monthly from 2027-06-01); from 2028-01-10 that sleeve makes the read data-failed (run false, inconclusive)."
+    success: "clean_holdout supports iff pooled gap >= 0.15 R and decisive p_up < 0.05; contradicts iff pooled gap < 0 and the decisive lower p < 0.05; else inconclusive."
+    segments: "clean_holdout only: entries after 2026-11-27 08:00 UTC; read once, on or after 2027-06-01, when both entry cohorts have closed (expected 2027-06 .. 08)."
+    mde: "One realisation per sleeve; judged power about 0.5 from D-KILL-1R's synthetic spread of the gap at +0.10 R (median 0.23 / 0.38 R). Not a powered test."
+    decision: "Evidence for the cohort definition of H-WS16-15 / -17's mean rule (entry cohort vs exit order); the user's call. Null: the stream holds winners shorter (or stops later) than history, and the exit-order bias is smaller than D-KILL-1R says."
+    prior: 0.100
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  D-KILL-COHORT:
+    title: "Kill-rule alternatives for H-WS16-15: false-kill and miss rates of four declared cohort rules on D-KILL-1R's sequences"
+    statement: "Descriptive. On D-KILL-1R's day-bootstrap sequences, rebuilt exactly (deskfix9.kill.DaySampler, seed 20261231, B 1,000 per (sleeve, m), the same draw loop and short-draw redraws; premise: D-KILL-1R's P(mean_100), P(ub95_300), P(ub95_1000), P(killed by 300) and the dense column reproduced to 1e-12), for trend_zoo_ew and trend_tsmom30 and m in {+0.10, 0, -0.10, -0.30, unshifted historical}: the operating characteristics of (a) the live rule (kill_rules on the first 1,000 closed by exit: mean of the first 100 closed < -0.30 R, upper_bound < 0 at 300 and 1,000); (b) entry cohort: the first 100 entered trades judged when all have closed (mean < -0.30 R), then upper_bound < 0 on the first 300 and the first 1,000 entered, each judged when all have closed; (c) closed plus open trades marked to market at each check (checks at the 100th, 300th and 1,000th closure: every trade entered by then, closed at its final R, open at its daily mark; mean < -0.30 R at the first check, upper_bound < 0 at the other two); (d) upper_bound < 0 only, on the entry cohorts of (b) at 300 and 1,000."
+    test: "Sequences: every trade of the drawn days kept (entry, exit, R de-meaned and shifted to m, holding time); entry order = (synthetic entry_ms, the day's original order); exit order as D-KILL-1R. Daily marks: for each er_trades trade, net_r(side, entry, stop, mark) with the mark = the close of the last 1h bar ending at or before each calendar day end (UTC) while the trade is open (Lake.bars 1h last, read as of 2026-12-30 00:00 UTC); synthetic marks keep the trade's elapsed time; under a shift the mark moves by (m - historical mean) x min(1, elapsed / holding time). upper_bound = trend_sleeves.upper_bound unchanged (open trades: hold_days = elapsed). Reported per (rule, sleeve, m): P(kill by the rule's 300 check), P(kill by its 1,000 check), P(kill with <= 300 / <= 1,000 trades entered at the kill time), median closed trades, entered trades and calendar days to a kill (killed sequences), P(no kill by 1,000 | -0.10 / -0.30), Monte Carlo SE."
+    success: "Descriptive (no mismatch definition). The report states the table; the cohort choice is the user's."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-KILL-SEQ:
+    title: "Sequential kill tests on daily marked R: SPRT (+0.10 vs -0.20 R) and a 4-look O'Brien-Fleming arm, operating characteristics on D-KILL-COHORT's sequences"
+    statement: "Descriptive. Can a sequential test on the sleeve's daily marked R hold P(false kill) <= 0.10 at m = +0.10 R and still kill a -0.30 R sleeve? Statistic per synthetic day end d: N(d) = trades entered by d, M(d) = their summed R (closed: final R; open: daily mark as in D-KILL-COHORT). SPRT (one-sided, kill boundary only, Gaussian drift with H0 m = +0.10 vs H1 m = -0.20): S(d) = M(d) - N(d) (m0 + m1) / 2 = M(d) + 0.05 N(d); kill at the first d with S(d) <= -c, horizon = the day the 1,000th trade is entered. c is set on the simulation as the 90th percentile of max_d(-S(d)) over the m = +0.10 sequences of each sleeve (P(false kill) = 0.10 in sample); honest arm: c set on the odd-numbered sequences and evaluated on the even ones. Group-sequential arm: 4 looks at the days the 250th / 500th / 750th / 1,000th trade is entered; Z_k = (M / N - 0.10) / se_k, se_k = entry-day-clustered CR1 standard error of the marked mean; kill iff Z_k < -b sqrt(4 / k) (O'Brien-Fleming shape); b set on the simulation for P(false kill) = 0.10 at +0.10 (and the normal-theory constant reported). Operating characteristics at m in {+0.10, 0, -0.10, -0.30, unshifted}: P(kill), median trades entered and calendar days to a kill; the live rule (a) on the same sequences for comparison."
+    test: "killmon.cohort (D-KILL-COHORT's sequences and marks); per sleeve separately."
+    success: "Descriptive. A replacement kill rule would be a new registration (new H-WS16 version), the user's call."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-K1-OC:
+    title: "Operating characteristics of BOOK_V1's K1 (crypto and FUT units) and K2 (18.11 %) at the de-biased expectation (S_d3 0.90, V11 0.47)"
+    statement: "Descriptive. K1 crypto (bookv1.spec COINS: BTC, ETH, AVAX, SOL, ENA, SUI; spec A = trend_zoo_ew trades of er_trades on those coins, closed by FORWARD_START): day-bootstrap sequences as D-KILL-1R (DaySampler on the six-coin trades, seed 20261232, B 2,000 per m), m in {+0.10, 0, -0.10, -0.30, unshifted historical six-coin mean; h_C = 0 so S_d3 leaves the coin part unshifted}; K1 as coded (spec.first_n_mean over exit days: whole exit days until >= 100 trades, mean < -0.30 R) and on the entry cohort (first 100 entered, judged when all closed): P(fires), P(the 100th trade closes within 181 days), P(fires within 181 days). K1 FUT: the unit of bookv1.forward.kill_rules (vol-scaled daily FUT stream TRENDSR|FUT|V11_trendonly from bookv1.backtest.load_v divided by spec.TGT, active days = nonzero), history to 2026-06-30 standardised and shifted so the annualised Sharpe (sqrt of active days per year) equals S in {0.57 official, 0.47 de-biased, 0, -0.30}; stationary bootstrap (mean block 20 active days, 20,000 paths, seed 20261233) of 100 active days; P(mean < -0.30); the historical unit sd reported. K2: V1CH's simulator unchanged (v1ch.odds.path_idx / simulate, block 20, 20,000 paths, seed v1ch SEED) on 181 book days at S in {S_d3 0.896, p10 0.353, p90 1.464, 0}, P(max DD > 18.11 %) (FcP threshold, 2 x 0.0905693566) and > 15.17 % (Fc) / 15.02 % (Fb); bases: the official v1cP IS shape (v1ch.odds) and the LIQ6-H|PIT-LIQ50 analog shape (v11u books.parquet; the de-biased analog differs only by a mean shift, which the simulator replaces)."
+    test: "killmon.k1oc."
+    success: "Descriptive."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-STOPCAP-ORDER:
+    title: "Is H-STOP1's upward stop-cap drift (H-AUD-CAP) an exit-order effect? GATEAUD's replay with entry-cohort winners and MAE floors"
+    statement: "Descriptive. GATEAUD's replay of the pinned H-STOP1 weekly update on the spec A stream it controls (gateaud.cap.Stepper, load per symbol, the same lake read as of 2026-12-29 00:00 UTC, IS 2022-01-01 .. 2026-07-01 and HO 2026-07-01 .. 2026-12-29, feedback through trend_sleeves.stop_k), with the posterior computed by stop_posterior.prior / update / bounds on: (a) winners in exit order as coded (premise: GATEAUD's cap 4.94 at 154 winners and HO 5.21 reproduced to 1e-9); (b) only winners of fully closed entry cohorts: at each Monday b, winners entered before the earliest entry still open at b (arm: winners whose entry week has fully closed by b); (c) MAE floor 0.05 (as coded) / 0.25 / 0.5 sigma under (a) and (b). Reported per variant: the cap path, the cap at GATEAUD's statistic Monday (first Monday with >= 150 winners under (a)) and at the segment end, the truth q90 (gateaud.cap.truth_walk 6-sigma winners of the entries before that Monday) and the gap cap - truth."
+    test: "killmon.stopcap."
+    success: "Descriptive. The user's pending choice (keep, cap at 4.0, raise the MAE floor, cohort the input) is not made here."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-LIQ-STOP:
+    title: "Can a live stop sit beyond the position's liquidation price? Per live trade stop vs estimated liquidation at leverage 10"
+    statement: "Descriptive. Code audit: whether any path in crates/at-risk, crates/atx (live), crates/at-bybit, config/risk.yaml checks a stop's distance against the liquidation price; how the leverage and the margin mode are set. Per filled live trade (data/live/state.json, initial stop from data/live/done/<id>.json and the last stop): leverage L = min(live_small.leverage 10, the symbol's lowest-tier max leverage); isolated-margin liquidation (Bybit USDT perpetual, no extra margin) long E (1 - 1/L + mmr), short E (1 + 1/L - mmr) with mmr = the LQ2 builder's lowest-tier maintenance margin rate on disk (data/research/lqfollow/inputs/lq2_site_mmr.json, the vintage at or before the fill, else the earliest; TSLAUSDT from D-LQPX-MMR's proxy 0.5 / max leverage); arm mmr + 5.5 bp (closing fee); stop distance, liquidation and bankruptcy distances (% of entry), gap = liquidation distance - stop distance, flags stop beyond liquidation and gap < the tier's stop_slip_bps. Cross-margin arm: the adverse move that takes account equity to the USDT maintenance margin with all bot positions moving against themselves together (arm: foreign positions too), from the first live status snapshot listing the trade open, reported only as a bucket of that move / stop distance (no amount is written). Worst case under risk.yaml: per LQ2 symbol the largest stop distance inside the isolated liquidation at L = min(10, max leverage) vs max_stop_distance_pct 10 (live) / 15 (paper)."
+    test: "riskin.liq (read-only; never calls the exchange)."
+    success: "Descriptive. A liquidation-distance check in at-risk is a crate change and the user's decision."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
+  D-RISKCFG-BIND:
+    title: "How often does each never-audited risk limit bind? Rejections by reason over paper, replay and live at-risk decisions"
+    statement: "Descriptive. Over every journaled at-risk decision (paper: data/journal/<day>/risk_decision.jsonl book decisions and exec-intents rows; replay: data/exec/decisions/replay-*.jsonl; live: data/journal/live*/<day>/risk_decision.jsonl): per source the decisions, unique intents, accepted / rejected, rejections by reason, and for each limit (daily_loss_limit_pct / daily_loss_stop / daily_loss_budget; max_gross_exposure_x / max_gross_notional; max_open_positions; cluster cap max_positions_per_cluster / max_same_direction / correlated_hedge; max_stop_distance_pct; margin_buffer (insufficient_margin); max_new_trades_per_day / max_entries_per_day; max_loss_per_trade; stop cap) the decisions carrying its reason and those where it is the only reason. slot_replacement_hurdle_r: callers of at-risk should_replace (code). min_obs fail-closed: not journaled per decision; corr_cache.json nulls."
+    test: "riskin.bind (read-only)."
+    success: "Descriptive. Which limits are live constraints and which are inert; changing any is the user's decision."
+    prior: 0.5
+    family: DESKAUD
+    status: proposed
