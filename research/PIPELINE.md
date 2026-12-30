@@ -12,20 +12,21 @@ Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X 
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 01:14 UTC.
+Last updated: 2026-12-30 01:48 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| IDEATION-13 | 2026-12-30 01:14 | Broadening round: trend premium robustness, vol forecasting / relative value on perps, futures and options history (read-only), per-asset traits, replications of survivors; charter-v3 caps. Candidates only. |
+| IDEATION-13 checks | 2026-12-30 01:48 | 13 exact checks: V11 parameter hindsight (96-config grid, PBO), spec A percentile, futures rolls, de-biased v1c v3 odds, TradFi panel QA, Deribit funding QA, read-only sha256 manifest of the options history (D-OPT-HASH), cluster normalisers, futures capacity. |
+| TFTRAIT | 2026-12-30 01:48 | REP-TAILX-TF (TradFi 4σ breach rate trait), REP-SWEEP-TF, REP-VOV-TF, TRT-TFGAP (+ REP-TAILX-TF-L). Light, 1 GB. |
 | DESKFIX-9 | 2026-12-30 00:58 | xs_v4_LATEST.md stale flag (> 120 min, as v3), and a stop-correct re-run of D-KILL-1's kill-rule probabilities on TRENDCOST's er_trades (descriptive D- id). |
 
 ## Queue (next first)
 
 | # | Item | Why now (charter) | Prior |
 |---|---|---|---|
-| 0 | IDEATION-12: SPOTCOST after 01-01 02:00 once the user confirms the account's spot fees; IDEATION-13 after 01-01 02:00 | IDEATION-12 | - |
+| 0 | IDEATION-13 next (research/ideation/2026-12-30b_candidates.md, 855c262): TRENDHS (start by 12-30 12:00 or after 01-01 02:00), LATEREAD3 (register before 2027-01-04), DBTFUND, CRYTRAIT, FUTPANEL (after 01-01 02:00); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-13 | 0.03-0.20 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -60,6 +61,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | IDEATION-13 | 86 raw ideas, 20 in 6 programmes (TFTRAIT, TRENDHS, LATEREAD3, DBTFUND, CRYTRAIT, FUTPANEL) plus 13 exact checks; priors sum 2.94. Main finding: the open trend-premium question is parameter hindsight in v1c's two trend sleeves; the 125-day holdout can never test a 0.1-0.2 Sharpe haircut (SE ~0.63 per half-year), so these are exact checks, not hypotheses. Option history offers nothing not exhausted; urgent: off-disk backup of the irreplaceable option history (~0.7 GB). Commit 855c262. |
 | 2026-12-30 | SWEEP | TRT-SWEEP-SHARE supports: which symbols get their pegs swept is a persistent trait (rho 0.88; partial 0.81 net of cost and tier; survives) — but the per-symbol sweep penalty does not persist. MEC-AS1-CLUSTER supports (>= 2 extreme candles in the 5 min before posting double the sweep odds) but it is mostly activity, not direction (directional OR 1.2-1.3; close to the exhausted 3 s vol conditioner). OSA-SWEEP-OWN supports (trailing 3-day share halves forecast error). MEC-SWEEP-D3 contradicts (elevated D3 is swept less). MEC-SWEEP-LIQ inconclusive (immaterial per average fill). MON-SWEEP-TAKE not run (gate failed: keep maker-first). TradFi pegs swept half as often in cash hours. Commits 1cb318f, b84a0c7, 47970cf. |
 | 2026-12-30 | AUDIT3 | AUD-XSV4-Q90 contradicts: the xs.v4 1h q90 band is calibrated (exceedance 0.100 / 0.083), not over-covering — read a fresh v4 q90 as a 90 % move bound; stale lines (> 120 min) miss 12.5 %. The 102 lines from the uncommitted ml/hourly.py behave like the rest (the working copy matches HEAD again since 12-26). MEC-TFSTOPSLIP-SESS inconclusive: TradFi stops slip more in cash hours (p90 ratio 2.56 Nov / 1.48 Dec, < 1.5 bar) -> a session-aware TradFi stop budget would be ~1.5x in cash hours; later read 02-03. Commits 4f39fb6, 85f149d, d00737c, bc28fd4. |
 | 2026-12-30 | IDEATION-12 checks + LATEREAD2 | Book v1c costs not yet in its numbers are small: daily re-sizing 0.04-0.11 %/yr, funding at mark -0.03 to -0.17 %/yr, sweep+posting lag ~1 % of mean R -> no book number moves. **D-XSV4-PIN mismatch: 102 xs.v4 shadow lines (12-20 21:00..12-25 01:00, 11-27 23:00) ran on an uncommitted working copy of ml/hourly.py; only 72 % of hours have a line.** Centred basis flag at k≈1.73 spreads flags over 68 coins (top-5 share 64 % -> 20 %). Spot legs for trend longs +0.031 R at VIP0 spot fees (break-even 16.6 bp/side). 56.5 % of taker decisions fall within 60 min after an adverse cross-venue spike (normal case). Disk floor ~01-13. LATEREAD2 registered before 2027 data: MEC-RV4-LEG-L, TRT-BASISCTR-L, REP-AS1-SPOT-L (02-03), AUD-PEGT-L (02-03, 0.03), MEC-TFOPEN-SLIP-L (03-02, 0.03; needs Jan-Feb MSTAPE extraction), SURF-POOL-L (07-02, 0.03; interim look of H-LEADS1-SP1L, extra trial). Commits 942612d..43e001b. |
