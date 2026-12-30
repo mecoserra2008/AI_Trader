@@ -1,0 +1,96 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TRENDHS (agent TRENDHS; registered 2026-12-30 BEFORE any statistic on a TRENDHS target): IDEATION-13 2026-12-30b
+  # programme 4 (research/ideation/2026-12-30b_candidates.md sections 0, 1, 6 (ids 4 and 15); commit 855c262). Is per-market
+  # trend profitability a trait: does the official V11 rule's per-market net Sharpe in 2005-2015 rank the same markets'
+  # 2016-2026H1 Sharpe (TRT-V11-MKT, primary), and do the in-sample ranks carry into the forward marks to 2027-12
+  # (TRT-V11-MKT-L, IP-1 later read)? Premise D-TRENDHS-P committed alone in b880aa6 (research/reports/
+  # trendhs_premise_2026-12-30.md). Code src/ai_trader/research/trendhs/ (common, panel, premise, run, record, later) frozen
+  # there; tests tests/test_trendhs.py (offline). The programme's four D-checks (D-V11-PARAM, D-SPECA-PCTL, D-FUT-ROLL,
+  # D-V1C-DEBIAS3) were registered and run in IDEATION-13's exact-check block (c2bb962, results 1d032f8) and are not
+  # registered here; D-FUT-ROLL's output is read for the roll arm only. Charter v3 (META3): trait cap 0.15; prior =
+  # min(analyst / 3, cap); PS-1, TW-1, SC-1 (tier3a false, tier3a_eligible false for every id), IP-1, RB-1, AC-1. Measurement
+  # only: no orders, no downloads, nothing started, stopped or restarted, no config / crate / lake / engine / fastv11 / bookv1 /
+  # desk-loop / forward-producer writes; outputs data/research/trendhs/. A per-market or per-class tilt of the FUT sleeve is an
+  # overlay (0.03, not registered); any change to the book, the sleeves or the market list is a user decision.
+  #
+  # SOURCES (read-only): TRENDSR's frozen futures raw cache (trendsr.data.raw_path: data/research/trendsr/raw, cotx/raw; ends
+  #   2026-12-22), the forward producer's merged cache data/research/trendsr/forward/raw (later read), trendsr daily_futures /
+  #   results.json (RB-1), TRENDSR's stored V0 per-instrument tables inst_net_V0 / nav_V0 / inst_N_V0 (V0 arm), IDEATION-13's
+  #   D-FUT-ROLL.json (roll arm). premise.json stores sha256 manifests of the 52 raw files; later.PINS holds 24 source pins.
+  # RB-1 (premise, all exact): v11u.fastv11 official (keep_inst) = daily_futures V11_trendonly on 5,677 sessions (max diff 0.0);
+  #   results.json perf re-derived (IS Sharpe 0.566309, HAC t 2.36652; HO 0.759272, n 125); per-market contributions sum to the
+  #   book and equal IDEATION-13's v11_official.npz; V0 per-instrument P&L sums to daily_futures V0; the forward rebuild equals
+  #   marks_latest.parquet and the frozen cache's IS per-market contributions exactly. Every run refuses to start unless
+  #   premise.json has all_pass (common.gate).
+  # SEEN BEFORE REGISTERING (counts, controls and pilots only; disclosed): 46 markets; 42 units; active sessions per market and
+  #   half / decade / HO; the per-market vol-of-vol and mean |forecast| per half (controls, not outcomes); D-FUT-ROLL's missed
+  #   windows per half (67 / 57 / 8); the forward feed's book-level marks and their 0.26 % first-seen vs rebuilt difference;
+  #   synthetic pilot powers. Also seen before (published, disclosed): V11's book Sharpe 0.57 IS / 0.76 HO, TRENDSR's V0 per-class
+  #   streams, TRENDX-7's per-class trend verdicts (metals supports IS, equity and energy contradict HO), D-V11-PARAM, V11U.
+  #   NOT seen: any per-market V11 Sharpe in any window, any rank or persistence statistic.
+  #
+  # PANEL (trendhs.panel.official, frozen): the official V11 sleeve = trendsr engine Cfg(sleeves=('trend',)) on TRENDSR's 46
+  #   markets ('cal' rolls, base costs: 1 tick + USD 2.50 per side, both legs on rolls), run with v11u.fastv11.precompute +
+  #   simulate on the all-ones universe with keep_inst. Per-market daily net contribution = (gross P&L - cost) / previous NAV
+  #   (these sum to the book's net exactly). ROWS of a market in a window: sessions from its first session with a position held
+  #   into it (global) to its last bar, zeros kept. PER-MARKET SHARPE = mean / sd (ddof 1) x sqrt(252) of those rows. ACTIVE
+  #   session = a position held into it. CONTROLS per half: VOV = sd (ddof 1) of ln(sd of daily returns) over consecutive
+  #   non-overlapping 21-return blocks of the market's own bars (blocks with >= 15 finite returns; >= 8 blocks); MEAN |FORECAST|
+  #   = mean |SIGNAL| (V11's capped, smoothed forecast) on the market's bar sessions while tradable; GROUP dummies from trendsr
+  #   classes merged to six groups (FX; Rates = bonds; Equity; Energy = oil and gas; Metals; Ags; crypto has no unit), reference
+  #   = Ags. UNITS (common.eligible): >= 504 active sessions in each half with finite controls and Sharpe in each half: 42 markets
+  #   (premise list; RTY, BTC, ETH, UB excluded).
+  # SEGMENTS. llm_in_sample: half 1 2005-01-04 .. 2015-12-31 vs half 2 2016-01-01 .. 2026-06-30 (both in-sample history; the
+  #   decades split is the trait test, not a clean test). clean_holdout: 2026-07-01 .. 2026-12-22 (the frozen cache's end; 125
+  #   sessions). The clean test of the claim is the later read TRT-V11-MKT-L (2026-07-01 .. 2027-12-31).
+  # INFERENCE: market bootstrap and class-block bootstrap (groups resampled), 2,000 draws each, residuals refitted per draw
+  #   (seed 20261244 + offsets); bootstrap p = (1 + #{stat* <= 0}) / 2001; permutation p (10,000 shuffles); analytic companion
+  #   Fisher z with the Spearman SE sqrt(1.06 / (n - 3 - k)) reported beside every bootstrap p.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of TREND and of PROGRAM from origin's ledger files on
+  #   the test date, on the decisive and the analytic p. No DSR (no Sharpe claim; D-V11-PARAM holds V11's).
+  # IP-1. HO power 0.07-0.30 (premise pilot, tau 0.15-0.35), so the later read TRT-V11-MKT-L is registered here with frozen
+  #   code, sha256 pins and a read date; its own power is 0.08-0.56.
+  # TW-1. Nothing is tuned on outcomes: the halves, the 504-session minimum (the spec's 'two years in each half'), the bars
+  #   0.3 / 0.2 / 0.1 and the controls come from the ideation; the six groups merge trendsr's classes by asset type; the
+  #   21-return vol-of-vol block, the 60-session HO and 250-session later minima are set from counts in the premise.
+  # FAMILIES: TRT-V11-MKT, TRT-V11-MKT-L TRENDSR-T (-> TREND); D-TRENDHS-0 data_quality.
+  #
+  D-TRENDHS-0:
+    title: "Descriptive: TRENDHS premise outputs (RB-1 reproductions of V11, counts per market and half, roll caveat, forward-feed mechanics, metric sanity, pilot power)"
+    statement: "Every D-TRENDHS-P check passes: V11_trendonly and its published perf reproduced exactly with fastv11 keep_inst; per-market contributions sum to the book; the V0 per-instrument tables sum to V0; the forward rebuild equals marks_latest; counts, the roll caveat, metric sanity, pilot power, runtime and the later read's pins computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparator and count the data before registering and running."
+    test: "Pass / fail per item a .. i from data/research/trendhs/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  TRT-V11-MKT:
+    title: "PRIMARY trait: the official V11 rule's per-market net Sharpe in 2005-2015 ranks the same markets' 2016-2026H1 Sharpe (raw and beyond group, vol-of-vol and forecast size), and the in-sample ranks carry into 2026-07 .. 12"
+    h0: "Spearman rho <= 0 between the half-1 and half-2 per-market Sharpe"
+    h1: "rho >= 0.3 and partial >= 0.2, each with lb90 > 0 (llm_in_sample); HO rank correlation > 0 with decisive one-sided p < 0.05"
+    statement: "Across the 42 eligible markets of the official V11 sleeve, the per-market net Sharpe (daily net contribution in NAV fractions, from the market's first held session, zeros kept, x sqrt(252)) in 2005-01-04 .. 2015-12-31 and in 2016-01-01 .. 2026-06-30 have Spearman rho >= 0.3 and a partial Spearman >= 0.2 (Spearman of the two halves' OLS residuals on [1, five group dummies, that half's vol-of-vol, that half's mean |forecast|]), each with a lower 10 % bootstrap bound above 0 under both the market and the class-block bootstrap; and the IS full-period (2005-01-04 .. 2026-06-30) per-market Sharpe ranks the 2026-07-01 .. 2026-12-22 per-market Sharpe positively with decisive one-sided p < 0.05."
+    rationale: "Market-level trend P&L differences are partly structural (rates and FX trend more cleanly than softs or equity indices; TRENDX-7 found class differences), but at decade scale they may be noise. If per-market Sharpe is a trait, a per-market or per-class risk weight in the FUT sleeve could lean on history; if not, the sleeve's value is breadth and market selection by past trend P&L is closed for futures, as TRENDX-4 closed it for coins. IDEATION-13 rank 4, programme primary. Analyst 0.35 -> 0.117 (trait cap 0.15)."
+    test: "trendhs.run.run (frozen at b880aa6; RB-1 gate on premise.json; asserts the eligible units equal the premise's). IS (common.halves_test, common.is_rule): raw Spearman rho of half-1 vs half-2 per-market Sharpe; partial = Spearman of the half-wise OLS residuals on [1, group dummies (reference Ags), vov_h, mean |forecast|_h] (k = 7); market bootstrap (42 markets resampled) and class-block bootstrap (the six groups resampled, all their markets kept), 2,000 draws each, residuals refitted per draw; lb90 = the smaller of the two bootstraps' 10th percentiles; permutation p (10,000) of rho and of the residual partial; Fisher companions (k = 0 / 7). Decisive p (IS) = the largest of the four bootstrap P*(stat <= 0) (rho and partial, market and class); analytic companion = the larger Fisher P(rho <= 0). HO (common.rank_test): Spearman of the IS full-period per-market Sharpe vs the HO per-market Sharpe on the units with >= 60 active HO sessions (premise: all 42); decisive p = max(permutation p (10,000), market-bootstrap P*(rho <= 0) (2,000)); Fisher companion. REPORTED ARMS (own labels, never the verdict): partial with group dummies only and with vov / forecast only; per group (within-group Spearman for groups with >= 5 units; group mean Sharpe per half; Spearman of the six group means); weekly P&L (non-overlapping W-FRI sums, sqrt(52)); V0 (TRENDSR's stored full-book per-instrument P&L, same rows rule, same controls) IS and HO; roll arm without BRN, 6M, 6N (D-FUT-ROLL's per-market rule fired; BRN material); HO against half-2 ranks; HO on all markets with >= 504 active IS sessions (adds RTY, UB, BTC)."
+    success: "llm_in_sample row: supports iff rho >= 0.3 and partial >= 0.2 and both lb90 > 0; contradicts iff the larger of the market and class-block bootstraps' 95th percentile of rho is below 0.1; else inconclusive (and with fewer than 20 units). clean_holdout row: supports iff rho > 0 and decisive p < 0.05; contradicts iff the Fisher one-sided 95 % upper bound and the bootstrap 95th percentile of rho are both below 0; else inconclusive. Overall (in both rows' metrics; protocol section 1): supports iff both segments support; contradicts iff either segment contradicts; else inconclusive."
+    segments: "llm_in_sample: halves 2005-01-04 .. 2015-12-31 / 2016-01-01 .. 2026-06-30 (in-sample history). clean_holdout: 2026-07-01 .. 2026-12-22 (125 sessions). Later read TRT-V11-MKT-L on 2026-07-01 .. 2027-12-31."
+    mde: "n 42: Fisher SE(z) 0.164 (raw), 0.182 (partial, k = 7). Premise pilot (synthetic per-market Sharpes at the real session counts; controls ignored, so upper bounds): IS rule power 0.67 at a cross-sectional true-Sharpe sd of 0.25 fully persistent (0.21 at 0.15, 0.96 at 0.35; 0.16 at 0.25 half persistent); HO 0.07-0.30."
+    decision: "Supports (both segments): per-market or per-class risk weights in the FUT sleeve may lean on history; a tilt is an overlay that would need its own registration (0.03; user). IS support with an inconclusive HO: not a lead until TRT-V11-MKT-L reads (IP-1). Otherwise the FUT sleeve stays equal per instrument, and market selection by past trend P&L is closed for futures. Nothing is applied by this block."
+    prior: 0.117
+    family: TRENDSR-T
+    tier3a_eligible: false
+    status: proposed
+  TRT-V11-MKT-L:
+    title: "Later read of TRT-V11-MKT: the IS full-period per-market V11 Sharpe ranks the per-market Sharpe on 2026-07-01 .. 2027-12-31 forward data"
+    statement: "On TRT-V11-MKT's units (rebuilt from TRENDSR's frozen cache with the frozen eligibility rule) with >= 250 active sessions in 2026-07-01 .. 2027-12-31, the per-market net Sharpe of the official V11 rebuilt with trendhs.panel.official('forward') from the forward producer's merged cache data/research/trendsr/forward/raw over 2026-07-01 .. 2027-12-31 is positively rank-correlated with the IS full-period (2005-01-04 .. 2026-06-30) per-market Sharpe: Spearman rho > 0 with decisive one-sided p = max(permutation p, market-bootstrap P*(rho <= 0)) < 0.05."
+    rationale: "IP-1: TRT-V11-MKT's HO power is 0.07-0.30; 18 months of forward data give a cleaner read (power 0.08-0.56). The window contains the parent's HO (as the ideation specified), so it is not independent of the parent's clean_holdout row. Registered with frozen code before any 2027 bar exists. The producer stores book-level first-seen marks only, so per-market P&L is rebuilt from its merged cache, which keeps yfinance revisions up to the read (first-seen marks differed from the rebuild by up to 0.26 % of NAV on a day in the premise): a disclosed proxy for point-in-time marks."
+    test: "trendhs.later.run (frozen at b880aa6): refuses before 2028-01-07 (UTC), without the TRENDHS premise's all_pass (RB-1), and when any of later.PINS's 24 sha256 pins changed (function sources of the panel, table, eligibility and test code, trendsr.run futures_frames / set_costs / fx_dict, forward._use_forward_raw; whole files trendsr/engine.py, v11u/fastv11.py, trendsr/data.py; the decision constants); --allow-changed reads anyway and records every changed pin as a deviation. common.rank_test (seed 20261544). Recorded by trendhs.later.record as one clean_holdout row."
+    success: "Supports iff rho > 0 and decisive p < 0.05; contradicts iff the Fisher one-sided 95 % upper bound and the bootstrap 95th percentile are both below 0; inconclusive otherwise, with fewer than 20 units, or if the forward cache's last bar is before 2027-12-24 (then run false, data-failed). One id, no Holm. Read regardless of the parent's verdict."
+    segments: "clean_holdout (2026-07-01 .. 2027-12-31); read on or after 2028-01-07."
+    mde: "Premise pilot at ~380 sessions per market and 42 units: power 0.33 at a true cross-sectional Sharpe sd of 0.25 fully persistent (0.12 at 0.15, 0.56 at 0.35; 0.14 at 0.25 half persistent)."
+    decision: "As TRT-V11-MKT's: supports would license registering a per-market / per-class FUT tilt as an overlay (user); otherwise equal risk per instrument stays. Needs the forward producer (trendsr.forward cycle, daily) to keep running through 2027-12-31; it fetches 3 months per cycle, so an outage longer than about 3 months leaves a hole."
+    prior: 0.117
+    family: TRENDSR-T
+    read_date: "2028-01-07"
+    tier3a_eligible: false
+    status: proposed
