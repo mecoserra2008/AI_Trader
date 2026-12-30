@@ -1,0 +1,148 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TFTRAIT (agent TFTRAIT; registered 2026-12-30 BEFORE any statistic on a TFTRAIT target): IDEATION-13 2026-12-30b
+  # programme 1 (research/ideation/2026-12-30b_candidates.md sections 1-3, 6 and 13; commit 855c262). Do Bybit's TradFi perps
+  # carry the per-symbol risk traits found on crypto: H-TAILX-1's persistent 4-sigma tail rate (REP-TAILX-TF, primary),
+  # TRT-SIGBIAS's persistent house-sigma bias (REP-VOV-TF), a persistent US-open jump (TRT-TFGAP), and TRT-SWEEP-SHARE's
+  # persistent sweep share on TradFi pegs (REP-SWEEP-TF)? Plus the IP-1 later read REP-TAILX-TF-L. Premise D-TFTRAIT-P committed
+  # alone in ef4de5f (research/reports/tftrait_premise_2026-12-30.md). Code src/ai_trader/research/tftrait/ (common, data, model,
+  # premise, run, record, later) frozen there; tests tests/test_tftrait.py (offline). D-TF-1H-QA and D-TAILX-W60 (IDEATION-13
+  # exact checks run by another agent, c2bb962) were computed inside the premise from this module's code; they are not
+  # registered here. Charter v3 (META3): replication cap 0.20, trait 0.15; prior = min(analyst / 3, cap); PS-1, TW-1, SC-1
+  # (tier3a false, tier3a_eligible false for every id), IP-1, RB-1, AC-1. Measurement only: no orders, no downloads, nothing
+  # started, stopped or restarted, no config / crate / lake / archive / engine / desk-loop writes; outputs data/research/tftrait/.
+  # SPYUSDT is excluded everywhere. Stop / sigma / cost changes that follow are user decisions.
+  #
+  # SOURCES (read-only): data/research/eq/klines/1h (Bybit TradFi perp LAST 1h klines t, o, h, l, c, v, turnover; 2026-04-01 ..
+  #   the bar opening 2026-12-01 20:00 UTC) and data/research/eq/instruments_info.csv (symbolType, launch_ms); the lake (bybit LAST
+  #   1h, Lake.read_asof; the later read); SWEEP's data/research/sweep/frame.parquet and EXECCOST's peg_flags / pegx (REP-SWEEP-TF);
+  #   JANREP's frozen src/ai_trader/research/janrep/session_factors.json (sha256 1378aa88..., arms only). The premise's tables
+  #   data/research/tftrait/{tab_screen,tab_kept,tab_4h,daily_screen,bars_screen,days_screen}.parquet are sha256-pinned in
+  #   premise.json; every run refuses to start unless premise.json has all_pass (common.gate, RB-1).
+  # RB-1 (premise, all exact): H-TAILX-1 (+0.057082 / HLN t 3.822 IS, +0.077048 / 4.512 HO) rebuilt with tailx.model.walk_nb and
+  #   its counts from z_P1.npz; TRT-SIGBIAS's partial rho 0.343171 / 0.511627 rebuilt from SIGAUD's daily table and SIGAUD's daily
+  #   rows on 3 coins (also through this module's pipeline); tfrisk.dchecks.house_sigma_series = research.frame's house path on 3
+  #   TradFi symbols at every bar; klines = lake LAST 1h on 99.96 % of 62,649 bars; TRT-SWEEP-SHARE 0.874745 / 0.806414 rebuilt.
+  # SEEN BEFORE REGISTERING (counts, parent-sample numbers and pilots only; disclosed): 316 TradFi perps (251 stocks, 65 ETFs; no
+  #   commodity / forex, so the ideation's commodity / FX arms are void); filler bars 6.8 % (14 % of weekend hours), 23,846 bars in
+  #   runs of >= 3 hours; listings before July 74 symbols; no eligible llm_in_sample unit for any id; REP-TAILX-TF 1,501 scored
+  #   symbol-origins on 15 origins (2026-08-17 .. 11-23, 203 symbols); REP-VOV-TF eligible by split date 69 / 96 / 131 / 159 / 22
+  #   (09-01 .. 11-01), TRT-TFGAP 203 on the chosen halves; REP-SWEEP-TF 30 TradFi symbols with >= 30 fills per part (Part A
+  #   47,995 fills, 6.4 % in US cash hours; Part B 97,830, 19.0 %); D-TAILX-W60 on P1: 60-day own window +0.0324 / t 2.54 IS (57 %
+  #   of the 180-day gain), 60-day own / 7-day target +0.0077 / t 1.88 IS, +0.0202 / t 1.85 HO. Not seen: any TradFi log score,
+  #   any TradFi bias / open-jump / sweep-share correlation or share by symbol.
+  #
+  # PANEL (REP-TAILX-TF, REP-VOV-TF, TRT-TFGAP; tftrait.data, frozen): universe = klines files whose symbolType is stock or ETF
+  #   (SPYUSDT, BTCUSDT excluded); FILLER BAR = v == 0 and O == H == L == C; variant 'screen' (primary) removes every bar inside a
+  #   run of >= 3 consecutive filler hours (shorter runs stay as zero-return hours); house sigma = tfrisk.dchecks.house_sigma_series
+  #   (price sanity, listing burn-in burn_days_for(first year) = 30 days, robust_bc); sigma of bar b = sig_next of the row before;
+  #   z = log return / sigma; VALID bar: finite return and sigma, sigma > 0 and the previous row opens one hour earlier (the bar
+  #   after a removed run is never scored); session = janrep.common.session_of at the bar open (NYSE 2026 calendar); DEAD: a
+  #   symbol-part whose removed-hour share exceeds 20 % is excluded (REP-TAILX-TF: the row is dropped if the own window's removed
+  #   hours exceed 20 % of its 1,440 hours).
+  # SEGMENTS. No unit of any id qualifies before research.knowledge_cutoff (2026-07-01; premise counts), so every id writes one
+  #   clean_holdout row with an internal split (one regime, July-December 2026); D-TFTRAIT-0 writes one pooled row.
+  # INFERENCE: bootstraps 2,000 draws (seeds 20261241 + offsets in the code); bootstrap p = (1 + #draws on the null side) / 2001;
+  #   permutation p (10,000 shuffles for REP-VOV-TF and TRT-TFGAP, 2,000 for REP-SWEEP-TF); analytic companions (Fisher z with the
+  #   Spearman SE sqrt(1.06 / (n - 3 - k)); DM and cluster t) reported beside every bootstrap p.
+  # BLOCK VERDICT RULE. REP-TAILX-TF is the primary (its own rule, raw p). Secondaries REP-VOV-TF, REP-SWEEP-TF, TRT-TFGAP: Holm
+  #   over their decisive p; a secondary supports only if it passes its own rule and its Holm-adjusted p is below its own level
+  #   (0.05 for REP-VOV-TF; 0.10 for REP-SWEEP-TF and TRT-TFGAP, whose own rules are lower-10 %-bound rules); it contradicts if its
+  #   own fail condition holds; else inconclusive. Reported: Holm over all four ids, on the decisive and on the analytic p.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of each id's ledger family (TAILX and TRAIT -> FORECAST)
+  #   and of PROGRAM from origin's ledger files on the test date, on the decisive and the analytic p. No DSR (no Sharpe claim).
+  # IP-1. REP-TAILX-TF's pooled pilot power is 0.24 at crypto's 7-day gain (0.63 at twice it), so the later read REP-TAILX-TF-L is
+  #   registered here (power 0.14 / 0.32 on the 30-symbol lake subset; about 0.8 if the user approves the klines refresh, data gap
+  #   2). REP-VOV-TF 0.98, TRT-TFGAP 0.99 (at a true partial 0.45), REP-SWEEP-TF 0.97 (rho 0.8 / partial 0.6): no later read.
+  # TW-1. Nothing is tuned on outcomes: K = 4, the 60-day own window (forced by the data start; checked on P1 by D-TAILX-W60), the
+  #   7-day target (the ideation's claim), the filler-run length 3, the dead share 20 %, the minimum counts, the targets 0.3 / 0.5
+  #   and bars 0.1 / 0.3 come from the ideation or the parents; the splits come from counts (REP-VOV-TF / TRT-TFGAP: the candidate
+  #   maximising REP-VOV-TF's eligible symbols; REP-TAILX-TF: the candidate with the higher joint pilot power).
+  # FAMILIES: REP-TAILX-TF, REP-TAILX-TF-L TAILX; REP-VOV-TF, REP-SWEEP-TF, TRT-TFGAP TRAIT; D-TFTRAIT-0 data_quality.
+  #
+  D-TFTRAIT-0:
+    title: "Descriptive: TFTRAIT premise outputs (RB-1 reproductions, D-TF-1H-QA and D-TAILX-W60 computed inside, counts, metric sanity, power)"
+    statement: "Every D-TFTRAIT-P check passes: H-TAILX-1, TRT-SIGBIAS, SIGAUD's daily rows, the house sigma on TradFi klines and TRT-SWEEP-SHARE reproduced exactly; klines agree with the lake; the panel QA, the counts per id and the pilot powers computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and count the data before registering and running."
+    test: "Pass / fail per item from data/research/tftrait/premise.json (premise_a .. premise_h)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  REP-TAILX-TF:
+    title: "PRIMARY replication of H-TAILX-1 on Bybit TradFi perps: a symbol's own trailing 60-day count of 1h bars beyond 4 house sigma improves its next-7-day count forecast over the pooled Student-t"
+    h0: "mean over symbol-origins of d = logS(FULL) - logS(BASE) <= 0 on the clean holdout"
+    h1: "mean d > 0 with decisive one-sided p < 0.05, and mean d > 0 in Part A and in Part B"
+    statement: "On weekly Monday 00:00 UTC origins t of the screened TradFi panel (stock / ETF perps), TAILX's FULL negative-binomial model (offset ln(n_tgt p0), pooled intercept and slope on x = ln((O + 1) / (n_own p0 + 1)), O = the symbol's valid bars with |z| > 4 in [t - 60 d, t), n_own its valid bars there, p0 = P(|z| > 4) under the pooled Student-t) has a higher mean log score for the count N of valid bars with |z| > 4 in [t, t + 7 d) than the BASE model (offset and pooled intercept): the mean over symbol-origins of d = logS(FULL) - logS(BASE) is > 0 with decisive one-sided p < 0.05 over all scored origins, and the mean d is positive in Part A and in Part B."
+    rationale: "H-TAILX-1 (a META3 survivor) found persistent per-coin 1h tail rates on crypto, and the desk places TradFi stops with the pooled 4-sigma prior. TradFi perps differ in earnings exposure, leverage (leveraged ETFs) and liquidity, so per-symbol tail rates may persist; or the session effect may dominate and make tails a pooled property. H-REP-TAILX-BN failed on filler bars, so filler runs are screened first. IDEATION-13 rank 3, programme primary."
+    test: "tftrait.run.tailx (frozen at ef4de5f) on data/research/tftrait/tab_screen.parquet and zs_screen.npz. Origin rows (tftrait.data.tailx_rows): Mondays with the symbol's first house-sigma bar at or before t - 60 d, t + 7 d <= 2026-12-01 21:00 UTC, n_own >= 720 and n_tgt >= 84 valid bars; dead own windows dropped. Walk (tftrait.model.walk; tailx.model.fit_t / fit_nb / nb_score unchanged): at every origin t, the pooled Student-t is fitted on the panel's z subsample (every k-th valid bar per symbol, at most 1,000) with event_ts < t; training rows are origins t' with t' + 7 d <= t; an origin is scored iff it has >= 30 training rows (scored origins 2026-08-17 .. 11-23). TEST (tftrait.model.part_test) on all scored symbol-origins: (i) TAILX's DM on the origin means, Newey-West lag 0 (7-day targets on weekly origins do not overlap; TAILX's lag 4 was the overlap of its 30-day targets), HLN, t(n - 1); (ii) the symbol-clustered t of the row-level d, t(G - 1); decisive p = the larger one-sided p (mean d > 0). Bootstrap companions: origin and symbol bootstraps of the mean (centred p). Parts for the sign condition: Part A = origins before 2026-10-05 (7 origins, 334 rows), Part B = from 2026-10-05 (8 origins, 1,167 rows). REPORTED ARMS (own labels by the same rule, not the verdict): SESSIG's session-aware sigma (z / sqrt(f(session)) with JANREP's frozen stock / ETF factors; the factors were estimated on TFRISK's holdout, which overlaps this sample, disclosed); the filler-kept panel (desk-equivalent house sigma); the 4h unit (complete UTC 4h quartets of the screened series, own >= 180 / target >= 21 valid bars); |z| > 3; stocks vs ETFs; the up share of target exceedances (descriptive; H-TAILX-4 expects no asymmetry); observed vs expected counts; the cost break-even read (top FULL-forecast quintile's observed rate / the pooled rate)."
+    success: "Supports iff the pooled test passes (mean d > 0, mean of origin means > 0, decisive p < 0.05) and the mean d is > 0 in Part A and in Part B; contradicts iff the pooled one-sided 95 % upper bound of mean d (the larger of the DM and cluster bounds) is below 0; else inconclusive. One clean_holdout row; decisive p = the pooled decisive p (analytic); bootstrap companion beside it."
+    segments: "clean_holdout only: origins 2026-08-17 .. 2026-11-23 (no origin qualifies before the cutoff: the first 60-day own window after the 30-day burn-in ends 2026-07-20). Part A / Part B as in the test (sign condition)."
+    mde: "Pilot (P1 60-day / 7-day IS gain +0.0077, origin sd 0.063 at 20.4 coins, scaled to about 100 TradFi symbols per origin assuming independence across symbols, optimistic): power of the pooled test 0.24 at crypto's gain, 0.63 at twice it, 0.11 at half. Two independently passing parts would have had joint power 0.01, hence the pooled rule. IP-1 later read REP-TAILX-TF-L."
+    decision: "Supports with a top-quintile observed rate >= 1.5x the pooled rate: a per-symbol TradFi stop allowance (shrunk own tail rate) replaces the pooled 4-sigma prior for TradFi (user; risk engine; it also needs the TradFi exit path fixed, PIPELINE 12f). Otherwise the pooled 4-sigma prior (H-STOP1) stays for TradFi. Nothing is applied by this block."
+    prior: 0.200
+    family: TAILX
+    source_survivor: H-TAILX-1
+    tier3a_eligible: false
+    status: proposed
+  REP-VOV-TF:
+    title: "Replication of TRT-SIGBIAS on Bybit TradFi perps: a symbol's realised-vs-house-sigma bias persists half to half beyond turnover, sigma level, listing age and its cash-hour variance ratio"
+    h0: "partial Spearman rho <= 0 (half 1 vs half 2 residual bias across symbols)"
+    h1: "rho >= 0.3 with decisive one-sided p < 0.05"
+    statement: "On the screened TradFi panel, a symbol's b = mean over full daily 00:00 UTC origins of ln(RV / s24^2 + 0.01) (SIGAUD's frozen statistic: RV = sum of the 24 squared 1h log returns of [t, t + 24 h) when all 24 bars are valid, s24^2 = 24 x the house 1h sigma of the bar at t squared) is persistent: the Spearman correlation across symbols of the half-1 and half-2 residuals of b on [1, ln mean daily turnover, mean ln s24, ln mean listing age, L_cash] (OLS within each half; L_cash = ln(sum r^2 / sum sigma^2) over the half's valid US-cash bars, TRT-TFSESS's quantity) is >= 0.3 with decisive p < 0.05."
+    rationale: "TRT-SIGBIAS (strict, 12-29): the house sigma's per-coin bias (a vol-of-vol trait) persists on crypto (0.343 / 0.512). TradFi's session structure (cash hours 2.05-2.50x the house variance, AUD-SIG-TFSESS) could be the whole story; the L_cash control asks whether a per-symbol bias remains beyond it. IDEATION-13 rank 2."
+    test: "tftrait.run.vov (frozen at ef4de5f) on daily_screen.parquet and bars_screen.parquet. Halves: origins whose 24 h window lies in [2026-07-01, 2026-10-16) / [2026-10-16, 2026-12-01). Eligible symbols (premise list, 159): >= 30 full origins in each half, positive turnover and age, >= 30 US-cash valid bars in each half, not dead in either half. Partial Spearman (common.halves_trait): residuals within each half; p_perm = (1 + #{rho* >= rho}) / 10,001 over 10,000 shuffles of the half-2 residual ranks; symbol bootstrap (2,000; residuals refitted per draw) with p_boot = P*(rho* <= 0); decisive p = max(p_perm, p_boot); analytic companion = Fisher P(rho <= 0) with k = 4. REPORTED ARMS (own labels by the same rule, not the verdict): the level arm b_level = ln(sum RV / sum s24^2) (expected not to persist, as on crypto); SESSIG's session sigma (s24^2 replaced by s1^2 x sum_j f(session of hour j), JANREP's factors, disclosed overlap); SIGAUD's three controls without L_cash; stocks vs ETFs; raw Spearman; the break-even read (half-2 sigma scale of the top half-1 quintile vs the rest, exp(delta b / 2))."
+    success: "Supports iff rho >= 0.3 and decisive p < 0.05 (then the block Holm at 0.05); contradicts iff the Fisher one-sided 95 % upper bound of rho is below 0.1 and the bootstrap 95th percentile is below 0.1; else inconclusive. One clean_holdout row."
+    segments: "clean_holdout only (no eligible symbol on llm_in_sample halves; premise). Halves split at 2026-10-16, the candidate (of 09-01, 09-16, 10-01, 10-16, 11-01) maximising the eligible count."
+    mde: "n 159, k 4: Fisher SE(z) 0.084; power to pass at a true partial of 0.45: 0.98 (0.91 at 0.40)."
+    decision: "Supports with the top quintile's sigma scale moved by >= 0.25 sigma (about 6 % of a 4-sigma stop): a per-symbol vol-of-vol allowance in the TradFi stop sigma (user; risk engine). Otherwise the pooled TradFi sigma (with the pending session factor) is enough. Nothing is applied by this block."
+    prior: 0.200
+    family: TRAIT
+    source_survivor: TRT-SIGBIAS
+    tier3a_eligible: false
+    status: proposed
+  REP-SWEEP-TF:
+    title: "Replication of TRT-SWEEP-SHARE on TradFi pegs: a symbol's share of peg fills made by the sweeping candle in Part A predicts its Part B share, beyond its Part A peg cost and its share of fills in US cash hours"
+    h0: "rho < 0.3 or partial < 0 (lower 10 % bounds)"
+    h1: "rho >= 0.5 and partial >= 0.3, both Holm-adjusted decisive p < 0.10"
+    statement: "On COSTAUD's TradFi stock / ETF touch-peg fills (EXECCOST peg_flags / pegx, SWEEP's frame; SPYUSDT excluded), the per-symbol sweep share (fills whose fill candle is an H-AS1 event against the side, sweep.common.sweep_flag) in Part A (posting before 2026-12-03) predicts the share in Part B across the 30 symbols with >= 30 fills in each part: Spearman rho >= 0.5 and the partial Spearman (ranks residualised on [1, rank of the Part A mean peg cost, rank of the Part A share of fills posted in US cash hours]) >= 0.3, both Holm-adjusted decisive p < 0.10."
+    rationale: "TRT-SWEEP-SHARE (strict, 12-30) held at 0.875 / 0.806 on 62 crypto symbols. TradFi sweeps are session-dominated (SWEEP: 8-13 % of cash-hour fills swept vs 18-20 % off hours), so the symbol trait may be the session mix; the cash-share control asks whether it is more. IDEATION-13 rank 1."
+    test: "tftrait.run.sweep (frozen at ef4de5f): tftrait.data.peg_frame (SWEEP's base frame, TradFi stock / ETF rows, US session of the posting time t by janrep.common.session_of); units = the premise's 30 symbols. run.sweep_trait: rho and the rank partial; unit bootstrap (symbols resampled) and day bootstrap (Part A and Part B days resampled; shares, cost and cash share recomputed per draw); per statistic decisive p = max(p_unit, p_day) of draws <= its bar (rho 0.3, partial 0); Holm over {rho, partial}; analytic companions Fisher P(rho <= 0.3) and P(partial <= 0) (k = 2); permutation p of rho. REPORTED ARMS (no verdict): per-symbol cash-hour and off-hour shares A vs B (>= 10 fills in the session in each part); stocks vs ETFs; per-symbol sweep penalty persistence (60 s markout, within symbol-day; expected null as crypto's 0.13); OSA-SWEEP-OWN's own-history forecast (trailing 3-day own share vs the Part A class share, stock / ETF as the class; MAE ratio, day bootstrap); the break-even read (Part B share gap between the top and bottom Part A terciles)."
+    success: "Supports iff rho >= 0.5 and partial >= 0.3 and both Holm-adjusted decisive p < 0.10 (then the block Holm at 0.10); contradicts iff both bootstraps' 95th percentiles of rho, or of the partial, are below 0.3; else inconclusive. One clean_holdout row."
+    segments: "clean_holdout only (fills 2026-11-07 .. 12-28). Part A / Part B at H-AS1's 2026-12-03 (all 30 symbols reach 30 fills per part, so the premise's fallback split was not needed)."
+    mde: "n 30: power 0.97 at rho 0.8 / partial 0.6, 0.82 at 0.7 / 0.5 (Fisher, k = 2)."
+    decision: "Supports with the top-bottom tercile share gap x the TradFi sweep penalty (-1.29 / -1.65 bp, SWEEP) x 0.656 (D-SWEEP-RULE's touch scale) >= 0.3 bp per average fill: a per-symbol, session-aware TradFi term in the peg-slip budget, of the same form as the pending crypto term (user). Otherwise a session term alone. Nothing is applied by this block."
+    prior: 0.200
+    family: TRAIT
+    source_survivor: TRT-SWEEP-SHARE
+    tier3a_eligible: false
+    status: proposed
+  TRT-TFGAP:
+    title: "Trait: a TradFi perp's US-open bar jump (mean |z| of the 1h bar containing the 09:30 ET open) persists half to half beyond its cash-hour variance ratio and sigma level"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound)"
+    h1: "rho >= 0.3 with the bootstrap lower 10 % bound above 0.1"
+    statement: "On the screened TradFi panel, a symbol's g = mean |z| over its valid US-open bars (the 1h bar opening 09:00 ET on an NYSE trading day, so it contains the 09:30 open; DST-aware; z on the house sigma known at the bar open) is persistent: the Spearman correlation across symbols of the half-1 and half-2 residuals of g on [1, L_cash, mean ln sigma] (OLS within each half; L_cash over the half's valid US-cash bars, which never include the open bar because it opens at 09:00 ET) is >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1."
+    rationale: "SESSIG's pooled reopen hour and TRT-TFSESS's cash-hour ratio describe sessions, not symbols. Single names with overnight news and leveraged ETFs may jump at the open in their own way. IDEATION-13 rank 6."
+    test: "tftrait.run.gap (frozen at ef4de5f) on bars_screen.parquet. Halves: bars with open in [2026-07-01, 2026-10-16) / [2026-10-16, 2026-12-01). Eligible symbols (premise list, 203): >= 15 valid open bars and >= 30 valid US-cash bars in each half, not dead in either half. common.halves_trait: residual Spearman; symbol bootstrap (2,000) with decisive p = P*(rho* <= 0.1); permutation p (10,000) reported; analytic companion = Fisher P(rho <= 0.1) with k = 2. REPORTED ARMS (own labels by the same rule): Monday opens (>= 5 per half) and the other opens; stocks vs ETFs; the break-even read (top quintile's half-2 open |z| against its half-2 cash-hour |z| proxy sqrt(exp(L_cash)) x sqrt(2 / pi))."
+    success: "Supports iff rho >= 0.3 and decisive p < 0.10 (then the block Holm at 0.10); contradicts iff the Fisher one-sided 95 % upper bound of rho is below 0.1 and the bootstrap 95th percentile is below 0.1; else inconclusive. One clean_holdout row."
+    segments: "clean_holdout only (no eligible symbol on llm_in_sample halves). Halves as REP-VOV-TF."
+    mde: "n 203, k 2: Fisher SE(z) 0.073; power 0.99 at a true partial 0.45 (0.94 at 0.40)."
+    decision: "Supports with the top quintile's open jump >= 1 sigma above its cash-hour level: a per-symbol open-hour allowance for TradFi stops held into the US open, and entry timing around the open (user / desk). Otherwise the open jump is the cash-hour ratio: no separate term. Nothing is applied by this block."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later read (REP-TAILX-TF pooled power 0.24); registered with the block, before any of its data exists -----------
+  REP-TAILX-TF-L:
+    title: "Later read of REP-TAILX-TF: the TradFi 4-sigma tail-rate forecast on 2027 origins (lake TradFi 1h subset)"
+    statement: "On the TradFi stock / ETF perps the lake carried at 1h when the premise ran (30 symbols, premise.json later_universe; SPYUSDT excluded), with bars from Lake.read_asof('bars', 2027-07-06 01:00 UTC, bybit LAST 1h) and REP-TAILX-TF's frozen panel rule, origin table and walk (training rows from the lake's whole history), the mean over symbol-origins of d = logS(FULL) - logS(BASE) on Monday origins 2027-01-04 .. 2027-06-28 is > 0 with decisive one-sided p (max of DM lag 0 on origin means and the symbol-clustered t) < 0.05."
+    rationale: "IP-1: REP-TAILX-TF's pooled power is 0.24; 26 new weekly origins give an independent read. Registered before any 2027 bar exists. With the klines refresh (user, data gap 2) all 316 symbols could be read instead; that would be a new id."
+    test: "tftrait.later.run (frozen at ef4de5f; refuses before 2027-07-06 00:00 UTC; RB-1 gate on premise.json): one part, tftrait.model.part_test."
+    success: "Supports iff the part passes (mean d > 0, mean of origin means > 0, decisive p < 0.05); contradicts iff its one-sided 95 % upper bound (larger SE) is below 0; inconclusive otherwise, and if fewer than 10 origins or 8 symbols are scored. One id, no Holm. Read regardless of the parent's verdict."
+    segments: "clean_holdout (2027-01-04 .. 2027-07-05 targets); read on or after 2027-07-06."
+    mde: "Pilot as the parent: about 20 mature symbols on average over 26 origins: power 0.14 at crypto's 7-day gain, 0.32 at twice it."
+    prior: 0.200
+    family: TAILX
+    source_survivor: H-TAILX-1
+    tier3a_eligible: false
+    status: proposed
