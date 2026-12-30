@@ -10,15 +10,16 @@ The user's standing instruction is that the research pipeline always has work ru
 
 Charter v3 (META3, adopted 2026-12-29): prior = min(analyst/3, cap by kind); 'X improves the forecast of Y beyond Y's history' is capped at 0.02 (0/55 today); desk-number audits 0.30, replications of survivors 0.20, per-asset traits 0.15, mechanical measurements 0.10, events/overlays/post hoc re-tests 0.03. Agent commits: one fetched base for read-tree and commit-tree, meta3.gitguard, compare-and-swap local main only after a successful push.
 
+Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measurement kinds (audit, replication, trait, mechanical, own-structural) prior = min(analyst/1.5, cap) with caps mechanical 0.26, replication 0.50, trait 0.43 within one regime / 0.15 across regimes (within-regime trait passes stay provisional until their later read), audit 0.30, own-structural 0.20; edge kinds (direction, overlay, event, monetisation, post hoc, X-beyond-Y) keep analyst/3 and the 0.02-0.03 caps. Process: IP-1 uses the premise pilot's power; SC-2 annotation rows when a programme's own mistake entry calls a verdict an artefact; PS-1(d) null-simulation check of the registered metric before registering. A strict survival on a measurement claim is not an edge.
+
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 06:16 UTC.
+Last updated: 2026-12-30 06:47 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| META4 | 2026-12-30 06:16 | Pre-registered meta-study of the ~35 programmes since META3: prior calibration by claim kind, survival vs base rates, ideation power accuracy, premise changes, process errors, desk impact; proposes charter changes. |
 
 ## Queue (next first)
 
@@ -60,6 +61,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | META4 | 180 charter-v3 claims in 50 programmes since META3: 83 strict survivors vs priors summing to 26.5 (priors 3.1x too LOW; META2/3 had found them too high) — measurement claims (replication 32/45, trait 18/34, mechanical 11/31) survive far above their caps; audits about right; 'X beyond Y' 0/2 (cap held). Traits survive 16/21 within one regime but 2/13 across regimes. Ideation power about right from round 10 on. Premise changed the design in 31/49 programmes with no survival difference. 66 mistake entries, none needing a repair commit; 6 recorded verdicts weakened by their own mistake entries (annotate). Desk impact ranked: margin mode (safety), kill-rule redesign, TradFi session sigma, funding phi 0.40, cost table in E[R], stop-slip budgets, 4h RS threshold, sigma read-outs. Charter v4 adopted provisionally (see header). Commits 2ffb1ef, 40518fb, 0ae50c9. |
 | 2026-12-30 | CRYSESS | TRT-USHRVAR-CRY supports both segments (a coin's share of daily variance in NYSE cash hours is its own trait, partial 0.34 / 0.30; survives on analytic p) but immaterial (moves a 4-sigma stop <= 0.19 sigma). TRT-USOPEN-CRY inconclusive (US-open hour not shown to be a per-coin trait once the coin's general z-scale is controlled; Binance and Bybit agree 0.99). No per-coin session term in stops. Later read 2027-07-06. Commits 166410b, b199e14, 36b3ac2, 763233c. |
 | 2026-12-30 | FUNDDECAY | OSA-FPHI-REFIT supports both segments: a pooled phi of 0.40 per 8 h makes the desk's printed 24 h funding cost median-calibrated on Bybit perps (holdout median ratio 0.98; the live 0.85 prints ~2.3x the median realised cost; survives on analytic p). But it understates TOTAL funding ~1.6x (persistent rows carry the money), understates 8 h perps, and does not transfer to Binance/Deribit -> if adopted, show it as 'typical cost' with 0.85 beside it as an upper bound; use a total-calibrated figure wherever cost feeds sizing/E[R]. REP-DECAY-DBT inconclusive (0.85 is about right on Deribit BTC/ETH). Later reads 2027-07-01 / 07-08. Commits cd81b3a, ad4b52a, 2ce7750, ae0df45. |
 | 2026-12-30 | RISKIN + KILLMON | D-LIQ-STOP: no stop-vs-liquidation check exists (see queue 00). D-RISKCFG-BIND: none of the never-audited live limits ever bound on mainnet; slot_replacement_hurdle_r is inert (never called). Kill rules: chance of killing a +0.10 R sleeve by trade 300 — live rule 0.62/0.65, entry cohort 0.44/0.42, marked-to-market 0.41/0.42, UB95-only 0.17/0.18 (misses -0.30 R 45 %); no rule on 100-300 trades separates +0.10 from -0.30 R; a simulation-calibrated SPRT holds false kills at 0.10 but takes 1-1.5 years. K1 crypto unreachable in 181 days, K1 FUT a crash detector only, K2 near-vacuous. Stop-cap drift is driven by the MAE floor, not exit order (0.25 sigma floor matches truth). AUD-KILLORD-L registered (read from 2027-06-01). Commits 82a6bea, 290e05a, 3588a97, 139a0a4, e8a8939. |
