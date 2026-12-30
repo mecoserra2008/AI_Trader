@@ -14,13 +14,13 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 10:28 UTC.
+Last updated: 2026-12-30 10:37 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| COSTOPX + FUNDVEN | 2026-12-30 09:52 | Co-stop ratio forecasting and coin trait (cluster cap sizing), D-COSTOP-FIXSET/CAP; venue funding tables and phi later reads, D-FUNDVEN-ARITH, D-BNFUND-FEED; 2027 reads registered before 01-04. Light, 1 GB. |
+| BOOKXR | 2026-12-30 10:37 | Book cross-regime: crypto-trend/V11 correlation 2017-20, v1c' vol target by era, V11 2000-04 (edge, 0.03), D-DDMETH-LONG (S&P from 1928, NDX, DX), D-FUTCOST-AR, D-V11-PRE05-QA. Light, 1.2 GB. |
 | DESKXR | 2026-12-30 10:28 | REP-MRASIG-BN (printed daily sigma bias on Binance 2021-26), AUD-STOPGAP-XR (mid-tier stop fills beyond 35 bp in every era). Light, 1 GB. |
 | KILLSCALE + RISKDEC | 2026-12-30 09:43 | Self-scaling SPRT across eras (D-SPRT-STUD, D-SPRT-ROLLC, D-KILL-CRYDAY), holding-time bias (MEC-HOLDR-XR), OSA-RSD-ROLL; RISKDEC: PRIOR_NET_R margin rules, cross-margin stress, MM leverage per config. Light, 1.2 GB. |
 
@@ -30,7 +30,7 @@ Last updated: 2026-12-30 10:28 UTC.
 |---|---|---|---|
 | 000 | **USER, disk (now urgent): 20 GB floor ~01-13, disk FULL ~02-10, the flow collector has no free-space guard; approve the lake_backup purge (20.8 GB, verified) and/or provide HF_TOKEN for the archive upload (~24 GB)** | COSTLATE | - |
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). LIQALL: under isolated margin at 10x, 671 of 4,941 WS16 trend stops (13.6 %) and 116 of 144 MM symbol-config USD exits sit at/beyond liquidation; lowering leverage per trade until the check passes refuses nothing and leaves R unchanged (median margin x1.25); a flat cap of 9 is weak. If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-16 next (research/ideation/2026-12-30e_candidates.md, 4a78624): BOOKXR; IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-16 | 0.03-0.50 |
+| 0 | IDEATION-16: all programmes launched (4a78624); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees; IDEATION-17 after 01-01 02:00 (scanner window 12-30 20:30 - 01-01 02:00) | IDEATION-16 | - |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -65,6 +65,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | COSTOPX + FUNDVEN | MEC-COSTOP-TRAIL inconclusive (a trailing 52-week co-stop ratio lags; the 2026 H2 ratio rebounded to 0.62-0.83) and TRT-COSTOP-XR contradicts (no per-coin stress co-stop trait beyond the 720 h correlation). **D-COSTOP-FIXSET: holding coins and classes fixed, the stress co-stop ratio is 0.80-0.90 in every era — the 'decline' is class migration, new small coins and gold tokens, not regime** -> one stress cluster cap at ~0.9 for all crypto (costs A 1.47 -> 1.41, B 1.31 -> 1.28 Sharpe). OSA-FUNDTAB-ROLL inconclusive (a trailing 90-day funding table by venue/interval/side passes 4 of 5 segments; Aug 2021 outlier) — every constant misses by more; no live rule uses phi today. Binance funding has no refresher. Six later reads 2027-07. Commits 6b9c142..3c52fa8. |
 | 2026-12-30 | TFLONG | REP-ONGAP-ETF supports in 2000-12, 2013-25H1 and the holdout: the ETF overnight gap carries 2.3 / 4.3 / 4.9 average cash hours of variance (level roughly doubled after the 2000s) -> stop allowance sqrt(1 + G/(k²H)) is 1.03-1.07 for 4h trend stops, 1.25-1.49 for 1h stops; use a level allowance with a trailing G. MEC-WKGAP-ETF inconclusive (no universal weekend factor: none 2000-12, 1.8x since 2013). OSA-TFWIN-FACT contradicts (a window factor fails out of sample). The no-span-09:30 rule refuses 18-43 % of 4h placements and still leaves a 16-22x spread. D-ETFOPEN-QA: the mismatch was dividend-adjusted vs raw prices. Later reads 2027-07-06. Commits 76bfa6a, 0b25f90, 7ec112b, a8c0e22. |
 | 2026-12-30 | XREGCRY | Both inconclusive. REP-USHRVAR-XR: the cash-hour variance share trait matches the within-regime size in 2021-22 -> 2024-26 (0.31) but n 33 cannot decide; the recent cross-period 0.33 is mostly the coin's Asia-vs-US profile (0.09 net). The US cash session's share of crypto variance rose from 27 % (2021-22) to 34 % (2024-26) -> pooled session factors fitted before 2023 understate today's. OSA-CORR-2160: a 2,160 h window is ~one SE better than 720 h on Binance (same sign as Bybit) -> keep 720 h. Commits 0f602b5, bf6bfa2, d6d92c0, 41a8ec9. |
 | 2026-12-30 | IDEATION-16 | 85 raw ideas, 20 in 7 programmes plus 16 exact checks (priors sum 4.47 under v4), aimed at closing gaps in pending decisions. Pilot: ETF daily opens never match the 1h 09:30 open within 1 bp (needs QA); index opens stale before 2013; futures history starts 2000; BOOKX pre-2005 too thin. Commit 4a78624. |
