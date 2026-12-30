@@ -1,0 +1,176 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block TFLATE (agent TFLATE; registered 2026-12-30 BEFORE any statistic on a TFLATE target and before any 2027 data):
+  # IDEATION-14 2026-12-30c programme 1 (research/ideation/2026-12-30c_candidates.md sections 0-2, 6 ids 6, 7, 8, 13, 18, 20
+  # and 7 (D-TF-LAKE30); commit 9cedd84). Is the TradFi pre-market (06:00-09:00 ET) jump a per-symbol trait (TRT-TFPREMKT,
+  # primary), is the US-close hour one (TRT-TFCLOSE), and do tonight's TradFi survivors and SESSIG's post hoc pre-open stop
+  # finding hold out of regime in 2027 H1 (REP-TFGAP-L, REP-VOV-TF-L, TRT-TFCLOSE-L, MEC-TFPREOPEN-L)? Premise D-TFLATE-P
+  # committed alone in 3bdcdb3 (research/reports/tflate_premise_2026-12-30.md; 20 / 20 checks pass). Code
+  # src/ai_trader/research/tflate/ (common, data, premise, run, later, record) frozen there; tests tests/test_tflate.py (offline).
+  # Charter v3 (META3): trait cap 0.15, replication 0.20, post hoc 0.03; prior = min(analyst / 3, cap); PS-1, TW-1, SC-1
+  # (tier3a false, tier3a_eligible false for every id), IP-1, RB-1, AC-1. Measurement only: no orders, no downloads, nothing
+  # started, stopped or restarted, no config / crate / lake / engine / desk-loop / producer writes; outputs data/research/tflate/.
+  # SPYUSDT and the gold tokens PAXGUSDT / XAUTUSDT are excluded everywhere. Stop / entry-timing changes that follow are user /
+  # desk decisions.
+  #
+  # SOURCES (read-only): TFTRAIT's premise tables data/research/tftrait/{bars_screen,days_screen,daily_screen}.parquet (Bybit
+  #   TradFi LAST 1h klines 2026-04-01 .. 2026-12-01 20:00 UTC through TFTRAIT's frozen panel rule; sha256 pinned in TFTRAIT's
+  #   premise.json and in tflate.later.PINS); SESSIG's cached lake panel data/research/sessig/panel_1h.parquet and
+  #   posthoc_hit_by_hour.json (RB-1 only); data/research/eq/instruments_info.csv (launch times, symbol types); the lake (bybit
+  #   LAST 1h, Lake.read_asof; D-TF-LAKE30 and the 2027 reads).
+  # RB-1 (premise, exact): TRT-TFGAP 0.621730 / boot p10 0.562933 (203) and REP-VOV-TF 0.441417 / 0.348366 (159) rebuilt from
+  #   TFTRAIT's tables and code; SESSIG's post hoc hit rates by NY hour and class rebuilt in both segments, and
+  #   tflate.data.preopen_rows = SESSIG's y_house_4_3 on 13,854 origins; tflate.common.session_of = janrep.common.session_of on
+  #   every TFTRAIT bar hour and every hour 2026-12-01 .. 2027-02-28.
+  # SEEN BEFORE REGISTERING (counts, parent numbers, pilots; disclosed): TFTRAIT's published TRT-TFGAP / REP-VOV-TF results and
+  #   their halves; SESSIG's post hoc pre-open finding and its 2026 ratio on the 30 lake stock / ETF perps (15.6 % vs 2.66 %, ratio
+  #   5.86, day-bootstrap 90 % 4.86-7.29; that is the parent of MEC-TFPREOPEN-L, hence post hoc); D-TF-LAKE30 (all 30 lake symbols
+  #   present at 1h, 20 of them only from 2026-11-05; klines = lake on 99.94 % of 49,358 bars; W1-eligible gap 30 / close 30 /
+  #   vov 29; no dead symbol); eligible counts 203 / 203 for the two traits and their bar counts. Not seen: any pre-market or
+  #   close-bar |z| by symbol, any persistence statistic of a TFLATE target, any 2027 bar.
+  #
+  # PANEL (TRT-TFPREMKT, TRT-TFCLOSE; tflate.data on TFTRAIT's bars_screen, frozen): VALID screened bars (filler runs >= 3 h
+  #   removed; house sigma = tfrisk.dchecks.house_sigma_series with the 30-day burn-in; z = log return / sigma known at the bar
+  #   open); ET labels from tflate.common.hour_labels (America/New_York, DST-aware); NYSE trading day = weekday not in
+  #   tflate.common.HOLIDAYS (2026 TFRISK / JANREP list + 2027 January-June: 01-01, 01-18, 02-15, 03-26, 05-31, 06-18); early-close
+  #   days 2026-11-27 and 12-24. PRE-MARKET bars = bars opening 06:00, 07:00, 08:00 ET on NYSE days; US-OPEN bar = opening 09:00 ET
+  #   on NYSE days (TRT-TFGAP's g); CLOSE bar = opening 15:00 ET on full NYSE days (early closes excluded); POST-CLOSE bar = 16:00 ET
+  #   on full NYSE days; L_cash = ln(sum r^2 / sum sigma^2) over valid us_cash bars (TFTRAIT); L_cash_x = the same without the
+  #   15:00 ET bars; lsig = mean ln sigma over the half; DEAD = removed-hour share > 20 % in the half (TFTRAIT's).
+  # SEGMENTS. No TradFi unit qualifies before research.knowledge_cutoff (2026-07-01; D-TF-1H-QA and TFTRAIT's premise), so every
+  #   id writes one clean_holdout row with an internal split (run-now traits: TFTRAIT's halves bar opens [2026-07-01, 2026-10-16)
+  #   / [2026-10-16, 2026-12-01)) or a W1 / W2 comparison (later reads); D-TFLATE-0 writes one pooled row.
+  # INFERENCE: tftrait.common.halves_trait (OLS residuals within each half, Spearman of the residuals; symbol bootstrap 2,000 with
+  #   residuals refitted per draw, decisive p = P*(rho* <= 0.1); permutation p of rho > 0 over 10,000 shuffles reported; Fisher z
+  #   companion with SE sqrt(1.06 / (n - 3 - k))). Seeds 20261306 + offsets in the code.
+  # BLOCK VERDICT RULE. TRT-TFPREMKT is the primary (its own rule, raw p). TRT-TFCLOSE: Holm over the secondaries (one id); it
+  #   supports only if it passes its own rule and its Holm-adjusted decisive p < 0.10; contradicts if its own fail condition
+  #   holds; else inconclusive. Reported: Holm over both ids, on the decisive and on the analytic p. The later reads are each
+  #   read alone (no Holm; separate dates from the run-now ids).
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of FORECAST (TRAIT, DESKAUD map there) and of PROGRAM from
+  #   origin's ledger files on the test date, on the decisive and the analytic p.
+  # IP-1. TRT-TFPREMKT and TRT-TFCLOSE have holdout power >= 0.5 (0.99 / 0.94 at the ideation's effects), but their holdout is one
+  #   regime (July-November 2026). TRT-TFCLOSE-L re-reads TRT-TFCLOSE in 2027 (registered as the ideation's IP-1 read);
+  #   REP-TFGAP-L and REP-VOV-TF-L are the IP-1 reads TFTRAIT did not register; MEC-TFPREOPEN-L re-tests SESSIG's post hoc finding
+  #   out of sample (prior capped at 0.03). No later read is registered for TRT-TFPREMKT (power 0.99; a 2027 pre-market re-read is
+  #   left to a new id if the user wants one).
+  # LATER-READ DATA (all four; fixed here): universe = the 30 TradFi stock / ETF perps the lake carried at 1h on 2026-12-30
+  #   (tflate.common.LATER_UNIVERSE = TFTRAIT premise later_universe). THE KLINES REFRESH IS NOT ASSUMED: if the user approves a
+  #   refresh of data/research/eq/klines/1h (IDEATION-14 data gap 1, about 250 symbols), reading the larger universe needs a NEW
+  #   id; these ids stay on the 30. W1 (predictor) = bar opens [2026-07-01, 2026-12-01) from TFTRAIT's sha-pinned klines tables
+  #   (the lake holds 20 of the 30 only from 2026-11-05); W2 (target) = bar opens [2027-01-04, 2027-06-26) from
+  #   Lake.read_asof('bars', 2027-07-06 01:00 UTC), bybit LAST 1h, bar close <= 2027-07-06 00:00 UTC, through TFTRAIT's frozen
+  #   panel rule (house sigma from the lake's first bar, 30-day burn-in) and tflate's 2027 calendar. tflate.later.run refuses
+  #   before 2027-07-06 00:00 UTC, without the premise's all_pass (RB-1), or when any of its 61 sha256 pins changed
+  #   (--allow-changed records the deviations); if no universe symbol has a bar opening on or after 2027-06-25 every later read
+  #   is recorded inconclusive with run false (data-failed). Units: universe symbols eligible in W1 and in W2 by the parent's
+  #   per-window floors; fewer than 15 -> inconclusive (run true).
+  # TW-1. Nothing is tuned on outcomes: the hours come from the ideation (pre-market 06:00-09:00 ET, close 15:00-16:00 ET, post-close
+  #   16:00-17:00 ET, pre-open placements 06:00-09:30 vs 10:00-15:00 ET); the floors, targets 0.3, bars 0.1, controls, halves and
+  #   seeds come from TFTRAIT or the ideation; L_cash_x (the close control without the target bar) and the two-cluster harsh bound
+  #   for MEC-TFPREOPEN-L were fixed in the premise before any statistic; break-even bars 1.5 sigma (ideation) and 0.5 sigma.
+  # FAMILIES: TRT-TFPREMKT, TRT-TFCLOSE, REP-TFGAP-L, REP-VOV-TF-L, TRT-TFCLOSE-L TRAIT; MEC-TFPREOPEN-L DESKAUD; D-TFLATE-0
+  #   data_quality.
+  #
+  D-TFLATE-0:
+    title: "Descriptive: TFLATE premise outputs (RB-1 reproductions, the 2026-2027H1 session function, D-TF-LAKE30, counts, power)"
+    statement: "Every D-TFLATE-P check passes: TRT-TFGAP, REP-VOV-TF and SESSIG's post hoc pre-open hit rates reproduced exactly; the session function equals JANREP's on 2026 and January-February 2027; the lake inventory, the counts per id and the powers computed; 61 later-read pins frozen."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and count the data before registering and running."
+    test: "Pass / fail per item from data/research/tflate/premise.json (premise_a .. premise_g)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  TRT-TFPREMKT:
+    title: "PRIMARY trait: a TradFi perp's pre-market (06:00-09:00 ET) mean |z| persists half to half beyond its cash-hour variance ratio, sigma level and US-open jump"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound)"
+    h1: "rho >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1"
+    statement: "On TFTRAIT's screened TradFi panel (stock / ETF perps), a symbol's p = mean |z| over its valid pre-market bars (the 1h bars opening 06:00, 07:00 and 08:00 ET on NYSE trading days; DST-aware; z on the house sigma known at the bar open) is persistent: the Spearman correlation across symbols of the half-1 and half-2 residuals of p on [1, L_cash, mean ln sigma, g] (OLS within each half; g = the half's mean |z| of the bar opening 09:00 ET, TRT-TFGAP's quantity) is >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1."
+    rationale: "TRT-TFGAP (supports, 0.62) found the US-open bar a persistent per-symbol trait; SESSIG's post hoc finding put stop hits within 4 h at 10-20 % for placements at 06-09 ET against 0.2-2.4 % elsewhere. Whether the pre-market risk is a symbol property (single names with pre-market news, leveraged ETFs) or a pooled time-of-day effect decides between a per-symbol rule and a time-of-day rule. IDEATION-14 rank 6, programme primary."
+    test: "tflate.run.premkt (frozen at 3bdcdb3) on TFTRAIT's bars_screen.parquet and days_screen.parquet (sha256 checked against TFTRAIT's premise.json at run time). Halves: bar opens [2026-07-01, 2026-10-16) / [2026-10-16, 2026-12-01). Eligible symbols (premise list, 203): >= 30 valid pre-market bars, >= 15 valid open bars and >= 30 valid us_cash bars in each half, not dead in either half. tftrait.common.halves_trait with X = [L_cash, lsig, g] (k = 3), target 0.3, lb bar 0.1, seed 20261317: decisive p = symbol-bootstrap P*(rho* <= 0.1); permutation p (10,000) reported; analytic companion Fisher P(rho <= 0.1) with k = 3. REPORTED ARMS (own labels by the same rule, not the verdict): TRT-TFGAP's two controls only (without g); each pre-market hour alone (06, 07, 08 ET; symbols with >= 10 bars of that hour per half); stocks vs ETFs; earnings weeks excluded (void: no earnings calendar on disk, IDEATION-14 data gap 6); the break-even read (top half-1 quintile's half-2 pre-market mean |z| against the registered 1.5 sigma bar); pooled means and the half-wise Spearman of p with g."
+    success: "Supports iff rho >= 0.3 and decisive p < 0.10; contradicts iff the Fisher one-sided 95 % upper bound of rho is below 0.1 and the bootstrap 95th percentile is below 0.1; else inconclusive. One clean_holdout row."
+    segments: "clean_holdout only (no eligible TradFi unit before the cutoff). Halves as in the test (TFTRAIT's split, chosen by REP-VOV-TF's counts before any TFLATE statistic)."
+    mde: "n 203, k 3: Fisher SE(z) 0.074; power to pass 0.99 at a true partial of 0.45 (the ideation's), 0.78 at 0.35. Upper bounds (META3: two-segment claims 2.7x optimistic)."
+    decision: "Supports with the top quintile's half-2 pre-market mean |z| above 1.5: a per-symbol rule against placing TradFi stops or entries in 06:00-09:30 ET, on top of the pending session factor (user / desk). Supports below the bar, or a null: the pre-open risk is a pooled time-of-day effect (a time-of-day rule, if any; see MEC-TFPREOPEN-L). Nothing is applied by this block."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  TRT-TFCLOSE:
+    title: "Trait: a TradFi perp's US-close bar (15:00-16:00 ET) mean |z| persists half to half beyond its ex-close cash-hour variance ratio, sigma level and US-open jump"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound)"
+    h1: "rho >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1"
+    statement: "On TFTRAIT's screened TradFi panel, a symbol's c = mean |z| over its valid close bars (the 1h bar opening 15:00 ET on full NYSE trading days; early-close days excluded) is persistent: the Spearman correlation across symbols of the half-1 and half-2 residuals of c on [1, L_cash_x, mean ln sigma, g] (OLS within each half; L_cash_x = ln(sum r^2 / sum sigma^2) over the half's valid us_cash bars other than the 15:00 ET bar, so the control never contains the target; g = the open-bar mean |z|) is >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1."
+    rationale: "The close hour carries MOC imbalances and, for single names, positioning ahead of after-hours news; whether its excess is a symbol property or part of the cash-hour ratio decides stops held into the close and MOC-hour entry timing. IDEATION-14 rank 13."
+    test: "tflate.run.close (frozen at 3bdcdb3) on TFTRAIT's tables, halves as TRT-TFPREMKT. Eligible symbols (premise list, 203): >= 15 valid close bars, >= 15 open bars, >= 30 us_cash bars and >= 30 ex-close us_cash bars in each half, not dead. halves_trait with X = [L_cash_x, lsig, g] (k = 3), target 0.3, lb bar 0.1, seed 20261327; decisive p, permutation p and Fisher companion as TRT-TFPREMKT. REPORTED ARMS (own labels by the same rule): TFTRAIT's full L_cash in place of L_cash_x; the post-close bar (16:00 ET on full NYSE days, >= 15 per half; earnings releases); stocks vs ETFs; the break-even read (top half-1 quintile's half-2 close mean |z| minus its half-2 ex-close cash-hour |z| proxy sqrt(exp(L_cash_x)) x sqrt(2 / pi), against a 0.5 sigma bar)."
+    success: "Supports iff rho >= 0.3 and decisive p < 0.10 (then the block Holm at 0.10); contradicts iff the Fisher one-sided 95 % upper bound of rho is below 0.1 and the bootstrap 95th percentile is below 0.1; else inconclusive. One clean_holdout row."
+    segments: "clean_holdout only. Halves as TRT-TFPREMKT; the 2026-11-27 early close is excluded from the close bars."
+    mde: "n 203, k 3: power 0.94 at a true partial of 0.40, 0.50 at 0.30 (the ideation's realistic 0.55)."
+    decision: "Supports with the top quintile's close excess >= 0.5 sigma: a per-symbol close-hour allowance for TradFi stops held into 16:00 ET and MOC-hour entry timing (user / desk). Otherwise the close is part of the cash-hour ratio: no separate term. Nothing is applied by this block."
+    prior: 0.133
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- 2027 later reads (registered before any 2027 bar exists; frozen code, 61 sha256 pins; read on or after 2027-07-06) ----
+  REP-TFGAP-L:
+    title: "Later read (IP-1) of TRT-TFGAP: the TradFi US-open jump trait from 2026 H2 (stored klines) to 2027 H1 (lake), on the 30 lake TradFi perps"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound)"
+    h1: "rho >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1"
+    statement: "On the 30 lake TradFi stock / ETF perps (tflate.common.LATER_UNIVERSE), TRT-TFGAP's g (mean |z| of the bar opening 09:00 ET on NYSE days) residualised on [1, L_cash, mean ln sigma] within each window persists from W1 (bar opens 2026-07-01 .. 12-01, TFTRAIT's klines tables) to W2 (bar opens 2027-01-04 .. 06-25, lake): Spearman of the W1 and W2 residuals >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1."
+    rationale: "TRT-TFGAP supports (0.62) but on one regime with an internal split; a 2027 read is its first out-of-regime test (IDEATION-14 rank 7). Registered before any 2027 bar; the predictor is known today."
+    test: "tflate.later.read_gap (frozen at 3bdcdb3): tflate.data.gap_win on each window (>= 15 open bars, >= 30 us_cash bars, not dead), tflate.data.pair on the universe, halves_trait with X = [L_cash, lsig] (k = 2), seed 20261807; refusals and data-failed as in the block header."
+    success: "Supports iff rho >= 0.3 and the bootstrap P*(rho* <= 0.1) < 0.10; contradicts iff the Fisher ub95 and the bootstrap p95 are both below 0.1; inconclusive otherwise and with fewer than 15 units. One clean_holdout row; read regardless of TRT-TFGAP's verdict."
+    segments: "clean_holdout (W1 2026-07-01 .. 12-01, W2 2027-01-04 .. 06-25); read on or after 2027-07-06."
+    mde: "n 30 (all W1-eligible), k 2: power 0.72 at a shrunk 0.45 (0.99 with about 200 symbols if a refresh were read under a new id)."
+    decision: "Supports: the per-symbol open-hour allowance (TFTRAIT decision 3) survives a regime change (user / desk). Otherwise the open-hour allowance stays pooled. Nothing is applied by this block."
+    prior: 0.200
+    family: TRAIT
+    source_survivor: TRT-TFGAP
+    tier3a_eligible: false
+    status: proposed
+  REP-VOV-TF-L:
+    title: "Later read (IP-1) of REP-VOV-TF: the TradFi house-sigma vol-of-vol bias trait from 2026 H2 (stored klines) to 2027 H1 (lake), on the 30 lake TradFi perps"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound)"
+    h1: "rho >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1"
+    statement: "On the 30 lake TradFi perps, REP-VOV-TF's b = mean over full daily 00:00 UTC origins of ln(RV / s24^2 + 0.01) (SIGAUD's frozen statistic) residualised on [1, ln mean daily turnover, mean ln s24, ln mean listing age, L_cash] within each window persists from W1 (TFTRAIT's daily table, 2026-07-01 .. 12-01) to W2 (lake, 2027-01-04 .. 06-25): Spearman of the residuals >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1."
+    rationale: "REP-VOV-TF supports (0.44) on one regime with an internal split; the 2027 read is its first out-of-regime test (IDEATION-14 rank 8)."
+    test: "tflate.later.read_vov (frozen at 3bdcdb3): tflate.data.vov_win per window (>= 30 full daily origins, positive turnover and age, >= 30 us_cash bars, not dead; lake daily rows by tflate.data.daily_rows with launch times from instruments_info.csv), pair, halves_trait with X = [lqv, lsig, lage, L_cash] (k = 4), seed 20261817. REPORTED: REP-VOV-TF's own rule (rho >= 0.3 and max(permutation p, bootstrap P*(<= 0)) < 0.05)."
+    success: "Supports iff rho >= 0.3 and the bootstrap P*(rho* <= 0.1) < 0.10; contradicts iff the Fisher ub95 and the bootstrap p95 are both below 0.1; inconclusive otherwise and with fewer than 15 units. One clean_holdout row; read regardless of REP-VOV-TF's verdict."
+    segments: "clean_holdout (W1 / W2 as REP-TFGAP-L); read on or after 2027-07-06."
+    mde: "n 29 (CORZUSDT fails W1's origin floor), k 4: power 0.37 at a shrunk 0.30 (0.50 at 159 symbols)."
+    decision: "Supports: the per-symbol TradFi vol-of-vol (tail-shape) allowance (TFTRAIT decision 2) survives a regime change (user; risk engine). Otherwise keep the pooled TradFi sigma. Nothing is applied by this block."
+    prior: 0.200
+    family: TRAIT
+    source_survivor: REP-VOV-TF
+    tier3a_eligible: false
+    status: proposed
+  TRT-TFCLOSE-L:
+    title: "Later read (IP-1) of TRT-TFCLOSE: the TradFi close-hour trait from 2026 H2 (stored klines) to 2027 H1 (lake), on the 30 lake TradFi perps"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound)"
+    h1: "rho >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1"
+    statement: "On the 30 lake TradFi perps, TRT-TFCLOSE's c (mean |z| of the bar opening 15:00 ET on full NYSE days) residualised on [1, L_cash_x, mean ln sigma, g] within each window persists from W1 (2026-07-01 .. 12-01, TFTRAIT's tables) to W2 (2027-01-04 .. 06-25, lake): Spearman of the residuals >= 0.3 with the symbol-bootstrap lower 10 % bound above 0.1."
+    rationale: "IP-1: TRT-TFCLOSE's holdout is one regime; the ideation registered this 2027 read with the block (rank 18). Registered before TRT-TFCLOSE runs and before any 2027 bar."
+    test: "tflate.later.read_close (frozen at 3bdcdb3): tflate.data.close_win per window (>= 15 close bars, >= 15 open bars, >= 30 us_cash and >= 30 ex-close us_cash bars, not dead), pair, halves_trait with X = [L_cash_x, lsig, g] (k = 3), seed 20261827."
+    success: "Supports iff rho >= 0.3 and the bootstrap P*(rho* <= 0.1) < 0.10; contradicts iff the Fisher ub95 and the bootstrap p95 are both below 0.1; inconclusive otherwise and with fewer than 15 units. One clean_holdout row; read regardless of TRT-TFCLOSE's verdict."
+    segments: "clean_holdout (W1 / W2 as REP-TFGAP-L); read on or after 2027-07-06."
+    mde: "n 30, k 3: power 0.49 at 0.35 (0.78 at 200)."
+    decision: "As TRT-TFCLOSE, out of regime (user / desk). Nothing is applied by this block."
+    prior: 0.133
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  MEC-TFPREOPEN-L:
+    title: "POST HOC re-test of SESSIG's pre-open stop finding in 2027 H1: k = 3 house-sigma stops placed at 06:00-09:30 ET opens are hit within 4 h at least 3x as often as stops placed at 10:00-15:00 ET opens (30 lake TradFi perps)"
+    h0: "hit-rate ratio pre / mid <= 1.5 (lower 95 % bound)"
+    h1: "ratio >= 3 with the harsher cluster-bootstrap lower 95 % bound above 1.5"
+    statement: "On the 30 lake TradFi perps, with SESSIG's panel (sessig.data.panel_1h on Lake.read_asof 2027-07-06 01:00 UTC; house sigma known at the bar open) and SESSIG's first-passage rule (a long and a short stop at D = 3 sigma sqrt(4) from the bar's open; y = (hit_long + hit_short) / 2 within the next 4 bars, all 4 present), origins at 1h bar opens in 2027-01-04 .. 06-25 on NYSE trading days: the mean y of pre origins (bars opening 06:00, 07:00, 08:00, 09:00 ET, i.e. in [06:00, 09:30)) is at least 3 times the mean y of mid origins (bars opening 10:00 .. 14:00 ET, i.e. in [10:00, 15:00)), with min(symbol-day cluster bootstrap 5th percentile, day cluster bootstrap 5th percentile) of the ratio above 1.5."
+    rationale: "SESSIG's post hoc descriptive (stops placed 06-09 ET hit within 4 h 10-20 % vs 0.2-2.4 %; on the 30 lake stock / ETF perps in 2026 H2 15.6 % vs 2.66 %, ratio 5.86) was found after SESSIG's results, so it is post hoc and capped at 0.03 (charter v3). 2027 H1 is new data. IDEATION-14 rank 20."
+    test: "tflate.later.read_preopen (frozen at 3bdcdb3): tflate.data.preopen_rows per symbol (sessig.stats.first_passage), tflate.data.preopen_test (tflate.common.cluster_ratio: clusters resampled with replacement, 2,000 draws, ratio recomputed from cluster sums; delta-method companion on ln R), seed 20261837 (symbol-day) and 20261838 (day). REPORTED: the hit rate by ET hour, the analytic interval."
+    success: "Supports iff ratio >= 3 and the decisive lower bound > 1.5; contradicts iff max(the two bootstrap 95th percentiles) < 1.5; inconclusive otherwise and with fewer than 1,000 pre origins or 15 symbols. One clean_holdout row; data-failed rule as the block header."
+    segments: "clean_holdout (2027-01-04 .. 06-25 origins); read on or after 2027-07-06."
+    mde: "About 120 NYSE days x 30 symbols x 4 pre hours (about 14,000 pre origins); day-cluster SE of ln R 0.124 (2026 pilot scaled): power 1.00 at the 2026 ratio 5.86, 0.74 at a shrunk 3.25."
+    decision: "Supports: no TradFi stop placement (and no new TradFi entry with a stop) in 06:00-09:30 ET (desk / user). Null: the 2026 pre-open finding was a regime artefact. Nothing is applied by this block."
+    prior: 0.030
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
