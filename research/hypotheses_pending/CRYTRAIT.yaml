@@ -1,0 +1,128 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block CRYTRAIT (agent CRYTRAIT; registered 2026-12-30 BEFORE any statistic on a CRYTRAIT target): IDEATION-13 2026-12-30b
+  # programme 5 (research/ideation/2026-12-30b_candidates.md sections 1-3, 6 and 13; commit 855c262). Are two crypto properties
+  # coin traits: the weekend / weekday variance ratio (TRT-WKND-COIN, primary; survivorship-free allperp panel, closed perps
+  # included) and trendiness, the variance ratio of 4h returns (TRT-VR-COIN; TRX C point-in-time members)? Plus the IP-1 later
+  # reads TRT-WKND-COIN-L and TRT-VR-COIN-L. Premise D-CRYTRAIT-P committed alone in 90f4b18
+  # (research/reports/crytrait_premise_2026-12-30.md). Code src/ai_trader/research/crytrait/ (common, data, premise, run,
+  # record, later) frozen there; tests tests/test_crytrait.py (offline). Charter v3 (META3): trait cap 0.15; prior = min(analyst
+  # / 3, cap); PS-1, TW-1, SC-1 (tier3a false, tier3a_eligible false for every id), IP-1, RB-1, AC-1. Measurement only: no
+  # orders, no downloads, nothing started, stopped or restarted, no config / crate / lake / archive / engine / desk-loop writes;
+  # outputs data/research/crytrait/. Sigma / stop changes that follow are user decisions.
+  # Not on the exhausted list: neither id predicts a return or times a trade (the exhausted cells are clock / calendar trading
+  # rules and the weekend ratio or trendiness as weekly cross-sectional return predictors). A per-coin weekend multiplier is an
+  # own-history risk input. Caveats: it refines a calendar vol rule (R-VOL-1), and a supported trait would be a risk use of a
+  # forecast, a LOW-YIELD cell in META3; hence the trait caps, nothing higher.
+  #
+  # SOURCES (read-only): data/research/allperp kline_1d + universe.json, frozen by the premise as
+  #   data/research/crytrait/panel_daily.parquet (crypto types '' and innovation only, 783 perps, 396,430 rows 2024-12-01 ..
+  #   2026-12-28, 7-day listing burn-in, closed perps' partial last bar dropped; sha256 daa3908ae6e7f179...; every run refuses
+  #   another file); data/research/trx/bars/C_4h.parquet (sha256 9b17311115fd9c28..., last bar opens 2026-12-18 16:00 UTC); the
+  #   lake (Lake.read_asof('bars', 2026-12-30 01:00 UTC), bybit LAST 1h, one symbol per read; the 1h arm). Every run refuses to
+  #   start unless data/research/crytrait/premise.json has all_pass (common.gate, RB-1).
+  # RB-1 (premise, all exact): H-W1 clean_holdout median rv_ratio 0.8178811 / 18 weekends (studies.weekend_study +
+  #   verdicts.h_w1 at its run time; IS 0.77329 / 324 vs the recorded 0.77347 / 326 is OLDREAD's allowed failure);
+  #   TRT-SIGBIAS partial rho 0.343171 / 0.511627 and permutation p from SIGAUD's daily table; D-ALLPERP-PIT's 424 (99 closed)
+  #   / 541 / 579 / 0 / 0 rebuilt.
+  # SEEN BEFORE REGISTERING (counts and synthetic numbers only; disclosed): allperp holds 341 TradFi perps (259 stock, 70 ETF, 8
+  #   commodity, 4 forex), excluded; TRT-WKND-COIN units 419 IS (98 closed) / 494 HO at the registered floors (0 HO at the
+  #   ideation's 30 / 60); TRX C membership is exactly 30 coins a day (17 / 23 units at both halves' starts), registered units
+  #   106 IS / 55 HO; ever-member arm 131 / 173; daily VR(5) arm 408 / 494; 1h arm 24 / 25; synthetic sampling sd of the weekend
+  #   log ratio at HO counts 0.47 (mean |r|) vs 0.60 (mean r^2) under iid t(4) (ratio 1.29; 1.15 under GARCH-t5); powers below.
+  #   Not seen: any coin's weekend ratio, variance ratio, pooled level or persistence correlation.
+  #
+  # PANEL. Returns r = ln(close_t / close_{t-1}) only when the previous bar opens exactly one step earlier; weekend = UTC Saturday
+  #   / Sunday of the bar's open. Controls per coin-half: ln mean |r| (TRT-VR-COIN; TRT-WKND-COIN uses the weekday level ln mean
+  #   |r| on weekdays, because an all-day level contains the weekend numerator), ln mean turnover, ln mean age in days since
+  #   launch_ms (valid rows of the half).
+  # FLOORS (from counts, fixed in the premise): floor = min(ideation floor, ceil(0.75 x the half's calendar count)).
+  #   TRT-WKND-COIN: IS 30 weekend / 60 weekday days per half; HO 20 / 50 (2026-07-01 .. 10-01) and 20 / 48 (10-01 .. 12-29).
+  #   TRT-VR-COIN: >= 120 4h returns per half. Daily VR(5) arm: 120 / 120 IS, 69 / 67 HO. 1h arm: 75 % of the half's weekend
+  #   and weekday hours.
+  # INFERENCE: trait test = tftrait.common.halves_trait through crytrait.common.trait_test: OLS residuals of the trait on [1,
+  #   controls] within each half, Spearman of the half-1 / half-2 residuals; coin bootstrap 2,000 draws (residuals recomputed
+  #   per draw; seeds 20261251 + offsets in the code), decisive p = P*(rho* <= lower bar) = (1 + #draws <= bar) / 2001; residual
+  #   permutation p (10,000 for the primaries, 2,000 for arms); ANALYTIC COMPANION beside every bootstrap p: Fisher z with the
+  #   Spearman SE sqrt(1.06 / (n - 3 - k)), k = 3: P(rho <= lower bar), lb90 / lb95 / ub95.
+  # BLOCK VERDICT RULE (per segment). TRT-WKND-COIN is the primary (its own rule, raw decisive p). TRT-VR-COIN: Holm over the
+  #   two ids' decisive p in that segment; it supports only if it passes its own rule and its Holm-adjusted p < 0.10; it
+  #   contradicts if its own contradiction condition holds; else inconclusive. Reported: Holm on the analytic companions.
+  #   Each id writes one row per segment with that segment's verdict; the claim is supported only if both rows support
+  #   (docs/RESEARCH_PROTOCOL.md section 1).
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of the id's ledger family (TRAIT -> FORECAST) and of
+  #   PROGRAM, from origin's ledger files on the test date, on the decisive and the analytic p. No DSR (no Sharpe claim).
+  # IP-1. Synthetic power at the ideation's in-sample reliabilities (0.4 weekend, 0.5 VR; true persistence 0.5): TRT-WKND-COIN
+  #   IS 0.50, HO 0.007 (attenuated rho_obs 0.087; even perfect persistence shows about 0.17, below the 0.2 bar), 0.50 at an
+  #   observed 0.2; TRT-VR-COIN IS 0.70, HO 0.19 (0.40 at an observed 0.2). Both HO powers are below 0.5, so both later reads are
+  #   registered here, with frozen code (crytrait.later). The two-segment support is nearly out of reach by design under the
+  #   ideation's own numbers; the bars are kept as the ideation set them (TW-1).
+  # TW-1. Nothing is tuned on outcomes: the bars 0.2 / 0.1 / 0.05, q = 6 / 2 / 5, the 7-day burn-in, the 75 % floor share, the
+  #   switch rule for the weekend estimator (w_abs iff the synthetic sd ratio >= 1.25; it was 1.29) and the TRX C unit rule (the
+  #   ideation's start-of-half membership leaves 17 / 23 units) were fixed in the premise from counts and synthetic data.
+  # FAMILIES: TRT-WKND-COIN, TRT-VR-COIN, both later reads TRAIT; D-CRYTRAIT-0 data_quality.
+  #
+  D-CRYTRAIT-0:
+    title: "Descriptive: CRYTRAIT premise outputs (RB-1 reproductions, panel QA and the TradFi exclusion, counts, floors from counts, synthetic metric checks, power)"
+    statement: "Every D-CRYTRAIT-P check passes: H-W1's clean_holdout number, TRT-SIGBIAS and D-ALLPERP-PIT's counts reproduced exactly; the crypto panel, floors, counts per id, the synthetic estimator checks and the powers computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and count the data before registering and running."
+    test: "Pass / fail per item from data/research/crytrait/premise.json (premise_a .. premise_f)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  TRT-WKND-COIN:
+    title: "PRIMARY trait: a crypto perp's weekend / weekday variance ratio persists half to half beyond its weekday vol level, turnover and listing age (survivorship-free allperp panel, closed perps included)"
+    h0: "partial Spearman rho <= 0.1 (lower 10 % bound) in a segment"
+    h1: "rho >= 0.2 with the coin-bootstrap lower 10 % bound above 0.1, in each segment"
+    statement: "On the frozen allperp crypto daily panel, a coin's w = 2 [ln mean |r| over its weekend days - ln mean |r| over its weekday days] in a half (the weekend / weekday variance ratio estimated from mean absolute daily log returns) is persistent: the Spearman correlation across coins of the half-1 and half-2 residuals of w on [1, ln weekday mean |r|, ln mean turnover, ln mean age] (OLS within each half) is >= 0.2 with the coin-bootstrap lower 10 % bound above 0.1, in the llm_in_sample and in the clean_holdout segment."
+    rationale: "The desk scales weekend risk with one pooled multiplier (R-VOL-1; weekend calls depend on the week's vol). Small coins differ in venue mix, holder base and weekend liquidity, so a coin's own weekend ratio may persist; or weekend vol may be a market state with no coin component. The ideation's statistic (mean r^2) is an arm: at the holdout's 26 weekend days its synthetic sampling sd is 1.29x that of the mean-|r| estimator (premise rule, fixed before the simulation). IDEATION-13 rank 5, programme primary."
+    test: "crytrait.run.wknd (frozen at 90f4b18) on data/research/crytrait/panel_daily.parquet. Halves (bars by open time): llm_in_sample [2024-12-01, 2025-09-01) / [2025-09-01, 2026-07-01); clean_holdout [2026-07-01, 2026-10-01) / [2026-10-01, 2026-12-29). Eligible coins: >= the registered floors of finite weekend and weekday returns in both halves (IS 30 / 60; HO 20 / 50 and 20 / 48), finite trait values and controls (premise counts 419 / 494). crytrait.common.trait_test with target 0.2, lower bar 0.1, contradiction bar 0.1: decisive p = coin-bootstrap P*(rho* <= 0.1); analytic companion = Fisher P(rho <= 0.1), k = 3; permutation p (10,000). REPORTED ARMS (own labels by the same rule, not the verdict): the ideation's w_sq = ln(mean r^2 weekend / mean r^2 weekday); the 1h arm (weekend / weekday hours of the lake's crypto 1h bars, symbols in premise.json lake_1h_symbols, 75 % hour floors; lake survivors, disclosed); young coins (age < 180 days at half 1's first valid day); closed perps; surviving perps; the break-even read (coins sorted by half-1 w: exp(mean half-2 w) of the top / bottom quintile minus exp(mean half-2 w) of all); pooled means and medians of w and w_sq per half; median counts."
+    success: "Per segment: supports iff rho >= 0.2 and decisive p < 0.10; contradicts iff the coin-bootstrap 95th percentile and the Fisher one-sided 95 % upper bound are both below 0.1; else inconclusive (and if fewer than 10 units). One row per segment (llm_in_sample, clean_holdout) with its segment verdict; the claim is supported only if both segments support. Primary: raw p (Holm over the block reported)."
+    segments: "llm_in_sample (2024-12-01 .. 2026-06-30 halves) and clean_holdout (2026-07-01 .. 2026-12-28 halves), as in the test."
+    mde: "n 419 / 494, k 3: Fisher SE(z) 0.051 / 0.047. Synthetic power at the ideation's reliability 0.4 and true persistence 0.5: IS 0.50 (rho_obs 0.20), HO 0.007 (rho_obs 0.087); at an observed 0.3: 0.98 / 0.99."
+    decision: "Supports in both segments, with the top or bottom quintile's half-2 weekend variance ratio at least 0.2 away from the pooled one: a per-coin weekend multiplier in the desk sigma instead of the pooled R-VOL-1 (desk / user). Otherwise weekend vol is a market state, not a coin trait: keep the pooled multiplier. Nothing is applied by this block."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  TRT-VR-COIN:
+    title: "Trait: a crypto perp's trendiness, the Lo-MacKinlay variance ratio VR(6) of 4h log returns, persists half to half beyond its vol level, turnover and listing age (TRX C point-in-time members)"
+    h0: "partial Spearman rho <= 0.05 (lower 10 % bound) in a segment"
+    h1: "rho >= 0.2 with the coin-bootstrap lower 10 % bound above 0.05, in each segment"
+    statement: "On TRX C's 4h bars, a coin's ln VR(6) in a half (Lo-MacKinlay overlapping variance ratio of its 4h log returns at the daily horizon, bias-corrected variances, q-period sums never straddling a gap) is persistent: the Spearman correlation across coins of the half-1 and half-2 residuals of ln VR(6) on [1, ln mean |r|, ln mean bar turnover, ln mean age] (OLS within each half) is >= 0.2 with the coin-bootstrap lower 10 % bound above 0.05, in the llm_in_sample and in the clean_holdout segment. Units: coins that were TRX C members (DCX tier 1-3) on at least one bar of half 1 (known at the end of half 1, the forecast origin), with >= 120 4h returns in each half."
+    rationale: "TRENDX found trend P&L in 5 of 69 coins and walk-forward coin selection lost, but never asked whether autocorrelation at the daily horizon is a stable coin property. If it is, a point-in-time trendiness filter for the trend candidate list becomes worth testing as an honest replacement for the hindsight six coins. IDEATION-13 rank 7."
+    test: "crytrait.run.vr (frozen at 90f4b18) on data/research/trx/bars/C_4h.parquet (7-day listing burn-in from allperp launch_ms; every C symbol is in allperp). Halves: llm_in_sample [2025-01-01, 2025-10-01) / [2025-10-01, 2026-07-01) (point-in-time membership starts 2025-01-01); clean_holdout [2026-07-01, 2026-10-01) / [2026-10-01, 2026-12-18 20:00). Premise counts 106 / 55 units. crytrait.common.trait_test with target 0.2, lower bar 0.05, contradiction bar 0.05: decisive p = coin-bootstrap P*(rho* <= 0.05); analytic companion = Fisher P(rho <= 0.05), k = 3; permutation p (10,000). REPORTED ARMS (own labels by the same rule): VR(2) at 4h; the heteroskedasticity-robust z*(6) as the trait; every C symbol (ever-member universe; look-ahead in the universe, disclosed); the daily VR(5) on the frozen allperp crypto panel (halves as TRT-WKND-COIN; >= 120 / 120 IS, 69 / 67 HO daily returns); the break-even read (top / bottom half-1 quintile's exp(mean half-2 ln VR) against all); pooled means. The ideation's spec A position-share arm is void (spec A trades exist for the 23 WS16 coins only)."
+    success: "Per segment: supports iff rho >= 0.2, decisive p < 0.10 and the block Holm-adjusted p (over both ids' decisive p in that segment) < 0.10; contradicts iff the coin-bootstrap 95th percentile and the Fisher one-sided 95 % upper bound are both below 0.05; else inconclusive (and if fewer than 10 units). One row per segment; the claim is supported only if both segments support."
+    segments: "llm_in_sample (2025-01-01 .. 2026-06-30 halves) and clean_holdout (2026-07-01 .. 2026-12-18 halves), as in the test."
+    mde: "n 106 / 55, k 3: Fisher SE(z) 0.102 / 0.143. Synthetic power at the ideation's reliability 0.5 and true persistence 0.5: IS 0.70 (rho_obs 0.25), HO 0.19 (rho_obs 0.11); at an observed 0.3: 0.85 / 0.69."
+    decision: "Supports in both segments: a point-in-time trendiness filter for the crypto trend candidate list may be registered and tested as an overlay (cap 0.03); otherwise trendiness is not a coin trait and coin choice for trend stays liquidity-first (TRENDX). Nothing is applied by this block."
+    prior: 0.100
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- IP-1 later reads (both holdout powers below 0.5); registered with the block, before any of their data exists ----------
+  TRT-WKND-COIN-L:
+    title: "Later read of TRT-WKND-COIN: a crypto perp's weekend / weekday variance ratio over 2025-07 .. 2026-12 persists into 2027 H1 (allperp, refreshed at the read)"
+    statement: "On the allperp crypto daily panel as refreshed by the desk's allperp collector at the read (crypto types '' and innovation, closed perps included, 7-day listing burn-in, bars closing by 2027-07-01), the Spearman correlation across coins of the residuals of w (TRT-WKND-COIN's frozen primary statistic, premise.json wknd_primary) on [1, ln weekday mean |r|, ln mean turnover, ln mean age] in the predictor window [2025-07-01, 2027-01-01) and in the forward window [2027-01-01, 2027-07-01) is >= 0.2 with the coin-bootstrap lower 10 % bound above 0.1. Units: >= 30 weekend and >= 60 weekday days in each window."
+    rationale: "IP-1: the parent's holdout power is 0.007 at the attenuated effect. An 18-month predictor window (data seen by then) into a fresh 6-month window lifts the reliabilities to about 0.52 / 0.26 and matches the decision, which would estimate a per-coin multiplier from all past data and apply it forward."
+    test: "crytrait.later.wknd (frozen at 90f4b18; refuses before 2027-07-08 00:00 UTC and unless allperp reaches the bar opening 2027-06-30; RB-1 gate on premise.json): crytrait.common.trait_test with the parent's bars."
+    success: "Supports iff rho >= 0.2 and decisive p (coin-bootstrap P*(rho* <= 0.1)) < 0.10; contradicts iff the bootstrap 95th percentile and the Fisher ub95 are both below 0.1; inconclusive otherwise, and if fewer than 10 units. One id, no Holm. Read regardless of the parent's verdict."
+    segments: "clean_holdout (forward window 2027-01-01 .. 2027-06-30); read on or after 2027-07-08."
+    mde: "About 494 units assumed (the parent's holdout count): synthetic power 0.38 at the attenuated effect (rho_obs 0.19), 0.50 at an observed 0.2, 0.99 at 0.3."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  TRT-VR-COIN-L:
+    title: "Later read of TRT-VR-COIN: a crypto perp's 4h VR(6) over 2025-07 .. 2026-12 persists into 2027 H1 (lake crypto 4h bars)"
+    statement: "On the lake's crypto perps (allperp types '' and innovation with a bybit LAST 4h bar in the week before 2027-07-08 01:00 UTC; Lake.read_asof at that time), the Spearman correlation across coins of the residuals of ln VR(6) of 4h log returns (TRT-VR-COIN's frozen estimator) on [1, ln mean |r|, ln mean bar turnover, ln mean age] in the predictor window [2025-07-01, 2027-01-01) and in the forward window [2027-01-01, 2027-07-01) is >= 0.2 with the coin-bootstrap lower 10 % bound above 0.05. Units: >= 120 4h returns in each window."
+    rationale: "IP-1: the parent's holdout power is 0.19. TRX C's point-in-time membership does not extend past 2026-12, so the later read uses the lake's survivors (disclosed); about 25 symbols have the predictor window."
+    test: "crytrait.later.vr (frozen at 90f4b18; refuses before 2027-07-08 00:00 UTC; RB-1 gate on premise.json): crytrait.common.trait_test with the parent's bars."
+    success: "Supports iff rho >= 0.2 and decisive p (coin-bootstrap P*(rho* <= 0.05)) < 0.10; contradicts iff the bootstrap 95th percentile and the Fisher ub95 are both below 0.05; inconclusive otherwise, and if fewer than 10 units. One id, no Holm. Read regardless of the parent's verdict."
+    segments: "clean_holdout (forward window 2027-01-01 .. 2027-06-30); read on or after 2027-07-08."
+    mde: "About 25 units: synthetic power 0.32 at the attenuated effect (rho_obs 0.24), 0.26 at an observed 0.2, 0.43 at 0.3."
+    prior: 0.100
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
