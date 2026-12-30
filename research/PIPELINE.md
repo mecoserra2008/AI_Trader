@@ -14,13 +14,13 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 08:33 UTC.
+Last updated: 2026-12-30 08:40 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| WKCARRY + TFLATE2 | 2026-12-30 08:33 | REP-SUNGAP-FUT (Friday-Sunday reopen gap on commodity futures since 2005) + later reads REP-SUNGAP-TF-L, TFLATE2 reads. |
+| FUNDTOT | 2026-12-30 08:40 | OSA-FPHI-TOTAL (one phi fitted to total funding, Binance 2021-22 and 2026 H2), OSA-ERFUND-ROLL (rolling per-side funding term, mean loss) + later read OSA-FPHI-TOTAL-L before 01-04. Light, 800 MB. |
 | KILLFUT | 2026-12-30 08:33 | Kill-rule and drawdown-threshold operating characteristics on the futures sleeve and the book (D-KILL-FUT, D-KILL-BOOK, D-SPRT-XREG, D-DDMETH, D-COSTOP-ERA) + AUD-STOPCAP-F025-L. |
 
 ## Queue (next first)
@@ -29,7 +29,7 @@ Last updated: 2026-12-30 08:33 UTC.
 |---|---|---|---|
 | 000 | **USER, disk (now urgent): 20 GB floor ~01-13, disk FULL ~02-10, the flow collector has no free-space guard; approve the lake_backup purge (20.8 GB, verified) and/or provide HF_TOKEN for the archive upload (~24 GB)** | COSTLATE | - |
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). LIQALL: under isolated margin at 10x, 671 of 4,941 WS16 trend stops (13.6 %) and 116 of 144 MM symbol-config USD exits sit at/beyond liquidation; lowering leverage per trade until the check passes refuses nothing and leaves R unchanged (median margin x1.25); a flat cap of 9 is weak. If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-15 next (research/ideation/2026-12-30d_candidates.md, cc10017): FUNDTOT, XREGCRY (after the window); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-15 | 0.03-0.50 |
+| 0 | IDEATION-15 next (research/ideation/2026-12-30d_candidates.md, cc10017): XREGCRY (after the window); IDEATION-12 SPOTCOST after 01-01 once the user confirms spot fees | IDEATION-15 | 0.03-0.50 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -64,6 +64,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | WKCARRY + TFLATE2 | REP-SUNGAP-FUT contradicts in sample: the commodity futures weekend reopen gap carries 4.3 house hours in 2005-15 (net of the weekday overnight gap only 1.3 < 3) but 7.2 in 2016-25 -> regime-dependent; the 2026 holdout voided (yfinance opens/closes changed in mid-2025). For short-horizon stops the reopen (~2-2.7 hourly sigmas) is material (3-7 % per side per weekend at a 1h 4-sigma stop); for 4h+ stops small. Widen by sqrt(k²H + W)/(k·sqrt H) with W≈7 or flatten short-horizon TradFi stops before Friday 17:00 ET (user). Later reads registered before 2027 data: REP-SUNGAP-TF-L, AUD-SIG-TFSESS-L, TRT-TFPREMKT-L (2027-07-06). Commits 8425430, d820d12, 4ba9317, cff9900. |
 | 2026-12-30 | TFSESSX | Cross-regime: **REP-TFSESS-ES supports** (ES+NQ cash-hour variance 1.97x / 1.54x the house sigma, excess in the 09-10 ET bars), **REP-TFOPEN-ETF supports** (first cash hour incl. the overnight gap 9x / 23x a median cash hour; survives), **MEC-TFOPEN-SPAN supports** (stops whose first 4 h span 09:30 ET hit 5-13x as often; survives). REP-TF4H-ES and OSA-TFSESS-XFER inconclusive (futures factors fix perp cash hours but not off-hours). -> session factor ~2x variance (sqrt 2 sigma) in cash hours is supported across instruments and regimes; keep perp-fitted off-hour factors; 09:30 rule or window allowance. Commits 4402c7f, c5d7f7c, 6e5ba56, efa6238. |
 | 2026-12-30 | COSTLATE | Five January later reads of the cost survivors registered before 2027 data (read 02-03..02-09; 75 pins). D-JANFLOW-FEED: feeds live; the lake prune reaches January only ~03-20; **the disk is the constraint: 20 GB floor ~01-13, full ~02-10, the flow collector has no free-space guard, January has no archive copy.** Family label FORECAST used for three ids maps to OTHER (logged mistake; reads report both Sidak counts). Commits e3764b2, ce044ab, 8fe68e1. |
 | 2026-12-30 | LIQALL + BOOKNET | Liquidation (see queue 00). Book: all measured cost lines together take v1c' ~0.06 Sharpe; de-biased S_d3 0.896 -> **0.838** net (80 % 0.29-1.41); FcP odds 0.32 / 0.63 / 0.05; no FUT cost has been measured (the -0.038 is a sensitivity). Re-pricing the live E[R] gate per trade with measured costs + funding at PRIOR_NET_R 0.10 would block 56 % of trend entries incl. every long (blocked trades earned +0.49 R vs +0.10 R) -> keep costs out of per-trade net_er_r; give PRIOR_NET_R an explicit margin rule. Live limits would block 47-84 % of trend entries (direction cap, 3 open, USD 2 min lot blocks most BTC entries) -> decide backstops for a server package. Commits 6cbc6c6, 1e1ec5f. |
