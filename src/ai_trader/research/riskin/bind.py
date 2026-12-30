@@ -3,7 +3,7 @@
     PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe -m ai_trader.research.riskin.bind     # -> data/research/riskin/D-RISKCFG-BIND.json
 
 Read-only on every risk decision journaled by at-risk: paper (data/journal/<day>/risk_decision.jsonl, both the book's
-`decisions` lists and the exec-intents `decision` rows), replay (data/exec/decisions/replay-*.jsonl) and live
+`decisions` lists and the exec-intents `decision` rows; data/exec/paper_book/decisions/*.jsonl), replay (data/exec/decisions/replay-*.jsonl) and live
 (data/journal/live*/<day>/risk_decision.jsonl). Per source: decisions, unique intents, rejections by reason, the decisions
 where a reason is the ONLY rejection (it alone bound), first / last date. Limits audited (risk.yaml) and their reason codes:
   daily_loss_limit_pct -> daily_loss_limit (paper) | daily_loss_stop, daily_loss_budget (live)
@@ -53,10 +53,22 @@ def decisions() -> list[dict]:
     """(source, mode, day, intent_id, decision, rejections) for every journaled at-risk decision."""
     out = []
 
+    seen: set = set()
+
     def add(src: str, d: dict, day: str) -> None:
+        """Paper / replay rows are keyed by their own mode and run (a replay journaled under data/journal counts as replay);
+        the same decision journaled twice (journal and data/exec/decisions) counts once."""
         if not isinstance(d, dict) or "rejections" not in d:
             return
-        out.append({"source": src, "mode": d.get("mode"), "day": day, "intent_id": d.get("intent_id"), "decision": d.get("decision"),
+        mode = d.get("mode")
+        if not src.startswith("live"):
+            run_ = str(d.get("run") or "")
+            src = "replay" if (mode == "replay" or run_.startswith("replay")) else f"paper_{run_ or 'unknown'}"
+        key = (src, d.get("run"), d.get("intent_id"), d.get("decided_at_ms") or d.get("decided_at"), d.get("symbol"), tuple(d.get("rejections") or []))
+        if key in seen:
+            return
+        seen.add(key)
+        out.append({"source": src, "mode": mode, "day": day, "intent_id": d.get("intent_id"), "decision": d.get("decision"),
                     "action": d.get("action"), "rejections": list(d.get("rejections") or []), "symbol": d.get("symbol"), "clusters": d.get("clusters")})
 
     for f in sorted(glob.glob(str(ROOT / "data" / "journal" / "*" / "risk_decision.jsonl"))):
@@ -71,7 +83,7 @@ def decisions() -> list[dict]:
         for r in _rows(f):
             if isinstance(r.get("decision"), dict):
                 add(src, r["decision"], day)
-    for f in sorted(glob.glob(str(ROOT / "data" / "exec" / "decisions" / "*.jsonl"))):
+    for f in sorted(glob.glob(str(ROOT / "data" / "exec" / "decisions" / "*.jsonl")) + glob.glob(str(ROOT / "data" / "exec" / "paper_book" / "decisions" / "*.jsonl"))):
         for r in _rows(f):
             add("replay" if "replay" in Path(f).name else "exec_paper", r, (r.get("decided_at") or "")[:10])
     return out
