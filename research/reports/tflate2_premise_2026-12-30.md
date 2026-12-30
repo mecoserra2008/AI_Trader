@@ -69,3 +69,10 @@ The counter-reading (a later read of a survivor priced as a replication at 0.50)
 - W1 eligibility counts.
 
 Not seen: any 2027 bar, and any W1 pre-market residual of the 30-symbol universe as a ranked list.
+
+## Registration and ledger
+
+- **Registration.** d820d12 appended research/hypotheses_pending/TFLATE2.yaml byte for byte to research/hypotheses.yaml, together with WKCARRY.yaml. This was before any 2027 data existed.
+- **Ledger.** 4ba9317 added AUD-SIG-TFSESS-L (kind forecast, DESKAUD -> FORECAST, p_success_null 0.05) and TRT-TFPREMKT-L (kind information, TRAIT -> FORECAST, 0.10) to research/ledger/forward_reads.yaml before `not_forward`, and D-TFLATE2-0 to `not_forward`. ledger.validate() on origin plus these entries clears the TFLATE2 detections and adds no new problem.
+- **Read dates.** Both reads are on or after 2027-07-06 (start 2027-01-04; stated). They need the lake's TradFi 1h LAST bars through 2027-06-25 and the disk floor decided (user, data gap 1).
+- **Recorded now.** D-TFLATE2-0 (descriptive). The two later reads write nothing until their read date.
