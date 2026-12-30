@@ -122,3 +122,19 @@ def test_later_refuses_early_and_guards():
     assert C.is_opt_path(C.ROOT / "data" / "research" / "options" / "btc_2020-01.parquet")
     assert not C.is_opt_path(C.ROOT / "data" / "research" / "optw1" / "x.parquet")
     assert C.era_of(date(2026, 7, 1), C.DVOL_ERAS) == "HO" and C.era_of(date(2021, 6, 21), C.DVOL_ERAS) is None
+
+
+def test_parse_instrument_and_needs():
+    from ai_trader.research.feedqa import dchecks as DC
+
+    assert DC.parse_instrument("BTC-27DEC24-100000-C") == (date(2024, 12, 27), 100000.0, "C")
+    assert DC.parse_instrument("ETH-5JAN25-3400-P") == (date(2025, 1, 5), 3400.0, "P")
+    assert DC.parse_instrument("BTC-PERPETUAL") is None
+    by = {"H-A1": {"id": "H-A1", "status": "blocked", "note": "waiting_for_key since 2026-12-08"},
+          "H-B1": {"id": "H-B1", "status": "blocked", "note": None, "read_rule": "as H-A1"},
+          "H-C1": {"id": "H-C1", "status": "read", "note": "x"},
+          "H-D1": {"id": "H-D1", "status": "blocked", "note": "blocked with H-A1 (same feed)"}}
+    assert DC.needs_of(by["H-A1"], by) == "LLM API key (user)"
+    assert DC.needs_of(by["H-B1"], by) == "LLM API key (user)"
+    assert DC.needs_of(by["H-C1"], by) == "resolved (read or void)"
+    assert DC.needs_of(by["H-D1"], by) == "LLM API key (user)"
