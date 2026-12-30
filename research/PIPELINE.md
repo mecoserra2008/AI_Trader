@@ -14,13 +14,12 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 18:20 UTC.
+Last updated: 2026-12-30 18:22 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
-| EDGE19 | 2026-12-30 17:59 | OVL-VENUE-SWITCH (hold the BTC long on CME when perp funding is rich) and OVL-STOP44-WS16 (spec A with a 4.4 truth-level stop; post-hoc level), priors 0.03. 800 MB. |
 | IDEATION-20 | 2026-12-30 18:20 | Next hypothesis round (candidates only; programmes start after 01-01 02:00). 800 MB. |
 
 ## Queue (next first)
@@ -66,6 +65,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | EDGE19 | OVL-VENUE-SWITCH inconclusive (E1 +11.9 %/yr passes, E2 -0.4 fails; the rule never left the perp after 2024-04; IS reading leaked via a premise cell, recorded as seen) and OVL-STOP44-WS16 inconclusive (4.4 vs 4.0 stop: -0.01 / -0.02 / +0.04 R, HO -0.03; fewer stop-outs cancelled by smaller signal exits). Bearing (user): hold the trend long on the perp by default with a funding-minus-CME-basis monitor line (> 10 %/yr); keep STOP_K 4.0 (the cap question is a risk decision, not expected R). Later reads 2027-07-13 / 2028-01-10. Commits 69d2c04, 671f963, f1a3d92, 88c755b. |
 | 2026-12-30 | OPTREL | MEC-IEV-CPI-ALL supports IS: BTC options priced every CPI day above matched days in every era since 2021 (1.34x / 1.56x / 1.26x; HO soft 1.14x on 6 days). MEC-IEV-NFP inconclusive: NFP was not priced 2020-24H1 (0.96-1.08x) but is ~1.33x since 2024H2 (era passes; HO driven by 2026-12-04). Option files never opened (built from O6F smile fits). Bearing (user): dropping NFP from D2 on RELGAP alone is not supported; keep NFP or drop it with an explicit re-check at MEC-IEV-NFP-L; CPI stays in. Later reads 2028-01-10 (option history refresh). Commits fcfe261, 2edbd2a, e1c287a, 17725af. |
 | 2026-12-30 | CAPTRUE | MEC-STOPTRUTH-BYNEW supports in both segments: the 6-sigma stop truth q90 on 595 Bybit-only coins is 4.33 IS / 4.21 HO, inside [3.8, 4.8] (young listings 4.37 / 4.64). OSA-STOPCAP-SHADOW inconclusive (power ~0.05): a truth-tracking shadow cap carries ~0.3 sigma noise and lags in-era shifts; the 4.0 pin won Binance HO. Bearing (queue 6, user): one cap prior serves the broad universe; pin at 4.0 errs low by 0.1-0.5 sigma, drift errs high up to 0.6; if a higher fixed prior is wanted, ~4.3 is the central truth (a value set by the user, not licensed by a rule). Later reads 2027-07-13 (one blocked on a by1h refresh). Commits 5da0f34, bfa28ba, 801d833, 2684036. |
 | 2026-12-30 | D2FINE | MEC-D2FOMC-5M contradicts: on BTC 5m the FOMC variance excess has NOT ended by +90 min (IS 49 meetings: +60..+90 2.72x, +90..+120 2.34x vs contradiction line 2.0; every era 2.2-2.8x); after +120 it is ~1x in 2024H2-26H1 and HO; press-conference half hour 6.4x. Lumpy (3 meetings carry the pooled tail; leave-one-out 1.95-2.53). Revises D2SCOPE's 90-min recommendation: evidence supports a FOMC-only half-open [t-5, t+120) window (no clock cost per D-FOMCWIN-COST); CPI/NFP stay 30 min (user decision). Later read MEC-D2FOMC-5M-L (2028-01-10; flow_1m). Commits defab19, 542cc20, cc2f39d, eab1308. |
