@@ -14,14 +14,13 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 14:06 UTC.
+Last updated: 2026-12-30 14:13 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | IDEATION-18 | 2026-12-30 14:06 | Next candidate set (cross-regime replications of single-regime passes, unaudited desk numbers, gaps in pending user decisions, honestly priced edges); programmes marked before-20:30 or after 01-01 02:00. Candidates only. |
-| FUTCARRY | 2026-12-30 13:40 | CME BTC vs perp holding cost (cost measurement for the book), D-CME-ROLL, D-FUT-NEFF. Light, 800 MB. |
 
 ## Queue (next first)
 
@@ -66,6 +65,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | FUTCARRY | Holding BTC long via CME vs the Bybit perp: in 2020-22 CME was 16 %/yr CHEAPER (2021 alone -36 %/yr: perp funding 41 %/yr vs CME basis roll 5 %/yr) -> MEC-CMEPERP-CARRY contradicts in sample; 2023-25 +1.2, holdout +0.4 %/yr (inconclusive) -> in calm funding regimes the venues cost the same within ~3 %/yr; in a leverage mania the perp costs far more (a funding-regime venue switch is untested). D-FUT-NEFF: the futures sleeve holds ~24-28 effective bets (0.65-0.70 of its ceiling; ~0.56 in VIX backwardation). Only yfinance BTC=F is on disk (roll cost unmeasurable; CME contract data = paid, user). Later read 2028-01-10. Commits 164aa2c, b75cba4, 1c4f3dc, c5e524b. |
 | 2026-12-30 | REDATA | **REP-SECT-BN supports in all three eras and the holdout: sector labels add common risk beyond btc_beta on Binance 2021-26 (Delta +0.05-0.06 IS, +0.03 HO; survives program-wide)** -> keep the sector clause in the same-bet rule; meme/l2/payments/gaming/defi carry it; the 'ai' label is negative (re-map or drop; user); labels are hindsight (sectors.yaml is one 2026-11 snapshot) -> keep a dated label history from now on. MEC-WICK-XR: last-price stop crossings revert more than an exact martingale in every era (+0.05-0.10) but 2025-26 misses the bar (inconclusive IS, supports HO) -> bears on mark vs last (user). Commits 64a1b96, 51554d8, 667250f, f0a4f96. |
 | 2026-12-30 | FEEDQA | No point-in-time reader bug (Lake.read_asof clean on 64 alt series); FRED future-dated projections carry known_ts = event+1 day; duplicates are exact copies or ALFRED vintages. Ingestion stamps known_ts by rule after outages (queue 0a). AUD-DVOL-LABEL contradicts in 2021-22 (the tape's DVOL word agrees with the SVI ATM IV only 66-75 %; never opposite) -> label it 'DVOL percentile' or print both. MEC-FNG-PRICE inconclusive (since 2021 ~80 % of Fear & Greed is BTC's own 30-day return + drawdown) -> label it price-derived. Options history verified intact (1,791/1,791 vs the IDEATION-13 manifest) for the off-disk copy. COT readers use report+3 days (405 of 1,950 before the release date) -> switch to cotx release_date. cotx: CC_F empty, PL_F flat prints. Commits 7e0b648..8374db8. |
 | 2026-12-30 | LIVE | XRPUSDT short closed by its time stop at 13:52 UTC: realised +$1.33; 13 closed bot trades, net +$1.89. ETH time stop 14:21. |
