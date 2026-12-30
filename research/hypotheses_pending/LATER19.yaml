@@ -1,0 +1,57 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block LATER19 (agent XCOUP; registered 2026-12-30 BEFORE any 2027 futures bar or 2027 desk snapshot exists and before
+  # any statistic of these ids is computed): IDEATION-19 2026-12-30h (research/ideation/2026-12-30h_candidates.md, commit
+  # 08671d6) programme 8 LATER19: section 6 items 14 (REP-FOMCZT-L, primary) and 18 (AUD-FPRED-HOUR-L).
+  # Two later reads only. No data was read for this block (no futures file, snapshot, funding file or calendar row was
+  # opened by the registering agent); nothing is computed now.
+  # TIMING (disclosed): the ideation scheduled LATER19's registration for 2027-01-01 02:00 .. 01-03 (after the BiG360 scanner
+  # window); it is registered earlier, on 2026-12-30, at the desk's request. Both deadlines (AUD-FPRED-HOUR-L before
+  # 2027-01-04 00:00 UTC; REP-FOMCZT-L before 2027-01-27 13:00 UTC) are met with margin; the latest cotx row on disk is
+  # 2026-12-22 and the latest desk snapshot is 2026-12-30, so no 2027 value can have been seen.
+  # FAMILY: DESKAUD (ledger family FORECAST), as the ideation states; checked with ledger.family_of on origin's
+  #   research/ledger/trials.yaml at the ledger step.
+  # CHARTER v4 (META4): REP-FOMCZT-L mechanical (analyst 0.60 -> 0.40, capped 0.260; the 'REP' prefix names the question, the
+  #   kind is mechanical: the in-sample ZT arm was seen); AUD-FPRED-HOUR-L post hoc re-test (analyst 0.50 -> 0.030: the horizon
+  #   split was chosen after DESKNUM's arms were seen; audit counter-reading 0.30 disclosed). SC-1: tier3a false, tier3a_eligible
+  #   false. A strict survival on either is not an edge.
+  # SEEN BEFORE WRITING (disclosed): RELFUT's REP-FOMCDAY-ZN per-contract arm 'only_ZT_F' (RR 1.94 / 2.60 / 2.60 in F1 / F2 /
+  #   F3, GAP 3.86, HO 1.00; research/reports/relfut_2026-12-30.md) and DESKNUM's AUD-FPRED-SNAP horizon arms (R 0.20 / 0.31 at
+  #   <= 1 h, 0.56 / 0.69 at 1-4 h, 0.94 / 1.10 beyond 4 h in Parts A / B; research/reports/desknum_2026-12-30.md). Not seen:
+  #   anything dated 2027.
+  # NOTHING IS CHANGED BY THIS BLOCK: an FOMC-day allowance for a front-end rate perp and the desk's printing of the predicted
+  #   funding (hours to settlement, greyed 'pred' beyond 4 h) are user / desk decisions; config/, risk.yaml, crates/, the engine,
+  #   gates, desk loops and every live file are read only. No download, no exchange call, no lake write, no process touched.
+  # LEDGER: both ids go to research/ledger/forward_reads.yaml before not_forward.
+  #
+  REP-FOMCZT-L:
+    title: "Later read (calendar 2027): the 2-year Treasury future's (ZT_F) variance on the scheduled 2027 FOMC statement days exceeds matched days (RELFUT's REP-FOMCDAY-ZN design on ZT_F alone)"
+    h0: "RR <= the 2027 design null's q95 (ZT_F's z^2 on FOMC statement days is not above its matched baseline days by more than the design null allows)"
+    h1: "RR >= 1.0 and RR > the 2027 design null's q95 on the scheduled 2027 FOMC statement days"
+    statement: "RELFUT's frozen design (relfut at 46f5128: relfut.data.table / day_table validity - NYSE days, repeat OHLC rows, non-finite closes and the file's last row invalid, returns over consecutive valid NYSE days; z = r / sigma_{t-1} with the span-60 EWMA (init 20, warm 60); relfut.design.pairs with insts ('ZT_F',), kinds ('fomc',) and an extra segment L = [2027-01-01, 2028-01-01) by ET date; baselines = the 8 previous same-weekday valid days within 16 weeks with no calendar row and not early closes (>= 4 usable); RR = ratio of sums of z^2 over the segment's usable statements) applied to data/research/cotx/raw/ZT_F.parquet as extended by a user-approved cotx daily refresh through 2027-12-31 (appended, never overwritten; data gap 3 of IDEATION-19; no download made at registration). Calendar: the scheduled FOMC rows of data/research/news/events/events.parquet with ET date in 2027 (8 scheduled statements; the first 2027-01-27), PIT as of the read."
+    rationale: "RELFUT's REP-FOMCDAY-ZN arm on ZT_F alone printed RR 1.94 / 2.60 / 2.60 in sample and 1.00 on 4 holdout statements (seen). Only new meetings can test whether the front end carries an FOMC-day variance premium: if it does, a front-end rate perp needs an FOMC-day allowance (RELFUT bearing 2). IDEATION-19 section 6 item 14."
+    test: "A thin later reader written before the read date as a wrapper of the frozen functions above (no parameter chosen after registration): relfut.design.pairs(('ZT_F',), ('fomc',), relfut.common.FOMC_ERAS, tables={'ZT_F': relfut.data.table('ZT_F')}, extra_era={'L': ('2027-01-01', '2028-01-01')}); relfut.stats.ratio_rule (month-block bootstrap B 2,000, seed relfut.common.SEED + 910, reported); thresholds from the segment's own design null fomcx.stats.thresholds(fomcx.stats.pseudo_ratio(pairs, 1.0, 20,000, SEED + 911), pseudo_ratio(pairs, 1.0, 20,000, SEED + 912)); fomcx.stats.cal_flags. Refuses before 2028-01-10 00:00 UTC."
+    success: "Supports iff RR >= 1.0 and RR > the design null's q95; contradicts iff RR < the design null's q05; inconclusive otherwise or with fewer than 6 usable statements; data-failed (inconclusive, run false) when ZT_F's last valid row is before 2027-12-20. One clean_holdout row."
+    segments: "clean_holdout: the scheduled FOMC statement days of calendar 2027 (8 expected)."
+    mde: "IDEATION-19 power 0.25 at the in-sample size (8 statements; RR SE about 0.6). Inconclusive is the likely outcome; a pass needs an effect near the in-sample 2.6."
+    decision: "An FOMC-day allowance (stop width sqrt(RR) on the statement day) for a front-end rate perp (user; RELFUT bearing 2). Null teaches: the in-sample ZT arm was an artefact of 2017-2025; no allowance."
+    prior: 0.260
+    family: DESKAUD
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
+  AUD-FPRED-HOUR-L:
+    title: "Later read (2027 Q1 desk snapshots, post hoc re-test): the predicted funding rate beats the last settled rate within 1 h of settlement and not beyond 4 h"
+    h0: "R(<= 1 h) > 0.5, or R(> 4 h) < 0.9 (the horizon split seen in DESKNUM's arms does not recur)"
+    h1: "R(<= 1 h) <= 0.5 with ub90 < 1.0, and R(> 4 h) >= 0.9, on desk snapshots of 2027-01-04 .. 2027-03-31"
+    statement: "DESKNUM's frozen AUD-FPRED-SNAP design (desknum at f23ee50) on desk snapshot slots research/desk/<date>/<slot>/ with as_of in [2027-01-04 00:00, 2027-04-01 00:00) UTC: desknum.data.slot_rows per slot (the printed predicted rate f_pred, last settled rate f_last and its time, interval f_ivh, next_funding_ts); desknum.data.funding_series / funding_join with the realised next settlement from data/research/allperp/funding as refreshed by the desk's routine allperp refresh (no download by this read), the frozen module's settlement cut desknum.common.FUND_END patched in memory (never edited) to 2027-04-01 08:00 UTC; rows with f_status ok, f_pred and f_last present, last_adjacent and f_next present; triple ties removed (desknum.premise.informative). Hours to settlement h = (f_next_ts - as_of) / 1 h; part le1 = (0, 1], part gt4 = (4, 99]. R = median |pred - next| / median |last - next| (desknum.common.fund_interval: symbol-cluster percentile 90 % interval, B 2,000, seeds SEED + 900 (le1) / SEED + 901 (gt4))."
+    rationale: "DESKNUM's AUD-FPRED-SNAP supported the printed predicted rate overall; its horizon arms (seen) showed the edge concentrated within 1 h of settlement (R 0.20 / 0.31) and absent beyond 4 h (0.94 / 1.10). The split was chosen after it was seen, so only new snapshots can test it. If it recurs, the desk card should print hours to settlement or grey 'pred' beyond 4 h. IDEATION-19 section 6 item 18; operationalisation of the ideation's point thresholds: the le1 clause adds ub90 < 1.0 (the edge is distinguishable from none) and contradiction uses the intervals (stated here before any 2027 snapshot exists)."
+    test: "A thin later reader written before the read date as a wrapper of the frozen functions above (no parameter chosen after registration). Reported, no verdict weight: the 1-4 h part, the first slot after a settlement (one row per symbol-settlement, as desknum.run.fund's first_slot_of_interval), the MAE ratio and win share, the 1 / 4 / 8 h interval split. Refuses before 2027-04-07 00:00 UTC."
+    success: "Supports iff R(le1) <= 0.5 and its ub90 < 1.0 and R(gt4) >= 0.9, each part with >= 10 symbols; contradicts iff R(le1)'s lb90 > 0.5 or R(gt4)'s ub90 < 0.9; inconclusive otherwise; data-failed (inconclusive, run false) with fewer than 30 snapshot days carrying a scored row or fewer than 10 symbols in either part. One clean_holdout row."
+    segments: "clean_holdout: desk snapshots with as_of in [2027-01-04, 2027-04-01) UTC (one regime)."
+    mde: "IDEATION-19 power 0.70 (DESKNUM's le1 intervals 0.16-0.42 on 2.5-5 k rows per part; gt4 0.85-1.23)."
+    decision: "The desk card's predicted-funding print: hours to settlement, or 'pred' greyed beyond 4 h (desk). Null teaches: the horizon split was a Nov-Dec 2026 artefact; print 'pred' as now."
+    prior: 0.030
+    family: DESKAUD
+    kind: post hoc re-test (later read)
+    tier3a_eligible: false
+    status: proposed
