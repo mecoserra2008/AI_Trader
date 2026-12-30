@@ -132,3 +132,93 @@ def test_bind_summarise_sole_reason():
 
 def test_jsonable_handles_numpy():
     assert C.jsonable({"a": np.float64(1.5), "b": np.int64(2), "c": np.array([1.0, np.nan])}) == {"a": 1.5, "b": 2, "c": [1.0, None]}
+
+
+# ---------------------------------------------------------------------------------------------------- KILLMON D-checks
+class _S:
+    """A minimal DaySampler stand-in: 3 trades on day 0 and 2 on day 1."""
+
+    def __init__(self):
+        self.by_day = np.arange(5)
+        self.start = np.array([0, 3])
+        self.cnt = np.array([3, 2])
+        self.tod = np.array([0, 3_600_000, 7_200_000, 0, 0], np.int64)
+        self.hold = np.array([1, 3, 10, 2, 5], np.int64) * DAY
+        self.r = np.array([-1.0, -1.0, 4.0, -1.0, 2.0])
+        self.mean = float(self.r.mean())
+
+
+def _marks(S):
+    offs, vals = [0], []
+    for h in (S.hold // DAY):
+        vals += [-0.02] + [0.1 * j for j in range(1, int(h) + 1)]
+        offs.append(len(vals))
+    return np.array(offs), np.array(vals)
+
+
+def test_draw_orders_marks_and_shift():
+    from ai_trader.research.killmon import cohort as KC
+
+    S = _S()
+    offs, vals = _marks(S)
+    D = KC.Draw(S, np.array([0, 1]), 0.10, offs, vals)
+    assert D.n == 5
+    assert np.allclose(D.r, S.r + (0.10 - S.mean))
+    assert list(D.entry_order[:3]) == [0, 1, 2]                          # day 0 by time of day
+    t = 2 * DAY + 1                                                        # trade 2 (entered day 0) is open
+    m = D.marks_at(np.array([2]), t)
+    frac = (t - D.ent[2]) / D.hold[2]
+    assert m[0] == pytest.approx(vals[offs[2] + 2] + (0.10 - S.mean) * frac)
+    assert D.counts_at(t) == (int(np.sum(D.ext <= t)), 5)
+
+
+def test_seq_path_counts_and_sums():
+    from ai_trader.research.killmon import cohort as KC
+
+    S = _S()
+    offs, vals = _marks(S)
+    D = KC.Draw(S, np.array([0, 1]), None, offs, vals)
+    p = KC.seq_path(D, 12)
+    # day end 12: every trade closed, N = 5: S = sum R + 0.05 x 5
+    assert p[-1] == pytest.approx(S.r.sum() + 0.05 * 5, abs=1e-5)
+
+
+def test_sprt_and_gs_calibration_hit_alpha():
+    from ai_trader.research.killmon import cohort as KC
+
+    rng = np.random.default_rng(1)
+    paths = [np.cumsum(rng.normal(0, 1, 200)).astype(np.float32) for _ in range(2000)]
+    c = KC.sprt_c(paths, 0.10)
+    assert KC.sprt_oc(paths, c)["P_kill"] == pytest.approx(0.10, abs=0.01)
+    Z = rng.normal(size=(5000, 4))
+    b = KC.gs_b(Z, 0.10)
+    w = np.sqrt(4 / np.arange(1, 5))
+    assert np.mean(np.any(Z < -b * w, axis=1)) == pytest.approx(0.10, abs=0.01)
+
+
+def test_rule_table_counts():
+    from ai_trader.research.killmon import cohort as KC
+
+    row = {"a_mean_100": True, "a_ub_300": False, "a_ub_1000": False, "t_close": {"100": 5 * DAY, "300": 9 * DAY, "1000": 30 * DAY},
+           "t_entry_judge": {"100": 8 * DAY, "300": 12 * DAY, "1000": 40 * DAY}, "b_mean_100": False, "b_ub_300": True, "b_ub_1000": False,
+           "c_mean_100": False, "c_ub_300": False, "c_ub_1000": False,
+           "cnt_close_100": [100, 150], "cnt_close_300": [300, 380], "cnt_close_1000": [1000, 1100],
+           "cnt_entry_100": [120, 160], "cnt_entry_300": [330, 400], "cnt_entry_1000": [1010, 1200]}
+    t = KC.rule_table([row])
+    assert t["a"]["P_kill_by_300_check"] == 1.0 and t["a"]["median_entered_at_kill"] == 150
+    assert t["b"]["P_kill_by_300_check"] == 1.0 and t["b"]["median_closed_at_kill"] == 330
+    assert t["c"]["P_kill_by_1000_check"] == 0.0 and t["d"]["P_kill_with_le1000_entered"] == 1.0
+
+
+def test_stopcap_selectors_and_floor():
+    from ai_trader.research.killmon import stopcap as SC
+
+    w = [{"entry_ms": 1 * DAY, "exit_ms": 5 * DAY, "net_r": 1.0, "mae_sigma": 0.01},
+         {"entry_ms": 10 * DAY, "exit_ms": 12 * DAY, "net_r": 1.0, "mae_sigma": 2.0},
+         {"entry_ms": 3 * DAY, "exit_ms": 4 * DAY, "net_r": -1.0, "mae_sigma": 3.0}]
+    assert len(SC.select(w, [], 20 * DAY, "exit")) == 2
+    assert len(SC.select(w, [5 * DAY], 20 * DAY, "cohort")) == 1                  # only the winner entered before day 5
+    assert len(SC.select(w, [10 * DAY + 1], 20 * DAY, "week")) == 1                # day 10's week is still open
+    c05, _ = SC.cap_from([0.01, 2.0, 2.5], 0.05)
+    c50, _ = SC.cap_from([0.01, 2.0, 2.5], 0.5)
+    assert c50 < c05                                                              # a higher floor narrows the log spread
