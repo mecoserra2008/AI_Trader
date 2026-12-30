@@ -78,7 +78,9 @@ def main() -> dict:
     parts = []
     for grp, coins in (("new", new), ("overlap", ov)):
         df, qa = D.panel_by(coins, keep_outcome=True)
-        if not all(q.get("rv_equal", True) for q in qa):
+        # deviation after registration (disclosed in the results commit and report): the frozen line read all(q.get("rv_equal", True)),
+        # which treats coins with no origins (rv_equal None: the check does not apply) as failures; only an explicit False fails now
+        if any(q.get("rv_equal") is False for q in qa):
             raise SystemExit("RB-1: RV24 differs from signat.data.next24 on some coin")
         parts.append(df.with_columns(pl.lit(grp).alias("grp")))
     df = pl.concat(parts)
