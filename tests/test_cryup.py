@@ -88,3 +88,36 @@ def test_guard_and_later_read_date():
 def test_eras_match_parent():
     assert C.era_of("2018-01-02") == "E1" and C.era_of("2025-06-30") == "E3" and C.era_of("2026-07-01") == "HO"
     assert C.IS_ERAS == ("E1", "E2", "E3")
+
+
+# ---------------------------------------------------------------------------------------------------- DCHK18 helpers
+def test_knownts_strip_neg_and_classes():
+    from ai_trader.research.cryup import dchk_knownts as K
+
+    t = K.strip_neg("Nothing downloaded; no lake write; no config touched. Reads the lake's Bybit LAST 1h bars.")
+    assert "lake write" not in t and "Bybit LAST 1h" in t
+    assert K.strip_neg("no lake, config, crate or engine touched").strip() == ""
+    assert K.bar_classes("lake 4h bars with mark price") == ["bars:bybit_last_1h", "bars:bybit_last_4h", "bars:bybit_mark_1h"]
+
+
+def test_kill5_rules_and_marks():
+    from ai_trader.research.cryup import dchk_kill5 as K
+
+    cal = {"k": -0.01, "h": 3.0, "c": 2.0, "b": 1.3, "m0": 0.01}
+    r = K.rules(np.array([-1.0, -1.0, -1.0, -1.0]), cal)
+    assert r["cusum_killed_day"] == 4 and r["sprt_killed_day"] == 3 and r["gs"] == "no look before day 365"
+    ok = K.rules(np.array([0.5, 0.5]), cal)
+    assert ok["cusum"] == 0.0 and ok["sprt_killed_day"] is None
+    day = K.DAY
+    trades = [{"entry_ms": 10, "exit_ms": 2 * day + 5, "R": -1.0}, {"entry_ms": day + 10, "exit_ms": None, "R": None}]
+    ends, M = K.marked_series(trades, lambda tr, t: 0.5, 0, 3 * day)
+    assert list(ends) == [day, 2 * day, 3 * day]
+    assert list(M) == [0.5, 1.0, -0.5]                  # open mark, then two marks, then the close plus one mark
+
+
+def test_sect_corr():
+    from ai_trader.research.cryup import dchk_sect as K
+
+    x = np.arange(400, dtype=float)
+    assert abs(K._corr(x, 2 * x + 1, 300) - 1.0) < 1e-12
+    assert K._corr(x[:100], x[:100], 300) is None
