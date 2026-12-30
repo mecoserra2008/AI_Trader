@@ -1,0 +1,126 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FUNDTOT (agent FUNDTOT; registered 2026-12-30 BEFORE any statistic on a FUNDTOT target and before any 2027 data):
+  # IDEATION-15 2026-12-30d (research/ideation/2026-12-30d_candidates.md, commit cc10017) programme 4 FUNDTOT, section 6 ids 8,
+  # 11 and 12 and section 7 id 14. Does one funding decay constant fitted to the TOTAL realised funding a payer pays (not the
+  # median) price that total on another venue and in other regimes (OSA-FPHI-TOTAL, programme primary; later read
+  # OSA-FPHI-TOTAL-L), and does a rolling per-side funding term in trend E[R] beat the flat per-side mean under a mean loss
+  # (OSA-ERFUND-ROLL)? Parents: FUNDDECAY (OSA-FPHI-REFIT: the median-calibrated phi 0.40; its post hoc ratio of sums: 0.40
+  # understates Bybit's total 1.41x IS / 1.60x HO, the desk's 0.85 overstates it 0.60 / 0.67), V1CCOST / TRENDCOST (funding in
+  # trend R; OSA-ERFUND-FC's MAE favoured a median forecast), H-AUD-DECAY (Binance), DBTFUND / REP-DECAY-DBT (Deribit F8).
+  # Premise D-FUNDTOT-P committed alone in c1bf656 (research/reports/fundtot_premise_2026-12-30.md; data/research/fundtot/
+  # premise.json all_pass, 37 / 37 checks). Code src/ai_trader/research/fundtot/ (common, data, premise, run, later) frozen
+  # there; tests tests/test_fundtot.py (offline). Charter v4 (META4): own structural vs alternative cap 0.20; prior =
+  # min(analyst / 1.5, cap); PS-1, PS-1(d), TW-1, SC-1 (tier3a false, tier3a_eligible false for every id), IP-1 (premise pilot
+  # power), RB-1 (fundtot.run refuses without premise.json all_pass and when an input hash differs), AC-1. Measurement only: no
+  # orders, no downloads, nothing started, stopped or restarted, no config / crate / lake / engine / desk-code / desk-loop
+  # writes; outputs data/research/fundtot/. A change to FUNDING_PHI_8H, to the cost line, to E[R] or to PRIOR_NET_R is a desk /
+  # user decision; nothing is applied.
+  #
+  # SOURCES (read-only; sha256 checked by the run against premise.json): FUNDDECAY's eligible Bybit allperp panel
+  #   (data/research/funddecay/eligible.parquet 7cc2eab9...; allperp manifest d4926bba..., 1,127 files; crypto rows only);
+  #   REPL-2b's READAUD origins on Binance USDT-M funding after the filler rule (data/research/repl2b/fread_bn_origins.parquet
+  #   1fc231be...); FUNDDECAY's Deribit H-AUD-DECAY rows on DBTFUND's F8 (dbt_rows.parquet 56501409..., arm); V1CCOST's per-trade
+  #   funding F_R (data/research/v1ccost/er_fund.parquet 05ab664f..., 4,941 WS16 spec A / B trades of universe L).
+  # ORIGINS, FEATURES, ELIGIBILITY (READAUD / FUNDDECAY, frozen): 00:00 UTC settlements with a full 90-day history; pct = mid-rank
+  #   of the last print in the 90-day window (ties count one half; 3 decimals); decile extreme pct >= 0.90 or <= 0.10; mu = the
+  #   90-day mean; interval from the last two prints; eligible = last != 0, no interval switch in [t - 7 d, t + 7 d], every
+  #   settlement in (t, t + 7 d] and (t, t + 24 h] present. Payer s = sign(last). REALISED = s x sum of rates settled in
+  #   (t, t + 24 h]. COST E(phi) = s x desk.xs.decay_cost(last, mu, interval, 24, phi) (fundtot.common.cost; reproduced).
+  #   D(0.85) = eligible extremes with E(0.85) > 0 (H-AUD-DECAY's population).
+  # SEGMENTS. OSA-FPHI-TOTAL fit: Bybit llm_in_sample origins 2025-03-01 .. 2026-06-24 (FUNDDECAY's IS; 25,882 D(0.85) rows,
+  #   688 symbols, 481 days). Verdict: llm_in_sample = Binance EARLY origins 2021-04-01 .. 2022-12-31 (3,045 D(0.85) rows, 35
+  #   symbols, 550 days, all 8 h); clean_holdout = Binance origins 2026-07-01 .. 2026-11-23 (2,895 rows, 165 symbols, 146 days).
+  #   OSA-ERFUND-ROLL: llm_in_sample = ERA1 entries 2021-01-01 .. 2023-12-31 (1,996 usable trades, 143 weeks) and ERA2
+  #   2024-01-01 .. 2026-06-30 (2,538, 127); clean_holdout entries from 2026-07-01 (344, 23 weeks).
+  # MULTIPLE TESTING: the primary uses its raw decisive p. OSA-ERFUND-ROLL is the only secondary (Holm over the secondaries =
+  #   its raw decisive p; it supports only if it passes its rule and that p < 0.05). Holm over both ids, and Sidak of each
+  #   decisive p and its analytic companion at ledger.n_trials(family) and n_trials('PROGRAM') from origin's ledger files on the
+  #   test date, are reported, not the verdict. The later read is read once at raw p.
+  # STD VERDICT RULE (REPL's): llm_in_sample supports iff it passes, contradicts iff its fail condition holds; clean_holdout
+  #   supports iff llm_in_sample supports and the holdout passes, contradicts iff the holdout's fail condition holds; overall
+  #   supports iff both segments support, contradicts iff either contradicts, else inconclusive. One row per segment.
+  # FAMILY (ledger): DESKAUD -> FORECAST for the three OSA ids (checked with ledger.family_of on origin's trials.yaml);
+  #   D-FUNDTOT-0 and D-BNFUND21-QA data_quality (descriptive). No regex change.
+  # DEVIATIONS FROM THE IDEATION (fixed in the premise, before any outcome): (1) the total fit runs on the fixed population
+  #   D(0.85) (rows whose cost turns negative under phi enter the sum with their sign); FUNDDECAY's D(phi) is an arm. (2) Both
+  #   day- and symbol-cluster intervals must lie inside the band (decisive p = the larger), as FUNDDECAY; the ideation had day
+  #   clusters with a symbol companion; totals are driven by a few persistent symbols and EARLY has 35. (3) OSA-ERFUND-ROLL is
+  #   judged by a MEAN loss (squared error per trade), because MAE rewards a median forecast (TRENDCOST's lesson; MAE is a
+  #   descriptive arm). (4) OSA-ERFUND-ROLL's calibration condition is on the point estimate (L inside [ln 0.67, ln 1.5]); the
+  #   ideation's 90 % interval inside the band has power 0 at the real dispersion (premise pilot); the strict reading is
+  #   reported. (5) OSA-ERFUND-ROLL uses a stationary bootstrap of entry weeks (mean block 4; 13 an arm), not quarter clusters
+  #   (the holdout has two quarters). (6) The flat comparator is the point-in-time expanding full-history per-side mean; the
+  #   rolling term is TRENDCOST's trailing-365 flat term (reproduced exactly). (7) OSA-FPHI-TOTAL-L reads 00:00 origins
+  #   2027-01-04 .. 06-23 on or after 2027-07-01, as OSA-FPHI-REFIT-L.
+  # SEEN BEFORE WRITING (disclosed): the parents' reports and published numbers (reproduced exactly in the premise: FUNDDECAY's
+  #   phi 0.40, its D(0.40) medians and its post hoc ratio of sums on Bybit IS / HO incl. 4 h / 8 h cells; H-REP-FREAD-BN's
+  #   Binance 7 d / 24 h run-rate medians; FUNDDECAY's Binance arm (H-AUD-DECAY's rows, 2023 .. 2026-11) medians at 0.40: +0.407
+  #   IS / +0.168 HO, and at 0.85; REP-DECAY-DBT; AUD-ER-FUND's means 0.050 / 0.0185 R, per-side and per-year means; TRENDCOST's
+  #   OSA-ERFUND-FC incl. the trailing-365 term's pooled mean 0.068 / 0.014 R against realised 0.042 / 0.0185 R on its usable
+  #   trades), IDEATION-15, the premise's counts, null simulations and two pilots (Bybit's totals at 0.40; V1CCOST's side-year
+  #   means). No total-calibrated phi was fitted, no Binance total against a cost and no rolling-vs-flat comparison was computed.
+  D-FUNDTOT-0:
+    title: "FUNDTOT premise outputs (descriptive): RB-1 reproductions (OSA-FPHI-REFIT and its post hoc ratio of sums, H-REP-FREAD-BN, REPL-2b's and FUNDDECAY's panels rebuilt from raw, REP-DECAY-DBT counts, AUD-ER-FUND and TRENDCOST's trailing term), PS-1(d) null simulations, pilot power and the later read's pins"
+    statement: "Every D-FUNDTOT-P item passes (37 checks): the reproductions are exact; an AR(1) null recovers phi 0.40 / 0.65 / 0.85 under the total objective with L at the true phi within ln 1.1; the band rule passes <= 10 % at a true ratio 1.25 and contradicts phi 0.40 on a phi-0.85 world; the mixed-persistence total phi lies between the two persistences; the tie null keeps the mid-rank extreme share <= 0.22 with a tie-inclusive share >= 1.5x it; OSA-ERFUND-ROLL passes <= 10 % on a constant-mean null of the real trade design; >= 50 lake crypto symbols reach 2026-12-29; later.PINS equals the code."
+    rationale: "Charter v4 PS-1 / PS-1(d) / RB-1: reproduce a published number before reusing the code that produced it, and run the registered metric on a null simulation with the real design before registering."
+    test: "Pass / fail per item from data/research/fundtot/premise_{repro,qa,null,pilot,pins}.json and premise.json (all_pass)."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  D-BNFUND21-QA:
+    title: "IDEATION-15 exact check D-BNFUND21-QA (descriptive): are Binance's 2021-04 .. 2022 funding origins usable for a total phi (intervals, gaps, payer sign, realised coverage, the decile flag's tie rule, counts per year)?"
+    statement: "From premise_qa.json: the stored pct equals fread's mid-rank pct recomputed from raw on every EARLY origin and the mid-rank flag gives 3,333 extremes (35 symbols; a tie-inclusive flag would give 7,433); every EARLY symbol settles every 8 h with no gap above 8 h; Binance and Bybit daily funding agree in sign (median 92 % of days on 177 symbols, Spearman 0.69); realised 24 h / 7 d finite on every eligible extreme; D(0.85) 3,045 rows (2021 1,197, 2022 1,848; 35 symbols, 550 days); no TradFi perp."
+    rationale: "IDEATION-15 section 7 id 14: FUNDDECAY's pilot inflated extremes with a tie-inclusive flag; the EARLY regime is the primary's only unseen in-sample segment."
+    test: "Counts and mechanics known at the origin (fundtot.premise.part_qa); pass / fail per item."
+    success: "Descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: data_quality
+    status: proposed
+  # ---- OSA-FPHI-TOTAL (PRIMARY) -----------------------------------------------------------------------------------------
+  OSA-FPHI-TOTAL:
+    title: "One pooled funding decay constant phi_T per 8 h, fitted on Bybit allperp IS decile extremes so that the summed printed 24 h cost equals the summed realised payer funding, prices the total within [0.8, 1.25] on Binance in the 2021-04 .. 2022 regime and in 2026-07 .. 11"
+    h0: "On a Binance segment the ratio of summed realised payer funding to summed printed cost under phi_T is outside [0.8, 1.25], or its 90 % interval is not inside the band"
+    h1: "On both Binance segments L = ln(sum realised / sum cost(phi_T)) and its day- and symbol-cluster 90 % intervals lie inside [ln 0.8, ln 1.25]"
+    statement: "phi_T = argmin over the grid 0.01, 0.02, .., 0.99 of |ln(sum REALISED / sum E(phi))| over Bybit llm_in_sample D(0.85) (a fixed population; ties to the phi nearest 0.85, then the smaller). On each Binance segment's D(0.85), L = ln(sum REALISED / sum E(phi_T)) lies inside (ln 0.8, ln 1.25) with its 90 % day-cluster and symbol-cluster bootstrap intervals inside the band."
+    rationale: "FUNDDECAY's refit makes the median 24 h cost honest, but expected-value uses (E[R], sizing, a server package's cost line) need the total: its post hoc diagnostic found phi 0.40 understates Bybit's total 1.41x IS / 1.60x HO and 0.85 overstates it (0.60 / 0.67). Bybit's holdout totals were seen at two phis, so a total-fit phi has no clean Bybit test; Binance's 2021-22 mania-and-bear regime and Binance's 2026 H2 are unseen for totals."
+    test: "DATA, ORIGINS, ELIGIBILITY, COST and SEGMENTS as the block header (crypto only). FIT: fundtot.common.total_fit on Bybit IS D(0.85) (fundtot.run.fit). STATISTIC per Binance segment (fundtot.run.seg_eval): num = REALISED, den = E(phi_T) on D(0.85); day clusters (UTC day of the origin) and symbol clusters, each a cluster bootstrap (fundtot.common.band_test; B 2,000; seeds 20261410 / 20261411 EARLY, 20261420 / 20261421 HO): ci90 = 5 / 95 % quantiles of L* over the defined draws; p_lo = (1 + #{L* <= ln 0.8 or undefined}) / (B + 1), p_hi = (1 + #{L* >= ln 1.25 or undefined}) / (B + 1), p_band = max; decisive p = the larger p_band of the two clusterings. ANALYTIC COMPANION (not the verdict): TOST z with the cluster-robust delta-method SE of L, the larger over both clusterings. DESCRIPTIVE ARMS (never the verdict): Bybit IS (the fit sample, in-sample by construction) and Bybit HO (seen at 0.40 / 0.85); Binance 2023-01 .. 2026-06 (information: H-AUD-DECAY's period, medians seen); Deribit BTC / ETH IS / HO; EARLY by year (2021, 2022); 4 h and 8 h cells with own Bybit IS fits and with phi_T on each venue; the 7-day horizon (168 h cost, 7 d realised) with phi_T and with a 7-day total fit; population D(phi_T) (FUNDDECAY's convention) and every eligible extreme; top vs bottom decile; leave-one-symbol-out range and the top-5 symbols' share; OSA-FPHI-REFIT's 0.40 and the desk's 0.85 on the verdict segments (L and day-cluster intervals); materiality ln(sum E(phi_T) / sum E(0.40)) and / E(0.85) (the funding term moving by >= 20 %); the phi a total fit would choose on each segment."
+    success: "Per segment: pass iff phi_T is not a grid end, L is inside (ln 0.8, ln 1.25) and decisive p < 0.05; fail (contradicts) iff the 90 % intervals under both clusterings lie wholly outside the band on the same side; fewer than 30 rows: neither. A grid-end phi_T is a failed tuning (TW-1): the claim can contradict but not support. STD VERDICT RULE (llm_in_sample = EARLY, clean_holdout = HO)."
+    mde: "Premise pilot (Bybit's totals at phi 0.40, seen, on designs matched to each segment: 35 / 165 random symbols, the largest of day / symbol delta SEs and the spread across subsets): SE of L 0.108 EARLY / 0.056 HO. Power at no venue drift 0.33 / 0.98 (joint 0.32); at +-0.10 0.22 / 0.71; at +0.168 (Binance HO median deviation at 0.40) 0.10 / 0.26. Stated (half the mass at no drift, half at +0.20 EARLY / +0.168 HO): 0.20 / 0.62, joint 0.12. HO power >= 0.5 at the stated mixture; IP-1's later read is registered anyway (OSA-FPHI-TOTAL-L, the ideation's id)."
+    decision: "Supports: a total-calibrated FUNDING_PHI_8H (or a second, labelled expected-cost constant beside the median 0.40) wherever funding cost feeds E[R] or sizing, as a new desk version, and the cost line of a server package (desk / user). Null or contradicts: no single AR(1) constant prices totals across venues and regimes; E[R] needs an empirical per-side table refreshed monthly, or 0.85 kept as a labelled upper bound. Nothing is applied by this block."
+    prior: 0.167
+    family: DESKAUD
+    kind: own structural vs alternative
+    tier3a_eligible: false
+    status: proposed
+  # ---- OSA-ERFUND-ROLL (secondary) --------------------------------------------------------------------------------------
+  OSA-ERFUND-ROLL:
+    title: "A trailing-365-day per-side mean of funding paid per WS16 trend trade (F_R) is a better E[R] funding term than the point-in-time full-history per-side mean under a mean loss (squared error), and calibrates the realised total within [0.67, 1.5], in 2021-2023, 2024-2026 H1 and the holdout"
+    h0: "In some segment the rolling term's mean squared error is not significantly below the full-history mean's, or ln(sum F_R / sum roll) is outside [ln 0.67, ln 1.5]"
+    h1: "In ERA1, ERA2 and the holdout: L = ln(sum F_R / sum roll) inside (ln 0.67, ln 1.5), mean d = mean[(F_R - flat)^2 - (F_R - roll)^2] > 0 with week-block bootstrap p < 0.05"
+    statement: "On V1CCOST's 4,941 frozen WS16 trades (spec A and B pooled; F_R = AUD-ER-FUND's funding paid in R at mark): roll_i = the mean F_R of the same side's trades (both specs) closed in (entry_i - 365 d, entry_i]; flat_i = the mean F_R of every same-side trade closed by entry_i; both need >= 30 trades (fundtot.data.roll_table, fundtot.common.side_windows). Per segment, with d_i = (F_R,i - flat_i)^2 - (F_R,i - roll_i)^2 (a mean loss; MAE rewards a median forecast and funding R is skewed): mean d > 0 at 5 % and L = ln(sum F_R / sum roll) inside (ln 0.67, ln 1.5)."
+    rationale: "If funding enters net_r / E[R] (V1CCOST's open user decision), the term is per side (V1CCOST: longs pay, shorts receive; TRT-TRENDFUND: no per-coin term). The drag moved a lot across years (long side-year means 2021 0.318, 2022 0.017, 2023 0.158, 2024 0.151, 2025 0.039, 2026 0.019 R, published), so a flat full-history mean may stay biased while a rolling mean tracks. TRENDCOST's OSA-ERFUND-FC judged a funding forecast by MAE, which rewards the median (about 0 R); an expected-value term needs a mean loss."
+    test: "fundtot.run.roll: per segment, fundtot.common.roll_segment on the usable trades (both terms defined): week sums of F_R, roll and d over calendar entry weeks (er_fund's week; empty weeks kept); Politis-Romano stationary bootstrap (trendcost.common.stationary_boot_ratio, mean block 4, B 2,000, seeds 20261450 ERA1 / 20261460 ERA2 / 20261470 HO; the same draws for L and d): ci90 of L over the defined draws; p_band = max(p_lo, p_hi) with undefined draws counted against both sides (reported, not decisive); p_gain = (1 + #{mean d* <= 0}) / (B + 1); p_worse = (1 + #{mean d* >= 0}) / (B + 1). ANALYTIC COMPANION (not the verdict): entry-week CR1 t (G - 1) Diebold-Mariano on d; TOST on u_lo = F_R - 0.67 roll and u_hi = 1.5 roll - F_R. DESCRIPTIVE ARMS: quarter-length blocks (mean 13 weeks); long and short sides (means, MSEs, L for longs); spec A / spec B; F_R trimmed at its 1 % / 99 % quantiles; MAE of both terms and of zero (descriptive only); the zero forecast's MSE; the quarter x side squared bias of the cell means; in the holdout, the frozen IS per-side mean (V1CCOST's term) against roll; pass_strict_band (the ideation's interval-inside-band reading)."
+    success: "Per segment: pass iff L is inside (ln 0.67, ln 1.5), mean d > 0 and p_gain < 0.05 (decisive p = p_gain); fail (contradicts) iff the 90 % interval of L lies wholly outside [ln 0.67, ln 1.5] on one side or p_worse < 0.05 (the rolling term significantly worse); fewer than 30 trades: neither. llm_in_sample passes iff ERA1 and ERA2 both pass and contradicts iff either contradicts; then the STD VERDICT RULE with the holdout. Block rule: supports only if the Holm p over the secondaries (its raw decisive p) < 0.05."
+    mde: "Premise pilot (the real design with F_R = the published side-year means plus within-side-year deviations resampled, 100 worlds, B 200): power of the rule ERA1 0.17, ERA2 0.93, HO 0.73 (joint 0.08); ERA1 binds because 2020's long side-year mean (1.98 R) sits in its early rolling windows (point estimate inside the band in 34 % of worlds); the gain is detected in 81 / 100 / 100 %. The ideation's strict band (90 % interval inside [0.67, 1.5]) has power 0 in every segment. HO power >= 0.5: no later read is required (IP-1)."
+    decision: "Supports: if funding enters net_r / E[R] / PRIOR_NET_R's margin, use a trailing-365-day per-side mean refreshed as trades close (user, with V1CCOST's funding decision). Null: keep a flat per-side mean and label it; contradicts (rolling worse): the full-history per-side mean. Nothing is applied by this block."
+    prior: 0.167
+    family: DESKAUD
+    kind: own structural vs alternative
+    tier3a_eligible: false
+    status: proposed
+  # ---- later read (frozen code fundtot.later; refuses before its date and when a pinned function changed) -----------------
+  OSA-FPHI-TOTAL-L:
+    title: "Later read of OSA-FPHI-TOTAL: the parent's frozen total-calibrated phi_T on Bybit crypto perps, 00:00 origins 2027-01-04 .. 2027-06-23"
+    h0: "L = ln(sum realised 24 h payer funding / sum E(phi_T)) on 2027 H1 D(0.85) is outside [ln 0.8, ln 1.25], or its 90 % intervals are not inside the band"
+    h1: "L and its day- and symbol-cluster 90 % intervals lie inside [ln 0.8, ln 1.25]"
+    statement: "As OSA-FPHI-TOTAL's segment rule with the parent's phi_T frozen, on Bybit crypto perps' D(0.85) at 00:00 UTC origins 2027-01-04 .. 2027-06-23 (t + 7 d <= 2027-06-30)."
+    rationale: "IP-1 / IDEATION-15: the parent's Bybit fit sample is one regime and its Binance tests are another venue; a later Bybit regime decides whether the constant holds where it would be used."
+    test: "fundtot.later.total_l: read once, on or after 2027-07-01 00:00 UTC (refuses earlier, unless D-FUNDTOT-P passed, and when a function in fundtot.later.PINS changed unless run with --allow-changed, which records each change as a deviation). phi_T from data/research/fundtot/res_total.json, which must equal the phi_T of the parent's recorded clean_holdout row on origin. SOURCE (fundtot.data.later_panel): the allperp files (crypto perps, prints < 2027-07-01) if >= 300 crypto perps reach 2027-06-30 00:00 (the DATAOPS collector refreshes them daily); otherwise Bybit lake funding (funddecay.data.lake_series at 2027-07-01 00:00, crypto symbols, prints from 2026-09-01). FUNDDECAY's construction (funddecay.data.panel_from_series, funddecay.data.eligible), E085 > 0, and the parent's statistic (fundtot.run.seg_eval, seeds 20261500 / 20261501, B 2,000)."
+    success: "One clean_holdout row: supports iff the parent's phi_T was not a grid end, L is inside (ln 0.8, ln 1.25) and max(p_band day, p_band symbol) < 0.05; contradicts iff both 90 % intervals lie wholly outside the band on the same side; inconclusive otherwise, with fewer than 300 D(0.85) rows or 60 origin days, or (run false) when allperp is not refreshed and fewer than 80 % of the lake's crypto symbols with prints in 2027-06 reach 2027-06-30 00:00 (raw p; one read). Read regardless of the parent's verdict."
+    mde: "Refreshed allperp (an HO-like design, SE 0.056): power 0.98 at no drift, 0.71 at +-0.10, 0.62 stated (half at +0.168). Lake fallback (54 symbols; SE 0.153 on the 2026 H2 lake subset): power 0 (the 90 % interval cannot fit inside the band)."
+    prior: 0.200
+    family: DESKAUD
+    kind: own structural (later read)
+    tier3a_eligible: false
+    status: proposed
