@@ -1,0 +1,201 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FUTPANEL (agent FUTPANEL; registered 2026-12-30 BEFORE any statistic on a FUTPANEL target): IDEATION-13 2026-12-30b
+  # programme 2 (research/ideation/2026-12-30b_candidates.md sections 0, 1, 6 (ids 9, 10, 12, 16, 18, 19); commit 855c262).
+  # Relative value on economically linked futures log ratios (OSA-FUTRV-AR, primary), pair reversion speed as a trait
+  # (TRT-FUTRV-HL), SIGAUD's sigma-bias trait on futures with the V11 sigma (REP-SIGBIAS-FUT), range-based vol forecasts
+  # (OSA-FUTVOL-RANGE), a z-band spread book in v1c (MON-FUTRV, book-candidate tier), and four IP-1 later reads. Premise
+  # D-FUTPANEL-P committed alone in a655e44 (research/reports/futpanel_premise_2026-12-30.md). Code
+  # src/ai_trader/research/futpanel/ (common, data, rv, traits, vol, premise, run, record, later) frozen there; tests
+  # tests/test_futpanel.py (offline). The premise checks D-FUTRV-LIST, D-FUT-OHLC and D-FUT-ROLL ran in IDEATION-13's block
+  # (c2bb962 / 1d032f8) and are not re-registered. Charter v3 (META3): own structural cap 0.10 (0.20 only with HO power >= 0.5
+  # stated), trait 0.15, replication 0.20, monetisation 0.03; prior = min(analyst / 3, cap); PS-1, TW-1, SC-1 (tier3a false
+  # for every id; tier3a_eligible true only for MON-FUTRV), IP-1, RB-1, AC-1. Measurement only: no orders, no downloads, nothing
+  # started, stopped or restarted, no config / crate / lake / engine / fastv11 / bookv1 / desk-loop / forward-producer writes;
+  # outputs data/research/futpanel/. Any futures RV sleeve, change to the book or to V11 is a user decision.
+  #
+  # SOURCES (read-only): TRENDSR's frozen futures raw cache (trendsr.data.raw_path: data/research/trendsr/raw, cotx/raw; ends
+  #   2026-12-22; YM=F from cotx/raw, injected into an in-memory copy of trendsr.data.UNIVERSE as ideation13.dchecks does), the
+  #   forward producer's merged cache data/research/trendsr/forward/raw (later reads), the BOOKX / bookv1 streams (MON-FUTRV's
+  #   book arm, bookv1.backtest.load_v / v1c.books), IDEATION-13's D-FUTRV-LIST.json / D-FUT-OHLC.json. later.PINS holds 75 sha256
+  #   pins (function sources; whole files trendsr/engine.py, v11u/fastv11.py, trendsr/data.py; the decision constants).
+  # RB-1 (premise, all exact): D-FUTRV-LIST's counts (19 / 19 spreads) and D-FUT-OHLC's 18-market drop list rebuilt; fastv11
+  #   Pre.sigma = an independent engine.instrument_signals recomputation (46 markets, max rel diff 0.0); SIGAUD's TRT-SIGBIAS
+  #   partials re-read (0.343 / 0.512). Every run step refuses to start unless premise.json has all_pass (common.gate).
+  # SEEN BEFORE REGISTERING (disclosed): counts of sessions / origins / units; the bad-print scan (6J 2001-12-17, PL 2000-04);
+  #   the feed comparison; synthetic pilot powers; and one comparator contrast needed for the range forecast's power: the pooled
+  #   IS QLIKE of the close-to-close log-HAR against the V11 vol (+2.9 % for CC-HAR; per-market means; first seen at -27 %
+  #   because of the 6J bad print). Also seen before (published): SPREADS3 (30 cash spreads, mean Sharpe -0.02), the Brent-WTI
+  #   rows, VOLMON (futures HAR beats EWMA), H-VOLTF-4 (GK on crypto), SIGAUD (TRT-SIGBIAS supports, level arm fails), TRENDHS.
+  #   NOT seen: any ratio forecast or Clark-West statistic, any reversion speed or half-life, any sigma bias b, any range-based
+  #   forecast or its loss, any spread-book P&L.
+  #
+  # DATA (futpanel.data, frozen). Legs = trendsr.data.roll_frame(code, 'cal') on their own sessions (roll gaps detected and
+  #   removed from r_cc). Spread index = the legs' common sessions. LA, LB = roll-adjusted log indices (cumulative log(1 + r_cc));
+  #   CRUSH numerator = the value-weighted daily return of 0.022 ZM + 0.11 ZL. beta_t = 1, except ZT_ZN and ZN_ZB: trailing OLS
+  #   beta of dLA on dLB over 252 sessions (>= 126) through t. LEVEL x_raw = ln(w_A P_A) - beta_t ln(P_B) on raw front-month
+  #   closes (the economic ratio; CRUSH ln(0.022 ZM + 0.11 ZL) - ln(ZS / 100)). TARGET y_t = (LA_{t+20} - LA_t) - beta_t
+  #   (LB_{t+20} - LB_t): the tradable 20-session change, adjusted by every detected roll gap in the window. TRAIN0: every fit
+  #   (AR, TAR, MS-AR, Kalman-residual AR, PCA clusters and loadings, HAR) uses data on or after 2002-03-01 (premise check h).
+  # SPREADS (fixed in D-FUTRV-LIST; 19): RB_CL (RB x 42 / CL), HO_CL (HO x 42 / CL), CRUSH, GC_SI, GC_PL, PL_PA, HG_GC, ZC_ZW,
+  #   GF_LE, ZT_ZN and ZN_ZB (trailing-beta weighted), ES_NQ, ES_RTY, ES_YM, 6E_6S, 6A_6N, 6E_6B, 6A_6C, NG_CL. Brent-WTI excluded.
+  # ORIGIN GRID: every 20th session of the legs' union calendar from 2005-01-04 (IS), 2026-07-01 (HO), 2027-01-04 (later read);
+  #   a spread's origin = its last session on or before the grid date; excluded if either leg rolls that session or the window
+  #   ends after the segment end; pooling is by grid date. IS: 4,711 origins (237-265 per spread; ES_RTY 86); HO: 108 (4-6).
+  # SEGMENTS. llm_in_sample: origins 2005-01-04 .. windows ending 2026-06-30 (traits: halves 2005-01-04 .. 2015-12-31 /
+  #   2016-01-01 .. 2026-06-30). clean_holdout: 2026-07-01 .. the frozen cache's end 2026-12-22 (traits: halves 2026-07-01 ..
+  #   09-30 / 10-01 .. 12-31). Later reads: 2027-01-04 .. 2027-12-31.
+  # INFERENCE: every bootstrap p is reported beside an analytic companion; the decisive p is the larger of the listed p.
+  # HOLM (reported, not the verdict): across OSA-FUTRV-AR's five arms (per segment); across the four secondaries
+  #   (TRT-FUTRV-HL, REP-SIGBIAS-FUT, OSA-FUTVOL-RANGE, MON-FUTRV) and across the programme's five ids, on each id's decisive p (the
+  #   larger of its two segments'; MON-FUTRV its IS NW p). HARSH READINGS: Sidak at ledger.n_trials of each id's family (RV,
+  #   FORECAST) and of PROGRAM from origin's ledger files on the test date.
+  # IP-1. HO power below 0.5 for every tested id (premise pilots): OSA-FUTRV-AR 0.15-0.78, TRT-FUTRV-HL <= 0.08, REP-SIGBIAS-FUT
+  #   0.02-0.17, OSA-FUTVOL-RANGE 0.11 at a 3 % gain. So four later reads are registered with frozen code, pins and a read date
+  #   (2028-01-10). MON-FUTRV (book-candidate tier) has none: its HO rule is the same sign only.
+  # TW-1. Nothing is tuned on outcomes: the 20-session horizon, the spread list, the z band 2 / 0 / 4, the TAR band (1 stationary
+  #   sd), the Kalman constants (delta 1e-4, R 1e-3, Chan's), 8 Ward clusters on a trailing 5-year window, the 504 / 40 / 25 /
+  #   200 / 160 / 150 minima and the 1.5x cost rule are set from the ideation, counts and pilots in the premise.
+  # FAMILIES: OSA-FUTRV-AR, OSA-FUTRV-AR-L, MON-FUTRV relative_value (-> RV); TRT-FUTRV-HL(-L), REP-SIGBIAS-FUT(-L) TRAIT and
+  #   OSA-FUTVOL-RANGE(-L) vol_model (-> FORECAST); D-FUTPANEL-0 data_quality.
+  #
+  D-FUTPANEL-0:
+    title: "Descriptive: FUTPANEL premise outputs (RB-1 reproductions of D-FUTRV-LIST, D-FUT-OHLC and the V11 sigma, counts, forward-feed mechanics, bad-print scan, metric sanity, pilot power)"
+    statement: "Every D-FUTPANEL-P check passes: D-FUTRV-LIST's counts and D-FUT-OHLC's drop list rebuilt exactly; fastv11 Pre.sigma equals an independent engine recomputation; SIGAUD's partials re-read; counts, the forward feed (equal through 2026-11-30), the bad-print scan, metric sanity, pilot powers, runtime and the later reads' pins computed."
+    rationale: "Charter v3 PS-1 / RB-1: reproduce the comparators and count the data before registering and running."
+    test: "Pass / fail per item a .. h from data/research/futpanel/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: data_quality
+    tier3a_eligible: false
+    status: proposed
+  OSA-FUTRV-AR:
+    title: "PRIMARY own-structural: an expanding AR forecast of the 20-session change of 19 economically linked futures log ratios beats a random walk (pooled Clark-West)"
+    h0: "pooled Clark-West mean <= 0 (the random walk is at least as good)"
+    h1: "pooled Clark-West mean > 0 with decisive one-sided p < 0.05, in llm_in_sample and in clean_holdout"
+    statement: "On the 19 declared spreads, the forecast yhat_t = a_t + b_t x_t, with (a_t, b_t) the OLS of the 20-session tradable change y_s on the raw log-ratio level x_s over every daily pair fully observed by t (s + 20 <= t, s >= 2002-03-01, >= 500 pairs), beats the random walk (forecast 0) on the global 20-session origin grid: the pooled Clark-West statistic f = y^2 - (y - yhat)^2 + yhat^2 has mean > 0 with decisive one-sided p < 0.05 in llm_in_sample (origins 2005-01-04 .. windows ending 2026-06-30) and in clean_holdout (origins 2026-07-01 .. windows ending 2026-12-22)."
+    rationale: "Processing margins (cracks, crush), metal ratios, curve and FX-cross ratios are tied by economics; if they mean-revert at 20 sessions, an RV sleeve in an asset class uncorrelated with crypto could earn a book-candidate test (MON-FUTRV). SPREADS3's 30 cash spreads averaged Sharpe -0.02 and Brent-WTI is settled, so the prior is low. IDEATION-13 rank 9, programme primary. Analyst 0.35 -> 0.117, capped 0.10 (own structural vs alternative; HO power below 0.5)."
+    test: "futpanel.run.run_rv (frozen at a655e44; RB-1 gate; asserts the 19 units equal the premise's). Primary: rv.primary_rows (raw level) and rv.cw_pool: decisive p = max(Driscoll-Kraay-type Newey-West t on the per-grid-date cross-spread mean of f (Student t, n - 1 df; the analytic companion), spread-cluster CR1 t (19 clusters, 18 df), stationary date-block bootstrap (mean block 6 dates, 2,000 draws) P*(mean <= 0)); pooled MSPE ratio sum (y - yhat)^2 / sum y^2 with date-block bootstrap bounds. ARMS (same origins and target, never the verdict; Holm across the five per segment): ADJ (AR on the roll-adjusted level x_adj); TAR (refit each January: band of inaction |x - mu| < 1 stationary sd forecasts 0, outside OLS of y on x - mu); KAL (AR on the one-step prediction error of a Kalman random-walk hedge ln A_t = alpha_t + beta_t ln B_t, delta 1e-4, R 1e-3, 250-session burn-in); MSAR (two-regime Hamilton Markov-switching regression of the non-overlapping 20-session change on the level with switching intercept, slope and variance, refit each January, forecast with the regime probabilities one grid step after the last fully observed pair; fit failure forecasts 0); PCA (refit each January: Ward clusters on correlation distance of the 46 V11 markets + YM over the trailing 5 years cut at 8, PC1 per cluster, the spread's daily change residualised on its legs' cluster PC1 changes, AR on the cumulated residual). Reported, never used to select: per spread mean f, NW t and MSPE ratio; an assumption table per spread on IS (ADF and KPSS on the level, Ljung-Box(10) and ARCH-LM(5) on daily changes, an Andrews sup-F single break in the daily AR(1) in place of Bai-Perron); VIF and condition numbers of the market correlation matrix before and of the cluster PC1 factors after (2010, 2016, 2026 clusterings); the cost note (mean |yhat| / training sd of y, the share >= 0.15, the Mincer-Zarnowitz slope)."
+    success: "llm_in_sample row: supports iff mean f > 0 and decisive p < 0.05; contradicts iff the pooled MSPE ratio's bootstrap lb95 (5th percentile) > 1; else inconclusive. clean_holdout row: supports iff mean f > 0 and decisive p < 0.05; else inconclusive. Overall (both rows' metrics): supports iff both rows support; contradicts iff the IS row contradicts; else inconclusive. Cost break-even (decision, not verdict): useful for MON-FUTRV only if the mean |yhat| is at least 0.15 sd of the 20-session change."
+    segments: "llm_in_sample: origins 2005-01-04 .. windows ending 2026-06-30 (4,711 origins). clean_holdout: origins 2026-07-01 .. windows ending 2026-12-22 (108). Later read OSA-FUTRV-AR-L on 2027 origins."
+    mde: "Premise pilot (19 independent synthetic AR(1) ratios at 1 % a day on the real grids): IS power 1.0 at half-lives 120-500 days; HO 0.78 / 0.50 / 0.15 at 120 / 250 / 500 days; optimistic (real spreads share legs)."
+    decision: "Supports (both rows): a futures RV sleeve earns MON-FUTRV's book-candidate test and a user decision. IS support with an inconclusive HO: not a lead until OSA-FUTRV-AR-L reads (IP-1). Otherwise: at 20 sessions these ratios are random walks at our cost resolution, and futures RV stays closed (E10). Nothing is applied by this block."
+    prior: 0.10
+    family: relative_value
+    tier3a_eligible: false
+    status: proposed
+  TRT-FUTRV-HL:
+    title: "Trait: a within-class futures pair's 2005-2015 AR(1) reversion speed ranks its 2016-2026H1 reversion speed beyond the legs' correlation and the spread's vol"
+    h0: "partial Spearman <= 0 between the two halves' reversion speeds"
+    h1: "partial >= 0.3 with market-block bootstrap p10 > 0.1 (llm_in_sample); HO partial > 0 with decisive p < 0.05"
+    statement: "Across within-class pairs of TRENDSR's 46 V11 markets with >= 504 common sessions in each half (147 pairs on 43 markets), the reversion speed kappa = -ln(1 + phi) from the OLS dx_t = a + phi x_{t-1} + e of the roll-adjusted log ratio x = LI_A - LI_B (LI = cumulative log(1 + r_cc)) in 2005-01-04 .. 2015-12-31 and in 2016-01-01 .. 2026-06-30 has a partial Spearman >= 0.3 (Spearman of the halves' OLS residuals on [1, the legs' daily return correlation, ln sd(dx)] in that half) with the market-block bootstrap 10th percentile > 0.1; and in clean_holdout (2026-07-01 .. 09-30 vs 10-01 .. 12-31; pairs with >= 40 common sessions in each) the partial is > 0 with decisive p < 0.05."
+    rationale: "If reversion speed is a pair property (mechanism strength, as H-SP3-1 argued for stationarity), MON-FUTRV could select pairs by past half-life; if not, select by economics only. Comparator TRT-RV4HL (crypto 60-minute closure trait). kappa is monotone in the half-life ln 2 / kappa, so its ranks equal those of -HL and a non-reverting pair (phi >= 0) keeps a finite rank. IDEATION-13 rank 10. Analyst 0.40 -> 0.133 (trait cap 0.15)."
+    test: "futpanel.run.run_hl (frozen at a655e44; RB-1 gate; asserts 147 IS units). traits.pair_test: raw Spearman and the partial; market-block bootstrap (2,000 draws: the 43 markets drawn with replacement, pair (i, j) entering c_i x c_j times, residuals refitted per draw); Fisher companion at n pairs (naive, since pairs share legs). IS rule traits.hl_is_rule; HO rule traits.hl_new_rule with decisive p = max(bootstrap P*(partial <= 0), Fisher P(partial <= 0)). ARMS (never the verdict): with class dummies added to the controls; the raw front-month log ratio (not roll-adjusted); median half-lives and the share of pairs with phi >= 0 per half."
+    success: "llm_in_sample row: supports iff partial >= 0.3 and the bootstrap 10th percentile > 0.1; contradicts iff the bootstrap 95th percentile < 0.1; else inconclusive. clean_holdout row: supports iff partial > 0 and decisive p < 0.05; contradicts iff the bootstrap 95th percentile and the Fisher one-sided 95 % upper bound are both < 0; else inconclusive. Overall: supports iff both rows support; contradicts iff either contradicts."
+    segments: "llm_in_sample: halves 2005-01-04 .. 2015-12-31 / 2016-01-01 .. 2026-06-30 (147 pairs). clean_holdout: halves 2026-07-01 .. 09-30 / 10-01 .. 12-31 (157 pairs, 64 / 58 median sessions). Later read TRT-FUTRV-HL-L."
+    mde: "Premise pilot (independent pairs, log-kappa cross-sectional sd 0.5 / 1.0, persistent share 1 / 0.5; controls ignored): IS 0.45 / 0.00 / 1.0 / 0.43; HO 0.03-0.08 (two 3-month halves cannot estimate a half-life)."
+    decision: "Supports: pair selection for any futures RV book may lean on past half-life (MON-FUTRV stays on its declared list; a selection overlay would be a new id, 0.03). Otherwise: reversion speed is not a pair trait; select by economics only. Nothing is applied."
+    prior: 0.133
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  REP-SIGBIAS-FUT:
+    title: "Replication: SIGAUD's sigma-bias statistic, with the V11 engine's instrument sigma as the house forecast of 20-session dollar variance, persists half to half across futures markets beyond vol level and asset group"
+    h0: "partial Spearman <= 0 between the halves' b"
+    h1: "partial >= 0.3 with lb90 > 0.1 in llm_in_sample and in clean_holdout"
+    statement: "Across V11 markets with >= 504 origins in each half (43; BTC, ETH, RTY excluded), b = mean over own-bar origins t of ln(RV_t / F_t + 0.01), with F_t = 20 sigma_t^2 / 252 (sigma = fastv11 Pre.sigma, annualised USD per contract incl. FX) and RV_t = FX_t^2 x the sum over the next 20 own sessions of (ret_s raw_{s-1} mult)^2 (windows inside the half), has a partial Spearman >= 0.3 between 2005-01-04 .. 2015-12-31 and 2016-01-01 .. 2026-06-30 (OLS residuals on [1, group dummies, mean ln relative daily sigma] in each half) with lb90 > 0.1, and the same rule holds between 2026-07-01 .. 09-30 and 10-01 .. 12-31 on markets with >= 25 origins in each."
+    rationale: "TRT-SIGBIAS (strict, 12-29) found the house sigma's mean log bias persistent across crypto coins (IS 0.343, HO 0.512) while the Jensen-free level arm failed; is that a crypto property (listing age, thin books) or general? A replication on a universe SIGAUD never saw, with V11's own vol. IDEATION-13 rank 12. Analyst 0.55 -> 0.183 (replication cap 0.20; expect a smaller effect). No V11 sizing change can follow (VOLMON)."
+    test: "futpanel.run.run_sig (frozen at a655e44; RB-1 gate; asserts the premise's 43 units). traits.sig_test = trendhs.common.halves_test (market bootstrap and class-block bootstrap over the six groups, 2,000 draws each, residuals refitted per draw; permutation p, 10,000; Fisher companions k = 6); traits.sig_rule. ARMS (never the verdict): the Jensen-free level arm b_level = ln(sum RV / sum F) with the same test (SIGAUD's lesson: b falls with a market's vol-of-vol even when its level is right); raw Spearman; pooled mean b and b_level per half."
+    success: "Per segment: supports iff partial >= 0.3 and lb90 (the smaller of the market and class-block bootstrap 10th percentiles of the partial) > 0.1; contradicts iff the larger bootstrap 95th percentile of the partial < 0.1; else inconclusive (and with fewer than 20 units). Decisive p = max(the two bootstraps' P*(partial <= 0), Fisher P(partial <= 0)). Overall: supports iff both segments support; contradicts iff either contradicts."
+    segments: "llm_in_sample: halves 2005-01-04 .. 2015-12-31 / 2016-01-01 .. 2026-06-30 (43 markets; median 2,747 / 2,617 origins). clean_holdout: 2026-07-01 .. 09-30 / 10-01 .. 12-31 (46; 44 / 38). Later read REP-SIGBIAS-FUT-L."
+    mde: "Premise pilot (true b cross-sectional sd 0.05 / 0.10 / 0.20, persistent share 1 / 0.5; noise 0.6 / sqrt(origins / 20)): IS 0.87, 0.29 / 1.0, 0.68 / 1.0, 0.84; HO 0.02-0.17."
+    decision: "None in V11 (risk uses of vol forecasts are exhausted, VOLMON). It decides how SIGBIAS / TAILX-type traits read across asset classes, which bears on the TradFi stop allowances (desk). Supports: the bias trait is general (a shape property of the forecast error), so expect it on TradFi perps; contradicts: vol-of-vol persistence of the house error is a crypto property."
+    prior: 0.183
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  OSA-FUTVOL-RANGE:
+    title: "Own-structural vol forecast: a log-HAR on Garman-Klass daily variance (with the overnight gap) forecasts next-5-session close-to-close variance better (QLIKE) than a close-to-close log-HAR and the V11 engine's vol, pooled over the 29 markets passing D-FUT-OHLC"
+    h0: "pooled QLIKE gain <= 0 against either comparator"
+    h1: "gain >= 2 % against both CC-HAR and V11 with decisive p < 0.05, in llm_in_sample and in clean_holdout"
+    statement: "On the 29 markets that pass D-FUT-OHLC (6A, 6B, 6C, 6E, 6J, 6N, 6S, BTC, CL, DX, ES, ETH, FDAX9, FESX9, HO, HSI, LFT9, NG, NQ, RB, RTY, SB, SXF, UB, YAP4, YM, ZB, ZF, ZN), a per-market log-HAR of ln RV5 (the next 5 sessions' sum of squared roll-cleaned log returns) on the log of the daily, 5-day and 22-day means of the GK proxy (overnight g^2 + 0.5 ln(H/L)^2 - (2 ln 2 - 1) ln(C/O)^2; bad bars fall back to r^2), refit each January on data from 2002-03-01 (>= 750 rows; Duan smearing; floors at the training 1st percentile), has a pooled QLIKE at least 2 % below both the same log-HAR on r^2 (CC-HAR) and the V11 forecast 5 x (daily_vol_abs / close)^2, each with decisive p < 0.05, in llm_in_sample (origins 2005-01-04 .. windows ending 2026-06-30) and in clean_holdout (origins 2026-07-01 .. windows ending 2026-12-22)."
+    rationale: "Range estimators are more efficient measures of the same series' variance. VOLMON found futures HAR beats EWMA (DM t 2.5) with no sizing gain; H-VOLTF-4 (GK on crypto) was IS inconclusive with two HO passes. KIND: own structural vs alternative, not META3's 'X beyond Y's own history': the forecaster uses only the market's own daily bars (no second series, no implied input) and compares two estimators of the same variance inside one model family; the counter-reading (the intraday range is information the close history cannot hold) would cap it at 0.02. Analyst 0.50 -> 0.167, capped 0.10 because the premise's HO power is 0.11 at a 3 % gain (the 0.20 cap needs >= 0.5). IDEATION-13 rank 16."
+    test: "futpanel.run.run_vol (frozen at a655e44; RB-1 gate). vol.market_forecasts per market (h 5; proxies CC, GK, PK, RS; V11); vol.gain_test: gain = 1 - sum QLIKE_A / sum QLIKE_B over market-days; decisive p = max(market-cluster CR1 t of d = QLIKE_B - QLIKE_A (G - 1 df), Newey-West t on the per-date cross-market mean d (lag max(NW, 5); the analytic companion), market bootstrap (2,000) P*(gain <= 0)). ARMS (never the verdict): Parkinson and Rogers-Satchell HAR vs CC-HAR; CC-HAR vs V11; GK vs CC at h 1 and h 20; per market and per group gains."
+    success: "A comparison passes iff gain >= 0.02 and decisive p < 0.05. llm_in_sample row: supports iff GK-HAR passes against both CC-HAR and V11; contradicts iff GK vs CC-HAR's market-bootstrap 95th percentile of the gain and its cluster-t one-sided 95 % upper bound of d are both < 0; else inconclusive. clean_holdout row: supports iff both comparisons pass; else inconclusive. Overall: supports iff both rows support; contradicts iff the IS row contradicts."
+    segments: "llm_in_sample: origins 2005-01-04 .. windows ending 2026-06-30. clean_holdout: origins 2026-07-01 .. windows ending 2026-12-22 (about 117 per market). Later read OSA-FUTVOL-RANGE-L."
+    mde: "Premise pilot (122-session IS blocks of the CC-HAR vs V11 contrast as noise): HO power 0.10 / 0.11 / 0.16 at true gains 2 / 3 / 5 % (noise scale 1, conservative); 0.13 / 0.22 / 0.55 at scale 0.5. The ideation's 0.7 assumed 46 markets."
+    decision: "Weak. V11 sizing is unchanged (VOLMON). Supports: a range input may enter the futures density used for FUT-TAIL monitoring and the TradFi daily sigma (desk). Otherwise: on yfinance futures the range adds nothing beyond close-to-close history."
+    prior: 0.10
+    family: vol_model
+    tier3a_eligible: false
+    status: proposed
+  MON-FUTRV:
+    title: "Monetisation (book-candidate tier): a z-band book on the 19 declared futures spreads earns money net of V11 costs and, in the carry slot of v1c, does not lower v1c's walk-forward Sharpe"
+    h0: "net IS mean <= 0"
+    h1: "one-sided NW p < 0.15 net IS, a positive net IS mean at 1.5x costs, the same sign in HO, and the v1c + FUTRV book's IS Sharpe >= v1c's"
+    statement: "A book that trades each declared spread on z_t = (x_t - mu_t) / sd_t from OSA-FUTRV-AR's expanding AR (mu_t = -a_t / b_t with b_t < 0; sd_t = the training level's sd around mu_t), entering at |z| >= 2 (short the spread when z >= 2), exiting when z crosses 0 and stopping at |z| >= 4 (then locked until z crosses 0), decisions at close t filled at close t + 1 from 2005-01-04, with equal risk per spread fixed at entry (0.10 / sqrt(252) / sqrt(19) per spread over a 60-session sd of the spread's daily change) and costs of 1 tick + USD 2.50 per contract side on every leg at entry, exit and each leg's roll (fractional contracts), has a positive daily net mean with one-sided Newey-West p < 0.15 in llm_in_sample, a positive net mean at 1.5x costs (cost break-even >= 1.5x), a positive net mean in clean_holdout, and, composed into v1c in the carry slot (bookv1.spec.compose with clusters CRYPTO, FUT, FUTRV; equal risk per cluster; crypto cap 0.60; the stream vol-scaled as bookx.vol_scale), an IS (2021-01-01 .. 2026-06-30) Sharpe >= v1c's."
+    rationale: "The book-candidate tier (protocol 3a, user decision 2026-12-22): a strategy that fails the strict rule is kept if p < 0.15 net and it raises the book's Sharpe. Futures RV is uncorrelated with crypto by construction. The signal uses only expanding fits on a declared list (no selection), so the stream is walk-forward. Analyst 0.15 -> 0.05, capped 0.03 (monetisation)."
+    test: "futpanel.run.run_mon (frozen at a655e44; RB-1 gate). rv.mon_spread per spread (gross and cost in NAV fractions, NAV 1); book = the sum over spreads; Newey-West (Bartlett, automatic lag) on daily net returns; break-even cost multiple = IS mean gross / mean cost; the book arm composes the net stream into v1c's clusters as stated and compares bookv1.backtest.stats Sharpe with v1c = v1c.books('v1b')['v1c'] in IS and HO; a paired stationary bootstrap of the IS Sharpe difference (500 draws, mean block 20 days) is reported (context). Per spread: IS net Sharpe, gross and cost sums, entries, time in market, HO net sum."
+    success: "llm_in_sample row: supports iff NW p < 0.15 and the IS net mean at 1.5x costs > 0 and the v1c + FUTRV IS Sharpe >= v1c's; contradicts iff the IS net mean's one-sided NW 95 % upper bound < 0; else inconclusive. clean_holdout row: supports iff the IS row supports and the HO net mean > 0; else inconclusive. Overall supports iff both; tier3a true iff overall supports."
+    segments: "llm_in_sample: trading 2005-01-04 .. 2026-06-30 (book arm 2021-01-01 .. 2026-06-30). clean_holdout: 2026-07-01 .. 2026-12-22."
+    mde: "Not powered (book-candidate tier); the HO rule is the same sign only."
+    decision: "Supports: a futures RV book candidate for v1c (user decision; nothing is applied). Otherwise the futures RV sleeve is not a book candidate."
+    prior: 0.03
+    family: relative_value
+    tier3a_eligible: true
+    status: proposed
+  OSA-FUTRV-AR-L:
+    title: "Later read of OSA-FUTRV-AR: the frozen expanding AR forecast of the 20-session change of the declared futures log ratios beats a random walk on 2027 origins"
+    statement: "On the global 20-session origin grid from 2027-01-04 with windows ending by 2027-12-31, rebuilt from the forward producer's merged cache data/research/trendsr/forward/raw with the frozen code, the pooled Clark-West mean of OSA-FUTRV-AR's primary forecast (rv.primary_rows on the raw level, fits on all data from 2002-03-01 up to each origin) is > 0 with decisive p < 0.05 (rv.cw_pool) on the spreads with >= 3 origins."
+    rationale: "IP-1: OSA-FUTRV-AR's HO power is 0.15-0.78 (premise pilot); about 12 origins per spread in 2027 give 0.28-0.98. Registered with frozen code before any 2027 bar exists. The merged cache keeps the newest value per date (yfinance revisions up to the read; disclosed proxy for point-in-time bars). YM is not in the producer's list, so ES_YM has no 2027 origins unless the feed adds it."
+    test: "futpanel.later.run (frozen at a655e44): refuses before 2028-01-10 (UTC), without the FUTPANEL premise's all_pass (RB-1), and when any of later.PINS's 75 sha256 pins changed (--allow-changed reads anyway and records every changed pin as a deviation); later.read_rv (seed 20261930). Recorded by later.record as one clean_holdout row."
+    success: "Supports iff mean f > 0 and decisive p < 0.05; contradicts iff the pooled MSPE ratio's bootstrap lb95 > 1; inconclusive otherwise, with fewer than 10 spreads, or (run false, data-failed) if the forward cache's last bar is before 2027-12-24. Read regardless of the parent's verdict."
+    segments: "clean_holdout (origins 2027-01-04 .. windows ending 2027-12-31); read on or after 2028-01-10."
+    mde: "Premise pilot: 0.98 / 0.83 / 0.28 at half-lives 120 / 250 / 500 days (independent spreads, optimistic)."
+    decision: "As OSA-FUTRV-AR's. Needs the trendsr.forward producer to keep its daily cycle through 2027-12-31 (3-month fetch per cycle, so an outage longer than about 3 months leaves a hole)."
+    prior: 0.10
+    family: relative_value
+    read_date: "2028-01-10"
+    tier3a_eligible: false
+    status: proposed
+  TRT-FUTRV-HL-L:
+    title: "Later read of TRT-FUTRV-HL: a pair's IS full-period reversion speed ranks its 2027 reversion speed beyond correlation and vol"
+    statement: "On TRT-FUTRV-HL's IS units with >= 200 common sessions in 2027-01-04 .. 2027-12-31, rebuilt from the forward producer's merged cache with the frozen code, the partial Spearman of kappa over 2005-01-04 .. 2026-06-30 and kappa over 2027 (each residualised on that window's leg correlation and ln sd(dx)) is > 0 with decisive p = max(market-block bootstrap P*(<= 0), Fisher P(<= 0)) < 0.05."
+    rationale: "IP-1: the parent's HO power is <= 0.08; the IS full period against a full forward year gives 0.08-0.73 (premise pilot). Registered with frozen code before any 2027 bar exists."
+    test: "futpanel.later.run (frozen at a655e44; date, RB-1 and pin gates as OSA-FUTRV-AR-L); later.read_hl: traits.pair_test (seed 20261940), traits.hl_new_rule. One clean_holdout row."
+    success: "Supports iff partial > 0 and decisive p < 0.05; contradicts iff the bootstrap 95th percentile and the Fisher one-sided 95 % upper bound are both < 0; inconclusive otherwise, with fewer than 20 pairs, or (run false) if the forward cache ends before 2027-12-24. Read regardless of the parent's verdict."
+    segments: "clean_holdout (2027-01-04 .. 2027-12-31 against IS 2005-01-04 .. 2026-06-30); read on or after 2028-01-10."
+    mde: "Premise pilot: 0.20 / 0.08 / 0.73 / 0.20 (log-kappa sd 0.5 / 0.5 / 1.0 / 1.0; persistent share 1 / 0.5 / 1 / 0.5)."
+    decision: "As TRT-FUTRV-HL's."
+    prior: 0.133
+    family: TRAIT
+    read_date: "2028-01-10"
+    tier3a_eligible: false
+    status: proposed
+  REP-SIGBIAS-FUT-L:
+    title: "Later read of REP-SIGBIAS-FUT: a futures market's IS full-period V11 sigma bias b ranks its 2027 b beyond vol level and group"
+    statement: "On REP-SIGBIAS-FUT's IS units with >= 160 origins in 2027-01-04 .. 2027-12-31, rebuilt from the forward producer's merged cache with the frozen code (fastv11 Pre.sigma), b over 2005-01-04 .. 2026-06-30 and b over 2027 satisfy the parent's segment rule: partial Spearman >= 0.3 with lb90 > 0.1 (traits.sig_test, traits.sig_rule)."
+    rationale: "IP-1: the parent's HO power is 0.02-0.17; the IS full period against a full forward year gives 0.09-1.0 (premise pilot). Registered with frozen code before any 2027 bar exists."
+    test: "futpanel.later.run (frozen at a655e44; date, RB-1 and pin gates as OSA-FUTRV-AR-L); later.read_sig (seed 20261950). One clean_holdout row."
+    success: "Supports iff partial >= 0.3 and lb90 > 0.1; contradicts iff the larger bootstrap 95th percentile < 0.1; inconclusive otherwise, with fewer than 20 units, or (run false) if the forward cache ends before 2027-12-24. Read regardless of the parent's verdict."
+    segments: "clean_holdout (2027-01-04 .. 2027-12-31 against IS 2005-01-04 .. 2026-06-30); read on or after 2028-01-10."
+    mde: "Premise pilot: 0.23, 0.09 / 0.83, 0.27 / 1.0, 0.61 (true b sd 0.05 / 0.10 / 0.20; persistent share 1, 0.5)."
+    decision: "As REP-SIGBIAS-FUT's."
+    prior: 0.183
+    family: TRAIT
+    read_date: "2028-01-10"
+    tier3a_eligible: false
+    status: proposed
+  OSA-FUTVOL-RANGE-L:
+    title: "Later read of OSA-FUTVOL-RANGE: the frozen GK log-HAR beats the CC log-HAR and the V11 vol on 2027 origins"
+    statement: "On OSA-FUTVOL-RANGE's 29 markets with >= 150 origins whose 5-session window ends in 2027-01-04 .. 2027-12-31, rebuilt from the forward producer's merged cache with the frozen code (vol.market_forecasts, fits refit each January on data from 2002-03-01), GK-HAR's pooled QLIKE is at least 2 % below both CC-HAR's and the V11 forecast's, each with decisive p < 0.05 (vol.gain_test)."
+    rationale: "IP-1: the parent's HO power is 0.11 at a 3 % gain; a full forward year gives 0.11-0.63 (premise pilot). YM is not in the producer's list (no 2027 rows unless the feed adds it)."
+    test: "futpanel.later.run (frozen at a655e44; date, RB-1 and pin gates as OSA-FUTRV-AR-L); later.read_vol (seeds 20261960 / 61). One clean_holdout row."
+    success: "Supports iff both comparisons pass; contradicts iff GK vs CC-HAR's bootstrap 95th percentile of the gain and its cluster-t upper bound of d are both < 0; inconclusive otherwise, with fewer than 20 markets, or (run false) if the forward cache ends before 2027-12-24. Read regardless of the parent's verdict."
+    segments: "clean_holdout (origins 2027-01-04 .. windows ending 2027-12-31); read on or after 2028-01-10."
+    mde: "Premise pilot (250-session IS blocks): 0.11 / 0.17 / 0.30 at true gains 2 / 3 / 5 % (noise scale 1); 0.22 / 0.18 / 0.63 at 0.5."
+    decision: "As OSA-FUTVOL-RANGE's."
+    prior: 0.10
+    family: vol_model
+    read_date: "2028-01-10"
+    tier3a_eligible: false
+    status: proposed
