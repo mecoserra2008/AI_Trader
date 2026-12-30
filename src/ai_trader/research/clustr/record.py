@@ -30,7 +30,7 @@ def premise(reg_commit: str, premise_commit: str) -> None:
     pr = C.load("premise.json")
     a, b, c, f = (C.load(f"premise_{k}.json") for k in "abcf")
     a_eras = {e: {k: v for k, v in x.items() if k != "rows"} for e, x in a["eras"].items()}
-    c_s = {k: ({e: {kk: vv for kk, vv in x.items() if kk != "z"} for e, x in v.items()} if isinstance(v, dict) and "E2" in v else v)
+    c_s = {k: ({e: ({kk: vv for kk, vv in x.items() if kk != "z"} if isinstance(x, dict) else x) for e, x in v.items()} if isinstance(v, dict) and "E2" in v else v)
            for k, v in c.items() if k not in ("checks",)}
     f_s = {k: {e: ({kk: vv for kk, vv in x.items() if kk != "z"} if isinstance(x, dict) else x) for e, x in v.items()} for k, v in f["sims"].items()}
     C.record("D-CLUS-P", "pooled", "inconclusive",
@@ -43,6 +43,13 @@ def premise(reg_commit: str, premise_commit: str) -> None:
              data="data/research/clustr/premise.json", registry=reg)
 
 
+def _holm() -> dict:
+    """Programme Holm per segment over the two tested ids (decisive p as computed by run.py)."""
+    rc, rf = C.load("res_crypto.json"), C.load("res_fut.json")
+    return {"llm_in_sample": C.holm({"OSA-CLUS-SECT": rc["llm_in_sample"]["decisive_p"], "OSA-FUTCLUS-CAP": rf["llm_in_sample"]["decisive_p"]}),
+            "clean_holdout": C.holm({"OSA-CLUS-SECT": rc["clean_holdout"]["decisive_p"], "OSA-FUTCLUS-CAP": rf["clean_holdout"]["decisive_p"]})}
+
+
 def _rows(hid: str, res: dict, reg_commit: str, premise_commit: str, eras: tuple, is_keys: tuple, extra: dict, note_is: str, note_ho: str) -> None:
     reg = C.origin_registry()
     fam, nt = _ledger()
@@ -52,14 +59,15 @@ def _rows(hid: str, res: dict, reg_commit: str, premise_commit: str, eras: tuple
     li, ho = res["llm_in_sample"], res["clean_holdout"]
     sid_is = {k: C.sidak(li["decisive_p"], v) for k, v in nt.items()}
     sid_ho = {k: C.sidak(ho["decisive_p"], v) for k, v in nt.items()}
+    hm = _holm() if C.exists("res_crypto.json") and C.exists("res_fut.json") else {"llm_in_sample": {}, "clean_holdout": {}}
     segs = {e: {k: v for k, v in res["segments"][e].items()} for e in eras}
     C.record(hid, "llm_in_sample", li["verdict"],
              common | {"eras": {e: segs[e] for e in eras if e != "HO"}, "arms": {e: res["arms"][e] for e in eras if e != "HO"},
-                       "deltas": {e: res["deltas"].get(e) for e in eras if e != "HO"}, "decisive_p": li["decisive_p"], "sidak": sid_is,
+                       "deltas": {e: res["deltas"].get(e) for e in eras if e != "HO"}, "decisive_p": li["decisive_p"], "sidak": sid_is, "holm_programme": hm["llm_in_sample"].get(hid),
                        "tier3a": False, **extra},
              note=note_is, data=f"data/research/clustr/res_{'crypto' if hid == 'OSA-CLUS-SECT' else 'fut'}.json", registry=reg)
     C.record(hid, "clean_holdout", ho["verdict"],
-             common | {"era": segs["HO"], "arms": res["arms"]["HO"], "deltas": res["deltas"].get("HO"), "decisive_p": ho["decisive_p"], "sidak": sid_ho,
+             common | {"era": segs["HO"], "arms": res["arms"]["HO"], "deltas": res["deltas"].get("HO"), "decisive_p": ho["decisive_p"], "sidak": sid_ho, "holm_programme": hm["clean_holdout"].get(hid),
                        "tier3a": False},
              note=note_ho, data=f"data/research/clustr/res_{'crypto' if hid == 'OSA-CLUS-SECT' else 'fut'}.json", registry=reg)
 
