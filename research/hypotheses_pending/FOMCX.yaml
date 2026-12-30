@@ -1,0 +1,125 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FOMCX (agent FOMCX; registered 2026-12-30 BEFORE any statistic of these ids is computed and before any 2027 data):
+  # IDEATION-17 2026-12-30f (research/ideation/2026-12-30f_candidates.md, commit 50c62ed) programme 2 FOMCX: section 6 ids 1
+  # (REP-D2FOMC-ES, primary), 7 (MEC-FOMCDAY-ETF) and 10 (REP-IEV-CPI), with the IP-1 later read REP-D2FOMC-ES-L (VAR R45).
+  # Measured claims: REP-D2FOMC-ES (replication, prior 0.467), MEC-FOMCDAY-ETF (mechanical, 0.260), REP-IEV-CPI (replication,
+  # 0.433), REP-D2FOMC-ES-L (replication, later read, 0.467). DESCRIPTIVE: D-FOMCX-P (premise; one pooled row, verdict field
+  # 'inconclusive' as a placeholder, metrics.result 'descriptive'; no prior use, no trial count, no Holm / Sidak, no tier 3a).
+  # FAMILY: DESKAUD (ledger family FORECAST) for REP-D2FOMC-ES, MEC-FOMCDAY-ETF, REP-D2FOMC-ES-L and D-FOMCX-P; O6FOMC (ledger
+  #   family OPTIONS) for REP-IEV-CPI; both mappings checked with ledger.family_of on origin's research/ledger/trials.yaml.
+  # NOTHING IS CHANGED BY THIS BLOCK: the live D2 gate (src/ai_trader/live/gates.py PRE 5 / POST 30 min, the FOMC-only 90-min
+  #   window is a pending user decision), config/, crates/, the engine, desk loops and every live file are read only. No
+  #   download, no exchange call, no lake write, no process started or stopped. The option history (data/research/options*,
+  #   deribit_ticks) is never opened: REP-IEV-CPI reads only O6F's derived day rows. SPY / SPYUSDT is excluded.
+  # CODE: src/ai_trader/research/fomcx/ (commit 361efa5: common, data, design, stats, premise, run, later; read-only imports of
+  #   d2gate, o6fomc, tfsessx, tflong, tfrisk). Outputs data/research/fomcx/ (< 20 MB). Tests tests/test_fomcx.py (offline).
+  #   Report research/reports/fomcx_2026-12-30.md. Every job under the governor (light slot, --mb 1000, 1 thread).
+  # CHARTER v4 (META4): measurement kinds prior = min(analyst / 1.5, cap), replication cap 0.50, mechanical 0.26; PS-1 / PS-1(d) /
+  #   RB-1 / IP-1 / TW-1 / SC-1 (tier3a false, tier3a_eligible false everywhere) / AC-1. A strict survival here is not an edge.
+  # PREMISE D-FOMCX-P (commit 361efa5; data/research/fomcx/premise.json; 48 / 48 checks pass; research/reports/fomcx_premise_2026-12-30.md):
+  #   RB-1 exact: D2GATE AUD-D2-TAIL-FOMC 13.858 [8.778, 21.712] IS / 8.000 [3.765, 11.600] HO (bins.parquet, frozen rule); D2GATE's
+  #   matching on 222 releases; O6F H-O6F-1a IS n 50 mean 0.49306 / HO n 4 0.55720; O6F matched days 87 / 87; TFSESSX D-EXT1H-QA
+  #   counts; TFLONG used-row counts. COUNTS: FOMC on NYSE days 39 / 28 / 8 / 4 (2017-21 / 2022-25H1 / 2025H2-26H1 / HO); ES / NQ
+  #   span 15 IS / 4 HO, all statements 14:00 ET; 7 of the 15 IS and 1 of the 4 HO meetings in quarterly expiry weeks (every
+  #   projection meeting) -> the primary QA variant drops TFSESSX's blanket expiry-week rule and keeps its defect-date, 17:00 ET,
+  #   off-grid and early-close removals (TFSESSX's exact rule is an arm); primary pairs IS 15 events / 29 pairs (NQ 2025-09-17 a
+  #   defect date), HO 4 / 8. O6F's day files hold only FOMC and matched days: REP-IEV-CPI has 8 / 14 BTC CPI days in 2022-23 /
+  #   2024-26H1 (the ideation assumed 24 / 30), 11 in 2020-21 (arm), 2 in HO; ETH 7 / 2.
+  #   PS-1(d) AMENDMENTS (before registration; pseudo-events drawn from each event's own baseline / matched days): (1) raw ratios of
+  #   sums were dominated by single extreme baseline days (ETF null median 0.50 in 2022-25H1) -> every day value is divided by a
+  #   scale known before the day; (2) O6F's IEV / w_bar is biased upward under exchangeability (+0.02) -> REP-IEV-CPI uses lev =
+  #   ln w1(D) - mean ln w1(matched); (3) percentile bootstrap bounds misstated both tails (false passes up to 8 %, false
+  #   contradictions 9-22 %) -> CALIBRATED DESIGN-NULL RULE: in each segment the estimate is compared with 20,000 pseudo-event draws
+  #   of the same estimator from that segment's own baselines (stats.pseudo_ratio / pseudo_mean): pass iff above the null's q95 at
+  #   the H0 boundary, contradict iff below the null's q05 at the H1 boundary. Bootstrap bounds (B 10,000) and the GLM companion are
+  #   reported beside it. REGISTERED THRESHOLDS (premise.json; run.py recomputes them from the same seeds and must match exactly):
+  #   REP-D2FOMC-ES IS pass RR > 2.694 (and >= 1.5), contradict < 0.550; HO 3.140 / 0.419. MEC-FOMCDAY-ETF 2017-21 1.879 / 0.535,
+  #   2022-25H1 2.461 / 0.433, 2025H2-26H1 2.073 / 0.399 (reported), HO 2.828 / 0.183. REP-IEV-CPI 2022-23 0.212 / -0.198,
+  #   2024-26H1 0.168 / -0.168, HO 0.389 / -0.532.
+  #   IP-1 (calibrated rule, real designs): REP-D2FOMC-ES P(pass) at true RR 3: 0.46 IS / 0.34 HO (joint 0.15; ideation 0.40) ->
+  #   REP-D2FOMC-ES-L registered; MEC-FOMCDAY-ETF at 1.4: 0.22 / 0.19, HO 0.11 (joint 0.04; ideation 0.30; a 2027 read is the
+  #   ideation's POW screen, none registered); REP-IEV-CPI at a 15 % bump: 0.28 / 0.39, HO 0.20 (joint 0.11; ideation 0.55; a
+  #   later read is impossible: the option history ends 2026-11, O6F builds no CPI rows and a rebuild would open the history).
+  # TW-1. Nothing tuned on outcomes: windows (8 baselines within 16 weeks; 4 within 10 weeks for ETFs; O6F's +-4 weeks), the scale
+  #   windows (5 days of 10:00-15:00 ET bars; 20 ETF rows), eras, thresholds, B and seeds (fomcx.common.SEED 20261730 + offsets;
+  #   run.SEEDS) are fixed here before any statistic.
+  # SEEN BEFORE WRITING (disclosed): every number in the D2GATE, O6FOMC, TFSESSX and TFLONG reports; the premise outputs above;
+  #   RELGAP's results commit bda7b7a (read in the git log while committing the premise): its crypto arm 'FOMC statement bar' on
+  #   bn1h (3.16 / 5.98 / 1.73 / 1.59) and its ES / NQ 08:00 ET release-bar RR (4.25 IS / 4.91 HO). Not seen: any FOMC-afternoon
+  #   variance on ES / NQ, any FOMC-day open-to-close variance on an ETF, any CPI-day implied variance in O6F's rows.
+  # LEDGER: REP-D2FOMC-ES-L goes to research/ledger/forward_reads.yaml before not_forward (premise holdout power 0.34 < 0.5);
+  #   D-FOMCX-P, REP-D2FOMC-ES, MEC-FOMCDAY-ETF and REP-IEV-CPI under not_forward (data on disk at registration; read once).
+  #
+  D-FOMCX-P:
+    title: "Descriptive: FOMCX premise outputs (RB-1 reproductions of D2GATE / O6F / TFSESSX / TFLONG numbers, counts per era, PS-1(d) design-null simulations and the registered thresholds, IP-1 power, the later read's pins)"
+    statement: "Descriptive. data/research/fomcx/premise.json from fomcx.premise (parts a, b, c and assemble, commit 361efa5): the RB-1 reproductions (AUD-D2-TAIL-FOMC 13.858 / 8.000, D2GATE's matching, H-O6F-1a 0.49306 / 0.55720, O6F's matched days, TFSESSX's D-EXT1H-QA counts, TFLONG's used rows), the calendar and pair counts per era and QA variant, the CPI coverage of O6F's rows, the bootstrap rules applied to design-null pseudo-events, the calibrated thresholds and their operating characteristics, IP-1 power, and the sha256 pins of 12 inputs and 31 functions (including the later read's reader)."
+    test: "fomcx.premise a b c assemble (run at 361efa5 before this registration); pass / fail per check in the metrics."
+    success: "Descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  REP-D2FOMC-ES:
+    title: "Replication (FOMCX primary): the crypto D2 FOMC tail on index futures: the vol-standardised variance of the ES / NQ bars opening 14:00 and 15:00 ET on FOMC statement days is >= 1.5x that of the same bars on the 8 previous same-weekday event-free days, IS 2024-08 .. 2026-06 and HO 2026-07 .. 12-22"
+    h0: "RR <= 1.2 (the FOMC afternoon is not materially more variable than matched afternoons)"
+    h1: "RR >= 1.5 and RR above the 95th percentile of the segment's design null at RR 1.2"
+    statement: "Data: data/raw/ext/ES_F_1h.parquet and NQ_F_1h.parquet (tfsessx.data.raw, partial bars dropped), QA variant 'primary' (fomcx.data.remove_mask: tfsessx.data.futures_flags' 17:00 ET, off-grid, defect-date and early-close removals; TFSESSX's blanket expiry-week rule NOT applied). Per ET date: r14, r15 = ln(C / O) of the bars opening 14:00 and 15:00 ET; scale = RMS of ln(C / O) over the kept 10:00-15:00 ET bars of the previous 5 NYSE days holding >= 4 of them; day value S = (r14^2 + r15^2) / scale^2. Events: scheduled FOMC statements (events.parquet kind fomc, schedule known before the statement), ET date in IS [2024-08-01, 2026-07-01) (15) or HO [2026-07-01, 2026-12-23) (4). Pair (event, instrument): S on the event day; baseline = the 8 previous same-weekday usable days (within 16 weeks) whose ET date holds no calendar row of any kind (D2GATE's matching); a pair needs >= 4. RR = sum S / sum mean(baseline S), pooled over ES and NQ (fomcx.stats.ratio_rule)."
+    rationale: "AUD-D2-TAIL-FOMC found crypto 5m jumps in (+30, +90] min after FOMC statements at 13.9x IS / 8.0x HO (the 14:30 ET press conference). Stock / ETF perps trade the FOMC afternoon like the futures. TFSESSX's pooled hour profile mixes FOMC and normal afternoons. Whether the excess spans both bars after D2's 30 minutes decides whether D2's FOMC window, and a TradFi FOMC allowance, should extend to 16:00 ET."
+    test: "fomcx.run.es (frozen at 361efa5). Calibrated design-null rule: thresholds from fomcx.stats.pseudo_ratio (20,000 draws; per event one baseline date becomes the pseudo event, the pair's other baseline days stay as baseline; at RR 1.2 for the pass threshold, 1.5 for the contradiction threshold; seeds run.SEEDS). Reported beside it: release-cluster bootstrap bounds (B 10,000, seed SEED + 1), the Poisson-GLM companion (pair fixed effects, event-clustered SEs), p_cal = share of the 1.2-boundary null at or above RR. Arms, no verdict weight: TFSESSX's exact QA ('strict'); the 15:00 ET bar alone (beyond +60 min); the 14:00 ET bar alone; raw (unstandardised) values; ES only, NQ only; IVV / QQQ 1h cash bars 13:30-16:00 ET (raw); the later read's reader on the 2026 HO (must equal the primary HO RR). Holm within FOMCX on the IS p_cal; Sidak at ledger.n_trials(FORECAST) and PROGRAM."
+    success: "llm_in_sample: supports iff RR >= 1.5 and RR > 2.694 (IS threshold); contradicts iff RR < 0.550; else inconclusive. clean_holdout: supports iff the IS row supports and RR >= 1.5 and RR > 3.140; contradicts iff RR < 0.419; else inconclusive (D2GATE's segment logic)."
+    segments: "llm_in_sample: FOMC statements 2024-08-01 .. 2026-06-30 (15); clean_holdout: 2026-07-01 .. 2026-12-22 (4)."
+    mde: "IP-1 (premise, calibrated rule): P(pass) at true RR 1.5 / 2 / 3 / 6: IS 0.13 / 0.29 / 0.46 / 0.87, HO 0.13 / 0.24 / 0.34 / 0.74; joint 0.15 at RR 3. False contradiction at RR 1.5 <= 5 % by construction (0.053 / 0.049). Underpowered for a modest excess; the later read adds 4 meetings."
+    decision: "Whether D2's FOMC window and a TradFi FOMC allowance extend to 16:00 ET for stock / ETF perps; bears on the pending FOMC-only 90-min D2 window (user). Allowance sqrt(1 + (RR - 1) s) for a stop whose horizon includes 14:00-16:00 ET (s about 0.5 for a 4h stop). Null teaches: the crypto FOMC tail is crypto-specific and the session factor covers TradFi afternoons."
+    prior: 0.467
+    family: DESKAUD
+    kind: replication
+    tier3a_eligible: false
+    status: proposed
+  MEC-FOMCDAY-ETF:
+    title: "Mechanical (FOMCX): FOMC statement days carry more vol-standardised open-to-close variance on equity ETFs than the same weekday's previous 4 event-free weeks, in 2017-2021 and 2022-2025H1"
+    h0: "Ratio <= 1.0"
+    h1: "Ratio > 1.0 and above the 95th percentile of the era's design null at 1.0, in both IS eras"
+    statement: "Data: data/research/cotx/raw/{IVV,QQQ,DIA,IWM}.parquet through tflong.data.rows / used (adjusted OHLC; stale opens, holes and non-NYSE rows out). oc = ln(close / open); scale = sqrt(mean oc^2 over the previous 20 used rows of the same ETF); day value (oc / scale)^2. Events: scheduled FOMC statements, ET date in E1 [2017-01-01, 2022-01-01) (39), E2 [2022-01-01, 2025-07-01) (28), GAP [2025-07-01, 2026-07-01) (8, reported) or HO [2026-07-01, 2026-12-22) (4). Pair (event, ETF): the event-day value; baseline = the same weekday's previous 4 NYSE days within 10 weeks with a used row, not an early close and holding no calendar row of any kind (no CPI / NFP calendar exists before 2020: earlier baselines can include release days, which biases toward 1); a pair needs >= 2. Ratio = sum event values / sum mean(baseline values), pooled over the 4 ETFs (fomcx.stats.ratio_rule)."
+    rationale: "Daily and 4h TradFi trend stops on stock / ETF perps hold through FOMC days. O6F found the crypto option market prices FOMC days at 1.49x; REP-D2FOMC-ES measures the afternoon bars. The question here is whether the whole cash session is more variable, in both regimes since 2017."
+    test: "fomcx.run.etf (frozen at 361efa5). Calibrated design-null rule (fomcx.stats.pseudo_ratio, 20,000 draws at 1.0 for both thresholds, seeds run.SEEDS); bootstrap bounds (event clusters, B 10,000, seed SEED + 11), GLM companion and p_cal reported. Arms, no verdict weight: raw oc^2; close-to-close (standardised the same way); the day after (the next NYSE day's standardised oc); TLT; each ETF alone."
+    success: "llm_in_sample: supports iff Ratio > 1.0 and Ratio > the era's threshold (E1 1.879, E2 2.461) in both IS eras; contradicts iff Ratio < the era's contradiction threshold (E1 0.535, E2 0.433) in some IS era; else inconclusive. clean_holdout: supports iff the IS row supports and HO Ratio > 1.0 and > 2.828; contradicts iff HO Ratio < 0.183; else inconclusive. GAP reported with its thresholds (2.073 / 0.399), no verdict weight."
+    segments: "llm_in_sample: E1 2017-2021 and E2 2022-2025H1 (GAP 2025H2-2026H1 reported); clean_holdout: 2026-07-01 .. 2026-12-21."
+    mde: "IP-1 (premise, calibrated rule): P(pass) at true ratio 1.4 / 1.6 / 2.0: E1 0.22 / 0.34 / 0.50, E2 0.19 / 0.23 / 0.28, HO 0.11 / 0.22 / 0.31; joint 0.04 at 1.4. Underpowered; no later read (a 2027 read of 4-8 meetings is the ideation's POW screen)."
+    decision: "An FOMC-day allowance for TradFi daily and 4h trend stops (user); at ratio 1.4 a daily stop needs about 1.1x. Null teaches: only the afternoon bars matter (REP-D2FOMC-ES), not the day."
+    prior: 0.260
+    family: DESKAUD
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  REP-IEV-CPI:
+    title: "Replication (FOMCX): the option term structure prices a CPI bump as it prices FOMC (H-O6F-1a): the D+1 ATM total implied variance at D 08:00 UTC on CPI days exceeds the O6F-matched days', on BTC in 2022-2023 and 2024-2026H1"
+    h0: "Mean lev <= 0"
+    h1: "Mean lev > 0 and above the 95th percentile of the era's design null at 0, in both IS eras"
+    statement: "Data: data/research/o6fomc/days_BTC.parquet (O6F's point-in-time rows: w1 = D+1 ATM total implied variance at D 08:00 UTC; rows with ok true and finite w1 > 0); the option history is not read. Events: CPI releases (events.parquet kind cpi, schedule known before the release) whose UTC date holds an O6F row: E1 [2022-01-01, 2024-01-01) (8), E2 [2024-01-01, 2026-07-01) (14), HO [2026-07-01, 2027-01-01) (2); 2020-2021 (11) an arm. Matched days = O6F's rule (same weekday at weeks -4..-1, +1..+4, no FOMC statement within 3 calendar days, an ok row with finite rv1) minus any date holding a calendar row of any kind; >= 2 needed. Per event lev = ln w1(D) - mean ln w1(matched) (exactly zero-mean if the CPI day is exchangeable with its matched days); the statistic is the mean over events (fomcx.stats.mean_rule). The CPI days present are those that fall within O6F's FOMC windows (selected by date, not outcome)."
+    rationale: "H-O6F-1a found the options market prices FOMC days (1.49x a matched day). CPI was a top crypto event in 2022; whether the market still prices a CPI bump decides whether CPI in D2 rests on market evidence as well as realised evidence, and whether to print an option-implied CPI move on the news card."
+    test: "fomcx.run.iev (frozen at 361efa5). Calibrated design-null rule (fomcx.stats.pseudo_mean, metric lev, 20,000 draws; per event one matched day becomes the pseudo event against the others; seeds run.SEEDS). Reported beside it: event bootstrap bounds of the mean (B 10,000, seed SEED + 21), t statistic, Student-t location (o6fomc.analyse.tloc), p_cal. Arms, no verdict weight: O6F's metric IEV / w_bar; 2020-2021; ETH (E2 7, HO 2); the coin-pooled mean (O6F's event-date unit). NFP arm not computable (no Friday in O6F's rows)."
+    success: "llm_in_sample: supports iff mean lev > 0 and > the era's threshold (E1 0.212, E2 0.168) in both IS eras; contradicts iff mean lev < the era's contradiction threshold (E1 -0.198, E2 -0.168) in some IS era; else inconclusive. clean_holdout: supports iff the IS row supports and HO mean lev > 0 and > 0.389; contradicts iff HO mean lev < -0.532; else inconclusive."
+    segments: "llm_in_sample: E1 2022-2023 (8 CPI days) and E2 2024-2026H1 (14); clean_holdout: 2026-07-01 .. 2026-12-31 (2)."
+    mde: "IP-1 (premise, calibrated rule): P(pass) at a true 15 / 30 / 50 % bump: E1 0.28 / 0.65 / 0.94, E2 0.39 / 0.82 / 0.99, HO 0.20 / 0.38 / 0.57; joint 0.11 at 15 %. No later read is possible (option history closed; O6F builds no CPI rows; a rebuild would open the history)."
+    decision: "Keep CPI in D2 on market as well as realised evidence, and print the option-implied CPI move as a news-card label (desk). Null teaches: options do not price CPI as a crypto event; D2's CPI part rests on realised evidence only."
+    prior: 0.433
+    family: O6FOMC
+    kind: replication
+    tier3a_eligible: false
+    status: proposed
+  REP-D2FOMC-ES-L:
+    title: "Later read of REP-D2FOMC-ES: the vol-standardised variance of the ES / NQ bars opening 14:00 and 15:00 ET on the 2027 H1 FOMC statement days is >= 1.5x the 8 matched days'"
+    h0: "RR <= 1.2 on the 2027 H1 statements"
+    h1: "RR >= 1.5 and above the 95th percentile of the 2027 design null at RR 1.2"
+    statement: "fomcx.later.read (frozen at 361efa5): the scheduled FOMC statements with ET date in [2027-01-01, 2027-07-01) (events.parquet: 2027-01-27, 03-17, 04-28, 06-09); ES_F / NQ_F 1h from data/raw/ext as appended by a user-approved refresh (partial bars dropped against manifest.json's fetch time); the primary QA variant re-implemented with TFLONG's 2000-2027 NYSE calendar (fomcx.later.fut_days_later; equal to fomcx.data.fut_days on 2024-2026, a premise check); day value, matching and RR exactly as REP-D2FOMC-ES. Thresholds from this segment's own design null (stats.pseudo_ratio, 20,000 draws, seeds SEED + 901 at RR 1.2 / SEED + 902 at RR 1.5)."
+    rationale: "IP-1: the parent's holdout has 4 meetings and premise power 0.34 at RR 3 (< 0.5); four unseen 2027 meetings decide whether the FOMC-afternoon excess holds where a TradFi FOMC rule would be used."
+    test: "fomcx.later.read: refuses before 2027-07-06 00:00 UTC; run false (inconclusive, data-failed) when the ext files hold no usable ES / NQ day on or after 2027-06-25; bootstrap bounds (B 10,000, seed SEED + 900) reported."
+    success: "One clean_holdout row: supports iff RR >= 1.5 and RR > the 2027 null's q95 at RR 1.2; contradicts iff RR < the 2027 null's q05 at RR 1.5; inconclusive otherwise or with fewer than 3 usable events. Read regardless of the parent's verdict."
+    segments: "clean_holdout only (2027 H1 statements); read once, on or after 2027-07-06."
+    mde: "About the parent's HO operating characteristic on 4 meetings: P(pass) about 0.34 at RR 3, 0.74 at RR 6; false contradiction at RR 1.5 about 5 %."
+    decision: "Evidence on extending D2's FOMC window / a TradFi FOMC allowance to 16:00 ET (user). Needs a user-approved append of ext ES / NQ 1h through 2027-06-30 (never overwriting the 2024-08 .. 2025-01 bars, which yfinance no longer serves)."
+    prior: 0.467
+    family: DESKAUD
+    kind: replication (later read)
+    tier3a_eligible: false
+    status: proposed
