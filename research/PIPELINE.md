@@ -14,14 +14,14 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2026-12-30 18:03 UTC.
+Last updated: 2026-12-30 18:20 UTC.
 
 ## Running
 
 | Item | Started | What |
 |---|---|---|
 | EDGE19 | 2026-12-30 17:59 | OVL-VENUE-SWITCH (hold the BTC long on CME when perp funding is rich) and OVL-STOP44-WS16 (spec A with a 4.4 truth-level stop; post-hoc level), priors 0.03. 800 MB. |
-| OPTREL | 2026-12-30 18:00 | MEC-IEV-NFP: do BTC options price NFP days, and every CPI day? (NFP in/out of D2). Option history read-only, one month at a time. 1200 MB; stops cleanly by 20:15. |
+| IDEATION-20 | 2026-12-30 18:20 | Next hypothesis round (candidates only; programmes start after 01-01 02:00). 800 MB. |
 
 ## Queue (next first)
 
@@ -31,7 +31,7 @@ Last updated: 2026-12-30 18:03 UTC.
 | 0b | **Principle 8: 31 of 190 decision documents (S20261213-2009..S20261219-2008, hand-built minimal files during the December paper hold) carry no model_id; 179 lack prompt_version, none packet_version** (session.json/submitted.json/journal do carry the model). decision.py accepts a missing model_id. Procedure now: decide only from the answer template with session_id + model_id (desk does this since 12-30). User: a harness version that requires model_id/prompt_version/session_id, bundled with the packet v2 switch (12f); whether the 31 sessions' skips stay in H-AI2. | AIREC | - |
 | 000 | **USER, disk (now urgent): 20 GB floor ~01-13, disk FULL ~02-10, the flow collector has no free-space guard; approve the lake_backup purge (20.8 GB, verified) and/or provide HF_TOKEN for the archive upload (~24 GB)** | COSTLATE | - |
 | 00 | **USER, safety: confirm the account's margin mode in the Bybit UI (RISKIN D-LIQ-STOP).** No stop-vs-liquidation check exists in at-risk / atx live; positions() drops Bybit's liqPrice; leverage 10x on every trade; margin mode never set or read (UTA default cross inferred). Under isolated margin one past trade (AVAX 12-04) had its stop 0.31 % beyond liquidation and 177 of 179 symbols would liquidate before a 10 % stop. Open XRP/ETH positions are safe (stop 4.4 % inside liquidation). LIQALL: under isolated margin at 10x, 671 of 4,941 WS16 trend stops (13.6 %) and 116 of 144 MM symbol-config USD exits sit at/beyond liquidation; lowering leverage per trade until the check passes refuses nothing and leaves R unchanged (median margin x1.25); a flat cap of 9 is weak. If isolated: fail-closed check (stop + slippage inside 1/L - mmr), set the mode explicitly, or cap leverage at 9 | RISKIN | - |
-| 0 | IDEATION-19 next (research/ideation/2026-12-30h_candidates.md, 08671d6), after 01-01 02:00: whatever of OPTREL remains, D-KNOWNTS-RERUN (and whatever of XCOUP/CRYSTATE/SIGHAR stops at 20:15); IDEATION-12 SPOTCOST once the user confirms spot fees | IDEATION-19 | 0.03-0.26 |
+| 0 | IDEATION-19 next (research/ideation/2026-12-30h_candidates.md, 08671d6), after 01-01 02:00: D-KNOWNTS-RERUN (and whatever of XCOUP/CRYSTATE/SIGHAR stops at 20:15); IDEATION-12 SPOTCOST once the user confirms spot fees | IDEATION-19 | 0.03-0.26 |
 | 1 | SURV (price move after delisting notices), when the notice feed is refreshed | IDEATION-3 | 0.05 |
 | 2 | D-TCAL-3 (~2027-01-25, after ~30 recorder days): a new option half-spread design (signed moneyness / OTM-only, ATM × short-tenor term, or fitted on recorder quotes), validated on the next 20 days; new option-cost reads only | D-TCAL-2 failed | - |
 | 3 | UNTESTED-3: H-WS01-11 first look at 200 closed trades (~late Jan), H-VC6 at 30 events, H-FLD4 after 01-12, H-MINE2a/H-VBOS5 when counts are met; the leads (R9 exits continue down, OFI sign flip with horizon) as new ids | Run before new ids | - |
@@ -66,6 +66,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2026-12-30 | OPTREL | MEC-IEV-CPI-ALL supports IS: BTC options priced every CPI day above matched days in every era since 2021 (1.34x / 1.56x / 1.26x; HO soft 1.14x on 6 days). MEC-IEV-NFP inconclusive: NFP was not priced 2020-24H1 (0.96-1.08x) but is ~1.33x since 2024H2 (era passes; HO driven by 2026-12-04). Option files never opened (built from O6F smile fits). Bearing (user): dropping NFP from D2 on RELGAP alone is not supported; keep NFP or drop it with an explicit re-check at MEC-IEV-NFP-L; CPI stays in. Later reads 2028-01-10 (option history refresh). Commits fcfe261, 2edbd2a, e1c287a, 17725af. |
 | 2026-12-30 | CAPTRUE | MEC-STOPTRUTH-BYNEW supports in both segments: the 6-sigma stop truth q90 on 595 Bybit-only coins is 4.33 IS / 4.21 HO, inside [3.8, 4.8] (young listings 4.37 / 4.64). OSA-STOPCAP-SHADOW inconclusive (power ~0.05): a truth-tracking shadow cap carries ~0.3 sigma noise and lags in-era shifts; the 4.0 pin won Binance HO. Bearing (queue 6, user): one cap prior serves the broad universe; pin at 4.0 errs low by 0.1-0.5 sigma, drift errs high up to 0.6; if a higher fixed prior is wanted, ~4.3 is the central truth (a value set by the user, not licensed by a rule). Later reads 2027-07-13 (one blocked on a by1h refresh). Commits 5da0f34, bfa28ba, 801d833, 2684036. |
 | 2026-12-30 | D2FINE | MEC-D2FOMC-5M contradicts: on BTC 5m the FOMC variance excess has NOT ended by +90 min (IS 49 meetings: +60..+90 2.72x, +90..+120 2.34x vs contradiction line 2.0; every era 2.2-2.8x); after +120 it is ~1x in 2024H2-26H1 and HO; press-conference half hour 6.4x. Lumpy (3 meetings carry the pooled tail; leave-one-out 1.95-2.53). Revises D2SCOPE's 90-min recommendation: evidence supports a FOMC-only half-open [t-5, t+120) window (no clock cost per D-FOMCWIN-COST); CPI/NFP stay 30 min (user decision). Later read MEC-D2FOMC-5M-L (2028-01-10; flow_1m). Commits defab19, 542cc20, cc2f39d, eab1308. |
 | 2026-12-30 | CLUSTR | OSA-CLUS-SECT supports in both segments: monthly point-in-time clusters on bn1h residuals separate co-moving coins better than the sector labels (D +0.038 / +0.170, HO +0.178 on 5 origins); cluster pairs overlap label pairs only 20-24 %. OSA-FUTCLUS-CAP supports IS only (+0.091 / +0.047), linkage-dependent; HO untestable (2 quarters). Fixed-k rule and Newey-West SEs found miscalibrated and fixed before registration. Bearings (user; Rust at-risk change needed): add a cluster clause beside the labels, replace the sector clause, or refresh labels; an alt-index beta clause is worth its own test; futures keep asset-class caps. Later reads OSA-CLUS-SECT-L (2027-07-08) and OSA-FUTCLUS-L (2029-01-15; cotx refresh). Commits 7d47cbb, 5b6488d, 0e75bf9, 402730f, 5ee1228. |
