@@ -1,0 +1,171 @@
+  # Block SWEEP (agent SWEEP; registered 2026-12-30 BEFORE any statistic on a SWEEP target): IDEATION-12 2026-12-30a programme 1
+  # (research/ideation/2026-12-30a_candidates.md sections 6.4, 6.5, 6.9, 6.12, 6.14, 6.17; commit 70a90e9). What predicts that a
+  # resting touch peg is filled by the sweeping candle (a per-symbol trait, liquidation-cluster minutes, extreme candles in the
+  # minutes before posting, the symbol's own recent sweep share, the D3 jump state), and whether a per-symbol taker list pays.
+  # Premise D-SWEEP-P committed alone in 1cb318f (research/reports/sweep_premise_2026-12-30.md). Code src/ai_trader/research/sweep/
+  # frozen there (common, data, premise, run, record); tests tests/test_sweep.py (offline). The exact checks D-SWEEP-RULE and
+  # D-LIQ-COV-PEG belong to the IDEATION-12 exact-check block (942612d); the premise re-read them.
+  #
+  # SOURCES (read-only, stored tables only; no flow pass): EXECCOST's data/research/execcost/{peg_flags,pegx,events_peg_symbols}.parquet
+  #   (COSTAUD's simulated touch-peg rows of 2026-11-07 .. 2026-12-28 with tiers, classes, parts and 30 / 60 / 300 s post-fill
+  #   markouts; H-AS1's events of the peg symbols), the premise's data/research/sweep/frame.parquet (sha256 461bc471...), LIQCOST's
+  #   data/research/liqcost/{clusters,liq_prints}.parquet, XVBASIS's data/research/xvbasis/d3_states.parquet, COSTAUD's taker files
+  #   data/research/costaud/meas/full/taker, IDEATION-12's D-SWEEP-RULE.json and D-LIQ-COV-PEG.json; every source sha256-pinned in
+  #   data/research/sweep/premise.json. Outputs: data/research/sweep/. Nothing downloaded.
+  # RB-1 (premise, all passed): EXECCOST MEC-AS1-PEGFILL rebuilt exactly (D -1.49996 / -2.63479 bp, bands, p, share 0.32578 /
+  #   0.34287, cost per average fill); EXECCOST's AS1 flags rebuilt on all 609,896 peg rows; the sweep flag and the pre-posting count
+  #   checked by a plain loop on 3 symbol-days; LIQCOST cluster minutes rebuilt on 3 symbol-days; XVBASIS D3 states rebuilt on 3
+  #   coin-days; D-SWEEP-RULE confirmed (touch / queue-safe per-fill cost ratio 0.656) and D-LIQ-COV-PEG confirmed (100 % covered).
+  #   Every run refuses to start unless data/research/sweep/premise.json has all_pass (common.gate).
+  # SEEN BEFORE REGISTERING (counts and mechanics only; disclosed): sweep share of crypto live-tier fills 20.9 % (A) / 22.1 % (B)
+  #   (liquid 12-14 %, mid 19-20 %, illiquid 24 %; TradFi stock / ETF 17-19 %), 64 % of EXECCOST's 30 s adverse-candle fills (the
+  #   ideation's 33-34 % referred to that window); crypto peg rows exist on 9 Part A days and 24 Part B days; 62 symbols with >= 30
+  #   fills in each part (ideation ~150); fills in a liquidation-cluster minute 310 / 1,133 (0.60 / 0.38 %), symbol-days with both
+  #   kinds 103 / 430; K >= 2 adverse events in the 5 minutes before posting on 51 / 55 % of decision-sides, K = 0 on 28 / 23 %;
+  #   OSA eligible target symbol-days 250 (5 days) / 1,574 (23 days); D3: H-AS1's Part A holds 3 D3-valid peg days, so MEC-SWEEP-D3
+  #   takes its own split at 2026-12-15 (A 81,604 / B 112,886 decision-sides, elevated 39.9 / 41.1 %); MON-SWEEP-TAKE's Part A rule
+  #   switches 1 of 63 crypto symbols (SEIUSDT, Part A margin +0.0002 bp) and 0 of 31 TradFi symbols. Placebo pilots (SEs only).
+  #
+  # PEG ROWS (every id): COSTAUD's simulated touch pegs (EXECCOST peg_flags / pegx; costaud.measure.peg_rows semantics): at each
+  #   15-minute decision candle i of a live-tier crypto symbol (live_small.tiers liquid / mid / illiquid) or a TradFi symbol, both
+  #   sides, a PostOnly limit at the touch, re-pegged at every 3 s candle close; queue-safe fill on the first candle whose trade
+  #   low (buy) / high (sell) is strictly through the limit; window 300 candles; unfilled -> taker chase plus the taker-maker fee
+  #   gap. Fill candle f = i + 1 + w (grid index from 2026-11-07 00:00 UTC). Decision time t = the close of candle i. Clusters:
+  #   symbol x UTC day of t ('symbol-day'). Parts (unless stated): H-AS1's split, A = t before 2026-12-03, B = from 2026-12-03.
+  #   Universe (unless stated): crypto live-tier rows (cls crypto, tier >= 0); TradFi stock / ETF rows are arms.
+  # SWEEP FLAG (every id): a filled peg row is a SWEEP FILL iff its fill candle f is itself an H-AS1 event (untested2.flow3s.as1's
+  #   frozen rule: book_cov >= 0.5, usable mid, OFI != 0, |OFI - mean| / sd >= 2 over the trailing 1,200 candles) whose OFI sign
+  #   runs against the peg's side (selling flow for a buy peg resting on the bid; buying flow for a sell peg); sweep.common.sweep_flag.
+  #   Sweep share = sweep fills / fills.
+  # INFERENCE (every id unless stated): clusters resampled with replacement, 2,000 draws, seeds 20261240 + offsets in the code;
+  #   bootstrap p = (1 + #draws on the null side) / 2001 (floor 1 / 2001); 5th / 95th percentiles as the one-sided 95 % bounds; the
+  #   analytic companion (not floored) is reported beside each bootstrap p.
+  # BLOCK VERDICT RULE. TRT-SWEEP-SHARE is the primary (its own two-statistic rule, no block adjustment). Secondaries MEC-SWEEP-LIQ,
+  #   MEC-AS1-CLUSTER, OSA-SWEEP-OWN, MEC-SWEEP-D3 and MON-SWEEP-TAKE: Holm over the decisive p of the secondaries that run; a
+  #   secondary supports only if it passes its own rule and its Holm-adjusted p < 0.05; it contradicts if its own fail condition
+  #   holds; else inconclusive. Reported: Holm over every id that runs, on the bootstrap p and on the analytic p.
+  # HARSH READINGS (reported, not the verdict): Sidak at ledger.n_trials of each id's ledger family (TRAIT -> FORECAST,
+  #   adverse_selection -> MM, execution -> TREND_OVERLAY) and of PROGRAM from origin's ledger files on the test date, on the
+  #   decisive p and on the analytic companion. No DSR (no Sharpe claim).
+  # SEGMENTS. Every sample is after research.knowledge_cutoff (2026-07-01): one regime (November-December 2026, Christmas
+  #   included); Part A / Part B are an internal split, not an LLM-cutoff holdout. Each id writes one clean_holdout row with the
+  #   parts in its metrics; D-SWEEP-0 one pooled row.
+  # IP-1. Joint powers from placebo SEs (premise g) at the stated effects (above each material bar): MEC-SWEEP-LIQ 0.59 at D =
+  #   -1.5 bp; MEC-AS1-CLUSTER 1.0 at OR = 2.0; MEC-SWEEP-D3 1.0 at RR = 1.5; OSA-SWEEP-OWN 0.95 at a ratio of 0.7;
+  #   TRT-SWEEP-SHARE 0.67 (rho 0.6 x partial 0.4). None is below 0.5: no later read. MON-SWEEP-TAKE is closed by its run gate
+  #   (below), so it needs none.
+  # PER-FILL TERMS. Any per-fill cost derived from a SWEEP result is reported at the queue-safe number and at the touch rule
+  #   (x 0.656, D-SWEEP-RULE); the touch number is the conservative size.
+  # PRIORS: min(analyst / 3, charter v3 kind cap): persistent per-asset trait cap 0.15 (TRT-SWEEP-SHARE analyst 0.60); mechanical
+  #   microstructure measurement cap 0.10 (MEC-SWEEP-LIQ 0.50, MEC-AS1-CLUSTER 0.65, MEC-SWEEP-D3 0.40); own-history vs alternative
+  #   cap 0.10 (OSA-SWEEP-OWN 0.50: its forecaster is the symbol's own trailing share against the tier mean, so it is not an 'X
+  #   beyond Y's history' conditioner (cap 0.02); the 0.20 cap needs HO power >= 0.5, which Part B has, but the parts are an
+  #   internal one-regime split with 5 Part A target days and META3 found two-segment measurement claims 2.7x optimistic, so 0.10
+  #   is kept); monetisation cap 0.03 (MON-SWEEP-TAKE 0.20).
+  # FAMILIES: TRAIT (TRT-SWEEP-SHARE, ledger FORECAST), adverse_selection (MEC-SWEEP-LIQ, MEC-AS1-CLUSTER, OSA-SWEEP-OWN,
+  #   MEC-SWEEP-D3; the H-AS1 children, ledger MM), execution (MON-SWEEP-TAKE, ledger TREND_OVERLAY), OTHER (D-SWEEP-0).
+  # TIER 3A: no id is a trading claim (MON-SWEEP-TAKE is an execution-cost monetisation): tier3a_eligible false, tier3a false.
+  # DECISIONS (none applied by this block; execution rules are the user's): a per-symbol or flow-conditional peg-slip term in a
+  #   per-fill E[R] (user), an execution note against posting into liquidation clusters (user), a gates version that widens the
+  #   peg-slip budget in D3-elevated states (user), the refresh cadence of any per-symbol term (user), a per-symbol taker list (user).
+  #
+  D-SWEEP-0:
+    title: "Descriptive: SWEEP reproductions (RB-1), the sweep flag, counts, exact-check re-reads and placebo pilots (premise step outputs)"
+    statement: "Every gating D-SWEEP-P check passes: EXECCOST's MEC-AS1-PEGFILL numbers rebuilt with its own code; EXECCOST's AS1 flags rebuilt from events_peg_symbols on every peg row; the sweep flag and the pre-posting count equal to a plain-loop recompute on 3 symbol-days; LIQCOST's cluster minutes and XVBASIS's D3 states rebuilt on 3 symbol- / coin-days; D-SWEEP-RULE and D-LIQ-COV-PEG confirmed; synthetic-extreme checks."
+    rationale: "Charter v3 PS-1 / RB-1."
+    test: "Pass / fail per item from data/research/sweep/premise.json."
+    success: "Descriptive (verdict inconclusive as a placeholder; pass / fail per item in the metrics)."
+    prior: 0.5
+    family: OTHER
+    tier3a_eligible: false
+    status: proposed
+  # ---- TRT-SWEEP-SHARE (PRIMARY) ----------------------------------------------------------------------------------------
+  TRT-SWEEP-SHARE:
+    title: "PRIMARY: a symbol's share of peg fills made by the sweeping candle persists from Part A to Part B beyond its cost level and tier"
+    h0: "rho < 0.5, or its lower 10 % bound <= 0.3, or the partial Spearman < 0.3, or its lower 10 % bound <= 0"
+    h1: "rho >= 0.5 and partial >= 0.3 with both Holm-adjusted decisive p < 0.10 (COSTTRT's trait rule)"
+    statement: "Units: crypto live-tier symbols with >= 30 filled peg rows in each part (62 in the premise). Per unit and part, the sweep share = sweep fills / fills. rho = Spearman(share_A, share_B). partial = the Spearman of share_A and share_B with both rank vectors residualised (OLS) on [1, rank of the unit's Part A mean decision-side peg cost (filled or chased, every crypto live-tier row with a finite cost), dummies of the unit's modal Part A tier]. Claim: rho >= 0.5 and partial >= 0.3."
+    rationale: "If being filled by the sweeping candle is a property of the symbol (book depth, leverage mix, who trades it), a per-symbol term or execution choice can use it before posting; if it is only the cost level (COSTTRT's per-coin peg slip, rho 0.91) or the tier, the existing per-tier budgets and per-coin cost already carry it. The partial arm is the open question. EXECCOST: adverse-candle fills cost 1.5-2.6 bp more at 60 s; sweeps are 64 % of those."
+    test: "run.trt (sweep.common.trait_test, seed 20261241): unit bootstrap (units resampled) and day bootstrap (UTC days resampled within each part, shares and Part A costs recomputed per draw), 2,000 draws each; per statistic the decisive p = max(p_unit, p_day) of the draws at or below its bar (rho 0.3, partial 0); Holm over the two decisive p. Analytic companions: Fisher z with the Spearman SE 1.06 / sqrt(n - 3 - k) (k controls). Permutation p of rho (Part B shares permuted). Reported arms (descriptive): the per-symbol sweep penalty D_i (symbol-day fixed-effect mark60 difference of sweep vs other fills; units with >= 10 of each per part) A vs B Spearman with permutation p; the 30 s adverse-candle window share (EXECCOST's fill_adv) as the trait; the MAE of share_A as a forecast of share_B against the Part A tier share (COSTTRT's arm); rho within tier; sessions: crypto Asia (UTC [0, 8)) vs US ([13, 21)) pooled shares with Wilson bands and the per-symbol Asia-vs-US Spearman (>= 30 fills per session), TradFi stock / ETF us_cash vs other hours (costaud.premise.session_of) pooled shares."
+    success: "Supports iff rho >= 0.5, partial >= 0.3 and both Holm-adjusted decisive p < 0.10; contradicts iff the 95th percentiles of both bootstraps of rho are below 0.3, or those of the partial are below 0.3; else inconclusive. Decisive p = the larger Holm-adjusted p."
+    mde: "Fisher at n = 62: power 0.85 at rho 0.6 (0.99 at 0.7); partial 0.79 at 0.4; joint 0.67. No later read (IP-1 power >= 0.5)."
+    decision: "Supports: a per-symbol flow-conditional peg-slip term (sized at the touch rule) or a per-symbol execution list is worth pricing (user). Contradicts: sweeps are not a symbol trait beyond its cost level and tier; the per-tier budgets and COSTTRT's per-coin cost are enough."
+    prior: 0.150
+    family: TRAIT
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-SWEEP-LIQ (secondary) ----------------------------------------------------------------------------------------
+  MEC-SWEEP-LIQ:
+    title: "Peg fills in a liquidation-cluster minute of the same symbol mark out at least 1 bp worse at 60 s than other fills of the symbol-day"
+    h0: "symbol-day fixed-effect difference D >= -0.3 bp in at least one part"
+    h1: "D <= -1.0 bp with bootstrap p(D >= -0.3) < 0.05 in Part A and in Part B"
+    statement: "Over filled crypto live-tier peg rows whose fill minute (the 3 s fill candle's start floored to the minute) lies in LIQCOST's window [2026-11-08, 2026-12-29) and whose 60 s markout is finite: a fill is IN A CLUSTER iff its fill minute is a LIQCOST cluster minute of the same symbol (R-FLOW-2: 1-minute liquidation notional above the trailing-24h 99th percentile with zeros, >= 3 prints, on LIQGATE's covered minutes; D-LIQ-COV-PEG: every fill in the window is covered). D = EXECCOST's symbol-day fixed-effect difference (execcost.common.within_parts) of the 60 s post-fill markout (side x 1e4 x ln(mid_{f+20} / limit)), cluster fills minus other fills. Claim: D <= -1.0 bp in each part."
+    rationale: "Liquidation-engine orders are aggressive and one-sided; a resting peg filled during forced flow should be filled into the move. R-FLOW-2 is a direction rule (do not fade a cluster within 60 minutes); no execution rule reads liquidations today."
+    test: "run.liq: per part execcost.common.test_lower(h0 -0.3, material -1.0) on the symbol-day sums (symbol-day cluster bootstrap, seeds 20261251 / 52); analytic companion: the fixed-effect OLS coefficient with symbol-day CR1 SEs, t(G - 1). Reported arms (descriptive): 30 and 300 s markouts; cluster minutes whose dominant liquidation side (USD) forces flow against the peg (long liquidations against a buy peg, short against a sell) vs fills outside clusters, and same-side clusters vs outside; fills within 60 minutes after a cluster minute (not in one) vs neither; sweep fills with a liquidation print inside the fill candle vs sweep fills without; TradFi stock / ETF; the share of fills in clusters, the cost per average fill (share x D) and that cost at the touch rule (x 0.656)."
+    success: "A part supports iff D <= -1.0 bp and its bootstrap p(D >= -0.3) < 0.05; contradicts iff its bootstrap p(D <= -1.0) < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(D >= -0.3)."
+    mde: "Placebo (clusters shifted +1 day) SE 0.58 (A, 88 symbol-days) / 0.41 bp (B, 452); power 0.67 / 0.89 at D = -1.5 bp, joint 0.59. No later read."
+    decision: "Supports: an execution note 'no new peg against a liquidation cluster for N minutes' or a cluster-conditional peg-slip term (user; the tape card already prints clusters). Contradicts: forced flow costs a filled peg no more than other one-sided flow; no liquidation input to execution."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-AS1-CLUSTER (secondary) --------------------------------------------------------------------------------------
+  MEC-AS1-CLUSTER:
+    title: "Two or more extreme candles against the side in the 5 minutes before posting raise the odds that the peg is filled by a sweep at least 1.5x"
+    h0: "Mantel-Haenszel odds ratio OR <= 1.1 in at least one part"
+    h1: "OR >= 1.5 with bootstrap p(OR <= 1.1) < 0.05 in Part A and in Part B"
+    statement: "Over every crypto live-tier peg decision-side (filled or not): Y = 1 iff the row is a sweep fill; K = the number of H-AS1 events against the side in candles i - 100 .. i - 1 (the 5 minutes before posting; the decision candle i excluded). Exposed: K >= 2; reference: K = 0 (K = 1 excluded). OR = the Mantel-Haenszel odds ratio of Y on exposure over symbol-day strata. Claim: OR >= 1.5 in each part."
+    rationale: "Order-flow extremes self-excite: if the symbol's own recent extreme candles mark the minutes in which resting orders get swept, a per-fill peg-slip term can be set at posting time. MON-AS1-DELAY looked only at the decision candle."
+    test: "run.cluster: per part the MH OR with a symbol-day cluster bootstrap (strata resampled, 2,000 draws, seeds 20261281 / 82); analytic companion: the Robins-Breslow-Greenland SE of ln OR (normal p); the conditional-logit (conditional maximum likelihood) OR over the same strata with its information SE is reported beside it. Reported arms (descriptive): exactly one prior candle vs none; supportive-side K >= 2 vs 0 (expected below 1); any adverse event in candles i - 9 .. i (the last 30 s before posting; overlaps MON-AS1-DELAY's decision candle) vs none; by tier; TradFi stock / ETF."
+    success: "A part supports iff OR >= 1.5 and its bootstrap p(OR <= 1.1) < 0.05; contradicts iff its bootstrap p(OR >= 1.5) < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(OR <= 1.1)."
+    mde: "Placebo (K from 24 h earlier) bootstrap SE of ln OR 0.032 (A, 477 strata) / 0.012 (B, 1,771); power 1.0 / 1.0 at OR = 2.0 (the ideation's 0.33 -> 0.5 sweep rate). No later read."
+    decision: "Supports: the input a per-fill peg-slip term would use at posting (user), sized at the touch rule. Contradicts: a sweep is not foreseeable from the symbol's last minutes; only per-symbol shares (TRT-SWEEP-SHARE) could carry it."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- OSA-SWEEP-OWN (secondary) ----------------------------------------------------------------------------------------
+  OSA-SWEEP-OWN:
+    title: "A symbol's trailing 3-day sweep share forecasts its next-day sweep share with an MAE at most 0.8x that of the Part A tier mean"
+    h0: "MAE ratio >= 1 in at least one part"
+    h1: "MAE ratio <= 0.8 with bootstrap p(ratio >= 1) < 0.05 in Part A and in Part B"
+    statement: "Target symbol-days: crypto live-tier symbol-days of a part with >= 10 fills; y = the day's sweep share. Forecast own = the pooled sweep share over calendar days d - 3 .. d - 1 inside the same part (no forecast crosses the split), available iff those days hold >= 10 fills. Reference = the Part A pooled sweep share of the symbol-day's modal tier. ratio = sum |y - own| / sum |y - reference| over the eligible symbol-days (equal weight). Claim: ratio <= 0.8 in each part."
+    rationale: "If day-to-day sweep shares move with the symbol's recent state, a daily refresh of a per-symbol term beats a static tier value; COSTTRT refreshed per-coin peg slip monthly (MAE ratio 0.48 against the tier value). Not an 'X beyond Y's history' claim: the forecaster is the target's own history."
+    test: "run.osa: per part sweep.common.mae_ratio_days: target-day cluster bootstrap of the ratio (days resampled, 2,000 draws, seeds 20261311 / 12); analytic companion: delta-method day-cluster SE of the ratio (normal p); the Diebold-Mariano t of the daily mean loss differential is reported. Reported arms (descriptive): trailing 1 and 7 days; Part B own 3-day forecast against the symbol's own Part A share (the monthly-refresh analogue; symbols with >= 30 Part A fills); the daily mean decision-side peg cost: trailing 3-day mean against the Part A tier mean (>= 10 decision-sides on the day and in the window)."
+    success: "A part supports iff ratio <= 0.8 and its bootstrap p(ratio >= 1) < 0.05; contradicts iff its bootstrap p(ratio <= 0.8) < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(ratio >= 1)."
+    mde: "Placebo (another symbol's trailing share, same tier-day) bootstrap SE of the ratio 0.062 (A, 250 symbol-days on 5 days) / 0.021 (B, 1,574 on 23); power 0.95 / 1.0 at 0.7. No later read."
+    decision: "Supports: a per-symbol term, if adopted, refreshes daily from the trailing 3 days (user). Contradicts: day-to-day shares are noise around the symbol's level; a monthly refresh is enough."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- MEC-SWEEP-D3 (secondary) -----------------------------------------------------------------------------------------
+  MEC-SWEEP-D3:
+    title: "Pegs posted while the symbol's live-path D3 state is elevated are swept at least 1.3x as often as pegs posted in other states"
+    h0: "Mantel-Haenszel risk ratio RR <= 1.05 in at least one part"
+    h1: "RR >= 1.3 with day-bootstrap p(RR <= 1.05) < 0.05 in Part A and in Part B"
+    statement: "Over crypto live-tier peg decision-sides whose posting minute m = t / 1 min - 1 (the last complete minute before posting) lies in XVBASIS's replay window [2026-11-20, 2026-12-29): the D3 state at m on the live gate's path (sweep.data.d3_labels): the 11 xvenue coins take their stored replayed row (pool coins their own entry; fallback coins proxy or BTC, as replayed); other non-pool symbols take BTCUSDT's row (crates/at-risk fallback) unless a proxy entry would be live (a >= 3-print minute of the symbol in [m - 420, m), LIQCOST's prints), which is not stored, so those rows are excluded, as are pool symbols outside the 11 coins; rows need state_ok. Exposure: elevated (ratio >= gates.THRESHOLD 1.5429). Y = 1 iff the row is a sweep fill. RR = the Mantel-Haenszel risk ratio over symbol strata (symbol fixed effects). PARTS (this id only): A = t before 2026-12-15, B = from 2026-12-15 (H-AS1's Part A holds 3 D3-valid peg days; premise counts). Claim: RR >= 1.3 in each part."
+    rationale: "D3 marks elevated 5-minute jump intensity and sweeps are 3 s jumps through resting orders; if the gate's state marks sweep-prone minutes, entries in elevated states should carry a higher peg-slip budget. REP-D3SE-XV: the gate over-reads intensity about 2x on other venues."
+    test: "run.d3: per part the MH RR with a UTC-day cluster bootstrap (days resampled with all their decision-sides; the state is market-wide, so days, not symbol-days, are the clusters; 2,000 draws, seeds 20261331 / 32); analytic companion: a normal p from the Greenland-Robins SE of ln RR of the MH RR over symbol x UTC-hour strata (tfrisk.stats.mh_rr) around the point; the symbol-day cluster bootstrap is reported as a companion. Reported arms (descriptive): the 11 coins' own states only; fallback symbols only; the state at the fill minute among fills; the symbol-day fixed-effect 60 s markout difference of fills posted elevated vs not."
+    success: "A part supports iff RR >= 1.3 and its day-bootstrap p(RR <= 1.05) < 0.05; contradicts iff its day-bootstrap p(RR >= 1.3) < 0.05; overall supports iff both parts support (and the block rule's Holm-adjusted p < 0.05), contradicts iff either part contradicts, else inconclusive. Decisive p = the larger part p(RR <= 1.05)."
+    mde: "Placebo (states shifted +1 day) day-bootstrap SE of ln RR 0.032 (A, 13 days) / 0.026 (B, 14 days); power about 1 at RR 1.5. No later read."
+    decision: "Supports: a higher peg-slip budget or a taker preference for D3-elevated entries (user; a gates version). Contradicts: D3 marks 5-minute jumps that do not translate into 3 s sweeps of resting orders."
+    prior: 0.100
+    family: adverse_selection
+    tier3a_eligible: false
+    status: proposed
+  # ---- MON-SWEEP-TAKE (secondary; closed by its run gate) ---------------------------------------------------------------
+  MON-SWEEP-TAKE:
+    title: "A per-symbol taker list frozen on Part A lowers Part B entry cost on the switched symbols by at least 0.2 bp per decision (run only if the premise's gate passes)"
+    h0: "mean Part B saving <= 0 on the switched symbols"
+    h1: "mean saving >= 0.2 bp with symbol-day bootstrap p(saving <= 0) < 0.05 and an all-decision saving >= 0"
+    statement: "Per crypto live-tier decision-side joined to COSTAUD's taker row of the same decision (ok_fill): saving = peg cost (fill slip from the decision mid, or chase + taker-maker fee gap) - (the side's taker slip + the fee gap) (bp; positive = taking is cheaper; maker fee 2.0, taker 5.5). Rule frozen on Part A: switch a symbol (>= 200 Part A decision-sides) iff its Part A mean saving > 0. RUN GATE (premise): the id runs only if >= 3 symbols switch and the projected Part B power at 0.5 bp is >= 0.5; otherwise it is closed, not tested (run: false), with no later read. Premise: 1 of 63 symbols switches (SEIUSDT, Part A margin +0.0002 bp), power 0.39: closed."
+    rationale: "The crypto fee gap is 3.5 bp plus the taker slip; a symbol is worth taking only if its peg cost including sweeps exceeds that. A one-symbol list at a zero margin carries no information about a per-symbol list."
+    test: "run.take (if the gate passed): Part B symbol-day sums, execcost.common.test_upper(0, 0.2), seed 20261351; analytic CR1. Arms: TradFi stock / ETF (maker fee 0), the flag switch set (Part A share >= the tier's + 10 points; 7 symbols in the premise), Part A in-sample saving."
+    success: "If run: supports iff mean saving >= 0.2 bp, bootstrap p(saving <= 0) < 0.05 and the all-decision saving >= 0; contradicts iff p(saving >= 0.2) < 0.05; else inconclusive. Not run: verdict inconclusive with run false."
+    mde: "Projected Part B SE 0.37 bp on the one switched symbol's 5 symbol-days; power 0.39 at 0.5 bp."
+    decision: "The premise count answers it: 62 of 63 crypto symbols (and 31 of 31 TradFi) are cheaper to peg than to take at our fee tier; no per-symbol taker list (user)."
+    prior: 0.030
+    family: execution
+    tier3a_eligible: false
+    status: proposed
