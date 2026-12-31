@@ -48416,3 +48416,51 @@ hypotheses:
     family: DESKAUD
     tier3a_eligible: false
     status: proposed
+  # Block LOOPH part 2 (agent LOOPH; registered 2026-12-31, before 2027-01-04 00:00 UTC and before any 2027 slot or log line
+  # exists): IDEATION-20 2026-12-30i (research/ideation/2026-12-30i_candidates.md, commit d560ecc) item 9, AUD-LOOPH-F, a
+  # forward audit of the loop-health detector whose thresholds D-LOOPH-REPLAY (registered 6b0c8d2, result 7b3a4ec) fixed by
+  # its registered selection rule.
+  # FROZEN OBJECT: src/ai_trader/research/looph/detector.py at 7b3a4ec (blob 1a30b27, sha256 f644fb9fdd5e753b7203ad25e1627ea9
+  #   dda3ec3bc83387466eb26986969ce6c8), detector.FROZEN = {k: 1.5, m: 3, P: 1, E: 2}; the read is looph.audit.read, which runs
+  #   looph.replay.main on the window with cfgs=[FROZEN] (audit.py and replay.py as committed at 7b3a4ec; dchk19.gap.slot_status
+  #   imported read only). No line of these files changes before the read; a change would void this registration.
+  # KIND AND PRIOR (charter v4, research/reports/meta4_2026-12-30.md): audit (forward); analyst 0.55 -> 0.367 -> audit cap 0.300.
+  #   Feasibility 0.7 (needs the desk snapshots and loop logs to keep being written); realistic power 0.40 (stale runs are rare:
+  #   2 truth runs in the 46-day history, one of them the design target).
+  # FAMILY: DESKAUD (ledger family FORECAST), checked with ledger.family_of on origin's research/ledger/trials.yaml.
+  # SEEN BEFORE REGISTRATION (disclosed): every number of D-LOOPH-REPLAY (848 slots 2026-11-15 16:40 .. 2026-12-31 03:40: truth
+  #   runs xs v3 12-20 22:09 .. 12-25 01:39 (the design target; it calibrates, it does not test) and forward_tests 12-27 22:39 ..
+  #   12-28 01:40; 7 false episodes, 0.24 per producer-week, 90 % bounds 0.11-0.45; the wake proxy's 12-08 misreadings) and
+  #   DCHK19's D-XSV3-GAP. Not seen: any 2027 slot or log line (none exists at registration).
+  # SELECTION (disclosed): the thresholds were chosen on the history by D-LOOPH-REPLAY's registered rule (post_hoc: selection);
+  #   the claim's form (artefact older than a multiple of the cadence, or 'not run' lines while exiting 0; truth >= 3 stale slots;
+  #   recall within 2 slots; false flags <= 1 per producer-week) is the ideation's, fixed before the replay.
+  # TIMING (disclosed): the ideation dated LOOPH's registration 01-01 02:00 .. 01-03; registered 2026-12-31. The window starts
+  #   2027-01-04 as the ideation states.
+  # DEPLOYMENT (disclosed): the ideation lets the desk deploy a loop-health flag before the read. The audit still replays the
+  #   frozen detector on the archived slots and logs; a deployed flag's states are reported beside it. A deployed flag that
+  #   gets failures fixed faster shortens or removes truth runs, which makes the recall clause's data failure more likely; that
+  #   is accepted and disclosed here.
+  # NOTHING IS CHANGED BY THIS BLOCK OR ITS READ: config/, crates/, src/ai_trader/desk/ (feeds / monitor code), scripts/ops/,
+  #   desk loops, the engine, gates and pinned / frozen functions are not edited; no process is started, stopped or restarted;
+  #   no exchange call; no download. research/desk and logs/ are opened read only; account.json is never opened; no balance,
+  #   equity, wallet, margin or account id is read out. Outputs go to data/research/looph/.
+  # LEDGER: research/ledger/forward_reads.yaml before not_forward (feed desk_sessions: the snapshots are written by the desk cycle
+  #   and the logs by its loops; status running_passive).
+  # ---------------------------------------------------------------------------------------------------------------------
+  AUD-LOOPH-F:
+    title: "Forward audit (LOOPH, 2027-01-04 .. 2027-03-31): the frozen loop-health detector (artefact age > 1.5 x cadence outside the first 2 slots after an asleep gap, or 3 consecutive log runs with a 'not run' line) flags every producer truth run (>= 3 consecutive slots with age > 2 x cadence) within 2 slots of its start, with at most 1 false flag episode per producer-week"
+    h0: "the frozen detector misses a truth run (not flagged within 2 slots of its start) or raises more than 1 false flag episode per producer-week over desk slots 2027-01-04 .. 2027-03-31"
+    h1: "every truth run in the window is flagged within 2 slots of its start (at least one run), and the exact Poisson upper bound (95th percentile, the upper end of the two-sided 90 % interval) of the pooled false-episode rate is <= 1 per producer-week"
+    statement: "Window: every research/desk/<date>/<hhmm>/ slot with an index.json and as_of in [2027-01-04 00:00, 2027-04-01 00:00) UTC, and log runs started before 2027-04-01 00:00 UTC. Producers, artefact ratios, log runs, pattern set, attribution, the asleep-gap rule (slot gap > 45 min with fewer than max(1, floor(gap_min / 60) - 2) live_nn run starts inside), truth runs (stale r > 2, >= 3 consecutive observed stale slots), flag episodes, latency (first slot of the flag episode overlapping the run minus the run's start; episodes ending up to 2 slots before a run belong to it), false episodes (judged producers' episodes whose [first, last + 2] meets no truth run of that producer) and producer-weeks (observed producer-slots / 336) exactly as D-LOOPH-REPLAY's statement and looph.replay at 7b3a4ec define them, with the single configuration detector.FROZEN = k 1.5, m 3, P1 ('not run' lines), E 2. Pooled over every judged producer (the 5 snapshot lines and every feeds.json loop with an observed output in the window)."
+    rationale: "DCHK19: the xs v3 line was stale for 100 h (200 slots) because live_nn logged 'not run (xs_v3 code hash mismatch)' every hour while exiting 0, and no monitor watched the line itself. D-LOOPH-REPLAY found a detector on artefact ages and 'not run' lines that flags that hole one slot before it went stale, at 0.24 false episodes per producer-week in the history. The forward window tests that on new producer failures."
+    test: "looph.audit.read (frozen at 7b3a4ec): looph.replay.main(start 2027-01-04, end 2027-04-01, cfgs [FROZEN]) then audit.verdict; governor light slot. Arms (no verdict weight): per-producer false-episode rates with their own bounds; flags on fresh slots per producer-week; the desk's own feeds.json RED / AMBER states on truth runs and false episodes; DCHK19's AMBER 1 / RED 3 log levels; the neighbour configurations k 2 / m 1 and k 2 / m 3 / E 2; a deployed desk loop-health flag's states if one exists."
+    success: "Supports iff at least one truth run occurs, every truth run is flagged within 2 slots of its start, and the pooled false-episode rate's exact Poisson upper bound (chi-square, 95th percentile) is <= 1 per producer-week. Contradicts iff a truth run of >= 6 slots is not flagged within 2 slots of its start, or the rate's exact Poisson lower bound (5th percentile) is > 1 per producer-week. Inconclusive otherwise; with no truth run in the window the recall clause is data-failed and reported (verdict inconclusive unless the false-flag clause contradicts). DATA-FAILED (recorded inconclusive with data_failed true) when the window has fewer than 1,000 slots or feeds.json is present in fewer than half of them. Refuses before 2027-04-07 00:00 UTC."
+    segments: "clean_holdout (new data): desk slots and loop logs 2027-01-04 .. 2027-03-31; read on or after 2027-04-07."
+    mde: "Ideation's realistic power 0.40. At the history's 0.24 per producer-week and about 63 producers x 12.4 weeks (about 780 producer-weeks if the desk runs every slot), the false-flag clause has a wide margin; the recall clause needs at least one producer failure lasting >= 3 slots in the window (2 in 46 days in the history)."
+    decision: "Deploying a loop-health flag on producers' own artefacts and 'not run' lines in the desk's feeds check (desk / user; DCHK19 and D-LOOPH-REPLAY bearings). A null: 'not run' lines and artefact ages do not make a reliable monitor at these thresholds; monitor artefact ages only, with an event-log wake source. Nothing is applied by this block."
+    prior: 0.300
+    family: DESKAUD
+    kind: audit (forward)
+    tier3a_eligible: false
+    status: proposed
