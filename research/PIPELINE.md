@@ -14,7 +14,7 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2027-01-01 21:11 UTC. Running: CLUSX, ETHOPT, D-KNOWNTS-RERUN (DCHK19 part 2).
+Last updated: 2027-01-01 21:19 UTC. Running: ETHOPT, D-KNOWNTS-RERUN (DCHK19 part 2), EDGE20 + D-CLUSBLOCK.
 
 ## Running
 
@@ -64,6 +64,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2027-01-01 | CLUSX | MEC-CLUS-UNMAP supports in both segments: monthly point-in-time clusters mark shared risk among unlabelled Bybit-only coins (D vs budget-matched random +0.232 IS, positive at every origin; +0.176 HO); among labelled Bybit-only coins labels beat random by only +0.004, clusters by +0.167. OSA-ALTBETA-CLAUSE contradicts IS (E2 -0.056; trails clusters every era). MEC-FUTCLUS-BTC contradicts (BTC=F joins ES/NQ at 2 of 8 yearly origins; tie growing). Bybit and Binance clusters agree (ARI 0.87 / 0.78). Frozen clusters for EDGE20 in data/research/clusx/ + clusx/frozen.py. Bearing (user; Rust at-risk change): a monthly cluster same-bet clause (unlabelled only, or all coins) vs dated label refresh; alt-beta clause alone not enough; CME BTC stays its own group, re-check yearly. Later reads 2027-07-08. Commits 4eeb299, ed54ac1, 2d0fcbb, bad6342. |
 | 2027-01-01 | TSTOP | MEC-TSTOP-TRUTH and MEC-TSTOP-TRUTH-BY support in both segments: every spec A winner held > 72 h in every era and on both venues (share 1.00; winners' median hold 24-31 d, q90 50-65 d; 49-76 % of winner R earned after 72 h). Ideation bootstrap rule miscalibrated (false pass up to 26 %), replaced before registration. Bearing (desk/user): a 72 h plan time stop turns the trend intents into a 3-day continuation bet; proposal = signal exit with a backstop at the winners' q90 (~50-65 d) or q75 (~40-50 d); EDGE20's OVL-TSTOP72-WS16 must price it in net R first. Later reads 2027-07-13. Commits b2d4073, bcaaa13, ad14081, ad61ef5. |
 | 2027-01-01 | ALTD2 | MEC-D2FOMC-ALT1M supports IS and HO: the FOMC +90..+120 min excess holds on a Binance 1m alt basket (IS RR 1.88 over 42 meetings, eras 1.54 / 2.29 / 1.98; HO 2.81 on 4); +60..+90 3.95x, press half hour 6.2x; lumpy (2022-06-15 carries much of IS, HO is the independent support). Bearing (user): if D2FINE's FOMC-only [t-5, t+120) window is adopted, apply it to every crypto perp. Later read 2028-01-10. Commits 6b7bc3e, 67bf110, 05d1fcd, 74ab8bf. |
 | 2027-01-01 | Sleep + BiG360 nightly | Laptop slept 12-31 04:10 .. 01-01 18:45 (flow lost for that span; collector back). BiG360 nightly DAG (started 12-30 21:08) finished 01-01 20:20: 84 success, 10 partial, 8 failed (build_serving_db OOM, identity_resolve / events_retention / event_hotspots memory caps, esef_filings + gdelt_gkg 60-min timeouts, regulatory_coverage missing input, dq_checks 45 errors), 21 skipped; not rerun (user's processes). daily_ops missed 12-31 and 01-01 08:20; run once manually 20:31 (flow_3s compaction / rollups done, SVI BTC/ETH current to 01-01). Lesson: BiG360 + desk + research exhausted RAM (free 0.55 GB) and pushed free disk to 6 GB at 01:27 on 12-31. |
