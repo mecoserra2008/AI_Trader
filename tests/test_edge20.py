@@ -41,10 +41,27 @@ def test_verdicts():
 
 def test_boot_worlds_shapes_and_shift():
     rng = np.random.default_rng(2)
-    W, den = C.boot_worlds(np.array([1.0, -1.0, 0.0]), np.array([2.0, 3.0, 5.0]), 7, rng, 0.5)
-    assert W.shape == (7, 3) and den.shape == (7,)
-    W0, _ = C.boot_worlds(np.array([0.0, 0.0]), np.array([2.0, 2.0]), 3, np.random.default_rng(0), 1.0)
-    assert np.allclose(W0, 2.0)
+    W, Wn = C.boot_worlds(np.array([1.0, -1.0, 0.0]), np.array([2.0, 3.0, 5.0]), 7, rng, 0.5)
+    assert W.shape == (7, 3) and Wn.shape == (7, 3)
+    W0, Wn0 = C.boot_worlds(np.array([0.0, 0.0]), np.array([2.0, 2.0]), 3, np.random.default_rng(0), 1.0)
+    assert np.allclose(W0, 2.0) and np.allclose(Wn0, 2.0)
+
+
+def test_t_stat_and_design_rule():
+    d, w = np.array([1.0, 2.0, 3.0, 2.0]), np.array([1.0, 1.0, 1.0, 1.0])
+    D, t = C.t_stat(d, w)
+    z = d - 2.0
+    assert abs(D[0] - 2.0) < 1e-12 and abs(t[0] - 2.0 / (np.sqrt(4 / 3 * (z @ z)) / 4)) < 1e-12
+    D2, t2 = C.t_stat(np.vstack([d, -d]), np.vstack([w, w]))
+    assert np.allclose(D2, [2, -2]) and np.allclose(t2, [t[0], -t[0]])
+    nulls = [np.linspace(-1, 1, 101), np.linspace(-2, 0.5, 101)]
+    thr = C.design_thresholds(nulls)
+    assert abs(thr["hi"] - np.percentile(nulls[0], 95)) < 1e-12 and abs(thr["lo"] - np.percentile(nulls[1], 5)) < 1e-12
+    assert C.design_cell(5.0, nulls, thr)["pass"] and C.design_cell(-5.0, nulls, thr)["contra"]
+    c = C.design_cell(0.0, nulls, thr)
+    assert not c["pass"] and not c["contra"]
+    r = C.boot_t(np.full(10, 1.0) + np.random.default_rng(4).normal(0, 0.1, 10), np.ones(10), np.random.default_rng(5), 499)
+    assert r["pass"] and r["D"] > 0
 
 
 def test_time_stop_exit():
