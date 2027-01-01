@@ -1,0 +1,34 @@
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block BYSTREAM (agent BYBOOK; registered 2027-01-02 BEFORE the Bybit-only stream is rebuilt or counted): IDEATION-22
+  # 2027-01-02a (research/ideation/2027-01-02a_candidates.md, commit f450e59) section 7 row 2, D-BYSTREAM-P, the exact check
+  # that precedes BYBOOK (items 3, 4, 13) and TSTOPBY (items 9, 14, 17). DESCRIPTIVE exact check: a deterministic rebuild
+  # from frozen code and counts; no prior use, no trial count, no Holm / Sidak, no DSR, no tier 3a. One `pooled` row, verdict
+  # field `inconclusive` as a placeholder, metrics.result 'descriptive'. The `prior: 0.5` field is a schema placeholder.
+  # PARENTS: TSTOP (D-TSTOP-P bcaaa13; the Bybit-only walk tstop.data.by_trades / tstop.core, frozen), CAPTRUE (captrue.data
+  #   coin_stream / walk_stream, frozen at 5da0f34; 595 'new' coins, 553 warm), CLUSX (clusx.frozen; data/research/clusx/
+  #   clusters_by1h.json, never rebuilt in place), EDGE20 (edge20.book.time_stop_r, run_book, frozen). None is edited.
+  # FAMILY: DESKAUD (ledger family FORECAST), checked with ledger.family_of.
+  # SEEN BEFORE REGISTRATION (disclosed): every number of the TSTOP, CAPTRUE, CLUSX, CLUSRISK, EDGE20 and TSTOPX reports, in
+  #   particular TSTOP's by cells (winners 2,402 / 669, closed winners 2,300 / 459, losers 6,953 / 1,681, open at the end
+  #   118 / 235), its bar checks (11,393 closed and 353 open trades; every winner a signal exit) and CAPTRUE's 2,660 / 528
+  #   6-sigma winners on 553 warm coins. Not computed before this block: any by-stream pair, cluster-pair or book count, any
+  #   joint stop, any R at 72 h or at a time stop, any refused-vs-admitted number.
+  # NAMING NOTE (disclosed): the ideation calls the stream 'by4h'. The frozen Bybit-only walk builds its 4h frames from
+  #   casclong/by1h (captrue.data.frame_4h via cryeq.cap._Stand; casclong/by4h is read only by CAPTRUE's close check), so the
+  #   artefact is the by1h-built 4h stream that TSTOP and CAPTRUE used. CLUSX's frozen by1h file has partitions 'all' and
+  #   'unlab' (no 'lab'); 'unlab' is CLUSX's unlabelled Bybit-only core (MEC-CLUS-UNMAP's universe).
+  # NOTHING IS CHANGED BY THIS BLOCK OR ITS RUN: config/, crates/, src/ai_trader/desk/, scripts/ops/, desk loops, the engine,
+  #   gates and pinned / frozen functions (clusx.frozen, edge20, tstop, captrue) are imported at most, never edited; no
+  #   download, no lake write, no exchange call, no process started or stopped. Outputs go to data/research/bystream/ (< 20 MB);
+  #   the frozen stream is committed there for BYBOOK and TSTOPBY to reuse.
+  # LEDGER: research/ledger/forward_reads.yaml under not_forward (descriptive, read once).
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-BYSTREAM-P:
+    title: "Descriptive (BYSTREAM exact check): does spec A's Bybit-only stream rebuild from frozen code (TSTOP's by walk on CAPTRUE's 595 coins), and what are its trade, open-at-72 h, concurrent-pair, same-cluster and 3-slot refusal counts? The rebuilt stream is frozen as the artefact BYBOOK and TSTOPBY reuse"
+    statement: "Descriptive. OBJECT: for each coin of tstop.data.by_universe() (CAPTRUE's premise 'new' list, 595), one at a time: captrue.data.coin_stream (by1h bars opening before 2026-12-29, 4h frames, WS16 spec A zoo_ew masked on the first lookback closes) and tstop.core.walk_symbol with trend_sleeves.stop_k(4.0) = 3.96 from 2024-07-01 to the data end (exactly tstop.data.by_trades' walk); closed trades through tstop.core.enrich, the position open at the data end through tstop.core.enrich_open; per trade additionally the Stepper's entry, stop and sigma and edge20.book.time_stop_r at 24, 72, 120 and 1,200 h (net R with that time stop and whether it fires; config costs). Memory freed per coin. ARTEFACT: data/research/bystream/stream.parquet (one row per trade, closed and open; columns symbol, side, entry_ms, exit_ms, why, net_r, entry, stop, sigma, hold_h, mfe, t80_h, r72, elapsed_h, m2m_r, ts{24,72,120,1200}_r / _fired) plus meta.json (sha256 of the parquet, of the frozen modules and of the inputs), frozen at the result commit. SEGMENTS by entry: IS 2024-07-01 .. 2026-06-30 (one regime; no by1h coin before 2024-12), HO 2026-07-01 .. 2026-12-28. RB-1 (each must hold exactly): (i) TSTOP's stored by cells (data/research/tstop/premise_b.json): winners 2,402 / 669, closed winners 2,300 / 459, losers 6,953 / 1,681, open at the end 118 / 235, added by the censoring rule 102 / 210; (ii) 553 warm coins, 0 errors, closed 11,393 and open 353, and on every warm coin this walk's closed trades equal captrue.data.walk_stream's (553 equal, 0 different); CAPTRUE's 6-sigma winners 2,660 / 528; (iii) CLUSX's frozen by1h partitions 'all' and 'unlab' and the btc_beta list for the origin 2025-06-01 rebuilt by clusx.frozen._part_rows on a stresscorr.data.build_panel('by', ..) panel from 2024-12-01 (members and cluster assignments equal up to a relabelling of the cluster ids). COUNTS (no R, no exit type, no joint stop is computed or printed): trades closed / open per segment; trades still open 72 h after entry; concurrent pairs of trades of different coins (holding periods overlap; era and origin by the later entry; clusrisk.common.concurrent_pairs), same / opposite direction; eligible pairs under 'unlab' and 'all' (both coins in the partition at the origin, not btc_beta), same-cluster pairs, distinct same-cluster coin pairs, and the median same-pair count over 200 persistent size-preserving relabels (budget-matched random pairs); pairs with a labelled Bybit-only coin; the 3-slot first-come book with no class cap (edge20.book.run_book, table 'none'; ties at one entry time by symbol name; book from 2024-07-01; a skipped trade is not re-entered): admitted and slot-refused candidates per segment, and the same for 5 and 10 slots."
+    test: "bystream.build a b assemble (governor light slot, --mb 1200, 1 thread); bystream.record writes one pooled row with every check and count."
+    success: "Descriptive (verdict inconclusive as a placeholder). all_pass = every RB-1 item above holds; BYBOOK and TSTOPBY refuse to run (RB-1 gate) unless all_pass and the stream's sha256 is unchanged."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
