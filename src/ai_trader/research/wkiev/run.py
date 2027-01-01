@@ -57,7 +57,7 @@ def trend_block(b: dict, rng, segs=C.IS_SEGS) -> dict:
     t = np.concatenate([cm[s]["t"] for s in segs])
     x = np.concatenate([cm[s]["x"] for s in segs])
     dates = [d for s in segs for d in cm[s]["dates"]]
-    tl = S.trend_lines(t, x, dates, {s: cm[s] for s in segs}, rng)
+    tl = S.trend_lines(t, x, dates, {s: cm[s] for s in segs}, rng, segs=segs)
     bb = float(S.slopes(t, x[None, :])[0])
     tt = float(S.hac_t(t, x[None, :])[0])
     ed = float(cm["E3"]["x"].mean() - cm["E1"]["x"].mean())
