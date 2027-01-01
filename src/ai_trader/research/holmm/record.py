@@ -36,7 +36,8 @@ def main(reg: str, prem: str) -> None:
                    "lr equal (1e-12) and own RV = USHOL's RV24 on 2,186 days (8e-11); the weekday x month design null's pass line alone "
                    "passed 12.6 % of cluster-shift placebo worlds -> registered lines the more conservative of both (pass size 0.050 / "
                    "0.014, contradiction 0.019 / 0.051); power 0.38 / 0.86 / 0.99 at d -0.10 / -0.20 / -0.30; HO power 0.08 / 0.15 / "
-                   "0.22; MM replay census (atx mm-replay needs archives; wkmm_replay reads 1 m bars = flow_1m; c3 only for a 3 s arm); "
+                   "0.22; correction after the run: bn1h's n is the count of 1 m sub-bars (60 per hour), not trades, so the coverage row 'qv and n' "
+                   "means qv and 60 sub-bars, and the trade-count arm is void; MM replay census (atx mm-replay needs archives; wkmm_replay reads 1 m bars = flow_1m; c3 only for a 3 s arm); "
                    "14 TradFi perps with >= 180 days; 2026 null sd 0.153 for the 9-holiday design (descriptive placeholder verdict)"),
              data="data/research/holmm/premise.json", registry=registry)
     hid = "MEC-USHOL-VOLU"
@@ -52,13 +53,15 @@ def main(reg: str, prem: str) -> None:
     C.record(hid, "llm_in_sample", V["llm_in_sample"],
              common | {"segment": {k: v for k, v in I.items() if k not in ("per_day", "lines")}, "per_day": I["per_day"], "decisive_p": p,
                        "decisive_p_high": r["decisive_p_high_IS"], "holm_programme": p, "sidak": sid, "arms": arms,
+                       "arms_void": {"per_trade_rv_over_n": "bn1h column n = 1 m sub-bars per hour (constant 60), not trades: RV24 / N24 = RV24 / 1440",
+                                     "decomp_n_lv": "same (ln N24 constant)"},
                        "power_premise": c["IS"]["power"]},
              note=(f"HOLMM {hid} llm_in_sample: {V['llm_in_sample']}; d = ln(RV24 / QV24)(H) - mean ln(RV24 / QV24)(matched) (BTC bn1h, "
                    f"USHOL's 'frozen' matched rule) on {I['n']} NYSE holidays (2021-22 / 2023-24H1 / 2024H2-26H1): pooled {I['mean']:.3f} (pass "
                    f"line {I['thr']['pass_q05']:.4f}, contradiction {I['thr']['contra_q95']:.4f}); eras "
                    f"{', '.join(f'{k} {v:.3f}' for k, v in I['cell_means'].items())}; p (max of design null / placebo) {p:.4g}; Sidak FORECAST "
                    f"{sid['family']:.3g} / PROGRAM {sid['program']:.3g}; decomposition RV {A.get('decomp_rv_lr', float('nan')):.3f}, QV "
-                   f"{A.get('decomp_qv_lv', float('nan')):.3f}; per trade {A.get('per_trade_rv_over_n', float('nan')):.3f}; ETH "
+                   f"{A.get('decomp_qv_lv', float('nan')):.3f}; trade-count arm void (bn1h n is the count of 1 m sub-bars, 60 every hour); ETH "
                    f"{A.get('ETH_ratio', float('nan')):.3f}; alt basket {A.get('alt_basket_ratio', float('nan')):.3f}.{seen}"),
              data="data/research/holmm/res.json", registry=registry)
     C.record(hid, "clean_holdout", V["clean_holdout"],
