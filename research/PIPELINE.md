@@ -14,7 +14,7 @@ Charter v4 (META4, provisionally adopted by the desk 2026-12-30): for measuremen
 
 Capacity: about 2–3 research agents at once, bounded by RAM (keep at least 1.2 GB free).
 
-Last updated: 2027-01-01 21:19 UTC. Running: ETHOPT, D-KNOWNTS-RERUN (DCHK19 part 2), EDGE20 + D-CLUSBLOCK.
+Last updated: 2027-01-01 21:34 UTC. Running: D-KNOWNTS-RERUN (DCHK19 part 2), EDGE20 + D-CLUSBLOCK, IDEATION-21.
 
 ## Running
 
@@ -64,6 +64,7 @@ The full list is research/ledger/forward_reads.yaml (224 entries at 2026-12-29 p
 
 | Date | Item | Outcome |
 |---|---|---|
+| 2027-01-01 | ETHOPT | ETH options: MEC-IEV-ETH-NFP supports IS but fragile (one day, 2026-06-05, carries it) / inconclusive HO; MEC-IEV-ETH-CPI inconclusive (0.153 vs line 0.182); MEC-IEV-ETH-FOMC repriced to 0.03 as a seen re-test (O6F had printed it) and inconclusive; no contradiction, all bumps positive; pooled CPI+NFP+FOMC passes both segments. ETH's bump ~0.76-0.87 of BTC's for CPI/NFP, ~0.23 for FOMC IS. Bearing (user): keep CPI/NFP/FOMC windows crypto-wide incl. ETH; 2027 later reads need ETH fits from the Deribit recorder or an ETH history pull; a monthly ETH option pull is urgent (oldest month drops off Deribit monthly). Later reads 2028-01-10. Commits 1b692b8, 556c5e5, 7eabe9e, 3d9f665. |
 | 2027-01-01 | CLUSX | MEC-CLUS-UNMAP supports in both segments: monthly point-in-time clusters mark shared risk among unlabelled Bybit-only coins (D vs budget-matched random +0.232 IS, positive at every origin; +0.176 HO); among labelled Bybit-only coins labels beat random by only +0.004, clusters by +0.167. OSA-ALTBETA-CLAUSE contradicts IS (E2 -0.056; trails clusters every era). MEC-FUTCLUS-BTC contradicts (BTC=F joins ES/NQ at 2 of 8 yearly origins; tie growing). Bybit and Binance clusters agree (ARI 0.87 / 0.78). Frozen clusters for EDGE20 in data/research/clusx/ + clusx/frozen.py. Bearing (user; Rust at-risk change): a monthly cluster same-bet clause (unlabelled only, or all coins) vs dated label refresh; alt-beta clause alone not enough; CME BTC stays its own group, re-check yearly. Later reads 2027-07-08. Commits 4eeb299, ed54ac1, 2d0fcbb, bad6342. |
 | 2027-01-01 | TSTOP | MEC-TSTOP-TRUTH and MEC-TSTOP-TRUTH-BY support in both segments: every spec A winner held > 72 h in every era and on both venues (share 1.00; winners' median hold 24-31 d, q90 50-65 d; 49-76 % of winner R earned after 72 h). Ideation bootstrap rule miscalibrated (false pass up to 26 %), replaced before registration. Bearing (desk/user): a 72 h plan time stop turns the trend intents into a 3-day continuation bet; proposal = signal exit with a backstop at the winners' q90 (~50-65 d) or q75 (~40-50 d); EDGE20's OVL-TSTOP72-WS16 must price it in net R first. Later reads 2027-07-13. Commits b2d4073, bcaaa13, ad14081, ad61ef5. |
 | 2027-01-01 | ALTD2 | MEC-D2FOMC-ALT1M supports IS and HO: the FOMC +90..+120 min excess holds on a Binance 1m alt basket (IS RR 1.88 over 42 meetings, eras 1.54 / 2.29 / 1.98; HO 2.81 on 4); +60..+90 3.95x, press half hour 6.2x; lumpy (2022-06-15 carries much of IS, HO is the independent support). Bearing (user): if D2FINE's FOMC-only [t-5, t+120) window is adopted, apply it to every crypto perp. Later read 2028-01-10. Commits 6b7bc3e, 67bf110, 05d1fcd, 74ab8bf. |
