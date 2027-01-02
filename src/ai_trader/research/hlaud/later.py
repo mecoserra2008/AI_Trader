@@ -7,7 +7,7 @@ Panel 2 forward: V11's frozen engine on the official 46 markets from the trendsr
 (robtime.common.official_weekly). Month-end origins 2027-01-31 .. 2027-09-30 (90-day targets ending by 2027-12-29); forecasts,
 entry (3 years of live history), k_h walk-forward (12 completed origins; every completed pair since 2008, purged) and losses
 exactly as in common.design / walk_k / errors. dL = L_180 - L_inf, G = L_60 - L_180 on the window's pairs. Lines: the widest
-centred q025 / q975, centred at the no-information worlds' mean (premise fix 6), over F1 (100 no-information worlds of the same panel, demeaned 9-week block shuffles), F2 (circular block
+centred q025 / q975 (zero-centred, premise fix 6; the F1 worlds' mean is reported as the noise margin), over F1 (100 no-information worlds of the same panel, demeaned 9-week block shuffles), F2 (circular block
 bootstrap of the window's origins, 3-origin blocks, 2,000) and F3 (pair swap, 3-origin blocks, 2,000). Supports iff dL > hi and
 G > 0; contradicts iff dL < lo. DATA-FAILED (inconclusive) if the panel ends before 2027-12-24 or fewer than 7 window origins
 are scored. Refuses before 2028-01-15. Nothing is downloaded (passive cache; yfinance revisions kept, disclosed).
@@ -59,14 +59,14 @@ def read(as_of: str | None = None) -> dict:
         return out
     rng = np.random.default_rng(C.SEED + 2028)
     f1 = np.array([stat_of(P, C.noinfo_world(P, rng, True))["dL"] for _ in range(N_W)])
-    c0 = float(f1.mean())                          # the no-information centre (premise fix 6)
+    c0 = float(f1.mean())                          # the no-information noise margin (reported; lines stay zero-centred: fix 6)
     f1 = f1 - c0
     f2 = C.boot_F2(s["sd_o"], s["n_o"], N_B, rng, block=3)
     f3 = C.swap_F3(s["sd_o"], s["n_o"], N_B, rng, block=3)
-    lo = c0 + min(C.q(f1, 0.025), C.q(f2, 0.025), C.q(f3, 0.025))
-    hi = c0 + max(C.q(f1, 0.975), C.q(f2, 0.975), C.q(f3, 0.975))
+    lo = min(C.q(f1, 0.025), C.q(f2, 0.025), C.q(f3, 0.025))
+    hi = max(C.q(f1, 0.975), C.q(f2, 0.975), C.q(f3, 0.975))
     out = {"dL": s["dL"], "G": s["G"], "L": dict(zip(C.HNAMES, s["L"].tolist())), "n_pairs": s["n_pairs"], "n_orig": s["n_orig"],
-           "centre": c0, "lo": lo, "hi": hi, "verdict": C.verdict(s["dL"], s["G"], lo, hi), "dm_t_diagnostic": C.dm_t(s["sd_o"], s["n_o"]),
+           "noise_margin": c0, "lo": lo, "hi": hi, "verdict": C.verdict(s["dL"], s["G"], lo, hi), "dm_t_diagnostic": C.dm_t(s["sd_o"], s["n_o"]),
            "panel_end": str(P.rend[-1].date())}
     C.save("later.json", out)
     C.log("[later]", out)
