@@ -178,7 +178,7 @@ def pctrend() -> dict:
             "ann_vol_IS": float(np.nanstd(br["net"][0][isd], ddof=1) * math.sqrt(252)),
             "cost_per_year_IS": float(np.nanmean(br["cost"][0][isd]) * 252),
             "turnover_per_year_IS": float(np.mean(br["turn"][0][isd]) * 252),
-            "max_dd_IS": float((lambda x: (x.cumsum() - x.cumsum().cummax()).min())(np.nan_to_num(br["net"][0][isd])))}
+            "max_dd_IS": float((lambda c: (c - np.maximum.accumulate(c)).min())(np.cumsum(np.nan_to_num(br["net"][0][isd]))))}
     verdicts = {"llm_in_sample": v["verdict"], "clean_holdout": ho_v}
     out = {"sharpe": S, "lines": lines, "p": pv, "per_family": per, "rule": v, "ho": {"verdict": ho_v}, "arms": arms,
            "fam_q": {c: {nm: (C.q(fams[c][nm], 0.05), C.q(fams[c][nm], 0.5), C.q(fams[c][nm], 0.95)) for nm in ("rot", "spec")}
