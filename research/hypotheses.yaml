@@ -54052,3 +54052,151 @@ hypotheses:
     kind: direction (later read)
     tier3a_eligible: false
     status: proposed
+  # ---------------------------------------------------------------------------------------------------------------------
+  # Block FUTPC (agent FUTPC; registered 2027-01-02 BEFORE any outcome of the two ids is computed: no PC-average or market-average
+  # 52-week coefficient of the real target in any IS / HO cell, no D, no random-frame coefficient on the real target, no factor-book
+  # mean or Sharpe; and before any 2027 data of the later reads' window):
+  # IDEATION-25 2027-01-02d (research/ideation/2027-01-02d_candidates.md, commit d9ee6dd) programme 5 FUTPC: section 6 items 6
+  # (MEC-FUT-PCTSM) and 9 (DIR-FUT-PCTREND), the premise D-FUTPC-P (section 7 row 7) and two IP-1 amendments (the -L reads).
+  # Parents: TRENDSR's frozen futures panel (the official 46 markets; trendhs.panel and the trendsr.forward cache), V11U
+  # (v11u.fastv11, OFFICIAL run, IS Sharpe 0.566; V11 net 0.379 on 2010-26H1), V11HRP (engine setup), FUTHZ (weekly panel; no
+  # per-market TSM horizon edge after 2010, P3 reversal at 3-12 months, cross-sectional 52-week term IS +0.018), DCHK22 (0.5 haircut).
+  # KIND AND PRIOR (charter v4, research/reports/meta4_2026-12-30.md): MEC-FUT-PCTSM mechanical, analyst 0.30 -> /1.5 0.200 (cap
+  #   0.26); DIR-FUT-PCTREND direction (a mean-return claim is an edge kind), analyst 0.20 -> /3 0.067 -> cap 0.030; each -L read keeps
+  #   its parent's prior. D-FUTPC-P descriptive (verdict 'inconclusive' as a placeholder; `prior: 0.5` a schema placeholder; no trial
+  #   count, no Holm / Sidak, no tier 3a).
+  # FAMILY (research/ledger/trials.yaml regexes, ledger.family_of on origin at 2027-01-02): V11U -> TREND (n_trials 2,049 at the
+  #   premise; PROGRAM 14,149); COMPA -> EXTERNAL (not used); D-FUTPC-P DESKAUD. Holm across the two historical ids within the block;
+  #   Sidak at TREND and PROGRAM as harsh readings (counts recomputed at the record).
+  # SEGMENTS: IS = 2010-01-01 .. 2026-06-30 (P1 2010-18, P2 2019-22, P3 2023-26H1; cross-regime); HO = 2026-07-01 .. 2026-12-22 (the
+  #   frozen TRENDSR panel's end). Weekly rows belong to a cell by the target week's last session (IS 860 target weeks: P1 469, P2
+  #   209, P3 182; HO 26); daily book returns by session; 2005-09 an arm.
+  # CONSTRUCTION (futpc.common's module doc; fixed in the premise, commit 9ee9b51): futhz.common.weekly_panel (frozen; z = weekly log
+  #   return / (the engine's daily vol in return units at the previous week end x sqrt 5), clip +-10) on the 46 official markets.
+  #   Refits at every week end whose following week ends in a new month (298; 198 in IS): the correlation matrix of z over the
+  #   trailing 52 weeks (252 sessions) of the live markets (finite z in >= 42 of the 52 weeks and in one of the last two; gaps filled
+  #   with the window mean); eigh; top k = 5; slot order matched to the previous refit by absolute cosine (Hungarian; reporting only).
+  #   CURRENT-LOADINGS STATISTIC: for every week w' from a refit to the next, regressor x_j = sign(sum over w'-51 .. w' of v_j' z)
+  #   (the current portfolio's own past year; z NaN -> 0) and target y_j = v_j' z_{w'+1} / s_j (s_j = sd of v_j' z over the refit
+  #   window). x_j y_j is invariant to v_j -> -v_j, so eigenvector sign flips cannot create trend or reversal. Per series, the OLS
+  #   slope with intercept in the cell; PCavg = mean over the five slots; MKTavg = mean over markets with >= 26 paired weeks in the
+  #   cell (20 in HO) of futhz's 52-week sign-regressor slope; D = PCavg - MKTavg.
+  #   FACTOR BOOK: V11's TS rule per PC on current loadings: the mean over EWMAC 16/64, 32/128, 64/256 of the cumulative
+  #   vol-normalised daily return (EWM linear: portfolio EWMAC = v' market EWMACs; check 2.9e-13), x10 / trailing 256-session mean
+  #   |.|, cap 20, renormalised, EWM alpha 0.5, cap 20 (fastv11.signals without the XS half); exposure F/10 x (0.20 / sqrt 5) / (PC
+  #   daily vol over the 252 sessions to the refit x 16); market notional = sum_j exposure_j v_ij / the market's daily vol; gross =
+  #   notional x next session's return; cost = |notional change| x the engine's per-side cost fraction + both legs on roll days;
+  #   trailing 252-session vol scalar (>= 126 sessions; cap 4) to 20 %.
+  # PREMISE D-FUTPC-P (commit 9ee9b51; data/research/futpc/premise.json; 15 / 15 checks; research/reports/futpc_premise_2027-01-02.md).
+  #   RB-1: V11U OFFICIAL IS Sharpe 0.5663 (stored 0.566); official stream sha16 1392e4c88ee00ff1; V11 net Sharpe 2010-26H1 0.379, vol
+  #   12.55 %; V11HRP's stored V11 stream equal (0.0); weekly panel as FUTHZ's (1,408 weeks, 1 clip).
+  #   Disclosed BEFORE this registration:
+  #   (1) CONSTRUCTION FIX: the ideation's literal series (loadings held for the month, signs by the largest loading, chained) flips
+  #       a PC at 52 % of refits (per PC 5.6 / 7.6 / 23.7 / 18.2 / 17.2 %); 35-92 % of 52-week windows contain a flip; its sign
+  #       regressor agrees with the current-loadings regressor in 65 % of weeks (78 % with previous-month sign alignment). The
+  #       registered statistic uses current loadings; the literal and aligned chains are arms;
+  #   (2) STABILITY: abs cosine month to month PC1-5 median 0.992 / 0.987 / 0.943 / 0.920 / 0.938 (q10 0.96 / 0.91 / 0.73 / 0.75 /
+  #       0.73); variance shares 0.237 / 0.154 / 0.070 / 0.064 / 0.077; rank changes at 13.6 % of refits;
+  #   (3) NULLS (PS-1(d)) for D, per cell, widest q05 / q95 of: (a) Haar random-rotation 5-frames in each refit's live market space
+  #       (500, raw: their PC-average minus the real MKTavg; run), (b) variance-weighted random frames (five directions from N(0, C_t),
+  #       orthonormalised: the market space's own eigenvalue spectrum; 500, raw; run), (c) own-series shifts (500; every series'
+  #       regressor circularly shifted by a common s >= 52 weeks; fixed, nulls.npz; IS -0.030 / +0.032), (d) sign flips (500; 13-week
+  #       blocks common across series; fixed; IS -0.017 / +0.015), (e) the week-block stationary bootstrap of D (13-week mean block,
+  #       2,000, centred; run). Calibration on target-shifted worlds (100 each): no-trend false support 0.00, contradict 0.00;
+  #       planted market-level trend (0.025 on each market's own 52-week sign) false support 0.00, contradict 0.01; the ideation's
+  #       rotation-only rule 0.00 / 0.00 (contradict 0.01 / 0.02). No miscalibration: the rule is registered as the ideation
+  #       states it, with the widest line;
+  #   (4) POWER: MEC-FUT-PCTSM 0.00 / 0.00 / 0.03 at a planted per-PC factor trend of 0.02 / 0.03 / 0.05 sd per week (x 0.5 -> <=
+  #       0.02; the IS line alone 0.07 / 0.12 / 0.42; HO <= 0.02): the ideation's 0.30 is not reproduced; prior unchanged;
+  #       DIR-FUT-PCTREND 0.21 / 0.34 / 0.66 at a true Sharpe +0.2 / +0.3 / +0.5 over the random families' median (normal
+  #       approximation, IS se 0.24; HO 0.07-0.10);
+  #   (5) BOOK FAMILIES: 300 Haar and 300 variance-weighted random-frame books through the same construction and costs (fixed,
+  #       book_nulls.npz; spreads about their medians IS -0.35 / +0.32 and -0.26 / +0.22; locations stored, not printed); held-out
+  #       false support 5 / 0 %, contradict 6 / 0 % (100 each); the run adds the real book's centred stationary bootstrap (mean
+  #       block 20 sessions, 2,000); book cost drag Sharpe 0.10 base / 0.20 at 2x; turnover 89 x NAV notional a year; gross vol 20.5 %.
+  # SEEN BEFORE WRITING (disclosed): V11U, V11HRP, V11VT, FUTHZ (incl. pooled 52-week FE slope IS +0.004, P3 -0.049, close to MKTavg)
+  #   and TRENDSR reports; the premise outputs above. NOT computed: any real PCavg / MKTavg / D in any cell, any random-frame PC-average
+  #   on the real target, the factor book's mean or Sharpe.
+  # tier3a: not eligible for MEC-FUT-PCTSM (measurement); DIR-FUT-PCTREND only after a clean holdout pass net of costs.
+  #   NOTHING IS APPLIED: a factor-trend sleeve beside V11 is a user decision; config/, crates/, the engine, desk loops and gates are
+  #   read at most. No download, no exchange call, no lake write, no process touched.
+  # CODE: src/ai_trader/research/futpc/ (premise commit 9ee9b51: common, premise, run, later; run.py and later.py frozen there;
+  #   record.py added after the run). Outputs data/research/futpc/ (< 20 MB). Tests tests/test_futpc.py. Reports
+  #   research/reports/futpc_premise_2027-01-02.md and research/reports/futpc_2027-01-02.md. Governor light slot, --mb 800.
+  # LEDGER: the two -L reads go to research/ledger/forward_reads.yaml reads before not_forward with status running_passive (the
+  #   trendsr.forward producer's daily cycle refreshes its cache; nothing is downloaded by this block); D-FUTPC-P and the two
+  #   historical ids under not_forward.
+  # ---------------------------------------------------------------------------------------------------------------------
+  D-FUTPC-P:
+    title: "Descriptive: FUTPC premise outputs (RB-1 against V11U's official run and V11HRP's V11 stream; PC stability - month-to-month abs cosine of PC1-5, variance shares, rank changes, sign-flip counts under the largest-loading convention, PC turnover, the literal chained regressor's agreement with the current-loadings regressor; PS-1(d) null families, calibration, power; the factor book's costs and turnover; the later reads' design)"
+    statement: "Descriptive. data/research/futpc/premise.json from futpc.premise (build, nulls, calib, books, assemble; commit 9ee9b51): 15 / 15 checks; numbers as in the block header."
+    test: "futpc.premise (run at 9ee9b51 before this registration); pass / fail per check in the metrics."
+    success: "Descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: DESKAUD
+    tier3a_eligible: false
+    status: proposed
+  MEC-FUT-PCTSM:
+    title: "Mechanical (FUTPC): on V11's 46 futures the 52-week time-series-momentum coefficient (sign regressor, next week's vol-standardised return) averaged over the five point-in-time principal-component portfolios exceeds that averaged over the markets, beyond the widest calibrated line pooled 2010-01 .. 2026-06 and in at least two of P1 2010-18, P2 2019-22, P3 2023-26H1"
+    h0: "D_IS <= hi_IS, or D_P <= hi_P in two or more of P1, P2, P3"
+    h1: "D_IS > hi_IS and D_P > hi_P in at least two of P1, P2, P3 (D = PCavg - MKTavg, block header)"
+    statement: "futpc.run.pctsm (frozen at 9ee9b51; gate premise.json all_pass). D per cell as in the block header (current loadings). Lines per cell = widest q05 / q95 over (a) 500 Haar random-rotation frames and (b) 500 variance-weighted random frames (raw: their PC-average minus the real MKTavg), (c) 500 own-series shifts and (d) 500 sign-flip worlds (fixed in nulls.npz; IS -0.030 / +0.032 and -0.017 / +0.015; P1 shift -0.031 / +0.042, P2 -0.081 / +0.080, P3 -0.057 / +0.077) and (e) the week-block bootstrap of D (2,000, centred). Calibrated p = the largest one-sided tail fraction over the families."
+    rationale: "The user's PCA / clustering priority has fed variance forecasts (MACROPC, FRAGIL) and weights (V11HRP), never signals. If trend lives in macro factors (risk-on / off, dollar, rates, commodities), trend on factors concentrates it. The random-frame families ask whether any rotation (uniform or variance-weighted) trends as much as the PCs. FUTHZ found no per-market TSM horizon edge after 2010 and a 2023-26 reversal at 3-12 months, while the cross-sectional 52-week term stayed positive. Contradicts iff D_IS < lo_IS (PC portfolios trend less than markets beyond the line). Null teaches: trend in futures is market-level; PCs add nothing a trend on the markets does not already hold."
+    test: "futpc.run.pctsm (frozen at 9ee9b51)."
+    success: "llm_in_sample supports iff h1; contradicts iff D_IS < lo_IS; inconclusive otherwise. clean_holdout (26 weeks; descriptive in practice) supports iff IS supports and D_HO > hi_HO; contradicts iff D_HO < lo_HO; inconclusive otherwise."
+    segments: "llm_in_sample: target weeks ending 2010-01-01 .. 2026-06-30 (P1 / P2 / P3 by the target week). clean_holdout: target weeks ending 2026-07-01 .. 2026-12-22."
+    mde: "Premise power of the registered rule 0.00 / 0.00 / 0.03 at a planted per-PC factor trend of 0.02 / 0.03 / 0.05 sd per week (x 0.5 -> <= 0.02; the IS line alone 0.07 / 0.12 / 0.42); HO <= 0.02 -> MEC-FUT-PCTSM-L."
+    decision: "Whether DIR-FUT-PCTREND is worth money and a later read, and whether factor portfolios enter V11's design (user). Nothing is applied by this block."
+    prior: 0.200
+    family: V11U
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  DIR-FUT-PCTREND:
+    title: "Direction (FUTPC): V11's trend rule (EWMAC speeds, forecast scaling, cap, smoothing; TS half) on the five monthly point-in-time PC portfolios of V11's 46 futures, equal risk per PC, traded through the markets at the engine's costs and vol-targeted at 20 %, has net Sharpe > 0 beyond the wider of the random-frame and centred bootstrap lines pooled 2010-01 .. 2026-06, with no period below its lower line"
+    h0: "S_IS <= 0 or S_IS <= hi_IS or some period's S_P < lo_P"
+    h1: "S_IS > 0 and S_IS > hi_IS, and S_P >= lo_P for P1, P2, P3"
+    statement: "futpc.run.pctrend (frozen at 9ee9b51; book futpc.common.book_positions / book_returns as in the block header). Net daily Sharpe x sqrt 252 per cell. Lines per cell = widest q05 / q95 over the 300 Haar and 300 variance-weighted random-frame books (raw; fixed in book_nulls.npz) and the real book's centred stationary bootstrap (mean block 20 sessions, 2,000). Arms (not verdicts): gross, 2x costs, k = 3, correlation with V11 (daily, IS), a 50 / 50 vol-matched blend with V11 (in-sample scalar), 2005-09."
+    rationale: "If factor trend is real, a factor-trend sleeve beside V11 could diversify it and trade less per unit of risk. The random-frame books ask whether trend on any five random portfolios earns as much. Contradicts iff S_IS < lo_IS. Null teaches: factor trend is V11 rotated; no sleeve."
+    test: "futpc.run.pctrend (frozen at 9ee9b51)."
+    success: "llm_in_sample supports iff h1; contradicts iff S_IS < lo_IS; inconclusive otherwise. clean_holdout supports iff IS supports and S_HO > 0 and S_HO > hi_HO; contradicts iff S_HO < lo_HO; inconclusive otherwise."
+    segments: "llm_in_sample: sessions 2010-01-01 .. 2026-06-30. clean_holdout: sessions 2026-07-01 .. 2026-12-22."
+    mde: "Premise power (normal approximation) 0.21 / 0.34 / 0.66 at a true Sharpe +0.2 / +0.3 / +0.5 above the random families' median; HO 0.07-0.10 -> DIR-FUT-PCTREND-L. Cost drag Sharpe 0.10 base / 0.20 at 2x."
+    decision: "A factor-trend sleeve beside V11 (user). Nothing is applied by this block."
+    prior: 0.030
+    family: V11U
+    kind: direction
+    tier3a_eligible: true
+    status: proposed
+  MEC-FUT-PCTSM-L:
+    title: "Later read (IP-1) of MEC-FUT-PCTSM on calendar 2027 from the trendsr.forward producer's cache, read on or after 2028-01-15"
+    h0: "D <= hi on the 2027 window"
+    h1: "D = PCavg - MKTavg > hi on target weeks ending 2027-01-04 .. 2027-12-31 (lines recomputed on the window)"
+    statement: "futpc.later.read (frozen at 9ee9b51): V11's official 46 markets from trendhs.panel.inputs('forward') via v11hrp.later.setup_forward (yfinance revisions kept), futhz.common.weekly_panel and the futpc PC schedule on the merged panel (point in time); markets with >= 20 paired window weeks; lines = widest q05 / q95 over 200 own-series shift, 200 sign-flip, 200 Haar and 200 variance-weighted random-frame worlds (raw) and the window's week-block bootstrap (1,000, centred)."
+    rationale: "Parent HO power <= 0.02 (premise); the forward cache accrues passively."
+    test: "futpc.later.read; supports iff h1; contradicts iff D < lo; DATA-FAILED (inconclusive) if the merged panel ends before 2027-12-24 or holds fewer than 40 window weeks; refuses before 2028-01-15."
+    success: "clean_holdout supports iff h1 at the read; contradicts iff D < lo; inconclusive otherwise (incl. data-failed)."
+    segments: "clean_holdout: target weeks ending 2027-01-04 .. 2027-12-31."
+    mde: "About 52 weeks; power near 0 alone; informative pooled with the parent."
+    decision: "As MEC-FUT-PCTSM (user)."
+    prior: 0.200
+    family: V11U
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
+  DIR-FUT-PCTREND-L:
+    title: "Later read (IP-1) of DIR-FUT-PCTREND on calendar 2027 from the trendsr.forward producer's cache, read on or after 2028-01-15"
+    h0: "S <= 0 or S <= hi on the 2027 window"
+    h1: "net daily Sharpe S > 0 and S > hi on sessions 2027-01-04 .. 2027-12-31"
+    statement: "futpc.later.read (frozen at 9ee9b51): the parent's book on the merged panel (PC schedule point in time); lines = widest over 100 Haar and 100 variance-weighted random-frame books (raw) and the window's centred stationary bootstrap (mean block 20 sessions, 2,000)."
+    rationale: "Parent HO power 0.07-0.10 (premise)."
+    test: "futpc.later.read; supports iff h1; contradicts iff S < lo; DATA-FAILED as MEC-FUT-PCTSM-L; refuses before 2028-01-15."
+    success: "clean_holdout supports iff h1 at the read; contradicts iff S < lo; inconclusive otherwise (incl. data-failed)."
+    segments: "clean_holdout: sessions 2027-01-04 .. 2027-12-31."
+    mde: "About 250 sessions; informative pooled with the parent."
+    decision: "As DIR-FUT-PCTREND (user)."
+    prior: 0.030
+    family: V11U
+    kind: direction (later read)
+    tier3a_eligible: false
+    status: proposed
