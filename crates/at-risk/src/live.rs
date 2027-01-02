@@ -46,8 +46,8 @@ pub const LIVE_CEILINGS: LiveCeilings = LiveCeilings {
     max_loss_per_trade_usd: 2.00,
     max_entries_per_day: 20,
     daily_loss_stop_usd: 10.0,
-    max_open_positions: 3,
-    max_same_direction: 2,
+    max_open_positions: 5,      // user 2027-01-02 ~19:30 UTC: 3 -> 5 (= the 10 USD daily loss budget at 2 USD per trade)
+    max_same_direction: 5,      // user 2027-01-02 ~19:30 UTC: 2 -> 5 (mirror the one-sided paper trend book)
     max_gross_notional_usd: 400.0,
     max_tier_notional_usd: 200.0,
     min_tier_notional_cap_usd: 0.0,
@@ -1103,8 +1103,10 @@ mod tests {
         let c = cfg();
         assert_eq!(c.max_loss_per_trade_usd, 2.0);
         // user 2026-11-15 ~20:20 UTC: "1 usd risk", then accepted ~1.25 on the BTC minimum lot -> 1.30
-        assert_eq!(c.risk_to_stop_usd, 1.3);
-        assert_eq!((c.max_entries_per_day, c.max_open_positions, c.max_same_direction), (20, 3, 2));
+        // user 2027-01-02 ~19:20 UTC: "2 USD risk per trade and size accordingly" -> 1.85 to the stop (worst case <= 2.00)
+        assert_eq!(c.risk_to_stop_usd, 1.85);
+        // user 2027-01-02 ~19:30 UTC: 5 open, 5 per side (= the 10 USD daily loss budget at 2 USD per trade)
+        assert_eq!((c.max_entries_per_day, c.max_open_positions, c.max_same_direction), (20, 5, 5));
         assert_eq!((c.daily_loss_stop_usd, c.max_gross_notional_usd), (10.0, 400.0));
         assert!(c.is_excluded("SPYUSDT"));
         assert_eq!(c.approval.manual_trades, 5);
@@ -1124,13 +1126,13 @@ mod tests {
             ("max_loss_per_trade_usd: 2.00", "max_loss_per_trade_usd: 2.50"),
             ("max_entries_per_day: 20", "max_entries_per_day: 21"),
             ("daily_loss_stop_usd: 10.0", "daily_loss_stop_usd: 12.0"),
-            ("max_open_positions: 3", "max_open_positions: 4"),
-            ("max_same_direction: 2", "max_same_direction: 3"),
+            ("max_open_positions: 5", "max_open_positions: 6"),
+            ("max_same_direction: 5", "max_same_direction: 6"),
             ("max_gross_notional_usd: 400.0", "max_gross_notional_usd: 500.0"),
             ("notional_cap_usd: 200", "notional_cap_usd: 250"),
             ("manual_trades: 5", "manual_trades: 4"),
             ("excluded_symbols: [SPYUSDT]", "excluded_symbols: []"),
-            ("risk_to_stop_usd: 1.30", "risk_to_stop_usd: 2.10"),
+            ("risk_to_stop_usd: 1.85", "risk_to_stop_usd: 2.10"),
             ("window_min: 15", "window_min: 30"),
             ("leverage: 10", "leverage: 11"),
         ] {
@@ -1141,13 +1143,13 @@ mod tests {
 
     #[test]
     fn sizing_keeps_risk_to_stop_and_worst_case_under_the_caps() {
-        // BTC long 64000, stop 1% -> risk-limited (1.30 / ~650 per BTC incl. fees + slip = 0.0019 -> 0.001)
+        // BTC long 64000, stop 1% -> risk-limited (1.85 / ~700 per BTC incl. fees + slip = 0.0026 -> 0.002)
         let d = run(&intent("BTCUSDT", "long", 64000.0, 1.0), &acct(), &[]);
         assert!(d.accepted(), "{:?}", d.details);
         assert_eq!(d.tier.as_deref(), Some("liquid"));
-        assert!(d.risk_to_stop_usd <= 1.30 + 1e-9, "{}", d.risk_to_stop_usd);
+        assert!(d.risk_to_stop_usd <= 1.85 + 1e-9, "{}", d.risk_to_stop_usd);
         assert!(d.max_loss_usd <= 2.0, "{}", d.max_loss_usd);
-        assert_eq!(d.qty, 0.001);
+        assert_eq!(d.qty, 0.002);
         // ETH long, stop 0.3%: notional-limited at the liquid cap 200
         let d = run(&intent("ETHUSDT", "long", 3000.0, 0.3), &acct(), &[]);
         assert!(d.accepted(), "{:?}", d.details);
@@ -1219,8 +1221,13 @@ mod tests {
     }
 
     #[test]
-    fn max_three_open_including_resting_entries() {
-        let mut p = vec![pos("XMRUSDT", Side::Long, 0.1, 300.0, 1.0), pos("ETHUSDT", Side::Short, 0.01, 3000.0, 1.0)];
+    fn max_five_open_including_resting_entries() {
+        let mut p = vec![
+            pos("XMRUSDT", Side::Long, 0.1, 300.0, 1.0),
+            pos("ETHUSDT", Side::Short, 0.01, 3000.0, 1.0),
+            pos("SOLUSDT", Side::Short, 0.1, 150.0, 1.0),
+            pos("BTCUSDT", Side::Short, 0.001, 64000.0, 1.0),
+        ];
         p.push(LivePos { pending: true, ..pos("TAOUSDT", Side::Short, 0.1, 400.0, 0.0) });
         let d = run(&intent("ZECUSDT", "long", 50.0, 1.0), &acct(), &p);
         assert!(d.has(LiveRejection::MaxOpenPositions), "{:?}", d.details);
@@ -1229,8 +1236,14 @@ mod tests {
     }
 
     #[test]
-    fn max_two_in_the_same_direction() {
-        let p = [pos("XMRUSDT", Side::Long, 0.1, 300.0, 1.0), pos("ETHUSDT", Side::Long, 0.01, 3000.0, 1.0)];
+    fn max_five_in_the_same_direction() {
+        let p = [
+            pos("XMRUSDT", Side::Long, 0.1, 300.0, 1.0),
+            pos("ETHUSDT", Side::Long, 0.01, 3000.0, 1.0),
+            pos("SOLUSDT", Side::Long, 0.1, 150.0, 1.0),
+            pos("BTCUSDT", Side::Long, 0.001, 64000.0, 1.0),
+            pos("TAOUSDT", Side::Long, 0.1, 400.0, 1.0),
+        ];
         let d = run(&intent("ZECUSDT", "long", 50.0, 1.0), &acct(), &p);
         assert!(d.has(LiveRejection::MaxSameDirection), "{:?}", d.details);
         assert!(!run(&intent("ZECUSDT", "short", 50.0, 1.0), &acct(), &p).has(LiveRejection::MaxSameDirection));
@@ -1356,12 +1369,12 @@ mod tests {
         // BTC long: 0.002 at 64000, stop 63600 (risk ~1.0 incl. fees + slip, under 1.30); chasing up keeps qty until a cap binds
         assert_eq!(chase_qty(Side::Long, 0.002, 128.0, 64000.0, 63600.0, &fees(), &c, 0.001), 0.002);
         assert_eq!(chase_qty(Side::Long, 0.002, 128.0, 64100.0, 63600.0, &fees(), &c, 0.001), 0.001, "notional cap: 0.002 x 64100 > 128");
-        // a 100 USD token, stop 99.85: chasing up raises the risk per unit -> fewer units, risk to the stop stays <= 1.30
+        // a 100 USD token, stop 99.85: chasing up raises the risk per unit -> fewer units, risk to the stop stays <= risk_to_stop_usd
         let q = chase_qty(Side::Long, 10.0, 1000.0, 100.0, 99.85, &fees(), &c, 0.1);
         let q2 = chase_qty(Side::Long, 10.0, 1000.0, 100.06, 99.85, &fees(), &c, 0.1);
         assert!(q2 < q, "{q} -> {q2}");
         let unit = unit_loss(100.06, 99.85, entry_bps(&fees(), &c), 7.5);
-        assert!(q2 * unit <= 1.30 + 1e-9);
+        assert!(q2 * unit <= c.risk_to_stop_usd + 1e-9);
         assert_eq!(chase_qty(Side::Short, 1.0, 100.0, 99.0, 98.0, &fees(), &c, 0.1), 0.0, "stop on the wrong side");
     }
 

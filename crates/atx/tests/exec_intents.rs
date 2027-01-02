@@ -63,12 +63,31 @@ fn replay_sample_intents_end_to_end() {
         for id in ["A-eth-trend", "B-btc-trend", "C-sol-mr"] {
             assert_eq!(by_id(id)["decision"], "accept", "{id}: {:?}", rej(id));
         }
-        assert_eq!(rej("D-nvda-carry"), vec!["max_new_trades_per_day"], "B took the third daily slot");
-        assert_eq!(rej("E-nvda-exit"), vec!["no_position_to_close"], "D never opened");
+        let per_day: u32 = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/risk.yaml"))
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("max_new_trades_per_day:").and_then(|v| v.split('#').next()).and_then(|v| v.trim().parse().ok()))
+            .unwrap();
+        if per_day <= 3 {
+            assert_eq!(rej("D-nvda-carry"), vec!["max_new_trades_per_day"], "B took the third daily slot");
+            assert_eq!(rej("E-nvda-exit"), vec!["no_position_to_close"], "D never opened");
+        } else {
+            // user 2027-01-02: no per-day count in the paper book -> D opens and E closes it
+            for id in ["D-nvda-carry", "E-nvda-exit"] {
+                assert_eq!(by_id(id)["decision"], "accept", "{id}: {:?}", rej(id));
+            }
+        }
     }
     assert!(rej("F-btc-shock").contains(&"gate_blocked".to_string()));
     assert!(rej("G-btc-pos").contains(&"stop_beyond_max_sigma".to_string()));
-    assert!(rej("G-btc-pos").contains(&"max_new_trades_per_day".to_string()));
+    let per_day: u32 = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/risk.yaml"))
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("max_new_trades_per_day:").and_then(|v| v.split('#').next()).and_then(|v| v.trim().parse().ok()))
+        .unwrap();
+    if per_day <= 3 {
+        assert!(rej("G-btc-pos").contains(&"max_new_trades_per_day".to_string()));
+    }
     assert_eq!(by_id("D-nvda-carry")["fee_class"], "tradfi");
     assert!(by_id("D-nvda-carry")["risk_r"].as_f64().unwrap() <= 0.5, "gate reduce halves the risk");
     for x in &d {
@@ -85,7 +104,7 @@ fn replay_sample_intents_end_to_end() {
     let reason = |id: &str| trades.iter().find(|t| t["id"] == id).map(|t| t["exit_reason"].as_str().unwrap().to_string());
     assert_eq!(reason("A-eth-trend").as_deref(), Some("target"));
     assert_eq!(reason("C-sol-mr").as_deref(), Some("stop"));
-    if cap == 1 {
+    if cap == 1 || per_day > 3 {
         assert_eq!(reason("D-nvda-carry").as_deref(), Some("exit_signal"));
     } else {
         assert_eq!(reason("D-nvda-carry"), None, "D was rejected at the day cap");
@@ -102,9 +121,13 @@ fn replay_sample_intents_end_to_end() {
     assert_eq!(s["paper_only"], true);
     if cap == 1 {
         assert_eq!((s["accepted"].as_u64(), s["trades"].as_u64(), s["open_positions"].as_u64()), (Some(4), Some(3), Some(0)));
-    } else {
+    } else if per_day <= 3 {
         assert_eq!(s["accepted"].as_u64(), Some(3));
         assert_eq!(s["trades"].as_u64().unwrap() + s["open_positions"].as_u64().unwrap(), 3, "A, B and C each closed or still open");
+    } else {
+        // no per-day count (user 2027-01-02): A, B, C and D open, E closes D
+        assert_eq!(s["accepted"].as_u64(), Some(5));
+        assert_eq!(s["trades"].as_u64().unwrap() + s["open_positions"].as_u64().unwrap(), 4, "A, B, C and D each closed or still open");
     }
     let pnl: f64 = trades.iter().map(|t| t["pnl"].as_f64().unwrap()).sum();
     if s["open_positions"].as_u64() == Some(0) {
