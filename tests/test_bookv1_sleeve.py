@@ -49,7 +49,8 @@ def test_negative_signal_short_threshold_universe_warmup_weekend_and_cap():
     assert cands("ADAUSDT", [0.9]) == [] and cands("DOGEUSDT", [-0.9]) == [], "only the six frozen Book v1 coins"
     assert bv1.candidates("ENAUSDT", 3000.0, fake_sg("ENAUSDT", [0.9], warm=False), weekend=False, cap=4.0, min_sig=0.5, cell="R2") == []
     wk = cands("ENAUSDT", [0.9], weekend=True, cap=3.0)[0]
-    assert "TradFi weekend" in wk.blocked and wk.stop_sigma == pytest.approx(2.97) and any("stop_capped" in f for f in wk.flags)
+    # user 2027-01-02: bookv1_specA is in session.WEEKEND_ENTRY_OK, so the weekend no longer blocks it
+    assert wk.blocked is None and wk.stop_sigma == pytest.approx(2.97) and any("stop_capped" in f for f in wk.flags)
     assert set(bv1.COINS) == {"BTCUSDT", "ETHUSDT", "AVAXUSDT", "SOLUSDT", "ENAUSDT", "SUIUSDT"}
 
 

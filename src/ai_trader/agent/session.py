@@ -192,8 +192,9 @@ def liq_context(sym: str, t) -> tuple[str, dict]:
 
 TICK_MARGIN = 0.01   # keep stops 1% inside the sigma bounds (the engine rounds the stop away from entry to the tick)
 # Sleeves allowed to enter inside the TradFi weekend window (R-PX-9 part (a) / S4 exempt). User-approved 2026-12-26 after
-# GATEX (3554ae4); scored forward by H-GATEX-10 (d795f5c). zoo_ew / bookv1 stay blocked (H-GATEX-11).
-WEEKEND_ENTRY_OK = ("trend_tsmom30",)
+# GATEX (3554ae4); scored forward by H-GATEX-10 (d795f5c). User 2027-01-02: every trend sleeve enters on weekends too
+# (zoo_ew and bookv1 added, overriding H-GATEX-11's bearing; weekend-move strategies, R-PX-9 part (b), stay blocked).
+WEEKEND_ENTRY_OK = ("trend_tsmom30", "trend_zoo_ew", "bookv1_specA")
 
 
 def p_with_edge(p_null: float, edge: float) -> float:

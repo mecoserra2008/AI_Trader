@@ -16,9 +16,11 @@ def test_tsmom30_weekend_only_block_becomes_pass():
 
 
 def test_other_sleeves_stay_blocked():
-    for sleeve in ("trend_zoo_ew", "bookv1_specA", "trend_4h"):
-        g = weekend_exempt(sleeve, g_block([WKND]))
-        assert g.decision == "block" and g.blocked_by == ["R-PX-9"]
+    # user 2027-01-02: trend_zoo_ew and bookv1_specA joined the exemption; the legacy trend_4h sleeve stays blocked
+    for sleeve in ("trend_zoo_ew", "bookv1_specA"):
+        assert weekend_exempt(sleeve, g_block([WKND])).decision == "pass"
+    g = weekend_exempt("trend_4h", g_block([WKND]))
+    assert g.decision == "block" and g.blocked_by == ["R-PX-9"]
 
 
 def test_part_b_and_other_blockers_untouched():
@@ -33,7 +35,7 @@ def test_pass_is_unchanged():
     assert weekend_exempt("trend_tsmom30", g) is g
 
 
-def test_session_candidates_exempt_only_tsmom30():
+def test_session_candidates_exempt_trend_sleeves():
     from ai_trader.agent.session import WEEKEND_ENTRY_OK
 
-    assert WEEKEND_ENTRY_OK == ("trend_tsmom30",)
+    assert WEEKEND_ENTRY_OK == ("trend_tsmom30", "trend_zoo_ew", "bookv1_specA")

@@ -311,8 +311,8 @@ def test_candidates_have_no_target_stop_at_the_cap_and_the_weekend_block():
     assert se.net_er(c) == pytest.approx(ts.PRIOR_NET_R) and c.id == "zoo-ETHU"
     sh = se.trend_candidates("ETHUSDT", 3000.0, fake_sg("ETHUSDT", [-0.4], [-0.31]), weekend=True, cap=3.0, min_sig=0.5, cell="R8")
     assert [x.sleeve for x in sh] == ["trend_zoo_ew", "trend_tsmom30"] and all(x.side == "short" for x in sh)
-    # R-PX-9(a): zoo_ew is blocked in the weekend window; trend_tsmom30 is exempt (user 2026-12-26, H-GATEX-10)
-    assert "TradFi weekend" in sh[0].blocked and sh[1].blocked is None
+    # R-PX-9(a): both trend sleeves are exempt in the weekend window (tsmom30 user 2026-12-26, H-GATEX-10; zoo_ew user 2027-01-02)
+    assert sh[0].blocked is None and sh[1].blocked is None
     assert sh[0].stop_sigma == pytest.approx(2.97) and any("stop_capped" in f for f in sh[0].flags)
     assert se.trend_candidates("ETHUSDT", 3000.0, fake_sg("ETHUSDT", [0.9], warm=False), weekend=False, cap=4.0, min_sig=0.5, cell="R2") == []
 

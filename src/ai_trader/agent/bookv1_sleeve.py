@@ -67,7 +67,9 @@ def candidates(sym: str, px: float, sg: ts.SymbolSignals, *, weekend: bool, cap:
     k = ts.stop_k(cap)
     d = 1 if s > 0 else -1
     stop = px * math.exp(-d * k * sig4)
-    blocked = "TradFi weekend: no new directional entries (S4)" if weekend else None
+    from ai_trader.agent.session import WEEKEND_ENTRY_OK   # user 2027-01-02: bookv1_specA enters on weekends too
+
+    blocked = "TradFi weekend: no new directional entries (S4)" if weekend and NAME not in WEEKEND_ENTRY_OK else None
     if k < min_sig * (1 + TICK_MARGIN):
         blocked = blocked or f"stop {k:.2f} sigma inside min_stop_distance_sigma {min_sig}"
     flags = [f"stop_capped {ts.STOP_K:.2f}->{k:.2f} sigma (cap {cap:.2f})"] if k < ts.STOP_K * (1 - TICK_MARGIN) - 1e-9 else []

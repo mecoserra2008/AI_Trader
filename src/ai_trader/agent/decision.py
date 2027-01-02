@@ -55,7 +55,7 @@ from ai_trader.core.config import load
 from ai_trader.core.time import LookAheadError, now, utc
 from ai_trader.journal import Journal
 
-HARNESS = "decision_session.v5"       # v5 (2026-12-27): family cap 3, pending not counted, risk split by 3; v4: R-PX-9(a) tsmom30 weekend exemption; v3: + bookv1_specA
+HARNESS = "decision_session.v6"       # v6 (2027-01-02, user): no family cap (10 = book max), 0.5 % per trade, no per-day count, every trend sleeve enters on TradFi weekends; v5 (2026-12-27): family cap 3, pending not counted, risk split by 3; v4: R-PX-9(a) tsmom30 weekend exemption; v3: + bookv1_specA
 # v2 (2026-11-27, D4 / D5): trend-sleeve rule exits sent by prepare
 PACKET_VERSION = "compact-3"          # H-IC4 compact arm; changing the packet layout starts a new track record
 # compact-1 -> compact-2 (2026-11-15): header shows the entry mode; entries pegged to the touch (exec pegged-limit-v1)
