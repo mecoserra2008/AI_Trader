@@ -1,0 +1,173 @@
+  # Block WKDGAP (agent WKDGAP; registered 2027-01-02 BEFORE any Sunday, Friday or Monday realised-implied gap is computed,
+  # before any WKLEARN regression coefficient on the aligned real series and before any 2027 data): IDEATION-23 2027-01-02b
+  # (research/ideation/2027-01-02b_candidates.md, commit 47a6c07) programme 3 WKDGAP: section 3 ids 5 (MEC-IEV-SUNGAP,
+  # primary), 6 (MEC-IEV-FRIGAP) and 9 (MEC-IEV-WKLEARN), section 7 row 3 (D-WKDGAP-P), and three IP-1 amendments
+  # (MEC-IEV-SUNGAP-L, MEC-IEV-FRIGAP-L, MEC-IEV-WKLEARN-L). D-WKSTEP (the Deribit Saturday-expiry trade share) is not in
+  # this block: it needs the option trade files opened, which this programme does not do. Parents: WKIEV
+  # (research/reports/wkiev_2027-01-02.md: the Saturday D+1 implied variance fell from ~0.84 to ~0.29 of midweek as a step
+  # over 2022H2-24H1; the Saturday realised-implied gap closed -0.63 -> -0.07), OPTREL (rows from O6F's estimator on the
+  # OPTW2 / SVIX fits, source-labelled per DCHK20), HOLOPT, USHOL / CRYTRAIT (realised weekend ratio).
+  # KINDS AND PRIORS (charter v4, research/reports/meta4_2026-12-30.md): all mechanical, no replication claimed (the Sunday
+  #   and Friday gaps and the weekly lead-lag are new targets): MEC-IEV-SUNGAP analyst 0.40 -> 0.267 -> cap 0.26;
+  #   MEC-IEV-FRIGAP analyst 0.45 -> 0.30 -> cap 0.26; MEC-IEV-WKLEARN analyst 0.35 -> 0.233. The later reads keep their
+  #   parents' priors. D-WKDGAP-P descriptive (one pooled row, verdict 'inconclusive' as a placeholder, metrics.descriptive
+  #   true; no prior use, no trial count, no Holm / Sidak, no tier 3a).
+  # FAMILY: O6FOMC, WKIEV's / HOLOPT's registry label (ledger.family_of -> OPTIONS on origin's research/ledger/trials.yaml,
+  #   checked in the premise; n_trials OPTIONS 1,250, PROGRAM 14,093 at the premise).
+  # NOTHING IS CHANGED BY THIS BLOCK: the weekend option-cost line, the option narrative, weekend MM and any Sunday / Friday
+  #   D+1 straddle id (COST until D-TCAL-3) are desk / user decisions; config/, crates/, the engine, desk loops and live files
+  #   are read only. No download, no exchange call, no lake write, no process started or stopped. THE OPTION FILES
+  #   (data/research/options*, opx, deribit_ticks) ARE IRREPLACEABLE AND NOT OPENED: the programme reads OPTREL's built day
+  #   rows and bn1h only.
+  # CODE: src/ai_trader/research/wkdgap/ (premise commit 1c6b104: common, stats, premise, run, later; read-only imports of
+  #   wkiev.common / wkiev.stats (frozen), holopt.common / holopt.stats, deskxr.data, signat.data). Outputs data/research/wkdgap/
+  #   (< 20 MB). Tests tests/test_wkdgap.py (11, offline). Reports research/reports/wkdgap_premise_2027-01-02.md and
+  #   research/reports/wkdgap_2027-01-02.md. Every job under the governor (light slot, --mb 600, 1 thread).
+  # DEFINITIONS (all ids): w1 = OPTREL's D+1-expiry ATM total implied variance at D 08:00 UTC (data/research/optrel/days_BTC.parquet,
+  #   ok rows, finite w1 > 0, D <= 2026-12-17); RV_08(D) = bn1h realised variance (sum of squared hourly log returns, 24
+  #   complete hours) over D 08:00 -> D+1 08:00 UTC (holopt.common.rv08), the window of w1. Gap g(a) = ln(RV_08 / w1)(a) - mean
+  #   ln(RV_08 / w1)(matched(s(a)) minus a), matched = WKIEV's Saturday rule (wkiev.common.sat_matched: the Tuesday, Wednesday
+  #   and Thursday of the anchor Saturday's week and of the two adjacent weeks, not NYSE holidays, no CPI / NFP / FOMC date
+  #   within 3 calendar days, both values present, same side of 2026-07-01; >= 2 needed); anchor Saturday s(a) = a - 1 for a
+  #   Sunday (Sun 08:00 -> Mon 08:00, the CME reopen inside), a + 1 for a Friday (Fri 08:00 -> Sat 08:00; CPI / NFP / FOMC
+  #   Fridays dropped; NYSE-holiday Fridays kept, an arm drops them). g < 0: the day's implied is rich relative to its realised,
+  #   against midweek. Periods: 2021-22 (E1), 2023-24H1 (E2), 2024H2-26H1 (E3) (bn1h starts in 2021); HO 2026-07-01 ..
+  #   2026-12-17. Relabelled Tuesdays: ordinary Tuesdays (not a holiday, not a release day) against their Saturday's matched set
+  #   minus themselves. WKLEARN weekly grid: Saturdays 2021-01-02 .. 2026-12-12; y(w) = lev_sat(w) = ln w1(Sat) - mean ln
+  #   w1(matched) (WKIEV's statistic); r(w) = ln RV_08(Sat) - mean ln RV_08(matched) (the realised Saturday log ratio);
+  #   xb(w) = mean r over w-13 .. w-1 (>= 8 present; may reach back across the cut: known at Saturday w 08:00 UTC, since
+  #   Saturday w-1's latest matched day is the Thursday before Saturday w and its RV_08 ends Friday 08:00); xf(w) = mean r
+  #   over w+1 .. w+13 (>= 8 present, on w's side of the cut).
+  # PREMISE D-WKDGAP-P (commit 1c6b104; data/research/wkdgap/premise.json; 25 / 25 checks), with no Sunday, Friday or Monday
+  #   gap and no WKLEARN coefficient computed: usable Sundays 87 / 74 / 93, HO 21; Fridays 75 / 58 / 73, HO 18 (release
+  #   Fridays 26 / 18 / 22 / 6 dropped); WKLEARN 245 IS and 13 HO weeks. RB-1 from frozen wkiev code: WKIEV's Sunday and Friday
+  #   levs and the Saturday gap -0.62791 / -0.51559 / -0.06664 (HO -0.15454) equal within 1e-12; HOLOPT's pooled -0.15966 and
+  #   OPTREL's event levs equal. PS-1(d) on relabelled Tuesday / Thursday gap worlds (26-week blocks, lines recomputed per world)
+  #   and a x1.5 dispersion-mismatch design: IS rule size <= 0.024; the relabelled-Tuesday family alone 7.1 % under the
+  #   mismatch; the HO rule at 0.05 lines 0.061 (single HO families 7-22 %) -> HO lines at 0.025 / 0.975 (size <= 0.029).
+  #   WKLEARN on D = 0 worlds (26-week block-resampled realised with y = c m_sym + block-resampled own noise; real y against the
+  #   realised series shifted by 52 .. n-52 weeks): the F2 family alone 8-10 %, F3 7.5 %; the most conservative rule 0.00-0.04
+  #   pass, contradiction 0.06 on shifted worlds (at tolerance). Power: gaps 0.40 / 0.92 / 1.00 at -0.10 / -0.20 / -0.30 (DCHK22
+  #   haircut 0.20 / 0.46 / 0.50); HO gaps 0.02-0.10 / 0.07-0.20 / 0.20-0.33; WKLEARN 0.08-0.12 / 0.28 / 0.70-0.75 at beta
+  #   0.25 / 0.5 / 1.0, HO 0.00 -> three later reads.
+  # SEEN BEFORE WRITING (disclosed): every number in the WKIEV, OPTREL, ETHOPT, HOLOPT, USHOL and DCHK20 / DCHK22 reports,
+  #   including WKIEV's Sunday implied lev (-0.17 / -0.61 / -0.38, HO -0.32) and Friday lev (+0.03 / +0.06 / +0.10, HO +0.16)
+  #   (the implied halves of SUNGAP / FRIGAP), the Saturday gap by era and the era means of the implied and realised Saturday
+  #   ratios (WKLEARN's era-level co-movement: realised -0.83 / -1.53 / -1.32, implied -0.18 / -1.01 / -1.25). No realised
+  #   Sunday or Friday window and no weekly lead-lag was ever tabulated.
+  # AMENDMENTS FROM THE IDEATION (before registration, TW-1): (1) the HO lines of the gap ids are the most conservative families
+  #   at 0.025 / 0.975 (premise fix) and 'HO reported' becomes a registered two-part HO rule; (2) the pooled studentized line
+  #   uses t(0.95, total blocks - 1); (3) the relabelled-Tuesday family is one of four, never alone; (4) WKLEARN's xb / xf
+  #   need >= 8 of 13 weeks, xf stays on its side of the cut, the HO rule needs >= 12 weeks; (5) usable counts replace the
+  #   pilot's row counts (Sundays 87 / 74 / 93 / 21, not 97 / 76 / 104 / 24); (6) three later reads (IP-1).
+  # TW-1. Nothing tuned on outcomes: rows, matched rule, periods, MIN_CELL 3, block lengths 4 / 13, N_BOOT 4,000, N_SURR
+  #   2,000, 13-week windows, >= 8 of 13, alpha 0.05 one-sided (HO 0.025), the arms' definitions and the seeds
+  #   (wkdgap.common.SEED 20270103; run uses SEED + 1, SEED + 2 and fixed offsets) are fixed here. The run computes the lines on
+  #   the real rows by the registered procedure (block bootstraps and F2's fit are data-dependent by construction).
+  # LEDGER: the three -L ids go to research/ledger/forward_reads.yaml before not_forward; D-WKDGAP-P and the three historical
+  #   ids under not_forward (data on disk at registration; read once).
+  D-WKDGAP-P:
+    title: "Descriptive: WKDGAP premise outputs (usable Sunday, Friday, Monday, relabel and ETH gap rows, the WKLEARN weekly grid, RB-1 reproductions of WKIEV's Sunday / Friday levs and Saturday gap and HOLOPT's pooled lev, the null families checked on relabelled-weekday and D = 0 worlds, power and the later reads' pins)"
+    statement: "Descriptive. data/research/wkdgap/premise.json from wkdgap.premise (parts a-e; commit 1c6b104): 25 / 25 checks; usable Sundays 87 / 74 / 93 / HO 21, Fridays 75 / 58 / 73 / HO 18; RB-1 equal (1e-12); single-family sizes up to 0.071 (relabel family, IS mismatch), 0.22 (HO) and 0.095 (WKLEARN F2) before the most conservative line, <= 0.06 after; power gaps 0.40 at -0.10, WKLEARN 0.28 at beta 0.5."
+    test: "wkdgap.premise a b c d e (run at 1c6b104 before this registration); pass / fail per check in the metrics."
+    success: "Descriptive (verdict inconclusive as a placeholder)."
+    prior: 0.5
+    family: O6FOMC
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-SUNGAP:
+    title: "Mechanical (WKDGAP primary): Sunday's BTC D+1 option is priced rich against Sunday's realised relative to midweek - pooled g_sun over 2021-22, 2023-24H1 and 2024H2-26H1 below 0 and below the most conservative null line, no period above its upper line"
+    h0: "the pooled g_sun is not below its lower line (Sunday is priced in line with, or cheap to, its realised against midweek)"
+    h1: "pooled g_sun < 0 and < the pooled lower line, and no period's mean above its upper line"
+    statement: "g_sun as DEFINITIONS on 254 usable IS Sundays (87 / 74 / 93). Per period, lines from four centred families (4,000 each): A the 4-week moving-block bootstrap of the period's Sunday gaps, S +-t(0.95, n_blocks - 1) x A's se, W 13-week moving-block worlds, B the relabelled-Tuesday design null (the period's demeaned ordinary-Tuesday gaps, n drawn in 4-week blocks). Pooled (count weights): A, W and B combined across periods, S on the combined se at t(0.95, total blocks - 1). Lines = the most conservative over the families. HO (21 Sundays): the same four families at the 0.025 / 0.975 quantiles (t(0.975) for S)."
+    rationale: "WKIEV closed the Saturday case (gap -0.07 in E3). Sunday's implied discount peaked in 2023-24H1 (-0.61) and eased (-0.38); whether Sunday's realised followed decides whether any weekend-adjacent option line survives and completes the weekend option-cost line."
+    test: "wkdgap.run.main (frozen at 1c6b104; RB-1 gate on premise.json). Decisive p = the largest of p_low(pooled | A, W, B) and the studentized t probability. Arms (no verdict weight): the implied lev and realised log ratio on the same Sundays (g = realised - implied); the Monday row (Mon 08:00 -> Tue 08:00, NYSE-holiday Mondays dropped); ETH Sundays (2024-11-21 .. , one regime, HO); Sunday realised log ratio before and after the CME Globex reopen (17:00 Chicago: 22:00 / 23:00 UTC) against the matched days' same clock windows; Sunday gap by half-year; per-Sunday values."
+    success: "llm_in_sample supports iff every IS period has >= 3 Sundays, pooled g_sun < 0 and < the pooled lower line, and no period mean > its upper line; contradicts iff pooled g_sun > the pooled upper line (Sunday under-priced against its realised); inconclusive otherwise. clean_holdout supports iff llm_in_sample supports and the HO mean < 0 and < the HO lower line; contradicts iff the HO mean > the HO upper line; else inconclusive. Holm over the three WKDGAP ids on the decisive p; Sidak at ledger n_trials(OPTIONS) and PROGRAM as harsh readings."
+    segments: "llm_in_sample: 2021-01-01 .. 2026-06-30 (three periods pooled). clean_holdout: 2026-07-01 .. 2026-12-17 (21 Sundays)."
+    mde: "Premise (relabelled-weekday worlds, lines recomputed per world): joint power 0.40-0.68 / 0.92-1.00 / 1.00 at a per-period gap of -0.10 / -0.20 / -0.30 (DCHK22 0.5 haircut: 0.20 / 0.46 / 0.50); size <= 0.024. HO power 0.02-0.10 / 0.07-0.20 / 0.20-0.33 (later read MEC-IEV-SUNGAP-L). Cost break-even for a straddle over a modelled half-spread: |g| about 0.3."
+    decision: "Supports: the desk's weekend option-cost line says Sunday's D+1 is rich against its realised (a Sunday short D+1 id becomes writable after D-TCAL-3, user). Contradicts: Sunday is cheap (a Sunday long D+1 id after D-TCAL-3, user). Inconclusive: Sunday is priced in line with its realised; with WKIEV's Saturday result the weekend option case is closed on both days. Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-FRIGAP:
+    title: "Mechanical (WKDGAP): Friday's BTC D+1 option is priced rich against Friday's realised relative to midweek (CPI / NFP / FOMC Fridays excluded) - pooled g_fri below 0 and below the most conservative null line, no period above its upper line"
+    h0: "the pooled g_fri is not below its lower line (Friday's small implied premium over midweek is matched by its realised)"
+    h1: "pooled g_fri < 0 and < the pooled lower line, and no period's mean above its upper line"
+    statement: "g_fri as DEFINITIONS (Fri 08:00 -> Sat 08:00, anchor Saturday = the next day; CPI / NFP / FOMC Fridays dropped; matched days already exclude any day within 3 days of a release) on 206 usable IS Fridays (75 / 58 / 73); lines, pooling and HO lines exactly as MEC-IEV-SUNGAP (HO 18 Fridays)."
+    rationale: "Friday's window holds the US session and the start of the weekend's quiet. If options price Friday at or above midweek (WKIEV's arm: +0.03 .. +0.10) while Friday night realises the weekend start, a Friday short D+1 is the calendar trade left (COST-gated)."
+    test: "wkdgap.run.main. Decisive p as MEC-IEV-SUNGAP. Arms (no verdict weight): the implied lev and realised log ratio on the same Fridays; Fridays without NYSE-holiday Fridays; ETH Fridays (one regime, HO); Friday gap by half-year; per-Friday values."
+    success: "As MEC-IEV-SUNGAP with g_fri: llm_in_sample supports iff every IS period has >= 3 Fridays, pooled g_fri < 0 and < the pooled lower line, and no period mean > its upper line; contradicts iff pooled g_fri > the pooled upper line; clean_holdout supports iff llm_in_sample supports and the HO mean < 0 and < the HO lower line (0.025); contradicts iff above the HO upper line (0.975); else inconclusive. Holm and Sidak as MEC-IEV-SUNGAP."
+    segments: "llm_in_sample: 2021-01-01 .. 2026-06-30 (three periods pooled). clean_holdout: 2026-07-01 .. 2026-12-17 (18 Fridays)."
+    mde: "As MEC-IEV-SUNGAP (premise worlds have the Sunday / Friday cell sizes' order; Friday cells are about a fifth smaller, so read power about 0.05 lower). HO power below 0.5 (later read MEC-IEV-FRIGAP-L)."
+    decision: "Supports: the Friday option-cost line says Friday's D+1 is rich (a Friday short D+1 id becomes writable after D-TCAL-3, user). Inconclusive: Friday's small premium is fair; the calendar is priced day by day. Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-WKLEARN:
+    title: "Mechanical (WKDGAP): BTC options learn the weekend from trailing realised - in y = a + b_back xb + b_fwd xf (weekly lev_sat on the trailing and the coming 13 weeks' realised Saturday log ratio), b_back - b_fwd above the most conservative surrogate line with b_back > 0"
+    h0: "D = b_back - b_fwd is not above its upper line (options anticipate or match the weekend regime)"
+    h1: "D > the upper line and b_back > 0"
+    statement: "Weekly grid, y, r, xb, xf as DEFINITIONS; OLS y = a + b_back xb + b_fwd xf on the 245 IS weeks holding all three; D = b_back - b_fwd. Null families (D = 0 by construction, 2,000 each): F1 y and r AAFT phase-randomised independently (autocorrelation and marginals kept, the real missing-week mask reapplied); F2 symmetric planted worlds (r AAFT-surrogated; y = c0 + c1 m_sym(r) + AR(1) noise, c0, c1 from OLS of y on m_sym = the mean of xb and xf, and the AR(1) phi and sd from its residuals); F3 independent AR(1)-matched y and r. Lines: lower = min q05, upper = max q95 over the families."
+    rationale: "The Saturday discount stepped over 2022H2-24H1 while the realised drop deepened. If dealers price last quarter's weekends, the discount lags the realised regime and a future weekend-regime change (spot ETF hours, CME 24/7) leaves a window where the Saturday D+1 is mispriced; if they anticipate, there is no such window."
+    test: "wkdgap.run.main. Decisive p = the largest of p_high(D | F1, F2, F3). Arms (no verdict weight): corr(y, xb) and corr(y, xf); lead-lag correlations of y(w) with r(w + k), k = -26 .. 26; single least-squares break dates of weekly y, r and r - y (descriptive, the D-WKSTEP narrative without the trade-share part); the 13-week-change regression; the Saturday gap by half-year."
+    success: "llm_in_sample supports iff D > the upper line and b_back > 0; contradicts iff D < the lower line (options anticipate, not follow); inconclusive otherwise. clean_holdout (13 HO weeks, xb may use IS weeks) supports iff llm_in_sample supports and >= 12 HO rows and D_HO > 0, D_HO > its upper line (the same families on the HO rows) and b_back > 0; contradicts iff >= 12 rows and D_HO < its lower line; else inconclusive. Holm and Sidak as MEC-IEV-SUNGAP."
+    segments: "llm_in_sample: weeks 2021-01-02 .. 2026-06-27 with complete windows (245). clean_holdout: HO weeks with complete windows (13)."
+    mde: "Premise (D = 0 worlds of two constructions, lines recomputed per world): size 0.00-0.04 (pass), 0.06 (contradiction, shifted worlds); power 0.08-0.12 / 0.28 / 0.70-0.75 at planted beta 0.25 / 0.5 / 1.0 (y += beta xb). HO power 0.00 at beta 1.0 (later read MEC-IEV-WKLEARN-L)."
+    decision: "Supports: a regime-change trigger for weekend option lines is worth writing (desk): when the realised weekend regime shifts, the Saturday D+1 lags. Contradicts or inconclusive: options anticipate or match the weekend regime; no lag to harvest. Nothing is applied by this block."
+    prior: 0.233
+    family: O6FOMC
+    kind: mechanical
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-SUNGAP-L:
+    title: "Later read (WKDGAP, IP-1): the 2027 Sundays' BTC D+1 option is rich against their realised relative to midweek (mean g_sun below 0 and below the 2027 lower line)"
+    h0: "mean g_sun over the 2027 Sundays >= the 2027 lower line"
+    h1: "mean g_sun < 0 and < the 2027 lower line"
+    statement: "MEC-IEV-SUNGAP's statistic (wkdgap.later.read, frozen at 1c6b104) on the Sundays 2027-01-03 .. 2027-12-26 with w1 from data/research/wkiev/days_BTC_2027.parquet (WKIEV's later-read rows, built read-only from 2027 fits, a user decision) and bn1h RV_08 through 2028-01-01 08:00 UTC, the matched rule inside 2027 (no cut), lines = the most conservative of A, S, W and the relabelled 2027 Tuesdays."
+    rationale: "MEC-IEV-SUNGAP's holdout power is below 0.5 at every effect (0.07-0.20 at -0.20): IP-1 later read out of sample."
+    test: "wkdgap.later.read. Refuses before 2028-01-10 00:00 UTC, without the WKDGAP premise's all_pass (RB-1), or when one of 5 code pins changed."
+    success: "Supports iff >= 30 usable Sundays and mean g_sun < 0 and < the 2027 lower line; contradicts iff mean > the 2027 upper line; inconclusive otherwise; data-failed (inconclusive, run false) when the rows are missing, the rows or RV_08 end before 2027-12-24, or the calendar has no 2027 CPI row. One clean_holdout row; read regardless of MEC-IEV-SUNGAP's verdict."
+    segments: "clean_holdout (new data): the Sundays of 2027; read on or after 2028-01-10."
+    mde: "About 45 usable Sundays a year: power about 0.5 at -0.20 (the pooled IS rule on 254 Sundays had 0.40-0.68 at -0.10). Needs 2027 BTC option fits (IDEATION-23 data gap 2) and a bn1h refresh: user decisions; nothing is downloaded by this block."
+    decision: "As MEC-IEV-SUNGAP, out of sample (desk / user). Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-FRIGAP-L:
+    title: "Later read (WKDGAP, IP-1): the 2027 Fridays' BTC D+1 option is rich against their realised relative to midweek (mean g_fri below 0 and below the 2027 lower line; CPI / NFP / FOMC Fridays excluded)"
+    h0: "mean g_fri over the 2027 Fridays >= the 2027 lower line"
+    h1: "mean g_fri < 0 and < the 2027 lower line"
+    statement: "MEC-IEV-FRIGAP's statistic (wkdgap.later.read, frozen at 1c6b104) on the Fridays of 2027 (release Fridays dropped), data and lines as MEC-IEV-SUNGAP-L."
+    rationale: "MEC-IEV-FRIGAP's holdout power is below 0.5 at every effect: IP-1 later read out of sample."
+    test: "wkdgap.later.read. Refusals as MEC-IEV-SUNGAP-L."
+    success: "Supports iff >= 30 usable Fridays and mean g_fri < 0 and < the 2027 lower line; contradicts iff mean > the 2027 upper line; inconclusive otherwise; data-failed as MEC-IEV-SUNGAP-L. One clean_holdout row; read regardless of MEC-IEV-FRIGAP's verdict."
+    segments: "clean_holdout (new data): the Fridays of 2027; read on or after 2028-01-10."
+    mde: "About 38 usable Fridays a year; power about 0.4 at -0.20. Needs 2027 BTC option fits and a bn1h refresh: user decisions."
+    decision: "As MEC-IEV-FRIGAP, out of sample (desk / user). Nothing is applied by this block."
+    prior: 0.26
+    family: O6FOMC
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
+  MEC-IEV-WKLEARN-L:
+    title: "Later read (WKDGAP, IP-1): in 2027 the Saturday discount follows trailing realised Saturdays more than the coming ones (D = b_back - b_fwd above the surrogate line, b_back > 0)"
+    h0: "D over the 2027 weeks is not above its upper line"
+    h1: "D > the upper line and b_back > 0"
+    statement: "MEC-IEV-WKLEARN's statistic (wkdgap.later.read, frozen at 1c6b104) on the 2027 Saturdays holding y (w1 from the 2027 rows), xb (trailing 13 weeks, may reach into 2026) and xf (inside 2027); >= 20 rows; lines = the F1 / F2 / F3 families on the 2026-01 .. 2027-12 weekly series."
+    rationale: "MEC-IEV-WKLEARN's holdout (13 weeks) has power 0.00: IP-1 later read out of sample."
+    test: "wkdgap.later.read. Refusals as MEC-IEV-SUNGAP-L."
+    success: "Supports iff >= 20 rows and D > the upper line and b_back > 0; contradicts iff D < the lower line; inconclusive otherwise; data-failed as MEC-IEV-SUNGAP-L. One clean_holdout row; read regardless of MEC-IEV-WKLEARN's verdict."
+    segments: "clean_holdout (new data): the weeks of 2027 with complete windows (about 35); read on or after 2028-01-10."
+    mde: "Low: about 35 weekly rows with 13-week windows (the IS power 0.70 at beta 1.0 came from 245 rows); expected inconclusive unless the 2027 weekend regime moves. Needs 2027 BTC option fits and a bn1h refresh: user decisions."
+    decision: "As MEC-IEV-WKLEARN, out of sample (desk). Nothing is applied by this block."
+    prior: 0.233
+    family: O6FOMC
+    kind: mechanical (later read)
+    tier3a_eligible: false
+    status: proposed
