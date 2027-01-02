@@ -193,7 +193,7 @@ def run() -> dict:
         out_ = {}
         for c in C.CELLS:
             m = C.cell_days(c)
-            X = np.c_[np.ones(m.sum()), h[m]]
+            X = np.c_[np.ones(m.sum()), np.nan_to_num(h[m])]          # first-day return NaN (no prior bar) -> 0
             ra = a[m] - X @ np.linalg.lstsq(X, a[m], rcond=None)[0]
             rb = b[m] - X @ np.linalg.lstsq(X, b[m], rcond=None)[0]
             out_[c] = float(C.corr_rows(ra, rb)[0])
